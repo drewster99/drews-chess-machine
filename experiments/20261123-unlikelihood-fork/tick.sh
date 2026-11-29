@@ -10,7 +10,7 @@ cd $R
 F=(dcm_master.html documentation/artifacts/dcm-master-dashboard.html documentation/artifacts/dcm-training-step-tables.html
    documentation/dashboards/dcm_master_hosted.html documentation/dashboards/data/relitecyc_unlik.csv
    experiments/20261008-zlra-selfplay-lr/tables/training_tables.html experiments/20261008-zlra-selfplay-lr/tables/wide_pelo_record.json
-   experiments/20261123-unlikelihood-fork/large_probe.jsonl)
+   experiments/20261123-unlikelihood-fork/large_probe.jsonl experiments/20261108-elitecyc-heldout/large_probe.jsonl)
 for f in "${F[@]}"; do [[ -e $f ]] && git add "$f"; done
 git commit -qm "R-elitecyc-unlik $STEP: large-set probe; dashboards refreshed" -- $(for f in "${F[@]}"; do [[ -e $f ]] && echo $f; done) && git push -q
 git log --oneline -1
