@@ -1,7 +1,9 @@
 #!/bin/zsh
-# Owner 2026-11-26: training stopped on battery; resume segment 2 once on AC power.
-X=/Users/andrew/cursor/drews-chess-machine/experiments/20261123-unlikelihood-fork
+# Owner 2026-11-26: stop training on battery, resume on AC. Waits for AC power, then starts segment $1 (launch-seg$1.sh)
+# unless a corpus-replay run is already training.
+N=$1; X=${0:A:h}
+[[ -x $X/launch-seg$N.sh ]] || { echo "no launch-seg$N.sh"; exit 2; }
 until pmset -g batt | grep -q "AC Power"; do sleep 60; done
-nohup $X/launch-seg2.sh >/dev/null 2>&1 &
-sleep 120
-echo "AC at $(date); launched seg2"; pgrep -fl elitecyc-unlik-latest-step637457 | cut -c1-120; tail -3 $X/train-seg2.stdout | cut -c1-200
+if pgrep -f 'MacOS/DrewsChessMachine --replay-corpus' >/dev/null; then echo "$(date) replay run already running; not launching"; exit 1; fi
+nohup $X/launch-seg$N.sh >/dev/null 2>&1 &
+echo "$(date) AC; launched segment $N"
