@@ -1,6 +1,6 @@
 # 2026-11-23 — Unlikelihood negative-advantage loss: fork of R-elitecyc at 384,964
 
-**Status:** running (segment 3, resumed EXACT 2026-11-27 19:26 CST from 714,776 via `launch-seg3.sh`, log `dcm_log_20261127-192648.txt`, target 1,000,000; at 836,000 on 2026-11-29).
+**Status:** running (segment 4, resumed EXACT 2026-11-30 14:02 CST from 870,020 via `launch-seg4.sh`, log `dcm_log_20261130-140213.txt`, target 1,000,000).
 
 Segments (all frozen build DCM-2701-e5e79ab2, every resume `[RESUME] EXACT`):
 
@@ -9,7 +9,8 @@ Segments (all frozen build DCM-2701-e5e79ab2, every resume `[RESUME] EXACT`):
 | 0 | 384,964 | 504,514 | owner stop 2026-11-24 14:15 | `launch.sh` | `dcm_log_20261122-235822.txt` | `results-seg0.json` |
 | 1 | 504,514 | 637,457 | owner stop 2026-11-26 14:42 (on battery) | `launch-seg1.sh` | `dcm_log_20261124-181200.txt` | `results-seg1.json` |
 | 2 | 637,457 | 714,776 | owner stop 2026-11-27 ~17:10 | `launch-seg2.sh` | `dcm_log_20261126-155001.txt` | `results-seg2.json` |
-| 3 | 714,776 | running | — | `launch-seg3.sh` | `dcm_log_20261127-192648.txt` | `results-seg3.json` |
+| 3 | 714,776 | 870,020 | owner stop 2026-11-30 07:29 | `launch-seg3.sh` | `dcm_log_20261127-192648.txt` | `results-seg3.json` |
+| 4 | 870,020 | running | — | `launch-seg4.sh` (started 14:00 by `start_seg4_at_1400.sh`) | `dcm_log_20261130-140213.txt` | `results-seg4.json` |
 
 Segment 2 was started on AC power by `wait_ac_then_launch.sh`. Ticks run through `wait_tick_ac.sh`, which waits for each 1,000-step checkpoint, stops waiting if the Mac goes onto battery, and runs `tick.sh`.
 
