@@ -1,6 +1,6 @@
 # 2026-11-30 — Engram feature-set frequencies, first pass (3×3 family)
 
-**Question:** how often do the 3×3-family Engram keys recur in what training actually sees, and how many distinct patterns carry most of the lookups? Plan and decisions: `documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`. Report: `run-1m-3m-relevance-v2/report.html` (artifact https://claude.ai/artifact/RXuNQKqffza3YY7B2JVj92; the first run's report is `run-1m-3m/report.html`).
+**Question:** how often do the 3×3-family Engram keys recur in what training actually sees, and how many distinct patterns carry most of the lookups? Plan and decisions: `documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`. Report: `run-1m-3m-allsets/report.html` (artifact https://claude.ai/artifact/RXuNQKqffza3YY7B2JVj92; the first run's report is `run-1m-3m/report.html`).
 
 ## Setup
 
@@ -67,14 +67,35 @@ Same batches (hashes identical). Adds signed outcome measures and lift for all f
 - Winning and losing patterns are close to symmetric, as expected in the side-to-move frame.
 - Lift ranked by n × log₂(lift): for the plain patch the top is still empty windows (empty squares cluster more than independence predicts, lift 2–8, but they are very common); for `+square` it is unmoved home-corner structures (pawn row over the back-rank pieces, lift 70–830). The pure-lift CSVs keep the rare dense clusters.
 
+## Third pass: all ten feature sets, impact and table sizing (`run-1m-3m-allsets/`, 2026-12-01)
+
+Build DCM-2728-687db8d2, `--engram-sets all`, same batches (hashes identical; 3×3 results identical to the earlier runs), 462 s, 13.0 GB peak. Unit tests `EngramFeatureKeyTests`: 23/23 passed.
+
+Impact at 3M positions, sets ordered by bits per lookup (patterns seen ≥ 100×; rows = fewest top-impact patterns holding that share of the set's impact):
+
+| set | bits / lookup | move | outcome | patterns ≥ 100× | rows 50 % | 80 % | 90 % | 95 % |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| pawn window 5×5 | 1.002 | 0.988 | 0.014 | 111,932 | 1,614 | 20,227 | 46,394 | 70,081 |
+| pawn files | 0.729 | 0.709 | 0.020 | 19,926 | 1,043 | 6,401 | 11,000 | 14,515 |
+| 3×3 patch | 0.616 | 0.605 | 0.011 | 84,815 | 1,286 | 12,007 | 26,206 | 40,548 |
+| 3×3 + rank | 0.592 | 0.580 | 0.012 | 100,841 | 1,709 | 16,056 | 33,757 | 50,299 |
+| 3×3 + file | 0.584 | 0.573 | 0.011 | 108,104 | 1,819 | 17,698 | 36,719 | 54,127 |
+| 3×3 + square | 0.554 | 0.542 | 0.012 | 118,903 | 2,331 | 20,014 | 40,875 | 59,714 |
+| rays | 0.543 | 0.535 | 0.009 | 26,743 | 452 | 3,109 | 7,142 | 12,028 |
+| knight squares | 0.519 | 0.511 | 0.009 | 55,282 | 830 | 6,765 | 15,876 | 26,021 |
+| king zone | 0.410 | 0.396 | 0.014 | 3,333 | 69 | 606 | 1,192 | 1,718 |
+| material | 0.069 | — | 0.069 | 2,979 | 184 | 781 | 1,234 | 1,627 |
+
+Caveats before reading the ranking as final: bits per lookup favour sets whose keys read more squares (a larger region involves more moves; the pawn window reads 25), move bits include what the pattern makes legal, and the top-impact patterns are dominated by opening pawn structures (the mover's home pawn rows). Material is one lookup per position, so its 0.069 bits per lookup is per position.
+
 ## Reproduce
 
 ```
-B="$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-2716-0e4d1151.app/Contents/MacOS/DrewsChessMachine"   # first run: DCM-2706-fec5a966
+B="$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-2728-687db8d2.app/Contents/MacOS/DrewsChessMachine"   # earlier runs: DCM-2706-fec5a966, DCM-2716-0e4d1151, DCM-2722-fa3b2129
 "$B" --engram-frequency 20260704-215145-op24Gp \
   --engram-parameters experiments/20261201-mxrv-5x3x3-elite/parameters.json \
   --engram-model "$HOME/Library/Application Support/DrewsChessMachine/Models/20261201-041023-20261201-3-MxRV-manual.safetensors" \
-  --engram-seed 7039237889981393104 --engram-positions 1000000,3000000 --engram-out <new folder>
+  --engram-seed 7039237889981393104 --engram-positions 1000000,3000000 --engram-sets all --engram-out <new folder>
 python3 scripts/engram_frequency_report.py <new folder>
 ```
 

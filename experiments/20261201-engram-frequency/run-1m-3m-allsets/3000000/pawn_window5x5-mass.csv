@@ -1,0 +1,9 @@
+kind,value,result
+top_patterns_share,10000,0.713336745
+top_patterns_share,100000,0.897069703
+top_patterns_share,1000000,0.987394417
+top_patterns_share,10000000,1.000000000
+patterns_for_share,0.500000000,1412
+patterns_for_share,0.800000000,25972
+patterns_for_share,0.900000000,105045
+patterns_for_share,0.950000000,287856
