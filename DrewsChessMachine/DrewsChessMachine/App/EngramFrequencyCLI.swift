@@ -2,8 +2,8 @@ import Darwin
 import Foundation
 
 /// `--engram-frequency <corpus id or folder> --engram-parameters <file> --engram-model <file>
-/// --engram-seed <n> --engram-positions <n>[,<n>…] --engram-out <new folder>`: exact
-/// occurrence counts of the 3×3-family Engram feature keys over the positions
+/// --engram-seed <n> --engram-positions <n>[,<n>…] --engram-out <new folder> --engram-sets <sets>`:
+/// exact occurrence counts of the chosen Engram feature sets' keys over the positions
 /// corpus-replay training draws, written as CSV files and a manifest, then
 /// exit (no GUI). Plan: `documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`
 /// ("First pass: build plan").
@@ -44,6 +44,7 @@ enum EngramFrequencyCLI {
     static let seedFlag = "--engram-seed"
     static let positionsFlag = "--engram-positions"
     static let outFlag = "--engram-out"
+    static let setsFlag = "--engram-sets"
 
     /// How often (in batches) progress is written to stderr.
     static let progressIntervalBatches = 50
@@ -66,6 +67,8 @@ enum EngramFrequencyCLI {
         /// Strictly ascending, positive.
         var checkpoints: [Int]
         var outPath: String
+        /// Feature sets to count, in output order.
+        var sets: [EngramFeatureSet]
     }
 
     struct UsageError: LocalizedError, Equatable {
@@ -77,7 +80,7 @@ enum EngramFrequencyCLI {
     /// is required and given once; any other `--` token is an error, except a
     /// system-supplied single-dash `-Key value` pair.
     static func parseOptions(_ rawArgs: [String]) throws -> Options {
-        let flags: Set<String> = [corpusFlag, parametersFlag, modelFlag, seedFlag, positionsFlag, outFlag]
+        let flags: Set<String> = [corpusFlag, parametersFlag, modelFlag, seedFlag, positionsFlag, outFlag, setsFlag]
         var values: [String: String] = [:]
         var index = 0
         while index < rawArgs.count {
@@ -98,11 +101,12 @@ enum EngramFrequencyCLI {
                 throw UsageError("unexpected argument '\(token)'")
             }
         }
-        for flag in [corpusFlag, parametersFlag, modelFlag, seedFlag, positionsFlag, outFlag] where values[flag] == nil {
+        for flag in [corpusFlag, parametersFlag, modelFlag, seedFlag, positionsFlag, outFlag, setsFlag] where values[flag] == nil {
             throw UsageError("\(corpusFlag) requires \(flag)")
         }
         guard let corpus = values[corpusFlag], let parameters = values[parametersFlag], let model = values[modelFlag],
-              let seedText = values[seedFlag], let positionsText = values[positionsFlag], let out = values[outFlag] else {
+              let seedText = values[seedFlag], let positionsText = values[positionsFlag], let out = values[outFlag],
+              let setsText = values[setsFlag] else {
             preconditionFailure("every required flag was checked above")
         }
         let seed: UInt64
@@ -121,8 +125,12 @@ enum EngramFrequencyCLI {
             }
             checkpoints.append(n)
         }
+        guard let sets = EngramFeatureSet.parseList(setsText) else {
+            throw UsageError("\(setsFlag) must be 'all' or distinct names from "
+                + EngramFeatureSet.allCases.map(\.rawValue).joined(separator: ", ") + "; got '\(setsText)'")
+        }
         return Options(corpusArgument: corpus, parametersPath: parameters, modelPath: model, seed: seed,
-                       checkpoints: checkpoints, outPath: out)
+                       checkpoints: checkpoints, outPath: out, sets: sets)
     }
 
     /// Never returns when `--engram-frequency` is on the command line.
@@ -253,7 +261,7 @@ enum EngramFrequencyCLI {
         // checkpoint's statistics written as it is reached.
         let pass1 = inputs.makeStream()
         progress("prefilled \(pass1.prefilledPositions) positions from \(pass1.prefilledGames) games")
-        let counter = EngramFrequencyCounter()
+        let counter = EngramFrequencyCounter(sets: inputs.options.sets)
         var previous: (positions: Int, counts: [[UInt64: UInt32]])? = nil
         var checkpointRecords: [[String: Any]] = []
         var nextCheckpoint = 0
@@ -312,12 +320,12 @@ enum EngramFrequencyCLI {
         var outcomes: [EngramOutcomeSignal] = []
         var nonTrivial: [EngramNonTrivialPatterns] = []
         var currentCounts: [[UInt64: UInt32]] = []
-        for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
+        for (index, variant) in counter.sets.enumerated() {
             let name = variant.rawValue
             let counts = counter.counts(at: index)
             currentCounts.append(counts)
             let s = EngramVariantStatistics(variant: variant, counts: counts)
-            precondition(s.lookups == 64 * n, "\(variant) counted \(s.lookups) lookups for \(n) positions")
+            precondition(s.lookups == variant.keysPerPosition * n, "\(variant) counted \(s.lookups) lookups for \(n) positions")
             all.append(s)
             out.write(EngramFrequencyCSV.histogram(s), "\(folder)/\(name)-count-histogram.csv")
             out.write(EngramFrequencyCSV.coverage(s), "\(folder)/\(name)-coverage.csv")
@@ -333,7 +341,9 @@ enum EngramFrequencyCLI {
         }
         out.write(EngramFrequencyCSV.summary(all, positions: n), "\(folder)/summary.csv")
         out.write(EngramRelevanceCSV.summary(outcome: outcomes, nonTrivial: nonTrivial), "\(folder)/relevance-summary.csv")
-        for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
+        for (index, set) in counter.sets.enumerated() {
+            // Lift is defined for the 3×3 family only (decision T1).
+            guard let variant = set.windowVariant else { continue }
             let lift = EngramCooccurrenceLift(variant: variant, counts: currentCounts[index],
                                               squareCodeCounts: counter.squareCodeCounts, positions: n)
             out.write(EngramRelevanceCSV.lift(lift.byWeight, variant: variant), "\(folder)/\(variant.rawValue)-lift.csv")
@@ -341,7 +351,7 @@ enum EngramFrequencyCLI {
         }
         if let previous {
             var growth: [EngramVariantGrowth] = []
-            for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
+            for (index, variant) in counter.sets.enumerated() {
                 growth.append(EngramVariantGrowth(variant: variant, before: previous.counts[index], now: currentCounts[index]))
             }
             out.write(EngramFrequencyCSV.growth(growth, positionsBefore: previous.positions, positionsNow: n),
@@ -359,17 +369,17 @@ enum EngramFrequencyCLI {
     private static func runMovePass(_ inputs: RunInputs, counter: EngramFrequencyCounter, pass1: TrainingBatchStream,
                                     positions: Int, out: OutputFolder) {
         var eligible: [[UInt64]] = []
-        for index in EngramFrequencyCounter.variants.indices {
+        for index in counter.sets.indices {
             var keys: [UInt64] = []
             for (key, tally) in counter.tallies[index] where Int(tally.count) >= EngramRelevance.minimumCount {
                 keys.append(key)
             }
             eligible.append(keys)
         }
-        let sizes = zip(EngramFrequencyCounter.variants, eligible).map { "\($0.rawValue)=\($1.count)" }
+        let sizes = zip(counter.sets, eligible).map { "\($0.rawValue)=\($1.count)" }
         progress("pass 2: move signal for \(sizes.joined(separator: " ")) patterns")
         let pass2 = inputs.makeStream()
-        let moveCounter = EngramMoveCounter(eligible: eligible)
+        let moveCounter = EngramMoveCounter(sets: counter.sets, eligible: eligible)
         var counted = 0
         while counted < positions {
             let batch = pass2.nextBatch()
@@ -387,7 +397,7 @@ enum EngramFrequencyCLI {
         }
         let folder = "\(positions)"
         var signals: [EngramMoveSignal] = []
-        for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
+        for (index, variant) in counter.sets.enumerated() where !variant.regions.isEmpty {
             let m = EngramMoveSignal(variant: variant, tallies: moveCounter.tallies[index])
             signals.append(m)
             out.write(EngramRelevanceCSV.moves(m.mostPredictable, variant: variant),
@@ -405,7 +415,7 @@ enum EngramFrequencyCLI {
                                      checkpointRecords: [[String: Any]], elapsed: Double) -> [String: Any] {
         let options = inputs.options
         var manifest: [String: Any] = [:]
-        manifest["schema"] = 2
+        manifest["schema"] = 3
         manifest["command"] = "engram-frequency"
         manifest["argv"] = inputs.argv
         var build: [String: Any] = [:]
@@ -472,8 +482,8 @@ enum EngramFrequencyCLI {
         outcomeTotals["decisive_positions"] = counter.decisivePositions
         manifest["outcomes"] = outcomeTotals
         var variants: [[String: Any]] = []
-        for variant in EngramFrequencyCounter.variants {
-            variants.append(["name": variant.rawValue, "key_bits": variant.keyBits])
+        for variant in counter.sets {
+            variants.append(["name": variant.rawValue, "key_bits": variant.keyBits, "keys_per_position": variant.keysPerPosition])
         }
         manifest["variants"] = variants
         var hashes: [[String: Any]] = []

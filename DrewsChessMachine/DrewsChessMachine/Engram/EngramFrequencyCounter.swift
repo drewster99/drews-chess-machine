@@ -26,7 +26,8 @@ struct EngramKeyTally: Equatable {
 ///
 /// Single-threaded: the analysis command feeds positions one at a time.
 final class EngramFrequencyCounter {
-    static let variants = EngramFeatureVariant.allCases
+    /// The feature sets this counter counts, in output order.
+    let sets: [EngramFeatureSet]
 
     /// One map per variant, in `variants` order.
     private(set) var tallies: [[UInt64: EngramKeyTally]]
@@ -38,8 +39,10 @@ final class EngramFrequencyCounter {
     /// `squareCodeCounts[square][code]`: positions with `code` (0…12) on plan square `square`.
     private(set) var squareCodeCounts: [[Int]]
 
-    init() {
-        tallies = Array(repeating: [:], count: Self.variants.count)
+    init(sets: [EngramFeatureSet]) {
+        precondition(!sets.isEmpty, "count at least one feature set")
+        self.sets = sets
+        tallies = Array(repeating: [:], count: sets.count)
         squareCodeCounts = Array(repeating: Array(repeating: 0, count: 13), count: 64)
     }
 
@@ -49,9 +52,9 @@ final class EngramFrequencyCounter {
         let z = Int32(outcome)
         for square in 0..<64 {
             squareCodeCounts[square][Int(codes.codes[square])] += 1
-            let patch = EngramFeatureVariant.patch(codes, rank: square / 8, file: square % 8)
-            for (index, variant) in Self.variants.enumerated() {
-                let key = variant.key(patch: patch, square: square)
+        }
+        for (index, set) in sets.enumerated() {
+            set.forEachKey(codes) { key, _ in
                 tallies[index][key, default: EngramKeyTally()].add(outcome: z)
             }
         }
@@ -65,12 +68,12 @@ final class EngramFrequencyCounter {
         tallies[index].mapValues(\.count)
     }
 
-    func counts(of variant: EngramFeatureVariant) -> [UInt64: UInt32] {
+    func counts(of variant: EngramFeatureSet) -> [UInt64: UInt32] {
         counts(at: index(of: variant))
     }
 
-    func index(of variant: EngramFeatureVariant) -> Int {
-        guard let index = Self.variants.firstIndex(of: variant) else {
+    func index(of variant: EngramFeatureSet) -> Int {
+        guard let index = sets.firstIndex(of: variant) else {
             preconditionFailure("\(variant) is not counted")
         }
         return index
@@ -98,7 +101,7 @@ struct EngramVariantStatistics {
         let count: Int
     }
 
-    let variant: EngramFeatureVariant
+    let variant: EngramFeatureSet
     /// Lookups counted: 64 per position.
     let lookups: Int
     let distinct: Int
@@ -117,7 +120,7 @@ struct EngramVariantStatistics {
 
     var singletonPatterns: Int { histogram.first { $0.timesSeen == 1 }?.patterns ?? 0 }
 
-    init(variant: EngramFeatureVariant, counts: [UInt64: UInt32]) {
+    init(variant: EngramFeatureSet, counts: [UInt64: UInt32]) {
         var byTimesSeen: [Int: Int] = [:]
         var lookups = 0
         for count in counts.values {
@@ -188,12 +191,12 @@ struct EngramVariantGrowth {
         let belowBefore: Int
     }
 
-    let variant: EngramFeatureVariant
+    let variant: EngramFeatureSet
     let distinctBefore: Int
     let distinctNow: Int
     let rows: [Row]
 
-    init(variant: EngramFeatureVariant, before: [UInt64: UInt32], now: [UInt64: UInt32]) {
+    init(variant: EngramFeatureSet, before: [UInt64: UInt32], now: [UInt64: UInt32]) {
         self.variant = variant
         distinctBefore = before.count
         distinctNow = now.count

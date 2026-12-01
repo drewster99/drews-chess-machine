@@ -38,21 +38,21 @@ extension EngramFeatureVariant {
 
 /// The most frequent patterns holding at least `EngramRelevance.nonTrivialPieces` pieces.
 struct EngramNonTrivialPatterns {
-    let variant: EngramFeatureVariant
+    let variant: EngramFeatureSet
     /// Most frequent first; ties by ascending key.
     let top: [EngramVariantStatistics.TopPattern]
     /// Lookups that landed on a non-trivial pattern, and the share of all lookups.
     let lookups: Int
     let lookupShare: Double
 
-    init(variant: EngramFeatureVariant, counts: [UInt64: UInt32]) {
+    init(variant: EngramFeatureSet, counts: [UInt64: UInt32]) {
         self.variant = variant
         var total = 0
         var kept: [(key: UInt64, count: UInt32)] = []
         var keptLookups = 0
         for (key, count) in counts {
             total += Int(count)
-            if EngramFeatureVariant.pieceCount(ofKey: key) >= EngramRelevance.nonTrivialPieces {
+            if variant.pieceCount(ofKey: key) >= EngramRelevance.nonTrivialPieces {
                 kept.append((key, count))
                 keptLookups += Int(count)
             }
@@ -85,7 +85,7 @@ struct EngramOutcomeSignal {
         let strength: Double
     }
 
-    let variant: EngramFeatureVariant
+    let variant: EngramFeatureSet
     /// Mean score over all sampled positions.
     let baselineScore: Double
     /// Standard deviation of z over all sampled positions.
@@ -106,7 +106,7 @@ struct EngramOutcomeSignal {
     /// The `listedPatterns` rows with the largest |strength|; ties by ascending key.
     let top: [Row]
 
-    init(variant: EngramFeatureVariant, tallies: [UInt64: EngramKeyTally],
+    init(variant: EngramFeatureSet, tallies: [UInt64: EngramKeyTally],
          positions: Int, outcomeSum: Int, decisivePositions: Int) {
         precondition(positions > 0, "outcome signal needs at least one position")
         self.variant = variant
@@ -166,7 +166,9 @@ struct EngramOutcomeSignal {
 /// slot outside the board must hold the off-board code (and one on the board
 /// must not) for that centre to count; off-board slots contribute 1.
 ///
-/// Ranked by `weight` = count × log₂(lift), the pattern's contribution to how
+/// Only patterns seen ≥ `minimumCount` times holding ≥ `nonTrivialPieces`
+/// pieces (owner, 2026-12-01: empty windows otherwise fill the top). Ranked
+/// by `weight` = count × log₂(lift), the pattern's contribution to how
 /// strongly the squares depend on one another: lift alone puts rare, dense
 /// windows first (a product of nine frequencies is tiny), so the weighted
 /// rank favours patterns that are both coherent and common.
@@ -232,7 +234,8 @@ struct EngramCooccurrenceLift {
     init(variant: EngramFeatureVariant, counts: [UInt64: UInt32], squareCodeCounts: [[Int]], positions: Int) {
         self.variant = variant
         var rows: [Row] = []
-        for (key, count) in counts where Int(count) >= EngramRelevance.minimumCount {
+        for (key, count) in counts where Int(count) >= EngramRelevance.minimumCount
+            && EngramFeatureVariant.pieceCount(ofKey: key) >= EngramRelevance.nonTrivialPieces {
             let expected = Self.expectedCount(of: variant, key: key, squareCodeCounts: squareCodeCounts,
                                               positions: positions)
             precondition(expected > 0, "a pattern seen \(count) times has every square's code seen")
@@ -245,13 +248,12 @@ struct EngramCooccurrenceLift {
     }
 }
 
-/// The played move relative to a 3×3 window, as the move signal codes it.
+/// The played move relative to a key's region, as the move signal codes it:
+/// offsets (Δrank, Δfile) from the region's anchor square, each −7…+7.
 enum EngramMoveCode {
-    /// Offsets from the window centre span −7…+7 on each axis.
     static let offsetSpan = 15
-    /// Codes below this start in the window: fromSlot × 225 + (Δrank + 7) × 15 + (Δfile + 7),
-    /// Δ = destination − window centre.
-    static let enteringBase = 9 * offsetSpan * offsetSpan
+    /// Codes below this start in the region: offsetIndex(from) × 225 + offsetIndex(to).
+    static let enteringBase = offsetSpan * offsetSpan * offsetSpan * offsetSpan
 
     /// Plan squares (rank × 8 + file, side-to-move frame) of a policy index's
     /// move. The policy index is in the encoder frame (`channel × 64 + row × 8
@@ -268,35 +270,35 @@ enum EngramMoveCode {
         return ((7 - move.fromRow) * 8 + move.fromCol, (7 - move.toRow) * 8 + move.toCol)
     }
 
-    /// The move's code for the window centred on `center`, or nil when it
-    /// neither starts nor ends in the window.
-    static func code(from: Int, to: Int, center: Int) -> Int? {
-        let cr = center / 8, cf = center % 8
-        let fr = from / 8, ff = from % 8
-        let tr = to / 8, tf = to % 8
-        if abs(fr - cr) <= 1 && abs(ff - cf) <= 1 {
-            let fromSlot = (fr - cr + 1) * 3 + (ff - cf + 1)
-            return fromSlot * offsetSpan * offsetSpan + (tr - cr + 7) * offsetSpan + (tf - cf + 7)
+    static func offsetIndex(_ square: Int, anchor: Int) -> Int {
+        (square / 8 - anchor / 8 + 7) * offsetSpan + (square % 8 - anchor % 8 + 7)
+    }
+
+    /// The move's code for `region`, or nil when it neither starts nor ends there.
+    static func code(from: Int, to: Int, region: EngramFeatureSet.Region) -> Int? {
+        if region.contains(from) {
+            return offsetIndex(from, anchor: region.anchor) * offsetSpan * offsetSpan + offsetIndex(to, anchor: region.anchor)
         }
-        if abs(tr - cr) <= 1 && abs(tf - cf) <= 1 {
-            return enteringBase + (tr - cr + 1) * 3 + (tf - cf + 1)
-        }
+        if region.contains(to) { return enteringBase + offsetIndex(to, anchor: region.anchor) }
         return nil
     }
 
-    /// Readable form: offsets from the window centre, rank first, "+" up the
-    /// board (toward the opponent): `(0,0)→(+1,0)` starts at the centre and
-    /// moves one rank up; `enters (+1,-1)` arrives on that window square.
+    /// The 3×3 window centred on `center`.
+    static func code(from: Int, to: Int, center: Int) -> Int? {
+        code(from: from, to: to, region: EngramFeatureSet.patch3x3.regions[center])
+    }
+
+    /// Readable form: offsets from the anchor, rank first, "+" up the board
+    /// (toward the opponent): `(0,0)→(+1,0)` starts at the anchor and moves one
+    /// rank up; `enters (+1,-1)` arrives on that square of the region.
     static func describe(_ code: Int) -> String {
-        func offset(_ dr: Int, _ df: Int) -> String { "(\(signed(dr)),\(signed(df)))" }
-        func signed(_ v: Int) -> String { v > 0 ? "+\(v)" : "\(v)" }
-        if code >= enteringBase {
-            let slot = code - enteringBase
-            return "enters " + offset(slot / 3 - 1, slot % 3 - 1)
+        func offset(_ index: Int) -> String {
+            func signed(_ v: Int) -> String { v > 0 ? "+\(v)" : "\(v)" }
+            return "(\(signed(index / offsetSpan - 7)),\(signed(index % offsetSpan - 7)))"
         }
-        let fromSlot = code / (offsetSpan * offsetSpan)
-        let rest = code % (offsetSpan * offsetSpan)
-        return offset(fromSlot / 3 - 1, fromSlot % 3 - 1) + "→" + offset(rest / offsetSpan - 7, rest % offsetSpan - 7)
+        if code >= enteringBase { return "enters " + offset(code - enteringBase) }
+        let span2 = offsetSpan * offsetSpan
+        return offset(code / span2) + "→" + offset(code % span2)
     }
 }
 
@@ -315,23 +317,28 @@ final class EngramMoveCounter {
         }
     }
 
-    /// One map per variant (`EngramFrequencyCounter.variants` order), keyed
-    /// only by the patterns eligible for the move signal.
+    /// One map per counted set (in `sets` order), keyed only by the patterns
+    /// eligible for the move signal.
     private(set) var tallies: [[UInt64: Tally]]
+    let sets: [EngramFeatureSet]
+    private let regions: [[EngramFeatureSet.Region]]
 
-    /// `eligible[i]`: the keys of variant i to track.
-    init(eligible: [[UInt64]]) {
+    /// `eligible[i]`: the keys of `sets[i]` to track.
+    init(sets: [EngramFeatureSet], eligible: [[UInt64]]) {
+        precondition(sets.count == eligible.count, "one eligible list per set")
+        self.sets = sets
+        regions = sets.map(\.regions)
         tallies = eligible.map { keys in Dictionary(uniqueKeysWithValues: keys.map { ($0, Tally()) }) }
     }
 
     func count(_ codes: EngramSquareCodes, policyIndex: Int) {
         let move = EngramMoveCode.planSquares(ofPolicyIndex: policyIndex)
-        for square in 0..<64 {
-            let patch = EngramFeatureVariant.patch(codes, rank: square / 8, file: square % 8)
-            let code = EngramMoveCode.code(from: move.from, to: move.to, center: square)
-            for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
+        for (index, set) in sets.enumerated() {
+            let setRegions = regions[index]
+            set.forEachKey(codes) { key, regionID in
+                let code = regionID >= 0 ? EngramMoveCode.code(from: move.from, to: move.to, region: setRegions[regionID]) : nil
                 // One in-place access; keys not eligible are skipped by the optional chain.
-                tallies[index][variant.key(patch: patch, square: square)]?.record(code)
+                tallies[index][key]?.record(code)
             }
         }
     }
@@ -357,7 +364,7 @@ struct EngramMoveSignal {
         var topMoveShare: Double { Double(topMoveCount) / Double(involved) }
     }
 
-    let variant: EngramFeatureVariant
+    let variant: EngramFeatureSet
     let lookups: Int
     let involved: Int
     let moveEntropyBits: Double
@@ -378,7 +385,7 @@ struct EngramMoveSignal {
         return h
     }
 
-    init(variant: EngramFeatureVariant, tallies: [UInt64: EngramMoveCounter.Tally]) {
+    init(variant: EngramFeatureSet, tallies: [UInt64: EngramMoveCounter.Tally]) {
         self.variant = variant
         var marginal: [Int: Int] = [:]
         var lookups = 0
@@ -422,7 +429,7 @@ enum EngramRelevanceCSV {
         var text = "rank,key,count,share_of_lookups,pieces,pattern\n"
         for p in s.top {
             text += "\(p.rank),\(p.key),\(p.count),\(share(Double(p.count) / Double(totalLookups))),"
-                + "\(EngramFeatureVariant.pieceCount(ofKey: p.key)),\(s.variant.readable(p.key))\n"
+                + "\(s.variant.pieceCount(ofKey: p.key)),\(s.variant.readable(p.key))\n"
         }
         return text
     }
@@ -445,7 +452,7 @@ enum EngramRelevanceCSV {
         return text
     }
 
-    static func moves(_ rows: [EngramMoveSignal.Row], variant: EngramFeatureVariant) -> String {
+    static func moves(_ rows: [EngramMoveSignal.Row], variant: EngramFeatureSet) -> String {
         var text = "rank,key,lookups,involved,involvement_rate,top_move,top_move_share,move_entropy_bits,pattern\n"
         for (i, r) in rows.enumerated() {
             // Quoted: the move's readable form contains commas.

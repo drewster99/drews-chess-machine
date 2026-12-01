@@ -145,13 +145,17 @@ enum CommandLineHelp {
                                       Exits non-zero after the sweep if any model failed.
       --engram-frequency <corpus id or folder> --engram-parameters <file> --engram-model <file>
                          --engram-seed <n> --engram-positions <n>[,<n>...] --engram-out <new folder>
-                                      Exact occurrence counts of the 3x3-family Engram feature keys (patch,
-                                      +rank, +file, +square) over the positions corpus-replay training
+                         --engram-sets all|<set>[,<set>...]
+                                      Exact occurrence counts of Engram feature keys (sets: patch3x3,
+                                      patch3x3_rank, patch3x3_file, patch3x3_square, pawn_window5x5,
+                                      pawn_files, rays, king_zone, material, knight_squares) over the
+                                      positions corpus-replay training
                                       samples from game 0 with these parameters (file values over the
                                       declared defaults) and seed; the model file fixes the input encoding.
-                                      At each checkpoint (positions, ascending) writes per-variant count
-                                      histogram, coverage, mass and top-1000 CSVs, a summary and, after the
-                                      first, growth vs the previous checkpoint; manifest.json records the
+                                      At each checkpoint (positions, ascending) writes per-set count
+                                      histogram, coverage, mass, top-1000, non-trivial, outcome and (3x3
+                                      sets) lift CSVs, summaries and growth; a second pass over the same
+                                      batches writes the move signal at the last; manifest.json records the
                                       seed, corpus shards (SHA-256), parameters, model SHA-256 and every
                                       100th batch hash. The output folder must not exist.
       --graph-audit <config.json> --graph-audit-out <new file>

@@ -94,16 +94,16 @@ final class EngramFeatureKeyTests: XCTestCase {
     }
 
     func testCounterStatisticsAddUp() throws {
-        let counter = EngramFrequencyCounter()
+        let counter = EngramFrequencyCounter(sets: EngramFeatureSet.allCases)
         let start = try codes("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
         let other = try codes("4k3/8/2n5/8/3Q4/8/1P6/R3K2N w - - 0 1")
         counter.count(start, outcome: 1)
         counter.count(start, outcome: 0)
         counter.count(other, outcome: -1)
         XCTAssertEqual(counter.positions, 3)
-        for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
+        for (index, variant) in counter.sets.enumerated() {
             let s = EngramVariantStatistics(variant: variant, counts: counter.counts(at: index))
-            XCTAssertEqual(s.lookups, 3 * 64)
+            XCTAssertEqual(s.lookups, 3 * variant.keysPerPosition)
             XCTAssertEqual(s.histogram.reduce(0) { $0 + $1.occurrences }, s.lookups)
             XCTAssertEqual(s.histogram.reduce(0) { $0 + $1.patterns }, s.distinct)
             XCTAssertEqual(s.coverage.first?.share, 1.0)
@@ -144,7 +144,7 @@ final class EngramFeatureKeyTests: XCTestCase {
     }
 
     func testCounterKeepsOutcomeAndSquareTotals() throws {
-        let counter = EngramFrequencyCounter()
+        let counter = EngramFrequencyCounter(sets: EngramFeatureSet.allCases)
         let start = try codes("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
         counter.count(start, outcome: 1)
         counter.count(start, outcome: -1)
@@ -210,7 +210,7 @@ final class EngramFeatureKeyTests: XCTestCase {
     }
 
     func testLiftExpectedCountUsesEachSquaresOwnFrequency() throws {
-        let counter = EngramFrequencyCounter()
+        let counter = EngramFrequencyCounter(sets: EngramFeatureSet.allCases)
         let start = try codes("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
         let open = try codes("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
         counter.count(start, outcome: 0)
@@ -263,5 +263,106 @@ final class EngramFeatureKeyTests: XCTestCase {
         XCTAssertEqual(m.mostPredictable[0].topMoveShare, 1.0)
         XCTAssertEqual(m.mostPredictable[0].involvementRate, 0.75)
         XCTAssertEqual(m.mostInvolved.map(\.key), [11, 10])
+    }
+
+    // MARK: The other six feature sets
+
+    private let startFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+
+    private func keys(_ set: EngramFeatureSet, _ c: EngramSquareCodes) -> [(UInt64, Int)] {
+        var out: [(UInt64, Int)] = []
+        set.forEachKey(c) { out.append(($0, $1)) }
+        return out
+    }
+
+    func testEverySetKeepsItsKeyCountAndBitWidth() throws {
+        for fen in [startFEN, "4k3/8/2n5/8/3Q4/8/1P6/R3K2N w - - 0 1", "r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP1B1PPP/R2QKB1R w KQ - 3 8"] {
+            let c = try codes(fen)
+            for set in EngramFeatureSet.allCases {
+                let k = keys(set, c)
+                XCTAssertEqual(k.count, set.keysPerPosition, "\(set)")
+                for (key, region) in k {
+                    XCTAssertLessThan(key, UInt64(1) << UInt64(set.keyBits), "\(set) key fits its bits")
+                    if set == .material { XCTAssertEqual(region, -1) } else { XCTAssertTrue(set.regions.indices.contains(region), "\(set)") }
+                }
+            }
+        }
+    }
+
+    func testEverySetIsTheSameForAColorMirrorWithTheOtherSideToMove() throws {
+        let white = try codes("4k3/8/2n5/8/3Q4/8/1P6/R3K2N w - - 0 1")
+        let black = try codes("r3k2n/1p6/8/3q4/8/2N5/8/4K3 b - - 0 1")
+        for set in EngramFeatureSet.allCases {
+            XCTAssertEqual(keys(set, white).map(\.0), keys(set, black).map(\.0), "\(set)")
+            XCTAssertEqual(keys(set, white).map(\.1), keys(set, black).map(\.1), "\(set)")
+        }
+    }
+
+    func testPawnWindowAndPawnFiles() throws {
+        let c = try codes(startFEN)
+        let window = EngramFeatureSet.pawnWindowKey(c, centre: 12)   // e2
+        XCTAssertEqual(EngramFeatureSet.pawnWindow5x5.readable(window), "...../...../PPPPP/...../#####")
+        XCTAssertEqual(EngramFeatureSet.pawnWindow5x5.pieceCount(ofKey: window), 5)
+        let aFile = EngramFeatureSet.pawnFilesKey(c, file: 0)
+        XCTAssertEqual(EngramFeatureSet.pawnFiles.readable(aFile), "#pp/#../#../#../#../#PP file=0")
+        XCTAssertEqual(EngramFeatureSet.pawnFiles.pieceCount(ofKey: aFile), 4)
+        XCTAssertEqual(aFile >> 36, 0)
+        XCTAssertEqual(EngramFeatureSet.pawnFilesKey(c, file: 5) >> 36, 5)
+        // Region: files e–g, plan ranks 1–6.
+        let region = EngramFeatureSet.pawnFiles.regions[5]
+        XCTAssertTrue(region.contains(1 * 8 + 4)); XCTAssertTrue(region.contains(6 * 8 + 6))
+        XCTAssertFalse(region.contains(0 * 8 + 5)); XCTAssertFalse(region.contains(3 * 8 + 3))
+    }
+
+    func testRays() throws {
+        let c = try codes(startFEN)
+        XCTAssertEqual(EngramLines.count, 46)
+        XCTAssertEqual(EngramFeatureSet.rays.readable(EngramFeatureSet.rayKey(c, line: 0)), "RNBQKBNR rank=0")
+        XCTAssertEqual(EngramFeatureSet.rays.readable(EngramFeatureSet.rayKey(c, line: 3)), "- rank=3")
+        XCTAssertEqual(EngramFeatureSet.rays.readable(EngramFeatureSet.rayKey(c, line: 8 + 4)), "KPpk file=4")
+        XCTAssertEqual(EngramFeatureSet.rays.readable(EngramFeatureSet.rayKey(c, line: 16 + 7)), "RPpr diag=7")
+        XCTAssertEqual(EngramFeatureSet.rays.readable(EngramFeatureSet.rayKey(c, line: 31 + 7)), "RPpr anti=7")
+        XCTAssertEqual(EngramFeatureSet.rays.pieceCount(ofKey: EngramFeatureSet.rayKey(c, line: 0)), 8)
+        // Corner diagonals have one square; every square lies on 4 lines.
+        XCTAssertEqual(EngramLines.all[16].squares, [7])
+        for square in 0..<64 {
+            XCTAssertEqual(EngramLines.all.filter { $0.squares.contains(square) }.count, 4)
+        }
+    }
+
+    func testKingZoneMaterialAndKnightSquares() throws {
+        let c = try codes(startFEN)
+        let k = keys(.kingZone, c)
+        XCTAssertEqual(k.map(\.1), [4, 60])
+        XCTAssertEqual(EngramFeatureSet.kingZone.readable(k[0].0), "PPP/QKB/### king=4 mine")
+        XCTAssertEqual(EngramFeatureSet.kingZone.readable(k[1].0), "###/qkb/ppp king=60 theirs")
+        XCTAssertEqual(EngramFeatureSet.material.readable(EngramFeatureSet.materialKey(c)), "P8 N2 B2 R2 Q1 | p8 n2 b2 r2 q1")
+        let fewer = try codes("4k3/8/2n5/8/3Q4/8/1P6/R3K2N w - - 0 1")
+        XCTAssertEqual(EngramFeatureSet.material.readable(EngramFeatureSet.materialKey(fewer)), "P1 N1 B0 R1 Q1 | p0 n1 b0 r0 q0")
+        XCTAssertEqual(EngramFeatureSet.material.pieceCount(ofKey: EngramFeatureSet.materialKey(fewer)), 5)
+        let g1 = EngramFeatureSet.knightKey(c, centre: 6)
+        XCTAssertEqual(EngramFeatureSet.knightSquares.readable(g1), "-.-.-/P---#/--o--/#---#/-#-#-")
+        XCTAssertEqual(EngramFeatureSet.knightSquares.pieceCount(ofKey: g1), 1)
+        XCTAssertFalse(EngramFeatureSet.knightSquares.regions[6].contains(6), "a knight key does not read its centre")
+    }
+
+    func testMoveCodeOverRegions() {
+        // Ng1–f3 (6 → 21): seen from g1's knight region it enters at (+2,-1); g1's 3×3 window sees it start at the centre.
+        XCTAssertEqual(EngramMoveCode.code(from: 6, to: 21, region: EngramFeatureSet.knightSquares.regions[6]).map(EngramMoveCode.describe),
+                       "enters (+2,-1)")
+        XCTAssertEqual(EngramMoveCode.code(from: 6, to: 21, center: 6).map(EngramMoveCode.describe), "(0,0)→(+2,-1)")
+        // e2–e4 along the e-file ray (anchor e1): starts one rank up, ends three up.
+        XCTAssertEqual(EngramMoveCode.code(from: 12, to: 28, region: EngramFeatureSet.rays.regions[8 + 4]).map(EngramMoveCode.describe),
+                       "(+1,0)→(+3,0)")
+        XCTAssertNil(EngramMoveCode.code(from: 12, to: 28, region: EngramFeatureSet.rays.regions[0]))
+        XCTAssertTrue(EngramFeatureSet.material.regions.isEmpty)
+    }
+
+    func testSetListParsing() {
+        XCTAssertEqual(EngramFeatureSet.parseList("all"), EngramFeatureSet.allCases)
+        XCTAssertEqual(EngramFeatureSet.parseList("rays,material"), [.rays, .material])
+        XCTAssertNil(EngramFeatureSet.parseList("rays,rays"))
+        XCTAssertNil(EngramFeatureSet.parseList("rays,bogus"))
+        XCTAssertNil(EngramFeatureSet.parseList(""))
     }
 }
