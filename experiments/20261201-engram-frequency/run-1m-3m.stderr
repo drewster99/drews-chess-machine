@@ -1,0 +1,37 @@
+[ENGRAM] corpus 20260704-215145-op24Gp: 42 sealed shard(s); seed 7039237889981393104; checkpoints 1000000,3000000 positions; out /Users/andrew/cursor/drews-chess-machine/experiments/20261201-engram-frequency/run-1m-3m
+[ENGRAM] prefilled 500072 positions from 6058 games
+[ENGRAM] batch 50: 204800 positions counted; fed 11096 games / 918200 positions
+[ENGRAM] batch 100: 409600 positions counted; fed 16286 games / 1344882 positions
+[ENGRAM] batch 150: 614400 positions counted; fed 21534 games / 1771550 positions
+[ENGRAM] batch 200: 819200 positions counted; fed 26654 games / 2198192 positions
+[ENGRAM] checkpoint 1000000 positions: patch3x3 distinct=1087320 patch3x3_rank distinct=1610294 patch3x3_file distinct=1878253 patch3x3_square distinct=2559096
+[ENGRAM] batch 250: 1024000 positions counted; fed 31767 games / 2624825 positions
+[ENGRAM] batch 300: 1228800 positions counted; fed 36985 games / 3051447 positions
+[ENGRAM] batch 350: 1433600 positions counted; fed 42143 games / 3478147 positions
+[ENGRAM] batch 400: 1638400 positions counted; fed 47337 games / 3904785 positions
+[ENGRAM] batch 450: 1843200 positions counted; fed 52502 games / 4331466 positions
+[ENGRAM] batch 500: 2048000 positions counted; fed 57447 games / 4758139 positions
+[ENGRAM] batch 550: 2252800 positions counted; fed 62541 games / 5184769 positions
+[ENGRAM] batch 600: 2457600 positions counted; fed 67764 games / 5611392 positions
+[ENGRAM] batch 650: 2662400 positions counted; fed 72895 games / 6038077 positions
+[ENGRAM] batch 700: 2867200 positions counted; fed 78025 games / 6464643 positions
+[ENGRAM] checkpoint 3000000 positions: patch3x3 distinct=1875905 patch3x3_rank distinct=2907458 patch3x3_file distinct=3440951 patch3x3_square distinct=4888018
+[ENGRAM] done in 90 s: /Users/andrew/cursor/drews-chess-machine/experiments/20261201-engram-frequency/run-1m-3m
+       90.82 real        89.70 user         0.75 sys
+          7346864128  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              447690  page reclaims
+                1146  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 201  voluntary context switches
+               10857  involuntary context switches
+        968288925315  instructions retired
+        345938828867  cycles elapsed
+          7315478432  peak memory footprint
