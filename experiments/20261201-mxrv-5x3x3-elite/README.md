@@ -1,6 +1,6 @@
 # 2026-11-30 — R-mxrv: new 5×3×3 model on the elite corpus
 
-**Status:** running (segment 0, started 2026-11-30 ~22:35 CST via `launch.sh`, log `dcm_log_20261130-221309.txt`, target trainer step 1,000,000).
+**Status:** running (segment 0, started 2026-11-30 22:13 CST via `launch.sh`, log `dcm_log_20261130-221309.txt`, target trainer step 1,000,000).
 
 - **Start model:** owner-built `20261201-041023-20261201-3-MxRV-manual.safetensors` (model 20261201-3-MxRV, preset v5_mini_3x3; built in GUI build 2687): 5 blocks 3×3, 128 channels, basic25 input, SiLU pre-activation, `clean_add` skips, layer-norm block output, no SE / ReZero, stem 5×5, intermediate_conv policy head (128 pre-conv ch, fp32_from_pre_bn tail), W/D/L value head (24 conv ch, 128 hidden), He final inits, bf16; 1,788,975 parameters.
 - **Corpus:** elite `20260704-215145-op24Gp`, 7 epochs allowed.
