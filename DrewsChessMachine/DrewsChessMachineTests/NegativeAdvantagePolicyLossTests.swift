@@ -15,7 +15,7 @@
 //  - One compiled graph switches between off, complement CE and unlikelihood
 //    by the fed selector, each matching its closed form.
 //  - The parameter: range pinned to the enum, tokens, declaration
-//    (default complement_ce, live-tunable, pre-feature off), parameters.json,
+//    (default unlikelihood, live-tunable, pre-feature off), parameters.json,
 //    the shared trainer path, the GUI's stored settings and session.json —
 //    including every conversion of the old Bool (true → complement_ce,
 //    false → off) and the refusal of both keys together.
@@ -299,7 +299,7 @@ final class NegativeAdvantagePolicyLossParameterTests: XCTestCase {
     func testDeclaration() {
         XCTAssertEqual(NegativeAdvantagePolicyLossParameter.id, newID)
         XCTAssertEqual(NegativeAdvantagePolicyLoss(persistedRawValue: NegativeAdvantagePolicyLossParameter.declaredDefault),
-                       .complementCE, "the default keeps today's training")
+                       .unlikelihood, "the default is the unlikelihood (owner decision 2026-11-30)")
         XCTAssertTrue(NegativeAdvantagePolicyLossParameter.definition.liveTunable)
         XCTAssertEqual(TrainingParameterResolution.absentValue(of: NegativeAdvantagePolicyLossParameter.self),
                        NegativeAdvantagePolicyLoss.off.rawValue,
@@ -311,22 +311,22 @@ final class NegativeAdvantagePolicyLossParameterTests: XCTestCase {
     func testDefaultsJSONCarriesTheNewKeyOnly() throws {
         let object = try JSONSerialization.jsonObject(with: try TrainingParameters.defaultsJSON())
         let dict = try XCTUnwrap(object as? [String: Any])
-        XCTAssertEqual((dict[newID] as? NSNumber)?.intValue, 1)
+        XCTAssertEqual((dict[newID] as? NSNumber)?.intValue, 2)
         XCTAssertNil(dict[oldID])
     }
 
     // MARK: parameters.json and lineage snapshots
 
     func testParametersJSONLoadsAndAppliesTheNewKey() throws {
-        let url = try writeTemporaryJSON(#"{ "negative_advantage_policy_loss": 2 }"#)
+        let url = try writeTemporaryJSON(#"{ "negative_advantage_policy_loss": 1 }"#)
         defer { remove(url) }
         let config = try CliTrainingConfig.load(from: url)
-        XCTAssertEqual(config.trainingParameters[newID], .int(2))
+        XCTAssertEqual(config.trainingParameters[newID], .int(1))
         let p = TrainingParameters.shared
         try p.apply(config.trainingParameters)
-        XCTAssertEqual(p.negativeAdvantagePolicyLoss, .unlikelihood)
-        XCTAssertEqual(p.snapshot().negativeAdvantagePolicyLoss, .unlikelihood)
-        XCTAssertEqual(p.snapshot().rawValueMap()[newID], .int(2))
+        XCTAssertEqual(p.negativeAdvantagePolicyLoss, .complementCE)
+        XCTAssertEqual(p.snapshot().negativeAdvantagePolicyLoss, .complementCE)
+        XCTAssertEqual(p.snapshot().rawValueMap()[newID], .int(1))
     }
 
     func testParametersJSONRejectsAnOutOfRangeValue() throws {
@@ -415,7 +415,8 @@ final class NegativeAdvantagePolicyLossParameterTests: XCTestCase {
         let unreadable = try makeTemporaryDefaults()
         unreadable.set("yes", forKey: oldID)
         TrainingParameters.convertLegacySignedAdvantageComplementCESetting(in: unreadable)
-        XCTAssertNil(unreadable.object(forKey: newID), "the previous build ran its default, the new default")
+        XCTAssertEqual(unreadable.object(forKey: newID) as? Int, NegativeAdvantagePolicyLoss.complementCE.rawValue,
+                       "the previous build ran its default (true): complement_ce, no longer the declared default")
 
         let none = try makeTemporaryDefaults()
         TrainingParameters.convertLegacySignedAdvantageComplementCESetting(in: none)
@@ -496,16 +497,16 @@ final class NegativeAdvantagePolicyLossParameterTests: XCTestCase {
     /// through `apply(to:)` without a rebuild.
     func testTheSharedTrainerPathCarriesItLive() throws {
         let p = TrainingParameters.shared
-        p.negativeAdvantagePolicyLoss = .unlikelihood
+        p.negativeAdvantagePolicyLoss = .complementCE
         let snapshot = p.snapshot()
         let hyperparameters = TrainerHyperparameters(snapshot)
-        XCTAssertEqual(hyperparameters.negativeAdvantagePolicyLoss, .unlikelihood)
+        XCTAssertEqual(hyperparameters.negativeAdvantagePolicyLoss, .complementCE)
         XCTAssertEqual(try ReplayParams(snapshot).trainer, hyperparameters, "the CLI runners carry the same configuration")
 
         let trainer = try ChessTrainer(dropoutStream: DCMRandom(seed: 1), arch: .current, initialization: .seeded(initSeed: 1))
-        XCTAssertEqual(trainer.negativeAdvantagePolicyLoss, .complementCE, "a bare trainer starts at the default")
+        XCTAssertEqual(trainer.negativeAdvantagePolicyLoss, .unlikelihood, "a bare trainer starts at the default")
         hyperparameters.apply(to: trainer)
-        XCTAssertEqual(trainer.negativeAdvantagePolicyLoss, .unlikelihood)
+        XCTAssertEqual(trainer.negativeAdvantagePolicyLoss, .complementCE)
         XCTAssertEqual(TrainerHyperparameters(currentlyAppliedTo: trainer), hyperparameters)
     }
 }

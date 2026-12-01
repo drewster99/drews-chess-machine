@@ -1638,7 +1638,7 @@ final class ChessTrainer: @unchecked Sendable {
     ///   toward (or into) the dropped zone, so it is a *threshold on
     ///   salvaged draws*, not a penalty term. This paragraph's reasoning
     ///   holds only in this mode.
-    /// - **`.complementCE` (the default) or `.unlikelihood`:** a negative
+    /// - **`.complementCE` or `.unlikelihood` (the default):** a negative
     ///   advantage trains the negative branch with weight
     ///   `max(0, −advantage)`, which pushes the played move's mass onto the
     ///   other legal moves. A drawn position

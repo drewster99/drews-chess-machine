@@ -682,7 +682,7 @@ public enum SqrtBatchScalingLR: TrainingParameterKey {}
 @TrainingParameter(
     name: "Negative-Advantage Policy Loss",
     description: "What a negative-advantage sample (the game went worse than the value head expected) trains the policy with, weighted by max(0, −A): 0 = off (negative samples contribute no policy gradient; only positive-advantage samples teach the policy), 1 = complement CE (cross-entropy against the complement target: the (1−ε) main mass spread evenly over the other legal moves, the label-smoothing share over all legal moves, so the played move keeps a floor; every other legal move is pulled toward the same mass), 2 = unlikelihood (−log of the probability the policy gives the other legal moves, Σ p over the legal moves except the played one, over the same unmasked softmax: lowers the played move and every illegal move, and raises each other legal move in proportion to its current probability, keeping their order; no label smoothing, and its pull on the played move fades as that move's probability falls). Both are bounded below by zero and zero on a position with one legal move. The negative branch's loss magnitude differs between 1 and 2 (the complement CE settles near the complement target's entropy, several nats; the unlikelihood near 0), so pLoss levels compare only within one form. A change takes effect on the next training step.",
-    default: 1,
+    default: 2,
     range: 0...2,
     category: "Optimizer",
     id: "negative_advantage_policy_loss",
@@ -2559,11 +2559,13 @@ public final class TrainingParameters {
     /// runs, on any defaults (tests use a private suite). Only when the new
     /// key is not stored and the old one is: a stored true/false converts
     /// through `LegacySignedAdvantageComplementCE.form` and is stored under
-    /// the new key. A stored entry the previous build could not read, or no
-    /// entry, ran the previous default (`true`), which is the new key's
-    /// declared default (`complement_ce`), so nothing is stored. The old
-    /// entry is left in place, never deleted; once the new key is stored it
-    /// alone is read.
+    /// the new key. A stored entry the previous build could not read ran the
+    /// previous build's default (`true`), so it is stored as
+    /// `complement_ce` — no longer the declared default (`unlikelihood`,
+    /// owner decision 2026-11-30), so storing it keeps the loss that GUI ran.
+    /// No old entry: nothing is stored and the declared default applies. The
+    /// old entry is left in place, never deleted; once the new key is stored
+    /// it alone is read.
     nonisolated static func convertLegacySignedAdvantageComplementCESetting(in defaults: UserDefaults) {
         let oldID = LegacySignedAdvantageComplementCE.id
         guard defaults.object(forKey: NegativeAdvantagePolicyLossParameter.id) == nil,
@@ -2579,9 +2581,11 @@ public final class TrainingParameters {
             parsed = nil
         }
         guard case .bool(let enabled) = parsed else {
-            LegacyLRScheduleKeys.logNote("[PARAM] legacy \(oldID) setting not converted: it holds \(object), "
-                + "not a true/false value, so the previous build ran its default (true), the declared "
-                + "\(NegativeAdvantagePolicyLossParameter.id) default (the old entry is left in place)")
+            let form = NegativeAdvantagePolicyLoss.complementCE
+            store(.int(form.rawValue), forKey: NegativeAdvantagePolicyLossParameter.id, in: defaults)
+            LegacyLRScheduleKeys.logNote("[PARAM] legacy \(oldID) setting holds \(object), not a true/false value, "
+                + "so the previous build ran its default (true) -> \(NegativeAdvantagePolicyLossParameter.id)="
+                + "\(form.logToken) (the old entry is left in place)")
             return
         }
         let form = LegacySignedAdvantageComplementCE.form(complementCEEnabled: enabled)

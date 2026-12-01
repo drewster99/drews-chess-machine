@@ -43,7 +43,7 @@ final class TrainingSettingsPopoverModel {
     var warmupText = "" { didSet { warmupError = false; refreshScheduleChartInput() } }
     var momentumText = "" { didSet { momentumError = false; refreshScheduleChartInput() } }
     var sqrtBatchScalingValue = true { didSet { refreshScheduleChartInput() } }
-    var negativeAdvantagePolicyLossValue: NegativeAdvantagePolicyLoss = .complementCE
+    var negativeAdvantagePolicyLossValue: NegativeAdvantagePolicyLoss = .unlikelihood
     var entropyText = "" { didSet { entropyError = false } }
     var illegalMassWeightText = "" { didSet { illegalMassWeightError = false } }
     var gradClipText = "" { didSet { gradClipError = false } }
