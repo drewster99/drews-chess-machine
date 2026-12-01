@@ -257,11 +257,59 @@ enum EngramFrequencyCLI {
         progress("corpus \(inputs.corpus.corpusID): \(inputs.shards.count) sealed shard(s); seed \(inputs.options.seed); "
                  + "checkpoints \(checkpoints.map(String.init).joined(separator: ",")) positions; out \(out.url.path)")
 
-        // Pass 1: counts, outcome tallies and square marginals, with every
-        // checkpoint's statistics written as it is reached.
+        let counter = EngramFrequencyCounter(sets: inputs.options.sets)
+        let (feed, checkpointRecords) = runCountingPass(inputs, counter: counter, out: out)
+        let lastCheckpoint = checkpoints[checkpoints.count - 1]
+
+        let passRecord = runMovePass(inputs, counter: counter, feed: feed, positions: lastCheckpoint, out: out)
+
+        let elapsed = seconds(since: started)
+        let manifest = makeManifest(inputs, counter: counter, feed: feed, checkpointRecords: checkpointRecords,
+                                    passRecord: passRecord, elapsed: elapsed)
+        do {
+            let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+            out.write(String(decoding: data, as: UTF8.self) + "\n", "manifest.json")
+        } catch {
+            fail("error: encoding manifest.json: \(error.localizedDescription)", code: .outputWriteFailed)
+        }
+        progress("done in \(Int(elapsed)) s: \(out.url.path)")
+        SessionLogger.shared.shutdown()
+        Darwin.exit(0)
+    }
+
+    /// What the manifest and the later passes need from pass 1's feed, kept
+    /// so the pass's stream (and its replay buffer, ~6 GB at a 1M capacity)
+    /// can be released before the next pass builds its own.
+    struct FeedSummary {
+        let batchSize: Int
+        let perStepFeed: Int
+        let minPrefill: Int
+        let batchesSampled: Int
+        let tally: CorpusReplayFeedTally
+        let lastEpoch: Int
+        let nextGameWithinEpoch: Int
+        let batchHashes: [(step: Int, hash: String)]
+
+        init(_ stream: TrainingBatchStream) {
+            batchSize = stream.batchSize
+            perStepFeed = stream.perStepFeed
+            minPrefill = stream.minPrefill
+            batchesSampled = stream.batchesSampled
+            tally = stream.tally
+            lastEpoch = stream.stream.epoch
+            nextGameWithinEpoch = stream.stream.nextGameWithinEpoch
+            batchHashes = stream.batchHashes
+        }
+    }
+
+    /// Pass 1: counts, outcome tallies and square marginals, with every
+    /// checkpoint's statistics written as it is reached. Its stream is local,
+    /// so its replay buffer is freed when the pass returns.
+    private static func runCountingPass(_ inputs: RunInputs, counter: EngramFrequencyCounter,
+                                        out: OutputFolder) -> (FeedSummary, [[String: Any]]) {
+        let checkpoints = inputs.options.checkpoints
         let pass1 = inputs.makeStream()
         progress("prefilled \(pass1.prefilledPositions) positions from \(pass1.prefilledGames) games")
-        let counter = EngramFrequencyCounter(sets: inputs.options.sets)
         var previous: (positions: Int, counts: [[UInt64: UInt32]])? = nil
         var checkpointRecords: [[String: Any]] = []
         var nextCheckpoint = 0
@@ -273,7 +321,8 @@ enum EngramFrequencyCLI {
                 guard counter.positions == checkpoints[nextCheckpoint] else { continue }
                 let checkpointStarted = DispatchTime.now()
                 let counts = writeCheckpoint(counter, previous: previous, out: out)
-                previous = (counter.positions, counts)
+                // Only the last checkpoint's counts are kept for the next growth comparison.
+                previous = nextCheckpoint + 1 < checkpoints.count ? (counter.positions, counts) : nil
                 var record: [String: Any] = [:]
                 record["positions"] = counter.positions
                 record["batches_sampled"] = pass1.batchesSampled
@@ -287,21 +336,27 @@ enum EngramFrequencyCLI {
                 progress("pass 1 batch \(pass1.batchesSampled): \(counter.positions) positions counted")
             }
         }
+        return (FeedSummary(pass1), checkpointRecords)
+    }
 
-        let passRecord = runMovePass(inputs, counter: counter, pass1: pass1, positions: lastCheckpoint, out: out)
-
-        let elapsed = seconds(since: started)
-        let manifest = makeManifest(inputs, counter: counter, pass1: pass1, checkpointRecords: checkpointRecords,
-                                    passRecord: passRecord, elapsed: elapsed)
-        do {
-            let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
-            out.write(String(decoding: data, as: UTF8.self) + "\n", "manifest.json")
-        } catch {
-            fail("error: encoding manifest.json: \(error.localizedDescription)", code: .outputWriteFailed)
+    /// One replay pass over the first `positions` sampled positions, calling
+    /// `body` per position; returns the pass's batch hashes. The stream is
+    /// local, so its replay buffer is freed on return.
+    private static func replayPass(_ inputs: RunInputs, positions: Int, label: String,
+                                   _ body: (TrainingBatchStream.Batch, Int) -> Void) -> [String] {
+        let stream = inputs.makeStream()
+        var counted = 0
+        while counted < positions {
+            let batch = stream.nextBatch()
+            for i in 0..<batch.count where counted < positions {
+                body(batch, i)
+                counted += 1
+            }
+            if stream.batchesSampled % progressIntervalBatches == 0 {
+                progress("\(label) batch \(stream.batchesSampled): \(counted) positions")
+            }
         }
-        progress("done in \(Int(elapsed)) s: \(out.url.path)")
-        SessionLogger.shared.shutdown()
-        Darwin.exit(0)
+        return stream.batchHashes.map(\.hash)
     }
 
     private static func seconds(since start: DispatchTime) -> Double {
@@ -375,7 +430,7 @@ enum EngramFrequencyCLI {
     /// passes' batch hashes must equal pass 1's, or their moves would belong to
     /// other positions. Writes the move signal, impact, impact summary and
     /// overlap files.
-    private static func runMovePass(_ inputs: RunInputs, counter: EngramFrequencyCounter, pass1: TrainingBatchStream,
+    private static func runMovePass(_ inputs: RunInputs, counter: EngramFrequencyCounter, feed: FeedSummary,
                                     positions: Int, out: OutputFolder) -> PassRecord {
         func eligibleKeys(_ tallies: [UInt64: EngramKeyTally]) -> [UInt64] {
             var keys: [UInt64] = []
@@ -400,41 +455,24 @@ enum EngramFrequencyCLI {
         for (stream, keys) in zip(streams, eligible) { record.eligible[stream.name] = keys.count }
         progress("pass 2: move signal for " + zip(streams, eligible).map { "\($0.name)=\($1.count)" }.joined(separator: " "))
 
-        let pass2 = inputs.makeStream()
+        let pass1Hashes = feed.batchHashes.map(\.hash)
         let moveCounter = EngramMoveCounter(streams: streams, eligible: eligible)
-        var counted = 0
-        while counted < positions {
-            let batch = pass2.nextBatch()
-            for i in 0..<batch.count where counted < positions {
-                moveCounter.count(EngramSquareCodes(encodedPosition: batch.board(i)), policyIndex: batch.policyIndex(i))
-                counted += 1
-            }
-            if pass2.batchesSampled % progressIntervalBatches == 0 {
-                progress("pass 2 batch \(pass2.batchesSampled): \(counted) positions")
-            }
+        let pass2Hashes = replayPass(inputs, positions: positions, label: "pass 2") { batch, i in
+            moveCounter.count(EngramSquareCodes(encodedPosition: batch.board(i)), policyIndex: batch.policyIndex(i))
         }
-        guard pass2.batchHashes.map(\.hash) == pass1.batchHashes.map(\.hash) else {
+        guard pass2Hashes == pass1Hashes else {
             fail("error: pass 2 drew different batches than pass 1 (batch hashes differ); move signal not written",
                  code: .corpusFailed)
         }
 
         progress("pass 3: legality baseline (choice bits)")
-        let pass3 = inputs.makeStream()
         let choiceCounter = EngramChoiceCounter(streams: streams, moveTallies: moveCounter.tallies)
-        counted = 0
-        while counted < positions {
-            let batch = pass3.nextBatch()
-            for i in 0..<batch.count where counted < positions {
-                let board = batch.board(i)
-                choiceCounter.count(EngramSquareCodes(encodedPosition: board), policyIndex: batch.policyIndex(i),
-                                    legal: EngramLegality.planMoves(encodedPosition: board))
-                counted += 1
-            }
-            if pass3.batchesSampled % progressIntervalBatches == 0 {
-                progress("pass 3 batch \(pass3.batchesSampled): \(counted) positions")
-            }
+        let pass3Hashes = replayPass(inputs, positions: positions, label: "pass 3") { batch, i in
+            let board = batch.board(i)
+            choiceCounter.count(EngramSquareCodes(encodedPosition: board), policyIndex: batch.policyIndex(i),
+                                legal: EngramLegality.planMoves(encodedPosition: board))
         }
-        guard pass3.batchHashes.map(\.hash) == pass1.batchHashes.map(\.hash) else {
+        guard pass3Hashes == pass1Hashes else {
             fail("error: pass 3 drew different batches than pass 1 (batch hashes differ); choice bits not written",
                  code: .corpusFailed)
         }
@@ -484,7 +522,7 @@ enum EngramFrequencyCLI {
     /// manifest.json: every input, the corpus's shards, the feed and the batch
     /// hashes, so a rerun can be checked against this one. Built key by key
     /// (one large heterogeneous literal is slow to type-check).
-    private static func makeManifest(_ inputs: RunInputs, counter: EngramFrequencyCounter, pass1: TrainingBatchStream,
+    private static func makeManifest(_ inputs: RunInputs, counter: EngramFrequencyCounter, feed summary: FeedSummary,
                                      checkpointRecords: [[String: Any]], passRecord: PassRecord,
                                      elapsed: Double) -> [String: Any] {
         let options = inputs.options
@@ -541,18 +579,18 @@ enum EngramFrequencyCLI {
         model["input_encoding"] = inputs.network.inputEncoding.rawValue
         manifest["model"] = model
         var feed: [String: Any] = [:]
-        feed["batch_size"] = pass1.batchSize
+        feed["batch_size"] = summary.batchSize
         feed["replay_ratio_target"] = inputs.params.replayRatioTarget
-        feed["positions_fed_per_step"] = pass1.perStepFeed
+        feed["positions_fed_per_step"] = summary.perStepFeed
         feed["buffer_capacity"] = inputs.params.replayBufferCapacity
-        feed["min_prefill"] = pass1.minPrefill
-        feed["batches_sampled"] = pass1.batchesSampled
-        feed["games_fed"] = pass1.tally.games
-        feed["positions_fed"] = pass1.tally.positions
-        feed["games_skipped"] = pass1.tally.skipped
-        feed["games_rejected"] = pass1.tally.rejected
-        feed["last_epoch"] = pass1.stream.epoch
-        feed["next_game_within_epoch"] = pass1.stream.nextGameWithinEpoch
+        feed["min_prefill"] = summary.minPrefill
+        feed["batches_sampled"] = summary.batchesSampled
+        feed["games_fed"] = summary.tally.games
+        feed["positions_fed"] = summary.tally.positions
+        feed["games_skipped"] = summary.tally.skipped
+        feed["games_rejected"] = summary.tally.rejected
+        feed["last_epoch"] = summary.lastEpoch
+        feed["next_game_within_epoch"] = summary.nextGameWithinEpoch
         manifest["feed"] = feed
         var outcomeTotals: [String: Any] = [:]
         outcomeTotals["positions"] = counter.positions
@@ -565,7 +603,7 @@ enum EngramFrequencyCLI {
         }
         manifest["variants"] = variants
         var hashes: [[String: Any]] = []
-        for entry in pass1.batchHashes {
+        for entry in summary.batchHashes {
             hashes.append(["trainer_step": entry.step, "batch_hash": entry.hash])
         }
         manifest["batch_hashes"] = hashes
