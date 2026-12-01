@@ -11,7 +11,7 @@ X = os.path.dirname(os.path.abspath(__file__))
 M = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/Models/")
 STEM = "20261201-mxrv-elite-unlik-latest"
 # Session logs of the run's segments, in order (stdout is block-buffered).
-LOGS = ["dcm_log_20261130-221309.txt"]
+LOGS = ["dcm_log_20261130-221309.txt", "dcm_log_20261130-222312.txt"]
 BIN = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-2701-e5e79ab2.app/Contents/MacOS/DrewsChessMachine")
 LARGE = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/OpsScripts/lichess_probes_large.json")
 LO = int(sys.argv[1]) if len(sys.argv) > 1 else 0
