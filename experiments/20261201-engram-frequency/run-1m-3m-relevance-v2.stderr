@@ -1,0 +1,52 @@
+[ENGRAM] corpus 20260704-215145-op24Gp: 42 sealed shard(s); seed 7039237889981393104; checkpoints 1000000,3000000 positions; out /Users/andrew/cursor/drews-chess-machine/experiments/20261201-engram-frequency/run-1m-3m-relevance-v2
+[ENGRAM] prefilled 500072 positions from 6058 games
+[ENGRAM] pass 1 batch 50: 204800 positions counted
+[ENGRAM] pass 1 batch 100: 409600 positions counted
+[ENGRAM] pass 1 batch 150: 614400 positions counted
+[ENGRAM] pass 1 batch 200: 819200 positions counted
+[ENGRAM] checkpoint 1000000 positions: patch3x3 distinct=1087320 patch3x3_rank distinct=1610294 patch3x3_file distinct=1878253 patch3x3_square distinct=2559096
+[ENGRAM] pass 1 batch 250: 1024000 positions counted
+[ENGRAM] pass 1 batch 300: 1228800 positions counted
+[ENGRAM] pass 1 batch 350: 1433600 positions counted
+[ENGRAM] pass 1 batch 400: 1638400 positions counted
+[ENGRAM] pass 1 batch 450: 1843200 positions counted
+[ENGRAM] pass 1 batch 500: 2048000 positions counted
+[ENGRAM] pass 1 batch 550: 2252800 positions counted
+[ENGRAM] pass 1 batch 600: 2457600 positions counted
+[ENGRAM] pass 1 batch 650: 2662400 positions counted
+[ENGRAM] pass 1 batch 700: 2867200 positions counted
+[ENGRAM] checkpoint 3000000 positions: patch3x3 distinct=1875905 patch3x3_rank distinct=2907458 patch3x3_file distinct=3440951 patch3x3_square distinct=4888018
+[ENGRAM] pass 2: move signal for patch3x3=84815 patch3x3_rank=100841 patch3x3_file=108104 patch3x3_square=118903 patterns
+[ENGRAM] pass 2 batch 50: 204800 positions
+[ENGRAM] pass 2 batch 100: 409600 positions
+[ENGRAM] pass 2 batch 150: 614400 positions
+[ENGRAM] pass 2 batch 200: 819200 positions
+[ENGRAM] pass 2 batch 250: 1024000 positions
+[ENGRAM] pass 2 batch 300: 1228800 positions
+[ENGRAM] pass 2 batch 350: 1433600 positions
+[ENGRAM] pass 2 batch 400: 1638400 positions
+[ENGRAM] pass 2 batch 450: 1843200 positions
+[ENGRAM] pass 2 batch 500: 2048000 positions
+[ENGRAM] pass 2 batch 550: 2252800 positions
+[ENGRAM] pass 2 batch 600: 2457600 positions
+[ENGRAM] pass 2 batch 650: 2662400 positions
+[ENGRAM] pass 2 batch 700: 2867200 positions
+[ENGRAM] done in 250 s: /Users/andrew/cursor/drews-chess-machine/experiments/20261201-engram-frequency/run-1m-3m-relevance-v2
+      251.38 real       247.88 user         2.50 sys
+         14292353024  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              873202  page reclaims
+                  52  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 378  voluntary context switches
+               25502  involuntary context switches
+       2702437903050  instructions retired
+       1056205280721  cycles elapsed
+         14267198312  peak memory footprint

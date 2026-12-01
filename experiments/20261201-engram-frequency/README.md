@@ -1,6 +1,6 @@
 # 2026-11-30 — Engram feature-set frequencies, first pass (3×3 family)
 
-**Question:** how often do the 3×3-family Engram keys recur in what training actually sees, and how many distinct patterns carry most of the lookups? Plan and decisions: `documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`. Report: `run-1m-3m-relevance/report.html` (artifact https://claude.ai/artifact/RXuNQKqffza3YY7B2JVj92; the first run's report is `run-1m-3m/report.html`).
+**Question:** how often do the 3×3-family Engram keys recur in what training actually sees, and how many distinct patterns carry most of the lookups? Plan and decisions: `documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`. Report: `run-1m-3m-relevance-v2/report.html` (artifact https://claude.ai/artifact/RXuNQKqffza3YY7B2JVj92; the first run's report is `run-1m-3m/report.html`).
 
 ## Setup
 
@@ -52,6 +52,20 @@ At 3M positions, patterns seen ≥ 100×:
 - **Outcome signal:** baseline score 0.503. Frequent patterns move the expected score by about 0.02 on average (occurrence-weighted); the strongest by deviation ÷ (σ/√n) are the mover's advanced pawns (+0.04 to +0.05) and the opponent's advanced pawns (−0.04); rarer ones with the mover's queen deep in the opponent's half reach +0.09 to +0.10. Lookups within a game are correlated, so the ratio ranks, not tests.
 - **Move signal:** a pattern roughly halves the entropy of the involved move (6.7 → 2.8–3.1 bits, 3.6–3.8 bits of information); position info adds little (+0.17 bits from patch to +square). The most predictable patterns (100 % one move) are recaptures: the opponent's queen next to the mover's pieces, taken every time.
 - **Co-occurrence lift (+square):** the top patterns (lift 8,000–19,000×) are queenside-castled clusters (king c1, rook d1, queen and knights beside them; the same for the opponent on c8/d8) and dense minor-piece clusters in the centre, each seen only 100–260 times. Lift multiplies nine square frequencies, so it favours dense, rare windows; it picks out coherent structures, not common ones.
+
+### v2 (`run-1m-3m-relevance-v2/`, build DCM-2722-fa3b2129, 250 s)
+
+Same batches (hashes identical). Adds signed outcome measures and lift for all four variants, ranked by n × log₂(lift).
+
+| variant (3M) | winning lookups (≥ +0.05) | losing lookups (≤ −0.05) | average gain | average loss |
+|---|---:|---:|---:|---:|
+| 3×3 patch | 3.6 % | 3.4 % | +0.0193 | −0.0203 |
+| 3×3 + rank | 4.6 % | 4.2 % | +0.0225 | −0.0204 |
+| 3×3 + file | 4.7 % | 4.0 % | +0.0202 | −0.0216 |
+| 3×3 + square | 5.0 % | 4.5 % | +0.0230 | −0.0214 |
+
+- Winning and losing patterns are close to symmetric, as expected in the side-to-move frame.
+- Lift ranked by n × log₂(lift): for the plain patch the top is still empty windows (empty squares cluster more than independence predicts, lift 2–8, but they are very common); for `+square` it is unmoved home-corner structures (pawn row over the back-rank pieces, lift 70–830). The pure-lift CSVs keep the rare dense clusters.
 
 ## Reproduce
 
