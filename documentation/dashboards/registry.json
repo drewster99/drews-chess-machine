@@ -2364,9 +2364,63 @@
           "elapsed_base_sec": 1333748.2112658024,
           "wall_base_sec": 1397360.6587342024,
           "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261130-220001.txt",
+          "label": "exact resume at 875,110 after battery stop (unlikelihood loss); owner stop at 875,146",
+          "model_id": "20261201-1-OWXz",
+          "lineage_run_id": "E709F4EB-1D95-4166-90FA-F0D31002BB89",
+          "segment_id": "A6A9661A-DF82-43DE-8096-D5ACC2EDF4C7",
+          "date": "20261130",
+          "cumstep_base": 875110,
+          "games_base": 85749683,
+          "elapsed_base_sec": 1339990.9580481052,
+          "wall_base_sec": 1403942.3742121458,
+          "device": "M5 Max"
         }
       ],
       "trainset": "elite-2021_2025"
+    },
+    "rmxrv": {
+      "label": "rmxrv — owner's 5×3×3 model MxRV on the elite corpus (unlikelihood, flat 0.002–0.02 cycle) — 1.79M",
+      "color": "#00a3a3",
+      "n_blocks": 5,
+      "params": 1788975,
+      "arch_summary": "R-mxrv: fresh corpus-replay run from owner-built 20261201-3-MxRV (preset v5_mini_3x3) on the elite corpus; LR 0.002↔0.02 geometric cosine, period 10k, no decay; negative_advantage_policy_loss = unlikelihood. Build 2701, to 1,000,000. Baseline for engram tests.",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261201-mxrv-elite-unlik-latest.safetensors",
+      "frozen_glob": "20261201-mxrv-elite-unlik-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261130-221309.txt",
+          "label": "fresh start from 20261201-3-MxRV (unlikelihood loss)",
+          "model_id": "20261201-5-93aD",
+          "lineage_run_id": "5D17A5D6-0557-4563-904B-F9E4FBF8CE11",
+          "segment_id": "8D27A5BA-5F89-45B8-877D-145E5AE9D4B2",
+          "date": "20261130",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261130-222312.txt",
+          "label": "exact resume at 765 after battery stop",
+          "model_id": "20261201-6-3HH6",
+          "lineage_run_id": "5D17A5D6-0557-4563-904B-F9E4FBF8CE11",
+          "segment_id": "59F63583-3986-46AE-8E04-546E3D69E028",
+          "date": "20261130",
+          "cumstep_base": 765,
+          "games_base": 84829,
+          "elapsed_base_sec": 527.5814282894135,
+          "wall_base_sec": 587.6284680366516,
+          "device": "M5 Max"
+        }
+      ]
     }
   },
   "excluded_lineage_runs": {

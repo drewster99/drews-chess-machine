@@ -1,0 +1,3 @@
+cum_step,meta_step,segment,elapsed_train_sec,wallclock_iso,ms_per_step,pElo,nll,loss,pLoss,vLoss,legalMass,pIllM,bn1Mean,gNorm,sae2,eff_alpha,pLogit_mean,pLogit_peak,frozen_file,note,wall_sec,games_fed,probe_build,train_step_sec
+765,765,0,555.2,2026-11-30T22:22:32,1352.1,571.49,5.2603,3.6176,2.4678,0.9224,0.7726,0.2274,0.0067,1.264,,,9.492,13.163721084594727,20261201-mxrv-elite-unlik-latest-step765.safetensors,probe-backfill,,84829,DCM-2701-e5e79ab2.app@sha256:306237275aed,527.581
+1000,235,1,673.8,2026-11-30T22:25:52,556.5,627.88,4.5033,3.0325,1.9403,0.9177,0.8255,0.1745,0.0093,1.132,,,10.76,15.778858184814453,20261201-mxrv-elite-unlik-latest-step1000.safetensors,probe-backfill,733.9,109064,DCM-2701-e5e79ab2.app@sha256:306237275aed,657.265
