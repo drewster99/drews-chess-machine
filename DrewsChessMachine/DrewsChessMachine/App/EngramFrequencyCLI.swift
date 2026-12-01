@@ -288,11 +288,11 @@ enum EngramFrequencyCLI {
             }
         }
 
-        runMovePass(inputs, counter: counter, pass1: pass1, positions: lastCheckpoint, out: out)
+        let passRecord = runMovePass(inputs, counter: counter, pass1: pass1, positions: lastCheckpoint, out: out)
 
         let elapsed = seconds(since: started)
         let manifest = makeManifest(inputs, counter: counter, pass1: pass1, checkpointRecords: checkpointRecords,
-                                    elapsed: elapsed)
+                                    passRecord: passRecord, elapsed: elapsed)
         do {
             let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
             out.write(String(decoding: data, as: UTF8.self) + "\n", "manifest.json")
@@ -362,24 +362,46 @@ enum EngramFrequencyCLI {
         return currentCounts
     }
 
-    /// Pass 2: the same batches again (same seed), counting the played move
-    /// for every pattern seen ≥ `minimumCount` times by the last checkpoint.
-    /// Its batch hashes must equal pass 1's, or the moves would belong to
-    /// other positions.
+    /// Diagnostics of the move and choice passes, for the manifest.
+    struct PassRecord {
+        var eligible: [String: Int] = [:]
+        var choiceInvolvedLookups = 0
+        var playedNotLegal = 0
+    }
+
+    /// Pass 2 (move signal) and pass 3 (choice bits): the same batches again
+    /// (same seed), for every pattern seen ≥ `minimumCount` times by the last
+    /// checkpoint, in each counted set and each joint (patch, set) key. Both
+    /// passes' batch hashes must equal pass 1's, or their moves would belong to
+    /// other positions. Writes the move signal, impact, impact summary and
+    /// overlap files.
     private static func runMovePass(_ inputs: RunInputs, counter: EngramFrequencyCounter, pass1: TrainingBatchStream,
-                                    positions: Int, out: OutputFolder) {
-        var eligible: [[UInt64]] = []
-        for index in counter.sets.indices {
+                                    positions: Int, out: OutputFolder) -> PassRecord {
+        func eligibleKeys(_ tallies: [UInt64: EngramKeyTally]) -> [UInt64] {
             var keys: [UInt64] = []
-            for (key, tally) in counter.tallies[index] where Int(tally.count) >= EngramRelevance.minimumCount {
-                keys.append(key)
-            }
-            eligible.append(keys)
+            for (key, tally) in tallies where Int(tally.count) >= EngramRelevance.minimumCount { keys.append(key) }
+            return keys
         }
-        let sizes = zip(counter.sets, eligible).map { "\($0.rawValue)=\($1.count)" }
-        progress("pass 2: move signal for \(sizes.joined(separator: " ")) patterns")
+        // Streams: the counted sets that have regions, then the joint keys.
+        var streams: [EngramKeyStream] = []
+        var eligible: [[UInt64]] = []
+        var setStreamIndex: [EngramFeatureSet: Int] = [:]
+        for (index, set) in counter.sets.enumerated() where !set.regions.isEmpty {
+            setStreamIndex[set] = streams.count
+            streams.append(.of(set))
+            eligible.append(eligibleKeys(counter.tallies[index]))
+        }
+        let jointBase = streams.count
+        for joint in counter.joints {
+            streams.append(joint.stream())
+            eligible.append(eligibleKeys(joint.tallies))
+        }
+        var record = PassRecord()
+        for (stream, keys) in zip(streams, eligible) { record.eligible[stream.name] = keys.count }
+        progress("pass 2: move signal for " + zip(streams, eligible).map { "\($0.name)=\($1.count)" }.joined(separator: " "))
+
         let pass2 = inputs.makeStream()
-        let moveCounter = EngramMoveCounter(sets: counter.sets, eligible: eligible)
+        let moveCounter = EngramMoveCounter(streams: streams, eligible: eligible)
         var counted = 0
         while counted < positions {
             let batch = pass2.nextBatch()
@@ -395,37 +417,79 @@ enum EngramFrequencyCLI {
             fail("error: pass 2 drew different batches than pass 1 (batch hashes differ); move signal not written",
                  code: .corpusFailed)
         }
+
+        progress("pass 3: legality baseline (choice bits)")
+        let pass3 = inputs.makeStream()
+        let choiceCounter = EngramChoiceCounter(streams: streams, moveTallies: moveCounter.tallies)
+        counted = 0
+        while counted < positions {
+            let batch = pass3.nextBatch()
+            for i in 0..<batch.count where counted < positions {
+                let board = batch.board(i)
+                choiceCounter.count(EngramSquareCodes(encodedPosition: board), policyIndex: batch.policyIndex(i),
+                                    legal: EngramLegality.planMoves(encodedPosition: board))
+                counted += 1
+            }
+            if pass3.batchesSampled % progressIntervalBatches == 0 {
+                progress("pass 3 batch \(pass3.batchesSampled): \(counted) positions")
+            }
+        }
+        guard pass3.batchHashes.map(\.hash) == pass1.batchHashes.map(\.hash) else {
+            fail("error: pass 3 drew different batches than pass 1 (batch hashes differ); choice bits not written",
+                 code: .corpusFailed)
+        }
+        record.choiceInvolvedLookups = choiceCounter.involvedLookups
+        record.playedNotLegal = choiceCounter.playedNotLegal
+
         let folder = "\(positions)"
         var signals: [EngramMoveSignal] = []
-        for (index, variant) in counter.sets.enumerated() where !variant.regions.isEmpty {
-            let m = EngramMoveSignal(variant: variant, tallies: moveCounter.tallies[index])
-            signals.append(m)
-            out.write(EngramRelevanceCSV.moves(m.mostPredictable, variant: variant),
-                      "\(folder)/\(variant.rawValue)-move-predictable.csv")
-            out.write(EngramRelevanceCSV.moves(m.mostInvolved, variant: variant),
-                      "\(folder)/\(variant.rawValue)-move-involved.csv")
-        }
-        out.write(EngramRelevanceCSV.moveSummary(signals), "\(folder)/move-summary.csv")
-        var impacts: [EngramImpact] = []
+        var impacts: [(set: EngramFeatureSet, impact: EngramImpact)] = []
         for (index, set) in counter.sets.enumerated() {
-            let impact = EngramImpact(variant: set, tallies: counter.tallies[index],
-                                      moves: set.regions.isEmpty ? nil : moveCounter.tallies[index],
+            let streamIndex = setStreamIndex[set]
+            if let streamIndex {
+                let m = EngramMoveSignal(variant: set, tallies: moveCounter.tallies[streamIndex])
+                signals.append(m)
+                out.write(EngramRelevanceCSV.moves(m.mostPredictable, variant: set), "\(folder)/\(set.rawValue)-move-predictable.csv")
+                out.write(EngramRelevanceCSV.moves(m.mostInvolved, variant: set), "\(folder)/\(set.rawValue)-move-involved.csv")
+            }
+            let impact = EngramImpact(tallies: counter.tallies[index],
+                                      moves: streamIndex.map { moveCounter.tallies[$0] },
+                                      choices: streamIndex.map { choiceCounter.tallies[$0] },
                                       positions: counter.positions, outcomeSum: counter.outcomeSum,
                                       decisivePositions: counter.decisivePositions)
-            impacts.append(impact)
-            out.write(EngramRelevanceCSV.impact(impact), "\(folder)/\(set.rawValue)-impact.csv")
+            impacts.append((set, impact))
+            out.write(EngramRelevanceCSV.impact(impact, variant: set), "\(folder)/\(set.rawValue)-impact.csv")
         }
+        out.write(EngramRelevanceCSV.moveSummary(signals), "\(folder)/move-summary.csv")
         out.write(EngramRelevanceCSV.impactSummary(impacts), "\(folder)/impact-summary.csv")
+
+        // Overlap with the 3×3 patch (decision T2: sets keyed per square).
+        if let patch = impacts.first(where: { $0.set == .patch3x3 })?.impact {
+            var rows: [EngramRelevanceCSV.OverlapRow] = []
+            for (set, impact) in impacts where [.patch3x3Rank, .patch3x3File, .patch3x3Square].contains(set) {
+                rows.append(.init(name: set.rawValue, method: "contains the patch", set: impact, patch: patch))
+            }
+            for (j, joint) in counter.joints.enumerated() {
+                let impact = EngramImpact(tallies: joint.tallies, moves: moveCounter.tallies[jointBase + j],
+                                          choices: choiceCounter.tallies[jointBase + j],
+                                          positions: counter.positions, outcomeSum: counter.outcomeSum,
+                                          decisivePositions: counter.decisivePositions)
+                rows.append(.init(name: joint.name, method: "joint key", set: impact, patch: patch))
+            }
+            out.write(EngramRelevanceCSV.overlap(rows), "\(folder)/overlap.csv")
+        }
+        return record
     }
 
     /// manifest.json: every input, the corpus's shards, the feed and the batch
     /// hashes, so a rerun can be checked against this one. Built key by key
     /// (one large heterogeneous literal is slow to type-check).
     private static func makeManifest(_ inputs: RunInputs, counter: EngramFrequencyCounter, pass1: TrainingBatchStream,
-                                     checkpointRecords: [[String: Any]], elapsed: Double) -> [String: Any] {
+                                     checkpointRecords: [[String: Any]], passRecord: PassRecord,
+                                     elapsed: Double) -> [String: Any] {
         let options = inputs.options
         var manifest: [String: Any] = [:]
-        manifest["schema"] = 3
+        manifest["schema"] = 4
         manifest["command"] = "engram-frequency"
         manifest["argv"] = inputs.argv
         var build: [String: Any] = [:]
@@ -444,6 +508,10 @@ enum EngramFrequencyCLI {
         relevance["nontrivial_min_pieces"] = EngramRelevance.nonTrivialPieces
         relevance["move_signal_checkpoint"] = options.checkpoints[options.checkpoints.count - 1]
         relevance["move_signal_passes_batch_hashes_equal"] = true
+        relevance["eligible_patterns_by_stream"] = passRecord.eligible
+        relevance["joint_keys"] = counter.joints.map(\.name)
+        relevance["choice_pass_involved_lookups"] = passRecord.choiceInvolvedLookups
+        relevance["choice_pass_played_not_legal"] = passRecord.playedNotLegal
         manifest["relevance"] = relevance
         var corpusRecord: [String: Any] = [:]
         corpusRecord["corpus_id"] = inputs.corpus.corpusID

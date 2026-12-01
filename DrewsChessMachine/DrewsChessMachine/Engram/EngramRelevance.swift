@@ -317,26 +317,28 @@ final class EngramMoveCounter {
         }
     }
 
-    /// One map per counted set (in `sets` order), keyed only by the patterns
+    /// One map per stream (in `streams` order), keyed only by the patterns
     /// eligible for the move signal.
     private(set) var tallies: [[UInt64: Tally]]
-    let sets: [EngramFeatureSet]
-    private let regions: [[EngramFeatureSet.Region]]
+    let streams: [EngramKeyStream]
 
-    /// `eligible[i]`: the keys of `sets[i]` to track.
-    init(sets: [EngramFeatureSet], eligible: [[UInt64]]) {
-        precondition(sets.count == eligible.count, "one eligible list per set")
-        self.sets = sets
-        regions = sets.map(\.regions)
+    /// `eligible[i]`: the keys of `streams[i]` to track.
+    init(streams: [EngramKeyStream], eligible: [[UInt64]]) {
+        precondition(streams.count == eligible.count, "one eligible list per stream")
+        self.streams = streams
         tallies = eligible.map { keys in Dictionary(uniqueKeysWithValues: keys.map { ($0, Tally()) }) }
+    }
+
+    convenience init(sets: [EngramFeatureSet], eligible: [[UInt64]]) {
+        self.init(streams: sets.map(EngramKeyStream.of), eligible: eligible)
     }
 
     func count(_ codes: EngramSquareCodes, policyIndex: Int) {
         let move = EngramMoveCode.planSquares(ofPolicyIndex: policyIndex)
-        for (index, set) in sets.enumerated() {
-            let setRegions = regions[index]
-            set.forEachKey(codes) { key, regionID in
-                let code = regionID >= 0 ? EngramMoveCode.code(from: move.from, to: move.to, region: setRegions[regionID]) : nil
+        for (index, stream) in streams.enumerated() {
+            let regions = stream.regions
+            stream.forEachKey(codes) { key, regionID in
+                let code = regionID >= 0 ? EngramMoveCode.code(from: move.from, to: move.to, region: regions[regionID]) : nil
                 // One in-place access; keys not eligible are skipped by the optional chain.
                 tallies[index][key]?.record(code)
             }
@@ -425,7 +427,8 @@ struct EngramMoveSignal {
 /// (`documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`, "Impact
 /// and table sizing").
 ///
-/// Move bits = involved × KL(move | pattern ‖ move over the set's involved
+/// Ranked by impact = choice bits + outcome bits. Move bits = involved ×
+/// KL(move | pattern ‖ move over the set's involved
 /// lookups); outcome bits = n × KL(W/D/L | pattern ‖ W/D/L over all
 /// positions). Each is Miller–Madow corrected (minus (k − 1) / (2 ln 2), k the
 /// outcomes the pattern shows), floored at 0: a plug-in KL on n samples is
@@ -438,18 +441,26 @@ struct EngramImpact {
         let count: Int
         let involved: Int
         let moveBits: Double
+        /// Move bits beyond what the pattern's legal moves explain.
+        let choiceBits: Double
         let outcomeBits: Double
-        var impactBits: Double { moveBits + outcomeBits }
+        /// What the pattern's legal-move limits explain.
+        var legalityBits: Double { moveBits - choiceBits }
+        /// The ranking measure: choice + outcome.
+        var impactBits: Double { choiceBits + outcomeBits }
     }
 
     static let coverageTargets = [0.5, 0.8, 0.9, 0.95]
 
-    let variant: EngramFeatureSet
     /// All eligible patterns, most impact first; ties by ascending key.
     let ranked: [Row]
+    /// Σ max(0, impact): the total the row counts share.
     let totalBits: Double
     let totalMoveBits: Double
+    let totalChoiceBits: Double
     let totalOutcomeBits: Double
+    /// Involved lookups of the eligible patterns (the move pass's denominator).
+    let involvedLookups: Int
     /// Lookups of the set (eligible or not), for bits per lookup.
     let lookups: Int
     /// Fewest top-impact patterns holding each `coverageTargets` share of `totalBits`.
@@ -470,9 +481,9 @@ struct EngramImpact {
         max(0, bits - Double(max(0, k - 1)) / (2 * log(2)))
     }
 
-    init(variant: EngramFeatureSet, tallies: [UInt64: EngramKeyTally], moves: [UInt64: EngramMoveCounter.Tally]?,
+    init(tallies: [UInt64: EngramKeyTally], moves: [UInt64: EngramMoveCounter.Tally]?,
+         choices: [UInt64: EngramChoiceCounter.Tally]?,
          positions: Int, outcomeSum: Int, decisivePositions: Int) {
-        self.variant = variant
         let wins = (decisivePositions + outcomeSum) / 2
         let losses = (decisivePositions - outcomeSum) / 2
         let draws = positions - decisivePositions
@@ -496,6 +507,7 @@ struct EngramImpact {
                                                                                  reference: resultReference),
                                              outcomes: resultCounts.filter { $0 > 0 }.count)
             var moveBits = 0.0
+            var choiceBits = 0.0
             var involved = 0
             if let t = moves?[key], t.involved > 0 {
                 involved = t.involved
@@ -506,21 +518,31 @@ struct EngramImpact {
                     kl += p * log2(p / q)
                 }
                 moveBits = Self.corrected(Double(t.involved) * kl, outcomes: t.moves.count)
+                if let c = choices?[key] {
+                    precondition(c.lookups == t.involved, "the choice pass saw the move pass's involved lookups")
+                    // Same correction as move bits (the pattern's distribution is
+                    // fitted on these lookups); not floored: a pattern can predict
+                    // worse than a uniform legal pick.
+                    choiceBits = c.bits - Double(max(0, t.moves.count - 1)) / (2 * log(2))
+                }
             }
-            rows.append(Row(key: key, count: Int(tally.count), involved: involved, moveBits: moveBits, outcomeBits: outcomeBits))
+            rows.append(Row(key: key, count: Int(tally.count), involved: involved, moveBits: moveBits,
+                            choiceBits: choiceBits, outcomeBits: outcomeBits))
         }
         rows.sort { $0.impactBits != $1.impactBits ? $0.impactBits > $1.impactBits : $0.key < $1.key }
         ranked = rows
         self.lookups = lookups
         totalMoveBits = rows.reduce(0) { $0 + $1.moveBits }
+        totalChoiceBits = rows.reduce(0) { $0 + $1.choiceBits }
         totalOutcomeBits = rows.reduce(0) { $0 + $1.outcomeBits }
-        let total = totalMoveBits + totalOutcomeBits
+        involvedLookups = rows.reduce(0) { $0 + $1.involved }
+        let total = rows.reduce(0) { $0 + max(0, $1.impactBits) }
         totalBits = total
         rowsForShare = Self.coverageTargets.map { target in
             guard total > 0 else { return (target, 0) }
             var cumulative = 0.0
             for (i, row) in rows.enumerated() {
-                cumulative += row.impactBits
+                cumulative += max(0, row.impactBits)
                 if cumulative >= target * total { return (target, i + 1) }
             }
             return (target, rows.count)
@@ -597,27 +619,56 @@ enum EngramRelevanceCSV {
         return text
     }
 
-    static func impact(_ s: EngramImpact) -> String {
-        var text = "rank,key,count,involved,move_bits,outcome_bits,impact_bits,cumulative_share,pattern\n"
+    static func impact(_ s: EngramImpact, variant: EngramFeatureSet) -> String {
+        var text = "rank,key,count,involved,move_bits,choice_bits,legality_bits,outcome_bits,impact_bits,cumulative_share,pattern\n"
         var cumulative = 0.0
+        let f1 = { (v: Double) in String(format: "%.1f", v) }
         for (i, r) in s.ranked.prefix(EngramRelevance.listedPatterns).enumerated() {
-            cumulative += r.impactBits
-            text += "\(i + 1),\(r.key),\(r.count),\(r.involved),\(String(format: "%.1f", r.moveBits)),"
-                + "\(String(format: "%.1f", r.outcomeBits)),\(String(format: "%.1f", r.impactBits)),"
-                + "\(share(s.totalBits > 0 ? cumulative / s.totalBits : 0)),\(s.variant.readable(r.key))\n"
+            cumulative += max(0, r.impactBits)
+            text += "\(i + 1),\(r.key),\(r.count),\(r.involved),\(f1(r.moveBits)),\(f1(r.choiceBits)),\(f1(r.legalityBits)),"
+                + "\(f1(r.outcomeBits)),\(f1(r.impactBits)),\(share(s.totalBits > 0 ? cumulative / s.totalBits : 0)),"
+                + "\(variant.readable(r.key))\n"
         }
         return text
     }
 
-    static func impactSummary(_ all: [EngramImpact]) -> String {
-        var text = "variant,lookups,eligible_patterns,total_bits,move_bits,outcome_bits,bits_per_lookup,"
-            + "move_bits_per_lookup,outcome_bits_per_lookup,rows_for_50pct,rows_for_80pct,rows_for_90pct,rows_for_95pct\n"
-        for m in all {
-            let per = { (b: Double) in String(format: "%.6f", m.lookups > 0 ? b / Double(m.lookups) : 0) }
-            text += "\(m.variant.rawValue),\(m.lookups),\(m.ranked.count),\(String(format: "%.0f", m.totalBits)),"
-                + "\(String(format: "%.0f", m.totalMoveBits)),\(String(format: "%.0f", m.totalOutcomeBits)),"
-                + "\(per(m.totalBits)),\(per(m.totalMoveBits)),\(per(m.totalOutcomeBits)),"
+    static func impactSummary(_ all: [(set: EngramFeatureSet, impact: EngramImpact)]) -> String {
+        var text = "variant,lookups,eligible_patterns,involved_lookups,involvement_rate,total_bits,move_bits,choice_bits,"
+            + "legality_bits,outcome_bits,bits_per_lookup,choice_bits_per_lookup,outcome_bits_per_lookup,"
+            + "move_bits_per_involved,choice_bits_per_involved,rows_for_50pct,rows_for_80pct,rows_for_90pct,rows_for_95pct\n"
+        for (set, m) in all {
+            let perLookup = { (b: Double) in String(format: "%.6f", m.lookups > 0 ? b / Double(m.lookups) : 0) }
+            let perInvolved = { (b: Double) in String(format: "%.6f", m.involvedLookups > 0 ? b / Double(m.involvedLookups) : 0) }
+            let f0 = { (v: Double) in String(format: "%.0f", v) }
+            text += "\(set.rawValue),\(m.lookups),\(m.ranked.count),\(m.involvedLookups),"
+                + "\(share(m.lookups > 0 ? Double(m.involvedLookups) / Double(m.lookups) : 0)),"
+                + "\(f0(m.totalBits)),\(f0(m.totalMoveBits)),\(f0(m.totalChoiceBits)),"
+                + "\(f0(m.totalMoveBits - m.totalChoiceBits)),\(f0(m.totalOutcomeBits)),"
+                + "\(perLookup(m.totalBits)),\(perLookup(m.totalChoiceBits)),\(perLookup(m.totalOutcomeBits)),"
+                + "\(perInvolved(m.totalMoveBits)),\(perInvolved(m.totalChoiceBits)),"
                 + m.rowsForShare.map { String($0.rows) }.joined(separator: ",") + "\n"
+        }
+        return text
+    }
+
+    /// What a set adds on top of the 3×3 patch, per involved lookup of the 3×3
+    /// window (decision T2 limits it to sets keyed per square).
+    struct OverlapRow {
+        let name: String
+        let method: String
+        let set: EngramImpact
+        let patch: EngramImpact
+    }
+
+    static func overlap(_ rows: [OverlapRow]) -> String {
+        var text = "comparison,method,involved_lookups,move_bits_per_involved,patch_move_bits_per_involved,"
+            + "added_move_bits_per_involved,choice_bits_per_involved,patch_choice_bits_per_involved,added_choice_bits_per_involved\n"
+        let per = { (b: Double, n: Int) in n > 0 ? b / Double(n) : 0 }
+        let f = { (v: Double) in String(format: "%.6f", v) }
+        for r in rows {
+            let sm = per(r.set.totalMoveBits, r.set.involvedLookups), pm = per(r.patch.totalMoveBits, r.patch.involvedLookups)
+            let sc = per(r.set.totalChoiceBits, r.set.involvedLookups), pc = per(r.patch.totalChoiceBits, r.patch.involvedLookups)
+            text += "\(r.name),\(r.method),\(r.set.involvedLookups),\(f(sm)),\(f(pm)),\(f(sm - pm)),\(f(sc)),\(f(pc)),\(f(sc - pc))\n"
         }
         return text
     }

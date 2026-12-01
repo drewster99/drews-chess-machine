@@ -49,9 +49,16 @@ final class EngramFrequencyCounter {
     /// `squareCodeCounts[square][code]`: positions with `code` (0…12) on plan square `square`.
     private(set) var squareCodeCounts: [[Int]]
 
+    /// Joint (patch, set) keys for the overlap measure: one per pairable set
+    /// counted alongside the 3×3 patch.
+    let joints: [EngramJointKeys]
+
     init(sets: [EngramFeatureSet]) {
         precondition(!sets.isEmpty, "count at least one feature set")
         self.sets = sets
+        joints = sets.contains(.patch3x3)
+            ? EngramJointKeys.pairable.filter { sets.contains($0) }.map { EngramJointKeys(other: $0) }
+            : []
         tallies = Array(repeating: [:], count: sets.count)
         squareCodeCounts = Array(repeating: Array(repeating: 0, count: 13), count: 64)
     }
@@ -68,6 +75,7 @@ final class EngramFrequencyCounter {
                 tallies[index][key, default: EngramKeyTally()].add(outcome: z)
             }
         }
+        for joint in joints { joint.count(codes, outcome: z) }
         positions += 1
         outcomeSum += outcome
         if outcome != 0 { decisivePositions += 1 }

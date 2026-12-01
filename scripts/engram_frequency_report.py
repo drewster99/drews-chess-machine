@@ -342,33 +342,59 @@ def main():
     frame_note_base = ("Side-to-move frame: white pieces are the mover's, black the opponent's; hatched squares are off "
                        "the board.")
 
-    # Impact and table sizing (last checkpoint, after the move pass).
+    # Impact and table sizing (last checkpoint, after the move and choice passes).
     imp_path = os.path.join(folder, str(last), "impact-summary.csv")
     if os.path.exists(imp_path):
         isum = {r["variant"]: r for r in read_csv(imp_path)}
         order = sorted([v for v in VARIANTS if v in isum], key=lambda v: -float(isum[v]["bits_per_lookup"]))
-        p.append(f"<h2>Impact and table sizing ({fmt_int(last)} positions)</h2><p class=\"note\">How much training signal "
-                 "each pattern carries over all its occurrences, in bits: <b>move bits</b> (how much the pattern tells about "
-                 "the move played near it) plus <b>outcome bits</b> (how much it tells about the game result), each "
-                 "bias-corrected. Summed over a set, divided by its lookups, it is the set's information per lookup, which "
-                 "compares sets. <b>Rows for x%</b>: the fewest highest-impact patterns that hold x% of the set's total; the "
-                 "table-size estimate (exact rows, before hashing). Patterns seen ≥ 100×. Move bits partly reflect which "
-                 "moves the pattern makes legal.</p>")
-        p.append('<table><thead><tr><th>Feature set</th><th>Bits per lookup</th><th>Move</th><th>Outcome</th>'
-                 '<th>Patterns ≥ 100×</th><th>Rows for 50%</th><th>80%</th><th>90%</th><th>95%</th></tr></thead><tbody>')
+        p.append(f"<h2>Impact and table sizing ({fmt_int(last)} positions)</h2><p class=\"note\">How much training "
+                 "signal each pattern carries over all its occurrences, in bits. <b>Choice bits</b>: how much better the "
+                 "pattern predicts the move played near it than a uniform pick among the legal moves touching its squares "
+                 "(what strong players choose, beyond what the pattern makes legal). <b>Legality bits</b>: the rest of the "
+                 "move information, explained by which moves the pattern allows. <b>Outcome bits</b>: what it says about the "
+                 "game result. <b>Impact</b> = choice + outcome, each bias-corrected. <b>Per involved lookup</b> divides by "
+                 "the lookups the played move touches, so sets that read more squares are not favoured just for that. "
+                 "<b>Rows for x%</b>: the fewest highest-impact patterns holding x% of the set's total impact; the "
+                 "table-size estimate (exact rows, before hashing). Patterns seen ≥ 100×.</p>")
+        p.append('<table><thead><tr><th>Feature set</th><th>Impact bits / lookup</th><th>Choice / lookup</th>'
+                 '<th>Outcome / lookup</th><th>Involvement</th><th>Move bits / involved</th><th>Choice / involved</th>'
+                 '<th>Rows 50%</th><th>80%</th><th>90%</th><th>95%</th></tr></thead><tbody>')
         for v in order:
             r = isum[v]
             p.append(f'<tr><td>{esc(LABELS[v])}</td><td class="num">{float(r["bits_per_lookup"]):.4f}</td>'
-                     f'<td class="num">{float(r["move_bits_per_lookup"]):.4f}</td>'
+                     f'<td class="num">{float(r["choice_bits_per_lookup"]):.4f}</td>'
                      f'<td class="num">{float(r["outcome_bits_per_lookup"]):.4f}</td>'
-                     f'<td class="num">{fmt_int(r["eligible_patterns"])}</td>'
+                     f'<td class="num">{fmt_pct(r["involvement_rate"], 1)}</td>'
+                     f'<td class="num">{float(r["move_bits_per_involved"]):.3f}</td>'
+                     f'<td class="num">{float(r["choice_bits_per_involved"]):.3f}</td>'
                      + "".join(f'<td class="num">{fmt_int(r[f"rows_for_{x}pct"])}</td>' for x in (50, 80, 90, 95)) + "</tr>")
         p.append("</tbody></table>")
+        ov_path = os.path.join(folder, str(last), "overlap.csv")
+        if os.path.exists(ov_path):
+            ov = read_csv(ov_path)
+            p.append("<h3>What a set adds on top of the 3×3 patch</h3><p class=\"note\">Per involved lookup of the 3×3 "
+                     "window at the same square: the set's move and choice bits minus the patch's. For +rank / +file / "
+                     "+square the key contains the patch; for the pawn window and knight squares a joint (patch, set) key "
+                     "is counted. Rays, pawn files, king zone and material are not keyed per square, so not measured here.</p>")
+            p.append('<table><thead><tr><th>Added to the patch</th><th>How</th><th>Move bits / involved</th>'
+                     '<th>Patch</th><th>Added move bits</th><th>Choice / involved</th><th>Patch</th>'
+                     '<th>Added choice bits</th></tr></thead><tbody>')
+            for r in ov:
+                name = r["comparison"].replace("patch3x3+", "")
+                p.append(f'<tr><td>{esc(LABELS.get(name, name))}</td><td>{esc(r["method"])}</td>'
+                         f'<td class="num">{float(r["move_bits_per_involved"]):.3f}</td>'
+                         f'<td class="num">{float(r["patch_move_bits_per_involved"]):.3f}</td>'
+                         f'<td class="num">{float(r["added_move_bits_per_involved"]):+.3f}</td>'
+                         f'<td class="num">{float(r["choice_bits_per_involved"]):.3f}</td>'
+                         f'<td class="num">{float(r["patch_choice_bits_per_involved"]):.3f}</td>'
+                         f'<td class="num">{float(r["added_choice_bits_per_involved"]):+.3f}</td></tr>')
+            p.append("</tbody></table>")
         for v in order:
             rows = read_csv(os.path.join(folder, str(last), f"{v}-impact.csv"))[:LIFT_SHOWN_IMPACT]
             p.append(f"<h3>{esc(LABELS[v])}: most impactful</h3>")
-            p.append(pattern_grid(rows, lambda r: f'{float(r["impact_bits"]):,.0f} b (mv {float(r["move_bits"]):,.0f} · '
-                                                  f'out {float(r["outcome_bits"]):,.0f}) · n {fmt_int(r["count"])}'))
+            p.append(pattern_grid(rows, lambda r: f'{float(r["impact_bits"]):,.0f} b (choice {float(r["choice_bits"]):,.0f} · '
+                                                  f'out {float(r["outcome_bits"]):,.0f} · legal {float(r["legality_bits"]):,.0f}) '
+                                                  f'· n {fmt_int(r["count"])}'))
 
     # 1. Non-trivial frequency.
     p.append(f"<h2>Most frequent patterns with at least 2 pieces ({fmt_int(last)} positions)</h2>"

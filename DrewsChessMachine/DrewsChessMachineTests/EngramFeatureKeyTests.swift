@@ -375,7 +375,7 @@ final class EngramFeatureKeyTests: XCTestCase {
         let rare = EngramKeyTally(count: 99, outcomeSum: 99, decisive: 99)   // below the minimum count
         XCTAssertTrue(a.results == (150, 0, 50))
         let correction = 1 / (2 * log(2.0))
-        let outcomeOnly = EngramImpact(variant: .material, tallies: [1: a, 2: b, 3: rare], moves: nil,
+        let outcomeOnly = EngramImpact(tallies: [1: a, 2: b, 3: rare], moves: nil, choices: nil,
                                        positions: 400, outcomeSum: 100, decisivePositions: 200)
         XCTAssertEqual(outcomeOnly.ranked.map(\.key), [2, 1], "all-draw pattern: 200 bits, no correction (one outcome)")
         XCTAssertEqual(outcomeOnly.ranked[0].outcomeBits, 200, accuracy: 1e-9)
@@ -386,16 +386,77 @@ final class EngramFeatureKeyTests: XCTestCase {
         // Moves: marginal over involved lookups {1: 300, 2: 100}.
         var movesA = EngramMoveCounter.Tally(); for _ in 0..<200 { movesA.record(1) }
         var movesB = EngramMoveCounter.Tally(); for i in 0..<200 { movesB.record(i % 2 == 0 ? 1 : 2) }
-        let withMoves = EngramImpact(variant: .patch3x3, tallies: [1: a, 2: b], moves: [1: movesA, 2: movesB],
+        let withMoves = EngramImpact(tallies: [1: a, 2: b], moves: [1: movesA, 2: movesB], choices: nil,
                                      positions: 400, outcomeSum: 100, decisivePositions: 200)
         let rowA = withMoves.ranked.first { $0.key == 1 }, rowB = withMoves.ranked.first { $0.key == 2 }
         XCTAssertEqual(rowA?.moveBits ?? -1, 200 * log2(1 / 0.75), accuracy: 1e-9)
         XCTAssertEqual(rowB?.moveBits ?? -1, 200 * (0.5 * log2(0.5 / 0.75) + 0.5 * log2(0.5 / 0.25)) - correction, accuracy: 1e-9)
-        XCTAssertEqual(withMoves.totalBits, withMoves.totalMoveBits + withMoves.totalOutcomeBits, accuracy: 1e-9)
+        XCTAssertEqual(withMoves.involvedLookups, 400)
+        // Without a choice pass, impact = outcome only (choice bits 0); the total sums positive impacts.
+        XCTAssertEqual(withMoves.totalBits, withMoves.ranked.reduce(0) { $0 + max(0, $1.impactBits) }, accuracy: 1e-9)
+        XCTAssertEqual(withMoves.totalChoiceBits, 0)
 
         // A pattern exactly at the reference carries nothing.
         let flat = EngramKeyTally(count: 400, outcomeSum: 100, decisive: 200)
-        let none = EngramImpact(variant: .material, tallies: [9: flat], moves: nil, positions: 400, outcomeSum: 100, decisivePositions: 200)
+        let none = EngramImpact(tallies: [9: flat], moves: nil, choices: nil, positions: 400, outcomeSum: 100, decisivePositions: 200)
         XCTAssertEqual(none.ranked[0].impactBits, 0, accuracy: 1e-9)
+    }
+
+    // MARK: Legality baseline and overlap
+
+    func testChoiceBitsAgainstAUniformLegalPick() {
+        // Pattern distribution {A: 3, B: 1}; legal codes {A, B, C}: p_L(A) = 0.75, uniform 1/3.
+        XCTAssertEqual(EngramLegality.choiceBits(played: 1, legalCodes: [1, 2, 3], distribution: [1: 3, 2: 1]),
+                       log2(0.75) + log2(3), accuracy: 1e-12)
+        // Only one legal move: nothing left to choose, 0 bits.
+        XCTAssertEqual(EngramLegality.choiceBits(played: 1, legalCodes: [1], distribution: [1: 3, 2: 1]), 0, accuracy: 1e-12)
+        // A code the pattern never saw does not take mass.
+        XCTAssertEqual(EngramLegality.choiceBits(played: 2, legalCodes: [2, 9], distribution: [1: 3, 2: 1]), log2(2), accuracy: 1e-12)
+    }
+
+    func testLegalMovesInThePlanFrame() throws {
+        for fen in [startFEN, "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"] {
+            let planes = BoardEncoder.encode(try FENParser.parse(fen), encoding: .basic25)
+            let moves = planes.withUnsafeBufferPointer { EngramLegality.planMoves(encodedPosition: $0.baseAddress!) }
+            XCTAssertEqual(moves.count, 20, fen)
+            XCTAssertTrue(moves.contains { $0.from == 12 && $0.to == 28 }, "e-pawn two squares, mover's frame")
+            XCTAssertTrue(moves.contains { $0.from == 6 && $0.to == 21 }, "g-knight to f3, mover's frame")
+        }
+    }
+
+    func testJointKeysAreDenseAndRepeatable() throws {
+        let c = try codes(startFEN)
+        let joint = EngramJointKeys(other: .pawnWindow5x5)
+        joint.count(c, outcome: 1)
+        let distinct = joint.pairs.count
+        joint.count(c, outcome: -1)
+        XCTAssertEqual(joint.pairs.count, distinct, "the same position adds no new pairs")
+        XCTAssertEqual(joint.tallies.values.reduce(0) { $0 + Int($1.count) }, 128)
+        var seen: [(UInt64, Int)] = []
+        joint.stream().forEachKey(c) { seen.append(($0, $1)) }
+        XCTAssertEqual(seen.count, 64)
+        XCTAssertEqual(seen.map(\.1), Array(0..<64))
+        XCTAssertEqual(Set(seen.map(\.0)).count, distinct)
+        XCTAssertEqual(joint.name, "patch3x3+pawn_window5x5")
+        let counter = EngramFrequencyCounter(sets: [.patch3x3, .pawnWindow5x5, .rays])
+        XCTAssertEqual(counter.joints.map(\.name), ["patch3x3+pawn_window5x5"])
+        XCTAssertTrue(EngramFrequencyCounter(sets: [.pawnWindow5x5]).joints.isEmpty, "no joint without the patch")
+    }
+
+    func testImpactRanksByChoicePlusOutcome() {
+        let flat = EngramKeyTally(count: 200, outcomeSum: 50, decisive: 100)   // 75 W, 100 D, 25 L: the reference
+        var moves = EngramMoveCounter.Tally(); for _ in 0..<200 { moves.record(1) }
+        // Key 1: move bits but no choice beyond legality; key 2: same moves, strong choice.
+        let choiceNone = EngramChoiceCounter.Tally(lookups: 200, bits: 0)
+        let choiceStrong = EngramChoiceCounter.Tally(lookups: 200, bits: 300)
+        var spread = EngramMoveCounter.Tally(); for i in 0..<200 { spread.record(i % 2 == 0 ? 2 : 3) }
+        let impact = EngramImpact(tallies: [1: flat, 2: flat, 3: flat], moves: [1: moves, 2: moves, 3: spread],
+                                  choices: [1: choiceNone, 2: choiceStrong, 3: EngramChoiceCounter.Tally(lookups: 200, bits: 0)],
+                                  positions: 400, outcomeSum: 100, decisivePositions: 200)
+        XCTAssertEqual(impact.ranked.first?.key, 2)
+        XCTAssertEqual(impact.ranked.first?.choiceBits ?? 0, 300, accuracy: 1e-9, "one code: no correction")
+        let row1 = impact.ranked.first { $0.key == 1 }
+        XCTAssertEqual(row1?.legalityBits ?? -1, row1?.moveBits ?? -2, accuracy: 1e-9, "all of key 1's move bits are legality")
+        XCTAssertEqual(impact.totalChoiceBits, 300 - 1 / (2 * log(2.0)), accuracy: 1e-9, "key 3: two codes, corrected below 0")
     }
 }
