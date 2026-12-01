@@ -173,3 +173,47 @@ These override the sections above where they differ.
 - **D10 Memory: not a constraint now.** Plenty of memory for the histograms; revisit only if a run needs it.
 - **D11 Running beside training is fine.** R-mxrv (the small-model baseline for the later engram comparison) may slow while the analysis runs.
 - **D12 Phases: TBD.** Phase tagging (opening / middlegame / endgame by ply or material) is deferred; leave it out of the first pass.
+
+## First pass: build plan (2026-11-30, owner go)
+
+Scope: the four 3×3 variants (patch, +rank, +file, +square), raw counts, positions drawn exactly as corpus-replay training draws them, checkpoints at 1M and 3M positions in one run. Fully reproducible from its output folder.
+
+### App command `--engram-frequency`
+
+```
+DrewsChessMachine --engram-frequency <corpus id | folder> \
+  --engram-parameters <parameters.json> --engram-model <model file> --engram-seed <n> \
+  --engram-positions 1000000,3000000 --engram-out <new folder>
+```
+
+- **Every input explicit, no silent defaults.** The seed is required (no drawn seed). Parameters are the file's values over the declared defaults (`TrainingParametersSnapshot.declaredDefaults(overriding:)`, the reader `--sharpness` uses), never the GUI's stored settings; keys the file lacks are listed in the manifest. The model file only fixes the input encoding (the feeder needs a network of the right encoding; no forward pass runs).
+- **Positions = training's batches.** The same pieces corpus replay uses for a fresh run from game 0: `GameCorpus.openReadOnly` (sealed shards in sequence order, `.open` shards skipped and named), `SealedShardGameStream`, `CorpusReplayFeeder` into a `ReplayBuffer` with the parameters' capacity and sampling constraints and the seed's `sampler` stream, prefill to `replay_buffer_min_positions_before_training`, then per step `CorpusFeedPhase.target` feeding and one `ReplayBuffer.sample` of `training_batch_size`, with the metadata outputs on the trainer's batch-stats steps (`ChessTrainer.isBatchStatsStep`), as the trainer calls it. The loop that drives these (game stream with epoch wrap, prefill, per-step feed) is a small fresh-start copy of `CorpusReplayRunner`'s; extracting it into one shared type is deferred (decision E1).
+- **Equivalence check.** The command hashes every 100th batch with `BatchHashChain.batchHash` and writes the hashes to the manifest. Run with R-mxrv's parameters, seed and model, they must equal R-mxrv's `[BATCH-HASH]` lines (`dcm_log_20261130-221309.txt`; its draw penalty is 0, so its hashed outcomes are the sampled ones). Equal hashes prove the counted positions are the positions that run trained on.
+- **Counting.** Square codes come from the sampled position's piece planes 0–11 (already in the side-to-move frame, D1); plan square = (7 − row) × 8 + col. One exact `[UInt64: UInt32]` map per variant. At each checkpoint the first N sampled positions exactly are counted (a checkpoint can fall inside a batch). Each later checkpoint is compared with the previous one, with the earlier counts kept in memory.
+- **Output folder** (refused if it exists):
+  - `manifest.json`: argv, build/git, corpus ID and path, every shard's file name, seal SHA-256, game and ply counts; seed; the full parameter snapshot and the keys taken from defaults; model file path, SHA-256 and encoding; batches, games and positions fed, last epoch and game index; batch hashes; per-checkpoint timings.
+  - per checkpoint and variant: `<N>/<variant>-count-histogram.csv` (k, patterns seen exactly k times, their occurrences), `<N>/<variant>-coverage.csv` (share of lookups on patterns seen ≥ k, k = 1, 2, 5, 10, 100, 1,000), `<N>/<variant>-mass.csv` (top-N mass for N = 10k, 100k, 1M, 10M; patterns needed for 50 / 80 / 90 / 95 %), `<N>/<variant>-top1000.csv` (rank, key, count, decoded 3×3 board).
+  - `<N>/summary.csv`: one row per variant: lookups, distinct, singleton share (patterns, occurrences), coverage at k = 100, patterns for 90 %.
+  - `<N>/growth.csv` (later checkpoints): per variant and k = 2, 10, 100: patterns seen ≥ k now, how many had 0 at the previous checkpoint, how many had < k.
+- Exit codes, `--help` text and a CLAUDE.md line like the other analysis commands.
+
+### Report
+
+`scripts/engram_frequency_report.py <output folder>` writes `report.html` into the folder from the CSVs and the manifest only: no clock, no randomness, inline SVG charts, sorted inputs, so the same folder always gives the same file byte for byte. Contents: provenance (seed, corpus, shards, parameters hash, build), the summary table per checkpoint, coverage and count-histogram (log–log) charts per variant, the 1M → 3M growth table, and the top patterns drawn as 3×3 boards.
+
+### Tests
+
+`EngramFeatureKeyTests` (pure, no GPU): square codes from encoded planes for white and black to move (the same position mirrored gives the same keys), corner and edge off-board slots, each variant's bit layout and maximum, decode round trip. Run that class only.
+
+### Validation
+
+1. Build; packer tests pass.
+2. Equivalence: a short run (≥ 100 batches) with R-mxrv's inputs; its step-100 and step-200 batch hashes equal R-mxrv's log.
+3. The 1M / 3M run with R-mxrv's inputs (parameters `experiments/20261201-mxrv-5x3x3-elite/parameters.json`, seed 7039237, model `20261201-041023-20261201-3-MxRV-manual.safetensors`); manifest totals consistent (lookups = 64 × N per variant; histogram occurrences sum to lookups).
+4. Report generated twice; byte-identical.
+5. Results, manifest and report committed under `experiments/20261201-engram-frequency/`.
+
+### Decisions
+
+- **E1** The fresh-start feed loop is copied from `CorpusReplayRunner` rather than extracted, so the live training path is not refactored for this; the batch-hash equivalence check guards the copy. Extracting a shared corpus feed type is noted for later.
+- **E2** One run with checkpoints instead of separate 1M and 3M runs: with one seed the 3M run's first 1M positions are the 1M run's, so the result is identical and the growth comparison is exact.
