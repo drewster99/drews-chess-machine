@@ -379,7 +379,8 @@ enum EngramRelevanceCSV {
     static func moves(_ rows: [EngramMoveSignal.Row], variant: EngramFeatureVariant) -> String {
         var text = "rank,key,lookups,involved,involvement_rate,top_move,top_move_share,move_entropy_bits,pattern\n"
         for (i, r) in rows.enumerated() {
-            let top = r.involved > 0 ? EngramMoveCode.describe(r.topMove) : ""
+            // Quoted: the move's readable form contains commas.
+            let top = r.involved > 0 ? "\"\(EngramMoveCode.describe(r.topMove))\"" : ""
             let topShare = r.involved > 0 ? share(r.topMoveShare) : ""
             text += "\(i + 1),\(r.key),\(r.lookups),\(r.involved),\(share(r.involvementRate)),\(top),\(topShare),"
                 + "\(String(format: "%.4f", r.entropyBits)),\(variant.readable(r.key))\n"
