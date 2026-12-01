@@ -209,7 +209,7 @@ DrewsChessMachine --engram-frequency <corpus id | folder> \
 
 1. Build; packer tests pass.
 2. Equivalence: a short run (≥ 100 batches) with R-mxrv's inputs; its step-100 and step-200 batch hashes equal R-mxrv's log.
-3. The 1M / 3M run with R-mxrv's inputs (parameters `experiments/20261201-mxrv-5x3x3-elite/parameters.json`, seed 7039237, model `20261201-041023-20261201-3-MxRV-manual.safetensors`); manifest totals consistent (lookups = 64 × N per variant; histogram occurrences sum to lookups).
+3. The 1M / 3M run with R-mxrv's inputs (parameters `experiments/20261201-mxrv-5x3x3-elite/parameters.json`, seed 7039237889981393104, model `20261201-041023-20261201-3-MxRV-manual.safetensors`); manifest totals consistent (lookups = 64 × N per variant; histogram occurrences sum to lookups).
 4. Report generated twice; byte-identical.
 5. Results, manifest and report committed under `experiments/20261201-engram-frequency/`.
 
