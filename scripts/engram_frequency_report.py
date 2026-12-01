@@ -16,7 +16,8 @@ LABELS = {"patch3x3": "3×3 patch", "patch3x3_rank": "3×3 + rank", "patch3x3_fi
           "patch3x3_square": "3×3 + square"}
 # Categorical slots 1-4 of the reference palette (light, dark), fixed order by variant.
 SERIES = [("#257de0", "#338ced"), ("#f47230", "#e76624"), ("#00b894", "#00a888"), ("#f2a600", "#d28e05")]
-GLYPH = {".": "", "#": "", "P": "♙", "N": "♘", "B": "♗", "R": "♖", "Q": "♕", "K": "♔",
+# Filled glyphs for both sides; side is shown by color (mover light, opponent dark), not glyph outline.
+GLYPH = {".": "", "#": "", "P": "♟", "N": "♞", "B": "♝", "R": "♜", "Q": "♛", "K": "♚",
          "p": "♟", "n": "♞", "b": "♝", "r": "♜", "q": "♛", "k": "♚"}
 TOP_SHOWN = 24
 
@@ -38,29 +39,62 @@ def fmt_pct(x, digits=2):
     return f"{100 * float(x):.{digits}f}%"
 
 
-def svg_line_chart(series, x_labels, y_max, title, y_fmt, x_title, y_title, log_y=False, y_min=None):
-    """series: [(label, slot, [y or None per x])]. Evenly spaced categorical x."""
-    w, h, ml, mr, mt, mb = 640, 300, 64, 120, 16, 44
+def place_labels(items, top, bottom, gap=15):
+    """items: [(y, label, slot)] -> [(y_text, y_anchor, label, slot)], spaced at least `gap` px apart."""
+    items = sorted(items)
+    ys = []
+    for y, _, _ in items:
+        ys.append(max(y, ys[-1] + gap) if ys else y)
+    overflow = ys[-1] - bottom if ys else 0
+    if overflow > 0:
+        ys = [y - overflow for y in ys]
+        for i in range(1, len(ys)):
+            ys[i] = max(ys[i], ys[i - 1] + gap)
+    ys = [max(y, top) for y in ys]
+    return [(ty, y, label, slot) for ty, (y, label, slot) in zip(ys, items)]
+
+
+def svg_line_chart(series, xs_in, x_labels, y_max, title, y_fmt, x_title, y_title,
+                   log_y=False, y_min=None, log_x=False, x_ticks=None):
+    """series: [(label, slot, [y or None per x])].
+
+    Categorical x (evenly spaced, `x_labels`) unless `log_x`, where `xs_in` are positive
+    numbers placed on a log axis with ticks at `x_ticks`. Series are named in a right-hand
+    column at their last point's height, spaced so names never overlap.
+    """
+    w, h, ml, mr, mt, mb = 700, 300, 84, 150, 16, 44
     pw, ph = w - ml - mr, h - mt - mb
-    n = len(x_labels)
-    xs = [ml + (pw * i / (n - 1) if n > 1 else pw / 2) for i in range(n)]
+    n = len(xs_in)
+    if log_x:
+        lo_x, hi_x = math.log10(min(xs_in)), math.log10(max(xs_in))
+        tx = lambda v: ml + (math.log10(v) - lo_x) / ((hi_x - lo_x) or 1) * pw
+        xs = [tx(v) for v in xs_in]
+    else:
+        xs = [ml + (pw * i / (n - 1) if n > 1 else pw / 2) for i in range(n)]
     if log_y:
         lo, hi = math.log10(y_min), math.log10(y_max)
-        ty = lambda v: mt + ph - (math.log10(v) - lo) / (hi - lo) * ph
-        ticks = [10 ** e for e in range(int(math.floor(lo)), int(math.ceil(hi)) + 1)]
+        ty = lambda v: mt + ph - (math.log10(v) - lo) / ((hi - lo) or 1) * ph
+        yticks = [10 ** e for e in range(int(math.floor(lo)), int(math.ceil(hi)) + 1)]
     else:
         ty = lambda v: mt + ph - v / y_max * ph
-        ticks = [y_max * i / 4 for i in range(5)]
+        yticks = [y_max * i / 4 for i in range(5)]
     out = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="{esc(title)}" class="chart">']
-    for t in ticks:
+    for t in yticks:
         y = ty(t)
         out.append(f'<line x1="{ml}" x2="{ml + pw}" y1="{y:.1f}" y2="{y:.1f}" class="grid"/>')
         out.append(f'<text x="{ml - 8}" y="{y + 4:.1f}" text-anchor="end" class="tick">{esc(y_fmt(t))}</text>')
-    for x, lab in zip(xs, x_labels):
-        out.append(f'<text x="{x:.1f}" y="{mt + ph + 18}" text-anchor="middle" class="tick">{esc(lab)}</text>')
+    if log_x:
+        for t in x_ticks:
+            x = tx(t)
+            out.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{mt}" y2="{mt + ph}" class="grid"/>')
+            out.append(f'<text x="{x:.1f}" y="{mt + ph + 18}" text-anchor="middle" class="tick">{esc(f"{t:,}")}</text>')
+    else:
+        for x, lab in zip(xs, x_labels):
+            out.append(f'<text x="{x:.1f}" y="{mt + ph + 18}" text-anchor="middle" class="tick">{esc(lab)}</text>')
     out.append(f'<text x="{ml + pw / 2}" y="{h - 6}" text-anchor="middle" class="axis-title">{esc(x_title)}</text>')
     out.append(f'<text x="14" y="{mt + ph / 2}" text-anchor="middle" class="axis-title" '
                f'transform="rotate(-90 14 {mt + ph / 2})">{esc(y_title)}</text>')
+    ends = []
     for label, slot, ys in series:
         pts = [(x, ty(v), v, xl) for x, v, xl in zip(xs, ys, x_labels) if v is not None and (not log_y or v > 0)]
         if not pts:
@@ -70,8 +104,13 @@ def svg_line_chart(series, x_labels, y_max, title, y_fmt, x_title, y_title, log_
         for px, py, v, xl in pts:
             out.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="4" class="s{slot} dot">'
                        f'<title>{esc(label)} · {esc(xl)}: {esc(y_fmt(v))}</title></circle>')
-        lx, ly = pts[-1][0], pts[-1][1]
-        out.append(f'<text x="{lx + 8:.1f}" y="{ly + 4:.1f}" class="direct">{esc(label)}</text>')
+        ends.append((pts[-1][1], label, slot, pts[-1][0]))
+    lx = ml + pw + 14
+    placed = place_labels([(y, label, slot) for y, label, slot, _ in ends], mt + 4, mt + ph)
+    last_x = {label: x for _, label, _, x in ends}
+    for ty_text, y_anchor, label, slot in placed:
+        out.append(f'<line x1="{last_x[label] + 5:.1f}" y1="{y_anchor:.1f}" x2="{lx - 3}" y2="{ty_text:.1f}" class="s{slot} leader"/>')
+        out.append(f'<text x="{lx}" y="{ty_text + 4:.1f}" class="direct">{esc(label)}</text>')
     out.append("</svg>")
     return "".join(out)
 
@@ -89,7 +128,8 @@ def board(pattern):
     for r, row in enumerate(rows):
         for c, ch in enumerate(row):
             cls = "off" if ch == "#" else ("dark" if (r + c) % 2 else "light")
-            cells.append(f'<div class="cell {cls}">{GLYPH[ch]}</div>')
+            side = " mine" if ch.isupper() else (" theirs" if ch.islower() else "")
+            cells.append(f'<div class="cell {cls}{side}">{GLYPH[ch]}</div>')
     return f'<div class="board">{"".join(cells)}</div><div class="coord">{esc(suffix)}</div>'
 
 
@@ -164,8 +204,8 @@ def main():
         series = [(LABELS[v], i + 1, [float(r["share_of_lookups"]) for r in data[n]["coverage"][v]])
                   for i, v in enumerate(VARIANTS)]
         p.append(f"<h3>{fmt_int(n)} positions</h3>")
-        p.append(svg_line_chart(series, ks, 1.0, f"Coverage at {n} positions", lambda t: f"{100 * t:.0f}%",
-                                "min times seen (k)", "share of lookups"))
+        p.append(svg_line_chart(series, ks, [f"≥ {k}" for k in ks], 1.0, f"Coverage at {n} positions",
+                                lambda t: f"{100 * t:.0f}%", "min times seen (k)", "share of lookups"))
         p.append('<table><thead><tr><th>Variant</th>' + "".join(f"<th>k ≥ {esc(k)}</th>" for k in ks)
                  + "</tr></thead><tbody>" + "".join(
                      f'<tr><td>{esc(LABELS[v])}</td>' + "".join(
@@ -196,6 +236,7 @@ def main():
     for n in checkpoints:
         max_seen = max(int(data[n]["hist"][v][-1]["times_seen"]) for v in VARIANTS)
         nbins = max_seen.bit_length()
+        xs = [1 << b for b in range(nbins)]
         labels = [f"{1 << b}" if b == 0 else f"{1 << b}–{(1 << (b + 1)) - 1}" for b in range(nbins)]
         series, vmax = [], 1
         for i, v in enumerate(VARIANTS):
@@ -204,9 +245,10 @@ def main():
                 bins[int(r["times_seen"]).bit_length() - 1] += int(r["patterns"])
             vmax = max(vmax, max(bins))
             series.append((LABELS[v], i + 1, [b if b > 0 else None for b in bins]))
+        ticks = [10 ** e for e in range(0, len(str(max_seen)))]
         p.append(f"<h3>{fmt_int(n)} positions</h3>")
-        p.append(svg_line_chart(series, labels, vmax, f"Patterns by times seen at {n} positions", lambda t: f"{t:,.0f}",
-                                "times seen", "patterns", log_y=True, y_min=1))
+        p.append(svg_line_chart(series, xs, labels, vmax, f"Patterns by times seen at {n} positions", lambda t: f"{t:,.0f}",
+                                "times seen (bin start, log scale)", "patterns", log_y=True, y_min=1, log_x=True, x_ticks=ticks))
 
     # Growth.
     later = [n for n in checkpoints if data[n]["growth"]]
@@ -245,7 +287,7 @@ def main():
     style_vars_light = "".join(f"--series-{i + 1}:{c[0]};" for i, c in enumerate(SERIES))
     style_vars_dark = "".join(f"--series-{i + 1}:{c[1]};" for i, c in enumerate(SERIES))
     series_rules = "".join(
-        f".s{i + 1}.line{{stroke:var(--series-{i + 1})}}.s{i + 1}.dot{{fill:var(--series-{i + 1})}}"
+        f".s{i + 1}.line,.s{i + 1}.leader{{stroke:var(--series-{i + 1})}}.s{i + 1}.dot{{fill:var(--series-{i + 1})}}"
         f".sw.s{i + 1}{{background:var(--series-{i + 1})}}" for i in range(len(SERIES)))
     css = f"""
 :root{{color-scheme:light;--surface:#ffffff;--text:#191919;--text2:#666666;--grid:#e6e6e6;--rule:#d0d0d0;
@@ -267,14 +309,14 @@ table.kv th{{width:11rem}}
 .chart{{width:100%;max-width:640px;height:auto;display:block}}
 .chart .grid{{stroke:var(--grid);stroke-width:1}}.chart .tick{{fill:var(--text2);font-size:11px;font-family:ui-monospace,Menlo,monospace}}
 .chart .axis-title{{fill:var(--text2);font-size:12px}}.chart .direct{{fill:var(--text);font-size:12px}}
-.chart .line{{fill:none;stroke-width:2}}.chart .dot{{stroke:var(--surface);stroke-width:2}}
+.chart .line{{fill:none;stroke-width:2}}.chart .leader{{fill:none;stroke-width:1;opacity:.6}}.chart .dot{{stroke:var(--surface);stroke-width:2}}
 {series_rules}
 .legend{{display:flex;flex-wrap:wrap;gap:14px;font-size:.9rem;margin:.3rem 0}}
 .sw{{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}}
-.patterns{{display:flex;flex-wrap:wrap;gap:12px}}figure{{margin:0;text-align:center}}
-.board{{display:grid;grid-template-columns:repeat(3,28px);grid-template-rows:repeat(3,28px);border:1px solid var(--rule)}}
+.patterns{{display:flex;flex-wrap:wrap;gap:12px}}figure{{margin:0;text-align:center;width:max-content}}
+.board{{display:inline-grid;grid-template-columns:repeat(3,28px);grid-template-rows:repeat(3,28px);border:1px solid var(--rule)}}
 .cell{{display:flex;align-items:center;justify-content:center;font-size:21px;line-height:1;color:#111}}
-.cell.light{{background:var(--sq-light)}}.cell.dark{{background:var(--sq-dark)}}
+.cell.mine{{color:#ffffff;text-shadow:0 0 1px #000,0 0 1px #000,0 0 2px #000}}.cell.theirs{{color:#101010;text-shadow:0 0 1px #fff8}}.cell.light{{background:var(--sq-light)}}.cell.dark{{background:var(--sq-dark)}}
 .cell.off{{background:repeating-linear-gradient(45deg,var(--sq-off) 0 3px,transparent 3px 6px)}}
 .coord{{font-size:.75rem;color:var(--text2);font-family:ui-monospace,Menlo,monospace;min-height:1em}}
 figcaption{{font-size:.75rem;color:var(--text2);font-family:ui-monospace,Menlo,monospace}}
