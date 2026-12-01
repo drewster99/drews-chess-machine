@@ -1,6 +1,6 @@
 # 2026-11-30 — Engram feature-set frequencies, first pass (3×3 family)
 
-**Question:** how often do the 3×3-family Engram keys recur in what training actually sees, and how many distinct patterns carry most of the lookups? Plan and decisions: `documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`. Report: `run-1m-3m-allsets/report.html` (artifact https://claude.ai/artifact/RXuNQKqffza3YY7B2JVj92; the first run's report is `run-1m-3m/report.html`).
+**Question:** how often do the 3×3-family Engram keys recur in what training actually sees, and how many distinct patterns carry most of the lookups? Plan and decisions: `documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`. Report: `run-1m-3m-fair/report.html` (artifact https://claude.ai/artifact/RXuNQKqffza3YY7B2JVj92; the first run's report is `run-1m-3m/report.html`).
 
 ## Setup
 
@@ -88,10 +88,35 @@ Impact at 3M positions, sets ordered by bits per lookup (patterns seen ≥ 100×
 
 Caveats before reading the ranking as final: bits per lookup favour sets whose keys read more squares (a larger region involves more moves; the pawn window reads 25), move bits include what the pattern makes legal, and the top-impact patterns are dominated by opening pawn structures (the mover's home pawn rows). Material is one lookup per position, so its 0.069 bits per lookup is per position.
 
+## Fourth pass: fair comparison (`run-1m-3m-fair/`, 2026-12-01)
+
+Build DCM-2731-87082b5e; same batches (hashes identical); 1,292 s, 18.6 GB peak. The legality pass rebuilt every sampled position: the played move was among its legal moves in all 283,322,998 involved lookups. Unit tests `EngramFeatureKeyTests`: 27/27 passed.
+
+At 3M positions, ordered by impact (choice + outcome) per lookup; legality share = the part of the move bits explained by what the pattern makes legal:
+
+| set | impact / lookup | choice / lookup | outcome / lookup | involvement | choice / involved | legality share | rows 50 % | 80 % | 90 % | 95 % |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| pawn files | 0.119 | 0.050 | 0.020 | 33.8 % | 0.149 | 93 % | 420 | 4,848 | 8,762 | 11,547 |
+| pawn window 5×5 | 0.117 | 0.033 | 0.014 | 35.7 % | 0.093 | 97 % | 1,208 | 19,955 | 41,947 | 58,713 |
+| king zone | 0.089 | 0.074 | 0.014 | 15.1 % | 0.491 | 81 % | 14 | 260 | 789 | 1,378 |
+| 3×3 + square | 0.086 | 0.073 | 0.012 | 14.5 % | 0.505 | 86 % | 900 | 14,951 | 35,681 | 56,639 |
+| 3×3 + file | 0.083 | 0.070 | 0.011 | 15.6 % | 0.452 | 88 % | 855 | 13,238 | 32,188 | 51,260 |
+| 3×3 + rank | 0.078 | 0.065 | 0.012 | 16.0 % | 0.406 | 89 % | 996 | 13,623 | 31,281 | 48,728 |
+| 3×3 patch | 0.074 | 0.061 | 0.011 | 17.0 % | 0.360 | 90 % | 789 | 10,882 | 25,200 | 39,747 |
+| material | 0.069 | — | 0.069 | — | — | — | 184 | 781 | 1,234 | 1,627 |
+| knight squares | 0.047 | 0.036 | 0.009 | 15.7 % | 0.232 | 93 % | 589 | 6,336 | 15,264 | 24,768 |
+| rays | 0.040 | 0.025 | 0.009 | 14.7 % | 0.171 | 95 % | 133 | 2,190 | 6,559 | 11,141 |
+
+Added on top of the 3×3 patch (per involved lookup of the 3×3 window): +rank +0.046 choice bits, +file +0.092, +square +0.145; pawn window (joint key) +0.423, knight squares (joint key) +0.453.
+
+- Legality explains 81–97 % of every set's move bits: most of what a pattern "predicts" about the move is which moves it allows.
+- Beyond legality, per involved lookup, the king zone and the 3×3 family with position (+square, +file) carry the most (0.45–0.50 bits); the pawn sets carry little per involved lookup but are involved in more lookups.
+- Caveats: per-lookup figures still differ in keys per position (pawn files 8, rays 46, king zone 2, the others 64); the joint-key overlap figures cover only joint keys seen ≥ 100 times (18 M of the patch's ~33 M involved lookups) and finer keys overfit more in-sample, so they likely overstate what the pawn window and knight squares add.
+
 ## Reproduce
 
 ```
-B="$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-2728-687db8d2.app/Contents/MacOS/DrewsChessMachine"   # earlier runs: DCM-2706-fec5a966, DCM-2716-0e4d1151, DCM-2722-fa3b2129
+B="$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-2731-87082b5e.app/Contents/MacOS/DrewsChessMachine"   # earlier runs: DCM-2706-fec5a966, DCM-2716-0e4d1151, DCM-2722-fa3b2129, DCM-2728-687db8d2
 "$B" --engram-frequency 20260704-215145-op24Gp \
   --engram-parameters experiments/20261201-mxrv-5x3x3-elite/parameters.json \
   --engram-model "$HOME/Library/Application Support/DrewsChessMachine/Models/20261201-041023-20261201-3-MxRV-manual.safetensors" \

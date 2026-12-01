@@ -1,0 +1,6 @@
+comparison,method,involved_lookups,move_bits_per_involved,patch_move_bits_per_involved,added_move_bits_per_involved,choice_bits_per_involved,patch_choice_bits_per_involved,added_choice_bits_per_involved
+patch3x3_rank,contains the patch,30730071,3.626106,3.562804,0.063301,0.405812,0.359962,0.045850
+patch3x3_file,contains the patch,29963266,3.671016,3.562804,0.108211,0.451654,0.359962,0.091692
+patch3x3_square,contains the patch,27915566,3.730249,3.562804,0.167445,0.504687,0.359962,0.144725
+patch3x3+pawn_window5x5,joint key,17933673,4.112277,3.562804,0.549472,0.783031,0.359962,0.423069
+patch3x3+knight_squares,joint key,16212654,4.254974,3.562804,0.692170,0.812614,0.359962,0.452652
