@@ -1,0 +1,61 @@
+[REPLAY] starting offline corpus replay over 1 corpus path(s)
+[REPLAY] start-model: 20261123-zlra-elitecyc-unlik-latest-step875110.safetensors modelID=20261130-1-qpfz encoding=basic24 policy_tail=fp32_from_pre_bn
+[REPLAY-ARCH] (start-model) in basic24(24) -> stem 128 (5x5) . 3x[9x9+9x9 @128, no-SE, silu/pre, clean_add, no-ReZero, out:layer_norm, drop*1] . act silu . policy intermediate_conv(4864) . value WDL(24->FC128) . bfloat16 policy-tail fp32_from_pre_bn . 8,271,279 params
+[REPLAY-HPARAMS] lr=0.002 batch=4096 wd=0.0003 momentum=0.9 gradClip=15 entropyBonus=0 drawPenalty=0 policyW=1 valueW=1 illegalW=1 pLabelSmooth=0.1 pLabelSmoothMode=fixed_total pLabelSmoothPerMove=0.0033 pLabelSmoothPerMoveCap=0.5 vLabelSmooth=0.013 dropout=0 lrWarmup=1000 bufCap=1000000 replayRatio=0.48 minPrefill=500000 negAdvLoss=unlikelihood sqrtBatchLR=off batchStats=10 klProbe=100 relClip=clip/k3/N1000/W100/floor0.75 stepLineSec=180 sampling=(maxPerGame=10 maxDrawPct=100 targetLen=999 stratify=off applied=on)
+[GRAD-CLIP] config mode=clip k=3 N=1000 W=100 floor=0.75 hardMax=15
+[REPLAY] trainer-model output: /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261123-zlra-elitecyc-unlik-latest.safetensors (replacing the existing file, which holds model 20261130-1-qpfz at step 875110 — the model line this run continues)
+[REPLAY] enumerated checkpoints: /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261123-zlra-elitecyc-unlik-latest-step876000.safetensors and siblings (never overwritten)
+[REPLAY] corpus 20260704-215145-op24Gp: 42 sealed shard(s)
+[RESUME] EXACT
+[PARAM] random_seed_mode and random_seed=0 not used: an exact resume keeps the run's seed
+[REPLAY] building network + trainer (encoding=basic24)
+[NUMERICS] policy_tail_precision=fp32_from_pre_bn source=architecture
+[RESUME] rng: sampler=restored
+[RESUME] rng: dropout stream=restored
+[REPLAY] start-model trainer state restored exactly (fp32 masters, velocity, trainerStep=875110) + feeder net (base tensors=61)
+[REPLAY-CYCLE] lr=^10000st cnt=0 inv=false mom=off momFollow=off kf=[0:2.00e-02/2.00e-03 m0.900/0.900, 386000:2.00e-02/2.00e-03 m0.900/0.900, 486000:1.00e-03/4.47e-04 m0.900/0.900, 586000:1.00e-03/1.00e-04 m0.900/0.900] origin=trainerStep 875110 cycleStep 874110 cycleLR=8.3915e-04 cycleMom=static (exact resume of 20261130-1-qpfz)
+[REPLAY] step lines: every 50 trainer steps through 1000, every 1000, and the first diagnostics step ≥ 180 s after the previous line; saves at trainer-step multiples of 1000 (next: 876000)
+[RUN] path=replay run=E709F4EB-1D95-4166-90FA-F0D31002BB89 seg=19 (exact resume of 20261130-1-qpfz sha=7e226e8b55a7) build=2701 git=e5e79ab2 dirty=false git_diff=none device="Apple M5 Max" vm=false os="Version 27.2.1 (Build 26B131)" seed=16308727193092630423 mode=resumed(drawn) derivation=v1 params_sha=5b69b94bd48c policy_tail=fp32_from_pre_bn cum_step=875110 cum_games=85749683 cum_train_sec=1339990.9580481052 argv="/Users/andrew/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-2701-e5e79ab2.app/Contents/MacOS/DrewsChessMachine --replay-corpus 20260704-215145-op24Gp --start-model /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261123-zlra-elitecyc-unlik-latest-step875110.safetensors --resume-exact --parameters /Users/andrew/cursor/drews-chess-machine/experiments/20261123-unlikelihood-fork/parameters-unlikelihood.json --out-model /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261123-zlra-elitecyc-unlik-latest.safetensors --epochs 7 --training-step-limit 124890 --enumerate-checkpoints --output /Users/andrew/cursor/drews-chess-machine/experiments/20261123-unlikelihood-fork/results-seg5.json"
+[HEALTH] config enabled=true interval=1000 grace=1000 warmup=1000 momentum=0.9 legalMassStall=0.99x8 path=replay actions=non_finite:log,dead_channels:log,value_fc1_zero_velocity:log,illegal_mass:log,gradient_collapse:log,loss_spike:log,policy_offset_drift:log,bn_running_variance_runaway:log,gradient_spike:log,divergence:log,value_saturation:log,value_draw_saturation:log,legal_mass_stall:log,bn_running_variance_jump:log value_fc1_zero_velocity=not_applicable(activation=silu)
+[REPLAY] batchSize=4096 reuse=0.48 K=8533 minPrefill=500000 stepLimit=124890 epochLimit=7
+[REPLAY] pre-filled: bufCount=1000000 positionsFed=1427904 gamesFed=17242 rejected=0 skipped=0
+[REPLAY] step=1 loss=1.7610 pLoss=0.9308 vLoss=0.8301 pEnt=-- pIllM=0.0002 playedP=-- pW=-- pD=-- pL=-- vAbs=-- pLogitMean=-- vLogitMean=-- gNorm=0.852 lr=0.000839 ms=1571.8 buf=1000000 plies=1436411 games=17342 rejected=0 skipped=0 epoch=6 mom=0.9000 lrCyc[pk=1.0e-03,tr=1.0e-04] gNormMax=0.8515 clips=0 gCap=2.6742 trainerStep=875111 advRMS=0.8755/0.8755/0.8755 advFloored=0/1
+[LAYER-HEALTH] live trainerStep=875111 scope=batch_norm_state_only reluSites=0/10 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=505.7@blocks.2.bn1[13] rvOver10xMedian=43 rezero=none nonFinite=0 parkedSites=9/10 parkedCh=1048 parked=0 parkedOff=0 parkedBy=none
+[REPLAY] SIGINT received — finishing current step, saving, then exiting (Ctrl-C again to force-quit)
+[REPLAY] abort requested — stopping at step 36
+[HEALTH] rule value_fc1_zero_velocity does not apply: value FC1 activation is silu, not relu
+[REPLAY] saved trainer model (abort) step=36 trainerStep=875146 nextGame=201272 shard=0 epoch=6 -> 20261123-zlra-elitecyc-unlik-latest.safetensors
+[LAYER-HEALTH] checkpoint replay-abort step=36 trainerStep=875146 scope=all_tensors reluSites=0/10 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=505.0@blocks.2.bn1[13] rvOver10xMedian=43 rezero=none nonFinite=0 parkedSites=9/10 parkedCh=1048 parked=0 parkedOff=0 parkedBy=none seZeroVel=none valueFC1ZeroVel=0/128 maxAbs=29.04@blocks.1.bn1.running_var
+[LAYER-HEALTH]   batch-norm sites — β/|γ|: dead < -3.00, mostly off < -2.00, always on > +3.00; classified for relu/leaky_relu only
+[LAYER-HEALTH]     site            act            ch   dead    off     on  zeroγ nonfin  min β/|γ| [ch]     max β/|γ| [ch]     rv max/median [ch]  rv≥10x
+[LAYER-HEALTH]     stem.bn         -             128    n/a    n/a    n/a      0      0     -1.79 [116]        +1.90 [96]            4.5 [23]           0
+[LAYER-HEALTH]     blocks.0.bn1    silu          128    n/a    n/a    n/a      0      0     -2.83 [16]         +0.03 [41]           19.9 [58]           4
+[LAYER-HEALTH]     blocks.0.bn2    silu          128    n/a    n/a    n/a      0      0     -1.29 [21]        +11.08 [116]          11.6 [81]           1
+[LAYER-HEALTH]     blocks.1.bn1    silu          128    n/a    n/a    n/a      0      0     -2.16 [46]         -0.37 [23]          344.4 [58]          18
+[LAYER-HEALTH]     blocks.1.bn2    silu          128    n/a    n/a    n/a      0      0     -1.76 [48]         -0.38 [58]           10.6 [37]           1
+[LAYER-HEALTH]     blocks.2.bn1    silu          128    n/a    n/a    n/a      0      0     -2.34 [83]         +0.56 [8]           505.0 [13]          16
+[LAYER-HEALTH]     blocks.2.bn2    silu          128    n/a    n/a    n/a      0      0     -2.12 [20]         +0.17 [97]            3.6 [21]           0
+[LAYER-HEALTH]     tower_final_bn  silu          128    n/a    n/a    n/a      0      0     -0.89 [111]        +1.64 [88]           41.6 [13]           3
+[LAYER-HEALTH]     policy.pre_bn   silu          128    n/a    n/a    n/a      0      0     -1.00 [32]         +1.96 [65]            8.0 [40]           0
+[LAYER-HEALTH]     value.bn        silu           24    n/a    n/a    n/a      0      0     -1.48 [23]         +0.59 [2]             4.6 [16]           0
+[LAYER-HEALTH]   parked channels — every activation: pass-through P = E|f'(γz+β)|, z ~ N(0,1); parked when P above its floor < 0.00135 of the range (Φ(-3)), mostly off < 0.02275 (Φ(-2)); equals dead / off for relu/leaky_relu
+[LAYER-HEALTH]     site            act            ch parked    off       min P   median P
+[LAYER-HEALTH]     blocks.0.bn1    silu          128      0      0    0.107998   0.327240
+[LAYER-HEALTH]     blocks.0.bn2    silu          128      0      0    0.157912   0.315687
+[LAYER-HEALTH]     blocks.1.bn1    silu          128      0      0    0.092898   0.217422
+[LAYER-HEALTH]     blocks.1.bn2    silu          128      0      0    0.092419   0.240069
+[LAYER-HEALTH]     blocks.2.bn1    silu          128      0      0    0.058851   0.197270
+[LAYER-HEALTH]     blocks.2.bn2    silu          128      0      0    0.062009   0.286271
+[LAYER-HEALTH]     tower_final_bn  silu          128      0      0    0.244835   0.508917
+[LAYER-HEALTH]     policy.pre_bn   silu          128      0      0    0.222429   0.592135
+[LAYER-HEALTH]     value.bn        silu           24      0      0    0.130949   0.164435
+[LAYER-HEALTH]   FC hidden-unit velocity — zero: every weight-velocity entry exactly 0; low: nonzero but < 5% of the layer's p90 unit norm
+[LAYER-HEALTH]     value.fc1.weight  silu  units 128  zero 0  low 3  median unit norm 0.009209
+[LAYER-HEALTH]     (no SE blocks)
+[LAYER-HEALTH]   ReZero: none
+[LAYER-HEALTH]   non-finite: 0 values in 0 of 102 tensors (16540206 values examined)
+[LAYER-HEALTH]   largest |value|: blocks.1.bn1.running_var 29.04, blocks.2.bn1.running_var 19.83, blocks.0.bn1.running_var 10.96, tower_final_bn.running_var 7.992, blocks.1.bn1.running_mean 7.021
+[REPLAY] enumerated checkpoint -> 20261123-zlra-elitecyc-unlik-latest-step875146.safetensors
+[HEALTH] check trainerStep=875146 generation=0 evaluations=2 live=1 checkpoint=1 stale=0 truncated=0 cost_ms=0.4 train_ms=36771.1 liveReadFailed=0 lossMaxRatio=-- lossMedianRatio=-- gradMaxRatio=-- rvRiseMax=-- rvOutliers=43/-- nodata=loss_spike:1,gradient_spike:1 active=none final=true
+[REPLAY] wrote results: /Users/andrew/cursor/drews-chess-machine/experiments/20261123-unlikelihood-fork/results-seg5.json (stats=1)
+[REPLAY] done: steps=36 positionsFed=1735095 gamesFed=21006 rejected=0 skipped=0 epochs=6
