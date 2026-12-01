@@ -194,70 +194,400 @@ enum EngramFrequencyCLI {
         } catch {
             fail("error: \(outFlag) \(outURL.path): \(error.localizedDescription) (it must not exist)", code: .outputUnusable)
         }
+        let inputs = RunInputs(options: options, argv: argv, corpus: corpus, corpusDirectory: corpusDirectory, shards: shards,
+                               parametersURL: parametersURL, parametersFileSHA256: parametersFileSHA256,
+                               keysFromDefaults: keysFromDefaults, params: params, modelURL: modelURL,
+                               modelSHA256: modelSHA256, network: network)
+        run(inputs, out: OutputFolder(url: outURL), started: started)
+    }
+
+    /// Everything a run reads, resolved and checked before any position is drawn.
+    private struct RunInputs {
+        let options: Options
+        let argv: [String]
+        let corpus: GameCorpusReadOnlyView
+        let corpusDirectory: URL
+        let shards: [ShardRecord]
+        let parametersURL: URL
+        let parametersFileSHA256: String
+        let keysFromDefaults: [String]
+        let params: ReplayParams
+        let modelURL: URL
+        let modelSHA256: String
+        let network: ChessMPSNetwork
+
+        func makeStream() -> TrainingBatchStream {
+            TrainingBatchStream(params: params, network: network, shardURLs: shards.map(\.url), seed: options.seed,
+                                corpusID: corpus.corpusID)
+        }
+    }
+
+    /// The run's output folder; a failed write ends the run.
+    private struct OutputFolder {
+        let url: URL
+
         func write(_ text: String, _ relativePath: String) {
-            let url = outURL.appendingPathComponent(relativePath)
+            let fileURL = url.appendingPathComponent(relativePath)
             do {
-                try FileSafety.writeNewFile(Data(text.utf8), at: url)
+                try FileSafety.writeNewFile(Data(text.utf8), at: fileURL)
             } catch {
-                fail("error: writing \(url.path): \(error.localizedDescription)", code: .outputWriteFailed)
+                EngramFrequencyCLI.fail("error: writing \(fileURL.path): \(error.localizedDescription)", code: .outputWriteFailed)
             }
         }
 
-        progress("corpus \(corpus.corpusID): \(shards.count) sealed shard(s); seed \(options.seed); "
-                 + "checkpoints \(options.checkpoints.map(String.init).joined(separator: ",")) positions; out \(outURL.path)")
+        func makeSubfolder(_ name: String) {
+            do {
+                try FileSafety.createNewDirectory(at: url.appendingPathComponent(name, isDirectory: true))
+            } catch {
+                EngramFrequencyCLI.fail("error: creating \(name)/: \(error.localizedDescription)", code: .outputWriteFailed)
+            }
+        }
+    }
 
-        // The replay buffer and feed, as a fresh corpus-replay run sets them up.
-        let batchSize = max(1, params.trainingBatchSize)
-        let perStepFeed = max(1, Int((Double(batchSize) / params.replayRatioTarget).rounded()))
-        let minPrefill = max(batchSize, params.replayBufferMinPositionsBeforeTraining)
-        let buffer = ReplayBuffer(
-            capacity: params.replayBufferCapacity,
-            inputEncoding: network.inputEncoding,
-            sampler: DCMRandomStreams(masterSeed: options.seed).generator(.sampler))
-        buffer.setSamplingConstraints(params.samplingConstraints)
-        let feeder = CorpusReplayFeeder(network: network, buffer: buffer)
+    private static func run(_ inputs: RunInputs, out: OutputFolder, started: DispatchTime) -> Never {
+        let checkpoints = inputs.options.checkpoints
+        progress("corpus \(inputs.corpus.corpusID): \(inputs.shards.count) sealed shard(s); seed \(inputs.options.seed); "
+                 + "checkpoints \(checkpoints.map(String.init).joined(separator: ",")) positions; out \(out.url.path)")
 
-        var stream = CorpusGameStream(shardURLs: shards.map(\.url))
-        var tally = CorpusReplayFeedTally()
-        func feedOne() {
+        // Pass 1: counts, outcome tallies and square marginals, with every
+        // checkpoint's statistics written as it is reached.
+        let pass1 = inputs.makeStream()
+        progress("prefilled \(pass1.prefilledPositions) positions from \(pass1.prefilledGames) games")
+        let counter = EngramFrequencyCounter()
+        var previous: (positions: Int, counts: [[UInt64: UInt32]])? = nil
+        var checkpointRecords: [[String: Any]] = []
+        var nextCheckpoint = 0
+        let lastCheckpoint = checkpoints[checkpoints.count - 1]
+        while counter.positions < lastCheckpoint {
+            let batch = pass1.nextBatch()
+            for i in 0..<batch.count where counter.positions < lastCheckpoint {
+                counter.count(EngramSquareCodes(encodedPosition: batch.board(i)), outcome: batch.outcome(i))
+                guard counter.positions == checkpoints[nextCheckpoint] else { continue }
+                let checkpointStarted = DispatchTime.now()
+                let counts = writeCheckpoint(counter, previous: previous, out: out)
+                previous = (counter.positions, counts)
+                var record: [String: Any] = [:]
+                record["positions"] = counter.positions
+                record["batches_sampled"] = pass1.batchesSampled
+                record["games_fed"] = pass1.tally.games
+                record["positions_fed"] = pass1.tally.positions
+                record["statistics_seconds"] = (seconds(since: checkpointStarted) * 1000).rounded() / 1000
+                checkpointRecords.append(record)
+                nextCheckpoint += 1
+            }
+            if pass1.batchesSampled % progressIntervalBatches == 0 {
+                progress("pass 1 batch \(pass1.batchesSampled): \(counter.positions) positions counted")
+            }
+        }
+
+        runMovePass(inputs, counter: counter, pass1: pass1, positions: lastCheckpoint, out: out)
+
+        let elapsed = seconds(since: started)
+        let manifest = makeManifest(inputs, counter: counter, pass1: pass1, checkpointRecords: checkpointRecords,
+                                    elapsed: elapsed)
+        do {
+            let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+            out.write(String(decoding: data, as: UTF8.self) + "\n", "manifest.json")
+        } catch {
+            fail("error: encoding manifest.json: \(error.localizedDescription)", code: .outputWriteFailed)
+        }
+        progress("done in \(Int(elapsed)) s: \(out.url.path)")
+        SessionLogger.shared.shutdown()
+        Darwin.exit(0)
+    }
+
+    private static func seconds(since start: DispatchTime) -> Double {
+        Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9
+    }
+
+    /// Write one checkpoint's frequency, non-trivial, outcome, lift and
+    /// growth files; returns its counts for the next checkpoint's growth.
+    private static func writeCheckpoint(_ counter: EngramFrequencyCounter,
+                                        previous: (positions: Int, counts: [[UInt64: UInt32]])?,
+                                        out: OutputFolder) -> [[UInt64: UInt32]] {
+        let n = counter.positions
+        let folder = "\(n)"
+        out.makeSubfolder(folder)
+        var all: [EngramVariantStatistics] = []
+        var outcomes: [EngramOutcomeSignal] = []
+        var nonTrivial: [EngramNonTrivialPatterns] = []
+        var currentCounts: [[UInt64: UInt32]] = []
+        for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
+            let name = variant.rawValue
+            let counts = counter.counts(at: index)
+            currentCounts.append(counts)
+            let s = EngramVariantStatistics(variant: variant, counts: counts)
+            precondition(s.lookups == 64 * n, "\(variant) counted \(s.lookups) lookups for \(n) positions")
+            all.append(s)
+            out.write(EngramFrequencyCSV.histogram(s), "\(folder)/\(name)-count-histogram.csv")
+            out.write(EngramFrequencyCSV.coverage(s), "\(folder)/\(name)-coverage.csv")
+            out.write(EngramFrequencyCSV.mass(s), "\(folder)/\(name)-mass.csv")
+            out.write(EngramFrequencyCSV.top(s), "\(folder)/\(name)-top1000.csv")
+            let t = EngramNonTrivialPatterns(variant: variant, counts: counts)
+            nonTrivial.append(t)
+            out.write(EngramRelevanceCSV.nonTrivial(t, totalLookups: s.lookups), "\(folder)/\(name)-top1000-nontrivial.csv")
+            let o = EngramOutcomeSignal(variant: variant, tallies: counter.tallies[index], positions: n,
+                                        outcomeSum: counter.outcomeSum, decisivePositions: counter.decisivePositions)
+            outcomes.append(o)
+            out.write(EngramRelevanceCSV.outcome(o), "\(folder)/\(name)-outcome.csv")
+        }
+        out.write(EngramFrequencyCSV.summary(all, positions: n), "\(folder)/summary.csv")
+        out.write(EngramRelevanceCSV.summary(outcome: outcomes, nonTrivial: nonTrivial), "\(folder)/relevance-summary.csv")
+        let lift = EngramCooccurrenceLift(squareCounts: currentCounts[counter.index(of: .patch3x3Square)],
+                                          squareCodeCounts: counter.squareCodeCounts, positions: n)
+        out.write(EngramRelevanceCSV.lift(lift), "\(folder)/patch3x3_square-lift.csv")
+        if let previous {
+            var growth: [EngramVariantGrowth] = []
+            for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
+                growth.append(EngramVariantGrowth(variant: variant, before: previous.counts[index], now: currentCounts[index]))
+            }
+            out.write(EngramFrequencyCSV.growth(growth, positionsBefore: previous.positions, positionsNow: n),
+                      "\(folder)/growth.csv")
+        }
+        let distinct = all.map { "\($0.variant.rawValue) distinct=\($0.distinct)" }.joined(separator: " ")
+        progress("checkpoint \(n) positions: \(distinct)")
+        return currentCounts
+    }
+
+    /// Pass 2: the same batches again (same seed), counting the played move
+    /// for every pattern seen ≥ `minimumCount` times by the last checkpoint.
+    /// Its batch hashes must equal pass 1's, or the moves would belong to
+    /// other positions.
+    private static func runMovePass(_ inputs: RunInputs, counter: EngramFrequencyCounter, pass1: TrainingBatchStream,
+                                    positions: Int, out: OutputFolder) {
+        var eligible: [[UInt64]] = []
+        for index in EngramFrequencyCounter.variants.indices {
+            var keys: [UInt64] = []
+            for (key, tally) in counter.tallies[index] where Int(tally.count) >= EngramRelevance.minimumCount {
+                keys.append(key)
+            }
+            eligible.append(keys)
+        }
+        let sizes = zip(EngramFrequencyCounter.variants, eligible).map { "\($0.rawValue)=\($1.count)" }
+        progress("pass 2: move signal for \(sizes.joined(separator: " ")) patterns")
+        let pass2 = inputs.makeStream()
+        let moveCounter = EngramMoveCounter(eligible: eligible)
+        var counted = 0
+        while counted < positions {
+            let batch = pass2.nextBatch()
+            for i in 0..<batch.count where counted < positions {
+                moveCounter.count(EngramSquareCodes(encodedPosition: batch.board(i)), policyIndex: batch.policyIndex(i))
+                counted += 1
+            }
+            if pass2.batchesSampled % progressIntervalBatches == 0 {
+                progress("pass 2 batch \(pass2.batchesSampled): \(counted) positions")
+            }
+        }
+        guard pass2.batchHashes.map(\.hash) == pass1.batchHashes.map(\.hash) else {
+            fail("error: pass 2 drew different batches than pass 1 (batch hashes differ); move signal not written",
+                 code: .corpusFailed)
+        }
+        let folder = "\(positions)"
+        var signals: [EngramMoveSignal] = []
+        for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
+            let m = EngramMoveSignal(variant: variant, tallies: moveCounter.tallies[index])
+            signals.append(m)
+            out.write(EngramRelevanceCSV.moves(m.mostPredictable, variant: variant),
+                      "\(folder)/\(variant.rawValue)-move-predictable.csv")
+            out.write(EngramRelevanceCSV.moves(m.mostInvolved, variant: variant),
+                      "\(folder)/\(variant.rawValue)-move-involved.csv")
+        }
+        out.write(EngramRelevanceCSV.moveSummary(signals), "\(folder)/move-summary.csv")
+    }
+
+    /// manifest.json: every input, the corpus's shards, the feed and the batch
+    /// hashes, so a rerun can be checked against this one. Built key by key
+    /// (one large heterogeneous literal is slow to type-check).
+    private static func makeManifest(_ inputs: RunInputs, counter: EngramFrequencyCounter, pass1: TrainingBatchStream,
+                                     checkpointRecords: [[String: Any]], elapsed: Double) -> [String: Any] {
+        let options = inputs.options
+        var manifest: [String: Any] = [:]
+        manifest["schema"] = 2
+        manifest["command"] = "engram-frequency"
+        manifest["argv"] = inputs.argv
+        var build: [String: Any] = [:]
+        build["build_number"] = BuildInfo.buildNumber
+        build["git_hash"] = BuildInfo.gitHash
+        build["git_dirty"] = BuildInfo.gitDirty
+        build["git_diff_sha256"] = BuildInfo.gitDiffSHA256 ?? NSNull()
+        build["configuration"] = BuildInfo.configuration
+        manifest["build"] = build
+        manifest["seed"] = String(options.seed)
+        manifest["rng_stream"] = "sampler (DCMRandomStreams, master seed above)"
+        manifest["checkpoints"] = options.checkpoints
+        var relevance: [String: Any] = [:]
+        relevance["minimum_count"] = EngramRelevance.minimumCount
+        relevance["listed_patterns"] = EngramRelevance.listedPatterns
+        relevance["nontrivial_min_pieces"] = EngramRelevance.nonTrivialPieces
+        relevance["move_signal_checkpoint"] = options.checkpoints[options.checkpoints.count - 1]
+        relevance["move_signal_passes_batch_hashes_equal"] = true
+        manifest["relevance"] = relevance
+        var corpusRecord: [String: Any] = [:]
+        corpusRecord["corpus_id"] = inputs.corpus.corpusID
+        corpusRecord["path"] = inputs.corpusDirectory.path
+        corpusRecord["ignored_open_shards"] = inputs.corpus.ignoredOpenShardURLs.map(\.lastPathComponent)
+        var shardRecords: [[String: Any]] = []
+        for shard in inputs.shards {
+            var r: [String: Any] = [:]
+            r["file"] = shard.url.lastPathComponent
+            r["games"] = shard.games
+            r["plies"] = shard.plies
+            r["seal_sha256"] = shard.sealSHA256
+            shardRecords.append(r)
+        }
+        corpusRecord["shards"] = shardRecords
+        manifest["corpus"] = corpusRecord
+        var parameters: [String: Any] = [:]
+        parameters["file"] = inputs.parametersURL.path
+        parameters["file_sha256"] = inputs.parametersFileSHA256
+        parameters["snapshot_json"] = inputs.params.lineageParameters.snapshotJSON
+        parameters["snapshot_sha256"] = inputs.params.lineageParameters.sha256
+        parameters["keys_from_declared_defaults"] = inputs.keysFromDefaults
+        manifest["parameters"] = parameters
+        var model: [String: Any] = [:]
+        model["file"] = inputs.modelURL.path
+        model["file_sha256"] = inputs.modelSHA256
+        model["input_encoding"] = inputs.network.inputEncoding.rawValue
+        manifest["model"] = model
+        var feed: [String: Any] = [:]
+        feed["batch_size"] = pass1.batchSize
+        feed["replay_ratio_target"] = inputs.params.replayRatioTarget
+        feed["positions_fed_per_step"] = pass1.perStepFeed
+        feed["buffer_capacity"] = inputs.params.replayBufferCapacity
+        feed["min_prefill"] = pass1.minPrefill
+        feed["batches_sampled"] = pass1.batchesSampled
+        feed["games_fed"] = pass1.tally.games
+        feed["positions_fed"] = pass1.tally.positions
+        feed["games_skipped"] = pass1.tally.skipped
+        feed["games_rejected"] = pass1.tally.rejected
+        feed["last_epoch"] = pass1.stream.epoch
+        feed["next_game_within_epoch"] = pass1.stream.nextGameWithinEpoch
+        manifest["feed"] = feed
+        var outcomeTotals: [String: Any] = [:]
+        outcomeTotals["positions"] = counter.positions
+        outcomeTotals["outcome_sum"] = counter.outcomeSum
+        outcomeTotals["decisive_positions"] = counter.decisivePositions
+        manifest["outcomes"] = outcomeTotals
+        var variants: [[String: Any]] = []
+        for variant in EngramFrequencyCounter.variants {
+            variants.append(["name": variant.rawValue, "key_bits": variant.keyBits])
+        }
+        manifest["variants"] = variants
+        var hashes: [[String: Any]] = []
+        for entry in pass1.batchHashes {
+            hashes.append(["trainer_step": entry.step, "batch_hash": entry.hash])
+        }
+        manifest["batch_hashes"] = hashes
+        manifest["checkpoint_records"] = checkpointRecords
+        manifest["elapsed_seconds"] = (elapsed * 1000).rounded() / 1000
+        return manifest
+    }
+
+    // MARK: - Training's batches
+
+    /// The batches a fresh corpus-replay run samples, one at a time: the
+    /// replay buffer (the parameters' capacity and sampling constraints, the
+    /// seed's `sampler` stream) fed by `CorpusReplayFeeder` from the corpus
+    /// in order, prefilled to the run's minimum, then fed to
+    /// `CorpusFeedPhase.target` before each step and sampled with the
+    /// trainer's metadata pattern (`ChessTrainer.isBatchStatsStep`). Two
+    /// streams built from the same inputs draw the same batches; every 100th
+    /// batch's `BatchHashChain` hash is kept to prove it.
+    ///
+    /// The driving loop is a fresh-start copy of `CorpusReplayRunner`'s
+    /// (decision E1); the pieces it drives are the shared ones.
+    final class TrainingBatchStream {
+        struct Batch {
+            let count: Int
+            let stride: Int
+            let boards: UnsafePointer<Float>
+            let moves: UnsafePointer<Int32>
+            let zs: UnsafePointer<Float>
+            func board(_ i: Int) -> UnsafePointer<Float> { boards + i * stride }
+            func policyIndex(_ i: Int) -> Int { Int(moves[i]) }
+            /// The sampled outcome z for the side to move: −1, 0 or +1.
+            func outcome(_ i: Int) -> Int {
+                let z = zs[i]
+                precondition(z == -1 || z == 0 || z == 1, "a sampled outcome is −1, 0 or +1, got \(z)")
+                return Int(z)
+            }
+        }
+
+        let batchSize: Int
+        let perStepFeed: Int
+        let minPrefill: Int
+        private(set) var prefilledPositions = 0
+        private(set) var prefilledGames = 0
+        private(set) var stream: CorpusGameStream
+        private(set) var tally = CorpusReplayFeedTally()
+        private(set) var batchesSampled = 0
+        private(set) var batchHashes: [(step: Int, hash: String)] = []
+        private let params: ReplayParams
+        private let corpusID: String
+        private let buffer: ReplayBuffer
+        private let feeder: CorpusReplayFeeder
+        private var feedPhase: CorpusFeedPhase
+        private let stride: Int
+        private let boards: UnsafeMutablePointer<Float>
+        private let moves: UnsafeMutablePointer<Int32>
+        private let zs: UnsafeMutablePointer<Float>
+        private let plies: UnsafeMutablePointer<UInt16>
+        private let gameLengths: UnsafeMutablePointer<UInt16>
+        private let taus: UnsafeMutablePointer<Float>
+        private let hashes: UnsafeMutablePointer<UInt64>
+        private let workerGameIds: UnsafeMutablePointer<UInt32>
+        private let materials: UnsafeMutablePointer<UInt8>
+
+        init(params: ReplayParams, network: ChessMPSNetwork, shardURLs: [URL], seed: UInt64, corpusID: String) {
+            self.params = params
+            self.corpusID = corpusID
+            batchSize = max(1, params.trainingBatchSize)
+            perStepFeed = max(1, Int((Double(batchSize) / params.replayRatioTarget).rounded()))
+            minPrefill = max(batchSize, params.replayBufferMinPositionsBeforeTraining)
+            buffer = ReplayBuffer(capacity: params.replayBufferCapacity, inputEncoding: network.inputEncoding,
+                                  sampler: DCMRandomStreams(masterSeed: seed).generator(.sampler))
+            buffer.setSamplingConstraints(params.samplingConstraints)
+            feeder = CorpusReplayFeeder(network: network, buffer: buffer)
+            stream = CorpusGameStream(shardURLs: shardURLs)
+            stride = buffer.reconstructedStride
+            boards = .allocate(capacity: batchSize * stride)
+            moves = .allocate(capacity: batchSize)
+            zs = .allocate(capacity: batchSize)
+            plies = .allocate(capacity: batchSize)
+            gameLengths = .allocate(capacity: batchSize)
+            taus = .allocate(capacity: batchSize)
+            hashes = .allocate(capacity: batchSize)
+            workerGameIds = .allocate(capacity: batchSize)
+            materials = .allocate(capacity: batchSize)
+            feedPhase = .starting(fedPositions: 0, perStep: perStepFeed)
+            while buffer.count < minPrefill { feedOne() }
+            feedPhase = .starting(fedPositions: tally.positions, perStep: perStepFeed)
+            prefilledPositions = buffer.count
+            prefilledGames = tally.games
+        }
+
+        deinit {
+            boards.deallocate(); moves.deallocate(); zs.deallocate(); plies.deallocate(); gameLengths.deallocate()
+            taus.deallocate(); hashes.deallocate(); workerGameIds.deallocate(); materials.deallocate()
+        }
+
+        private func feedOne() {
             let game: GameRecord
             do {
                 game = try stream.nextGame()
             } catch {
-                fail("error: corpus \(corpus.corpusID): \(error.localizedDescription)", code: .corpusFailed)
+                EngramFrequencyCLI.fail("error: corpus \(corpusID): \(error.localizedDescription)", code: .corpusFailed)
             }
             if let rejection = tally.record(feeder.feed(game)) {
                 SessionLogger.shared.log("[ENGRAM] epoch=\(stream.epoch) game=\(stream.nextGameWithinEpoch - 1) \(rejection)")
             }
         }
-        while buffer.count < minPrefill { feedOne() }
-        let feedPhase = CorpusFeedPhase.starting(fedPositions: tally.positions, perStep: perStepFeed)
-        progress("prefilled \(buffer.count) positions from \(tally.games) games")
 
-        // Per-step staging, as the trainer's.
-        let stride = buffer.reconstructedStride
-        let boards = UnsafeMutablePointer<Float>.allocate(capacity: batchSize * stride)
-        let moves = UnsafeMutablePointer<Int32>.allocate(capacity: batchSize)
-        let zs = UnsafeMutablePointer<Float>.allocate(capacity: batchSize)
-        let plies = UnsafeMutablePointer<UInt16>.allocate(capacity: batchSize)
-        let gameLengths = UnsafeMutablePointer<UInt16>.allocate(capacity: batchSize)
-        let taus = UnsafeMutablePointer<Float>.allocate(capacity: batchSize)
-        let hashes = UnsafeMutablePointer<UInt64>.allocate(capacity: batchSize)
-        let workerGameIds = UnsafeMutablePointer<UInt32>.allocate(capacity: batchSize)
-        let materials = UnsafeMutablePointer<UInt8>.allocate(capacity: batchSize)
-
-        let counter = EngramFrequencyCounter()
-        var previous: (positions: Int, counts: [[UInt64: UInt32]])? = nil
-        var batchHashes: [[String: Any]] = []
-        var checkpointRecords: [[String: Any]] = []
-        var nextCheckpoint = 0
-        var step = 0
-        let lastCheckpoint = options.checkpoints[options.checkpoints.count - 1]
-
-        while counter.positions < lastCheckpoint {
-            let target = feedPhase.target(step: step)
+        /// The next training step's batch. Valid until the next call.
+        func nextBatch() -> Batch {
+            let target = feedPhase.target(step: batchesSampled)
             while tally.positions < target { feedOne() }
-            let trainerStep = step + 1
+            let trainerStep = batchesSampled + 1
             let isStatsStep = ChessTrainer.isBatchStatsStep(trainerStep: trainerStep,
                                                             batchStatsInterval: params.parameters.batchStatsInterval)
             let sampled = buffer.sample(
@@ -266,7 +596,7 @@ enum EngramFrequencyCLI {
                 taus: isStatsStep ? taus : nil, hashes: isStatsStep ? hashes : nil,
                 workerGameIds: isStatsStep ? workerGameIds : nil, materialCounts: isStatsStep ? materials : nil)
             guard sampled else {
-                fail("error: the replay buffer could not sample a batch of \(batchSize) at step \(trainerStep) "
+                EngramFrequencyCLI.fail("error: the replay buffer could not sample a batch of \(batchSize) at step \(trainerStep) "
                      + "(holds \(buffer.count))", code: .corpusFailed)
             }
             if BatchHashChain.logsLine(atTrainerStep: trainerStep) {
@@ -282,107 +612,12 @@ enum EngramFrequencyCLI {
                     boards: Array(UnsafeBufferPointer(start: boards, count: batchSize * stride)),
                     moves: Array(UnsafeBufferPointer(start: moves, count: batchSize)),
                     outcomes: outcomes)
-                batchHashes.append(["trainer_step": trainerStep, "batch_hash": hash])
+                batchHashes.append((trainerStep, hash))
             }
-            for i in 0..<batchSize where counter.positions < lastCheckpoint {
-                counter.count(EngramSquareCodes(encodedPosition: UnsafePointer(boards + i * stride)))
-                if counter.positions == options.checkpoints[nextCheckpoint] {
-                    let n = counter.positions
-                    let checkpointStarted = DispatchTime.now()
-                    let folder = "\(n)"
-                    do {
-                        try FileSafety.createNewDirectory(at: outURL.appendingPathComponent(folder, isDirectory: true))
-                    } catch {
-                        fail("error: creating \(folder)/: \(error.localizedDescription)", code: .outputWriteFailed)
-                    }
-                    var all: [EngramVariantStatistics] = []
-                    for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
-                        let s = EngramVariantStatistics(variant: variant, counts: counter.counts[index])
-                        precondition(s.lookups == 64 * n, "\(variant) counted \(s.lookups) lookups for \(n) positions")
-                        all.append(s)
-                        write(EngramFrequencyCSV.histogram(s), "\(folder)/\(variant.rawValue)-count-histogram.csv")
-                        write(EngramFrequencyCSV.coverage(s), "\(folder)/\(variant.rawValue)-coverage.csv")
-                        write(EngramFrequencyCSV.mass(s), "\(folder)/\(variant.rawValue)-mass.csv")
-                        write(EngramFrequencyCSV.top(s), "\(folder)/\(variant.rawValue)-top1000.csv")
-                    }
-                    write(EngramFrequencyCSV.summary(all, positions: n), "\(folder)/summary.csv")
-                    if let previous {
-                        let growth = EngramFrequencyCounter.variants.enumerated().map { index, variant in
-                            EngramVariantGrowth(variant: variant, before: previous.counts[index], now: counter.counts[index])
-                        }
-                        write(EngramFrequencyCSV.growth(growth, positionsBefore: previous.positions, positionsNow: n),
-                              "\(folder)/growth.csv")
-                    }
-                    previous = (n, counter.counts)
-                    let seconds = Double(DispatchTime.now().uptimeNanoseconds - checkpointStarted.uptimeNanoseconds) / 1e9
-                    checkpointRecords.append([
-                        "positions": n, "batches_sampled": trainerStep,
-                        "games_fed": tally.games, "positions_fed": tally.positions,
-                        "statistics_seconds": (seconds * 1000).rounded() / 1000,
-                    ])
-                    progress("checkpoint \(n) positions: " + all.map { "\($0.variant.rawValue) distinct=\($0.distinct)" }
-                        .joined(separator: " "))
-                    nextCheckpoint += 1
-                }
-            }
-            step += 1
-            if step % progressIntervalBatches == 0 {
-                progress("batch \(step): \(counter.positions) positions counted; fed \(tally.games) games / \(tally.positions) positions")
-            }
+            batchesSampled += 1
+            return Batch(count: batchSize, stride: stride, boards: UnsafePointer(boards),
+                         moves: UnsafePointer(moves), zs: UnsafePointer(zs))
         }
-
-        let elapsed = Double(DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1e9
-        let manifest: [String: Any] = [
-            "schema": 1,
-            "command": "engram-frequency",
-            "argv": argv,
-            "build": [
-                "build_number": BuildInfo.buildNumber, "git_hash": BuildInfo.gitHash, "git_dirty": BuildInfo.gitDirty,
-                "git_diff_sha256": BuildInfo.gitDiffSHA256 as Any, "configuration": BuildInfo.configuration,
-            ],
-            "seed": String(options.seed),
-            "rng_stream": "sampler (DCMRandomStreams, master seed above)",
-            "checkpoints": options.checkpoints,
-            "corpus": [
-                "corpus_id": corpus.corpusID,
-                "path": corpusDirectory.path,
-                "ignored_open_shards": corpus.ignoredOpenShardURLs.map(\.lastPathComponent),
-                "shards": shards.map { ["file": $0.url.lastPathComponent, "games": $0.games, "plies": $0.plies,
-                                        "seal_sha256": $0.sealSHA256] },
-            ],
-            "parameters": [
-                "file": parametersURL.path,
-                "file_sha256": parametersFileSHA256,
-                "snapshot_json": params.lineageParameters.snapshotJSON,
-                "snapshot_sha256": params.lineageParameters.sha256,
-                "keys_from_declared_defaults": keysFromDefaults,
-            ],
-            "model": [
-                "file": modelURL.path, "file_sha256": modelSHA256, "input_encoding": network.inputEncoding.rawValue,
-            ],
-            "feed": [
-                "batch_size": batchSize, "replay_ratio_target": params.replayRatioTarget, "positions_fed_per_step": perStepFeed,
-                "buffer_capacity": params.replayBufferCapacity, "min_prefill": minPrefill,
-                "batches_sampled": step, "games_fed": tally.games, "positions_fed": tally.positions,
-                "games_skipped": tally.skipped, "games_rejected": tally.rejected,
-                "last_epoch": stream.epoch, "next_game_within_epoch": stream.nextGameWithinEpoch,
-            ],
-            "variants": EngramFrequencyCounter.variants.map { ["name": $0.rawValue, "key_bits": $0.keyBits] },
-            "batch_hashes": batchHashes,
-            "checkpoint_records": checkpointRecords,
-            "elapsed_seconds": (elapsed * 1000).rounded() / 1000,
-        ]
-        do {
-            let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
-            write(String(decoding: data, as: UTF8.self) + "\n", "manifest.json")
-        } catch {
-            fail("error: encoding manifest.json: \(error.localizedDescription)", code: .outputWriteFailed)
-        }
-        boards.deallocate(); moves.deallocate(); zs.deallocate(); plies.deallocate(); gameLengths.deallocate()
-        taus.deallocate(); hashes.deallocate(); workerGameIds.deallocate(); materials.deallocate()
-        progress("done in \(Int(elapsed)) s: \(outURL.path)")
-        SessionLogger.shared.shutdown()
-        Darwin.exit(0)
     }
 
     // MARK: - Corpus

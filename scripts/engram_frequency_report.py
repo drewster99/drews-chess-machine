@@ -120,8 +120,32 @@ def legend():
         f'<span><i class="sw s{i + 1}"></i>{esc(LABELS[v])}</span>' for i, v in enumerate(VARIANTS)) + "</div>"
 
 
-def board(pattern):
-    """'#PP/#RN/### rank=0' -> 3×3 grid, top row first."""
+def move_marks(top_move):
+    """'(0,0)→(+2,0)' or 'enters (+1,-1)' -> {(row, col): 'from'|'to'} for squares inside the 3×3 window,
+    rows counted from the top (rank +1) as `board` draws them."""
+    marks = {}
+    if not top_move:
+        return marks
+    def cell(text):
+        dr, df = (int(x) for x in text.strip("() ").split(","))
+        return (1 - dr, df + 1) if abs(dr) <= 1 and abs(df) <= 1 else None
+    if top_move.startswith("enters "):
+        c = cell(top_move[len("enters "):])
+        if c:
+            marks[c] = "to"
+    else:
+        a, b = top_move.split("→")
+        ca, cb = cell(a), cell(b)
+        if ca:
+            marks[ca] = "from"
+        if cb:
+            marks[cb] = "to"
+    return marks
+
+
+def board(pattern, marks=None):
+    """'#PP/#RN/### rank=0' -> 3×3 grid, top row first. `marks` outlines move squares."""
+    marks = marks or {}
     rows = pattern.split(" ")[0].split("/")
     suffix = " ".join(pattern.split(" ")[1:])
     cells = []
@@ -129,8 +153,17 @@ def board(pattern):
         for c, ch in enumerate(row):
             cls = "off" if ch == "#" else ("dark" if (r + c) % 2 else "light")
             side = " mine" if ch.isupper() else (" theirs" if ch.islower() else "")
-            cells.append(f'<div class="cell {cls}{side}">{GLYPH[ch]}</div>')
+            mark = f" mark-{marks[(r, c)]}" if (r, c) in marks else ""
+            cells.append(f'<div class="cell {cls}{side}{mark}">{GLYPH[ch]}</div>')
     return f'<div class="board">{"".join(cells)}</div><div class="coord">{esc(suffix)}</div>'
+
+
+def pattern_grid(rows, caption):
+    out = ['<div class="patterns">']
+    for r in rows:
+        out.append(f'<figure>{board(r["pattern"], move_marks(r.get("top_move")))}<figcaption>{caption(r)}</figcaption></figure>')
+    out.append("</div>")
+    return "".join(out)
 
 
 def main():
@@ -154,6 +187,10 @@ def main():
             "hist": {v: read_csv(os.path.join(d, f"{v}-count-histogram.csv")) for v in VARIANTS},
             "top": {v: read_csv(os.path.join(d, f"{v}-top1000.csv")) for v in VARIANTS},
             "growth": read_csv(os.path.join(d, "growth.csv")) if os.path.exists(os.path.join(d, "growth.csv")) else None,
+            "nontrivial": {v: read_csv(os.path.join(d, f"{v}-top1000-nontrivial.csv")) for v in VARIANTS},
+            "outcome": {v: read_csv(os.path.join(d, f"{v}-outcome.csv")) for v in VARIANTS},
+            "relevance": {r["variant"]: r for r in read_csv(os.path.join(d, "relevance-summary.csv"))},
+            "lift": read_csv(os.path.join(d, "patch3x3_square-lift.csv")),
         }
 
     p = []
@@ -272,17 +309,72 @@ def main():
                              f'<td class="num">{fmt_int(r["below_threshold_before"])}{share(r["below_threshold_before"])}</td></tr>')
             p.append("</tbody></table>")
 
-    # Top patterns at the last checkpoint.
     last = checkpoints[-1]
-    p.append(f"<h2>Most frequent patterns ({fmt_int(last)} positions)</h2><p class=\"note\">Side-to-move frame: "
-             "white pieces are the mover's, black the opponent's; hatched squares are off the board. "
-             f"First {TOP_SHOWN} of the top 1,000 in each variant's CSV.</p>")
+    L = data[last]
+    frame_note = ("Side-to-move frame: white pieces are the mover's, black the opponent's; hatched squares are off "
+                  "the board. Only patterns seen at least 100 times are ranked.")
+
+    # 1. Non-trivial frequency.
+    p.append(f"<h2>Most frequent patterns with at least 2 pieces ({fmt_int(last)} positions)</h2>"
+             f"<p class=\"note\">{frame_note} The raw most-frequent lists (mostly empty squares and board edges) are in "
+             f"each variant's <code>-top1000.csv</code>. First {TOP_SHOWN} of the 1,000 in <code>-top1000-nontrivial.csv</code>.</p>")
+    p.append('<table><thead><tr><th>Variant</th><th>Lookups on windows with ≥ 2 pieces</th></tr></thead><tbody>'
+             + "".join(f'<tr><td>{esc(LABELS[v])}</td><td class="num">{fmt_pct(L["relevance"][v]["nontrivial_lookup_share"])}</td></tr>'
+                       for v in VARIANTS) + "</tbody></table>")
     for v in VARIANTS:
-        p.append(f"<h3>{esc(LABELS[v])}</h3><div class=\"patterns\">")
-        for r in data[last]["top"][v][:TOP_SHOWN]:
-            p.append(f'<figure>{board(r["pattern"])}<figcaption>#{esc(r["rank"])} · {fmt_int(r["count"])} '
-                     f'({fmt_pct(r["share_of_lookups"])})</figcaption></figure>')
-        p.append("</div>")
+        p.append(f"<h3>{esc(LABELS[v])}</h3>")
+        p.append(pattern_grid(L["nontrivial"][v][:TOP_SHOWN],
+                              lambda r: f'#{esc(r["rank"])} · {fmt_int(r["count"])} ({fmt_pct(r["share_of_lookups"])})'))
+
+    # 2. Outcome signal.
+    base = float(L["relevance"][VARIANTS[0]]["baseline_score"])
+    p.append("<h2>Outcome signal</h2><p class=\"note\">Mean score for the side to move (win 1, draw ½, loss 0) when the "
+             f"pattern is present, against the mean over all sampled positions ({base:.3f}). Ranked by deviation ÷ (σ/√n): "
+             "how far the pattern's mean sits from the baseline for its count. Lookups within a game are correlated, so "
+             "this ranks rather than tests.</p>")
+    p.append('<table><thead><tr><th>Variant</th><th>Patterns seen ≥ 100×</th><th>Their share of lookups</th>'
+             '<th>Occurrence-weighted mean |deviation| (score)</th></tr></thead><tbody>')
+    for n in checkpoints:
+        for v in VARIANTS:
+            r = data[n]["relevance"][v]
+            p.append(f'<tr><td>{esc(LABELS[v])} · {fmt_int(n)}</td><td class="num">{fmt_int(r["eligible_patterns"])}</td>'
+                     f'<td class="num">{fmt_pct(r["eligible_lookup_share"])}</td>'
+                     f'<td class="num">{float(r["weighted_mean_abs_score_deviation"]):.4f}</td></tr>')
+    p.append("</tbody></table>")
+    cap = lambda r: f'{float(r["mean_score"]):.3f} ({float(r["deviation"]):+.3f}) · n {fmt_int(r["count"])}'
+    for v in VARIANTS:
+        rows = L["outcome"][v]
+        good = [r for r in rows if float(r["deviation"]) > 0][:12]
+        bad = [r for r in rows if float(r["deviation"]) < 0][:12]
+        p.append(f"<h3>{esc(LABELS[v])}: best for the side to move</h3>" + pattern_grid(good, cap))
+        p.append(f"<h3>{esc(LABELS[v])}: worst for the side to move</h3>" + pattern_grid(bad, cap))
+
+    # 3. Move signal (last checkpoint, second pass).
+    ms_path = os.path.join(folder, str(last), "move-summary.csv")
+    if os.path.exists(ms_path):
+        ms = {r["variant"]: r for r in read_csv(ms_path)}
+        p.append("<h2>Move signal</h2><p class=\"note\">The played move relative to each window, for patterns seen ≥ 100 "
+                 "times. <b>Involved</b>: the move starts or ends in the window. Information = H(move) − H(move | pattern), "
+                 "in bits: how much knowing the pattern narrows the involved move. On the boards, an outlined square is "
+                 "where the most common move starts (solid) or ends (dashed); a move that leaves the window shows only its start.</p>")
+        p.append('<table><thead><tr><th>Variant</th><th>Involvement</th><th>H(move) bits</th><th>H(move | pattern) bits</th>'
+                 '<th>Information bits</th></tr></thead><tbody>' + "".join(
+                     f'<tr><td>{esc(LABELS[v])}</td><td class="num">{fmt_pct(ms[v]["involvement_rate"])}</td>'
+                     f'<td class="num">{float(ms[v]["move_entropy_bits"]):.3f}</td>'
+                     f'<td class="num">{float(ms[v]["conditional_entropy_bits"]):.3f}</td>'
+                     f'<td class="num">{float(ms[v]["information_bits"]):.3f}</td></tr>' for v in VARIANTS)
+                 + "</tbody></table>")
+        for v in VARIANTS:
+            rows = read_csv(os.path.join(folder, str(last), f"{v}-move-predictable.csv"))[:TOP_SHOWN]
+            p.append(f"<h3>{esc(LABELS[v])}: most predictable move</h3>")
+            p.append(pattern_grid(rows, lambda r: f'{esc(r["top_move"])} {fmt_pct(r["top_move_share"], 0)} · '
+                                                  f'inv {fmt_int(r["involved"])}'))
+
+    # 4. Co-occurrence lift (+square).
+    p.append("<h2>Co-occurrence lift (3×3 + square)</h2><p class=\"note\">How many times more often the nine squares "
+             "hold these pieces together than if each square were independent at its own frequency. High lift picks "
+             f"out structures (castled kings, pawn chains). First {TOP_SHOWN} of <code>patch3x3_square-lift.csv</code>.</p>")
+    p.append(pattern_grid(L["lift"][:TOP_SHOWN], lambda r: f'lift {float(r["lift"]):,.0f}× · n {fmt_int(r["count"])}'))
 
     style_vars_light = "".join(f"--series-{i + 1}:{c[0]};" for i, c in enumerate(SERIES))
     style_vars_dark = "".join(f"--series-{i + 1}:{c[1]};" for i, c in enumerate(SERIES))
@@ -318,6 +410,7 @@ table.kv th{{width:11rem}}
 .cell{{display:flex;align-items:center;justify-content:center;font-size:21px;line-height:1;color:#111}}
 .cell.mine{{color:#ffffff;text-shadow:0 0 1px #000,0 0 1px #000,0 0 2px #000}}.cell.theirs{{color:#101010;text-shadow:0 0 1px #fff8}}.cell.light{{background:var(--sq-light)}}.cell.dark{{background:var(--sq-dark)}}
 .cell.off{{background:repeating-linear-gradient(45deg,var(--sq-off) 0 3px,transparent 3px 6px)}}
+.cell.mark-from{{box-shadow:inset 0 0 0 3px var(--series-2)}}.cell.mark-to{{outline:3px dashed var(--series-2);outline-offset:-3px}}
 .coord{{font-size:.75rem;color:var(--text2);font-family:ui-monospace,Menlo,monospace;min-height:1em}}
 figcaption{{font-size:.75rem;color:var(--text2);font-family:ui-monospace,Menlo,monospace}}
 """

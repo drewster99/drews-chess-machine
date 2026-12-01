@@ -1,0 +1,411 @@
+import Foundation
+
+// The relevance measures of the Engram frequency analysis
+// (`documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`, "Second
+// pass"). Raw frequency ranks empty squares and board edges first; these say
+// what a pattern tells you: whether it predicts the game's result (outcome
+// signal), whether it predicts the move played (move signal), whether its
+// squares occur together more than chance (co-occurrence lift), and which
+// frequent patterns hold pieces at all (non-trivial frequency). Every
+// per-pattern measure uses only patterns seen at least `minimumCount` times.
+
+enum EngramRelevance {
+    /// Patterns seen fewer times than this are left out of every per-pattern
+    /// measure (the plan's keep-rule threshold).
+    static let minimumCount = 100
+    /// Rows written per ranked list.
+    static let listedPatterns = 1_000
+    /// A window counts as non-trivial when it holds at least this many pieces.
+    static let nonTrivialPieces = 2
+}
+
+extension EngramFeatureVariant {
+    /// Pieces (codes 1–12) among the nine slots of a key's patch.
+    static func pieceCount(ofKey key: UInt64) -> Int {
+        var patch = key & ((1 << patchBits) - 1)
+        var pieces = 0
+        for _ in 0..<9 {
+            let code = patch % EngramSquareCodes.codeBase
+            if code >= 1 && code <= 12 { pieces += 1 }
+            patch /= EngramSquareCodes.codeBase
+        }
+        return pieces
+    }
+}
+
+/// The most frequent patterns holding at least `EngramRelevance.nonTrivialPieces` pieces.
+struct EngramNonTrivialPatterns {
+    let variant: EngramFeatureVariant
+    /// Most frequent first; ties by ascending key.
+    let top: [EngramVariantStatistics.TopPattern]
+    /// Lookups that landed on a non-trivial pattern, and the share of all lookups.
+    let lookups: Int
+    let lookupShare: Double
+
+    init(variant: EngramFeatureVariant, counts: [UInt64: UInt32]) {
+        self.variant = variant
+        var total = 0
+        var kept: [(key: UInt64, count: UInt32)] = []
+        var keptLookups = 0
+        for (key, count) in counts {
+            total += Int(count)
+            if EngramFeatureVariant.pieceCount(ofKey: key) >= EngramRelevance.nonTrivialPieces {
+                kept.append((key, count))
+                keptLookups += Int(count)
+            }
+        }
+        kept.sort { $0.count != $1.count ? $0.count > $1.count : $0.key < $1.key }
+        top = kept.prefix(EngramRelevance.listedPatterns).enumerated().map {
+            .init(rank: $0.offset + 1, key: $0.element.key, count: Int($0.element.count))
+        }
+        lookups = keptLookups
+        lookupShare = total > 0 ? Double(keptLookups) / Double(total) : 0
+    }
+}
+
+/// Outcome signal: how far each frequent pattern's mean result for the side
+/// to move sits from the mean over every sampled position.
+///
+/// Deviations are reported in score units (win 1, draw ½, loss 0), i.e. half
+/// the deviation in z. `strength` = d_z / (σ_z / √n) ranks patterns by how
+/// unlikely their deviation would be for n independent positions; lookups
+/// within one game (and a position drawn twice) are not independent, so it
+/// ranks without being a significance test.
+struct EngramOutcomeSignal {
+    struct Row: Equatable {
+        let key: UInt64
+        let count: Int
+        /// Mean score (0…1) for the side to move when the pattern is present.
+        let meanScore: Double
+        /// meanScore − the baseline score.
+        let deviation: Double
+        let strength: Double
+    }
+
+    let variant: EngramFeatureVariant
+    /// Mean score over all sampled positions.
+    let baselineScore: Double
+    /// Standard deviation of z over all sampled positions.
+    let sigmaZ: Double
+    /// Patterns seen ≥ `minimumCount`, and the share of lookups they take.
+    let eligiblePatterns: Int
+    let eligibleLookupShare: Double
+    /// Occurrence-weighted mean |deviation| (score units) over eligible patterns.
+    let weightedMeanAbsDeviation: Double
+    /// The `listedPatterns` rows with the largest |strength|; ties by ascending key.
+    let top: [Row]
+
+    init(variant: EngramFeatureVariant, tallies: [UInt64: EngramKeyTally],
+         positions: Int, outcomeSum: Int, decisivePositions: Int) {
+        precondition(positions > 0, "outcome signal needs at least one position")
+        self.variant = variant
+        let meanZ = Double(outcomeSum) / Double(positions)
+        let varianceZ = max(0, Double(decisivePositions) / Double(positions) - meanZ * meanZ)
+        sigmaZ = varianceZ.squareRoot()
+        baselineScore = (meanZ + 1) / 2
+        var rows: [Row] = []
+        var total = 0
+        var eligibleLookups = 0
+        var weightedAbs = 0.0
+        for (key, tally) in tallies {
+            let n = Int(tally.count)
+            total += n
+            guard n >= EngramRelevance.minimumCount else { continue }
+            let patternMeanZ = Double(tally.outcomeSum) / Double(n)
+            let deviationZ = patternMeanZ - meanZ
+            eligibleLookups += n
+            weightedAbs += Double(n) * abs(deviationZ) / 2
+            let strength = sigmaZ > 0 ? deviationZ / (sigmaZ / Double(n).squareRoot()) : 0
+            rows.append(Row(key: key, count: n, meanScore: (patternMeanZ + 1) / 2,
+                            deviation: deviationZ / 2, strength: strength))
+        }
+        eligiblePatterns = rows.count
+        eligibleLookupShare = total > 0 ? Double(eligibleLookups) / Double(total) : 0
+        weightedMeanAbsDeviation = eligibleLookups > 0 ? weightedAbs / Double(eligibleLookups) : 0
+        rows.sort { abs($0.strength) != abs($1.strength) ? abs($0.strength) > abs($1.strength) : $0.key < $1.key }
+        top = Array(rows.prefix(EngramRelevance.listedPatterns))
+    }
+}
+
+/// Co-occurrence lift for the `+square` variant, whose nine slots are fixed
+/// board squares: a pattern's count divided by the count expected if each of
+/// its nine squares held its code independently, at that square's own
+/// frequency. Off-board slots contribute 1.
+struct EngramCooccurrenceLift {
+    struct Row: Equatable {
+        let key: UInt64
+        let count: Int
+        let expected: Double
+        var lift: Double { Double(count) / expected }
+    }
+
+    /// The `listedPatterns` eligible patterns with the highest lift; ties by ascending key.
+    let top: [Row]
+
+    /// Expected count of `key` (a `+square` key) under independence.
+    static func expectedCount(ofKey key: UInt64, squareCodeCounts: [[Int]], positions: Int) -> Double {
+        let decoded = EngramFeatureVariant.patch3x3Square.decode(key)
+        guard let square = decoded.square else { preconditionFailure("a +square key carries its square") }
+        let rank = square / 8
+        let file = square % 8
+        var expected = Double(positions)
+        for dr in -1...1 {
+            for df in -1...1 {
+                let code = decoded.slots[(dr + 1) * 3 + (df + 1)]
+                let r = rank + dr
+                let f = file + df
+                guard (0..<8).contains(r), (0..<8).contains(f) else {
+                    precondition(code == EngramSquareCodes.offBoard, "an off-board slot holds code \(code)")
+                    continue
+                }
+                expected *= Double(squareCodeCounts[r * 8 + f][Int(code)]) / Double(positions)
+            }
+        }
+        return expected
+    }
+
+    init(squareCounts: [UInt64: UInt32], squareCodeCounts: [[Int]], positions: Int) {
+        var rows: [Row] = []
+        for (key, count) in squareCounts where Int(count) >= EngramRelevance.minimumCount {
+            let expected = Self.expectedCount(ofKey: key, squareCodeCounts: squareCodeCounts, positions: positions)
+            precondition(expected > 0, "a pattern seen \(count) times has every square's code seen")
+            rows.append(Row(key: key, count: Int(count), expected: expected))
+        }
+        rows.sort { $0.lift != $1.lift ? $0.lift > $1.lift : $0.key < $1.key }
+        top = Array(rows.prefix(EngramRelevance.listedPatterns))
+    }
+}
+
+/// The played move relative to a 3×3 window, as the move signal codes it.
+enum EngramMoveCode {
+    /// Offsets from the window centre span −7…+7 on each axis.
+    static let offsetSpan = 15
+    /// Codes below this start in the window: fromSlot × 225 + (Δrank + 7) × 15 + (Δfile + 7),
+    /// Δ = destination − window centre.
+    static let enteringBase = 9 * offsetSpan * offsetSpan
+
+    /// Plan squares (rank × 8 + file, side-to-move frame) of a policy index's
+    /// move. The policy index is in the encoder frame (`channel × 64 + row × 8
+    /// + col`, the mover at rows 6–7), decoded geometrically as white-to-move
+    /// (`PolicyEncoding.geometricDecode`; the frame is already the mover's),
+    /// then plan rank = 7 − encoder row.
+    static func planSquares(ofPolicyIndex index: Int) -> (from: Int, to: Int) {
+        let channel = index / 64
+        let row = (index % 64) / 8
+        let col = index % 8
+        guard let move = PolicyEncoding.geometricDecode(channel: channel, row: row, col: col, currentPlayer: .white) else {
+            preconditionFailure("policy index \(index) is not a move on the board")
+        }
+        return ((7 - move.fromRow) * 8 + move.fromCol, (7 - move.toRow) * 8 + move.toCol)
+    }
+
+    /// The move's code for the window centred on `center`, or nil when it
+    /// neither starts nor ends in the window.
+    static func code(from: Int, to: Int, center: Int) -> Int? {
+        let cr = center / 8, cf = center % 8
+        let fr = from / 8, ff = from % 8
+        let tr = to / 8, tf = to % 8
+        if abs(fr - cr) <= 1 && abs(ff - cf) <= 1 {
+            let fromSlot = (fr - cr + 1) * 3 + (ff - cf + 1)
+            return fromSlot * offsetSpan * offsetSpan + (tr - cr + 7) * offsetSpan + (tf - cf + 7)
+        }
+        if abs(tr - cr) <= 1 && abs(tf - cf) <= 1 {
+            return enteringBase + (tr - cr + 1) * 3 + (tf - cf + 1)
+        }
+        return nil
+    }
+
+    /// Readable form: offsets from the window centre, rank first, "+" up the
+    /// board (toward the opponent): `(0,0)→(+1,0)` starts at the centre and
+    /// moves one rank up; `enters (+1,-1)` arrives on that window square.
+    static func describe(_ code: Int) -> String {
+        func offset(_ dr: Int, _ df: Int) -> String { "(\(signed(dr)),\(signed(df)))" }
+        func signed(_ v: Int) -> String { v > 0 ? "+\(v)" : "\(v)" }
+        if code >= enteringBase {
+            let slot = code - enteringBase
+            return "enters " + offset(slot / 3 - 1, slot % 3 - 1)
+        }
+        let fromSlot = code / (offsetSpan * offsetSpan)
+        let rest = code % (offsetSpan * offsetSpan)
+        return offset(fromSlot / 3 - 1, fromSlot % 3 - 1) + "→" + offset(rest / offsetSpan - 7, rest % offsetSpan - 7)
+    }
+}
+
+/// Move counts per eligible pattern, gathered in the second pass.
+final class EngramMoveCounter {
+    struct Tally {
+        var lookups = 0
+        var involved = 0
+        var moves: [Int: Int] = [:]
+
+        mutating func record(_ code: Int?) {
+            lookups += 1
+            guard let code else { return }
+            involved += 1
+            moves[code, default: 0] += 1
+        }
+    }
+
+    /// One map per variant (`EngramFrequencyCounter.variants` order), keyed
+    /// only by the patterns eligible for the move signal.
+    private(set) var tallies: [[UInt64: Tally]]
+
+    /// `eligible[i]`: the keys of variant i to track.
+    init(eligible: [[UInt64]]) {
+        tallies = eligible.map { keys in Dictionary(uniqueKeysWithValues: keys.map { ($0, Tally()) }) }
+    }
+
+    func count(_ codes: EngramSquareCodes, policyIndex: Int) {
+        let move = EngramMoveCode.planSquares(ofPolicyIndex: policyIndex)
+        for square in 0..<64 {
+            let patch = EngramFeatureVariant.patch(codes, rank: square / 8, file: square % 8)
+            let code = EngramMoveCode.code(from: move.from, to: move.to, center: square)
+            for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
+                // One in-place access; keys not eligible are skipped by the optional chain.
+                tallies[index][variant.key(patch: patch, square: square)]?.record(code)
+            }
+        }
+    }
+}
+
+/// Move signal of one variant: how much the pattern tells you about the
+/// played move, over its eligible patterns' lookups.
+///
+/// H(move) is the entropy of the move code over every involved lookup of an
+/// eligible pattern; H(move | pattern) the involved-lookup-weighted mean of
+/// each pattern's own move entropy. Their difference is the move information
+/// the pattern carries, in bits. Plug-in entropies are biased low at small
+/// counts; the minimum counts limit that.
+struct EngramMoveSignal {
+    struct Row: Equatable {
+        let key: UInt64
+        let lookups: Int
+        let involved: Int
+        let topMove: Int
+        let topMoveCount: Int
+        let entropyBits: Double
+        var involvementRate: Double { Double(involved) / Double(lookups) }
+        var topMoveShare: Double { Double(topMoveCount) / Double(involved) }
+    }
+
+    let variant: EngramFeatureVariant
+    let lookups: Int
+    let involved: Int
+    let moveEntropyBits: Double
+    let conditionalEntropyBits: Double
+    var informationBits: Double { moveEntropyBits - conditionalEntropyBits }
+    /// Patterns with ≥ `minimumCount` involved lookups, by top-move share (ties: key).
+    let mostPredictable: [Row]
+    /// Eligible patterns by involvement rate (ties: key).
+    let mostInvolved: [Row]
+
+    static func entropyBits<S: Sequence>(_ counts: S, total: Int) -> Double where S.Element == Int {
+        guard total > 0 else { return 0 }
+        var h = 0.0
+        for c in counts where c > 0 {
+            let p = Double(c) / Double(total)
+            h -= p * log2(p)
+        }
+        return h
+    }
+
+    init(variant: EngramFeatureVariant, tallies: [UInt64: EngramMoveCounter.Tally]) {
+        self.variant = variant
+        var marginal: [Int: Int] = [:]
+        var lookups = 0
+        var involved = 0
+        var weightedConditional = 0.0
+        var rows: [Row] = []
+        for (key, t) in tallies where t.lookups > 0 {
+            lookups += t.lookups
+            involved += t.involved
+            for (code, c) in t.moves { marginal[code, default: 0] += c }
+            guard t.involved > 0 else {
+                rows.append(Row(key: key, lookups: t.lookups, involved: 0, topMove: -1, topMoveCount: 0, entropyBits: 0))
+                continue
+            }
+            let h = Self.entropyBits(t.moves.values, total: t.involved)
+            weightedConditional += Double(t.involved) * h
+            let top = t.moves.max { a, b in a.value != b.value ? a.value < b.value : a.key > b.key }
+            guard let top else { preconditionFailure("an involved pattern has a move") }
+            rows.append(Row(key: key, lookups: t.lookups, involved: t.involved, topMove: top.key,
+                            topMoveCount: top.value, entropyBits: h))
+        }
+        self.lookups = lookups
+        self.involved = involved
+        moveEntropyBits = Self.entropyBits(marginal.values, total: involved)
+        conditionalEntropyBits = involved > 0 ? weightedConditional / Double(involved) : 0
+        mostPredictable = Array(rows.filter { $0.involved >= EngramRelevance.minimumCount }
+            .sorted { $0.topMoveShare != $1.topMoveShare ? $0.topMoveShare > $1.topMoveShare : $0.key < $1.key }
+            .prefix(EngramRelevance.listedPatterns))
+        mostInvolved = Array(rows
+            .sorted { $0.involvementRate != $1.involvementRate ? $0.involvementRate > $1.involvementRate : $0.key < $1.key }
+            .prefix(EngramRelevance.listedPatterns))
+    }
+}
+
+/// CSV text for the relevance outputs (same fixed number formats as
+/// `EngramFrequencyCSV`).
+enum EngramRelevanceCSV {
+    static let share = EngramFrequencyCSV.share
+
+    static func nonTrivial(_ s: EngramNonTrivialPatterns, totalLookups: Int) -> String {
+        var text = "rank,key,count,share_of_lookups,pieces,pattern\n"
+        for p in s.top {
+            text += "\(p.rank),\(p.key),\(p.count),\(share(Double(p.count) / Double(totalLookups))),"
+                + "\(EngramFeatureVariant.pieceCount(ofKey: p.key)),\(s.variant.readable(p.key))\n"
+        }
+        return text
+    }
+
+    static func outcome(_ s: EngramOutcomeSignal) -> String {
+        var text = "rank,key,count,mean_score,deviation,strength,pattern\n"
+        for (i, r) in s.top.enumerated() {
+            text += "\(i + 1),\(r.key),\(r.count),\(share(r.meanScore)),\(share(r.deviation)),"
+                + "\(String(format: "%.3f", r.strength)),\(s.variant.readable(r.key))\n"
+        }
+        return text
+    }
+
+    static func lift(_ s: EngramCooccurrenceLift) -> String {
+        var text = "rank,key,count,expected,lift,pattern\n"
+        for (i, r) in s.top.enumerated() {
+            text += "\(i + 1),\(r.key),\(r.count),\(String(format: "%.3f", r.expected)),"
+                + "\(String(format: "%.3f", r.lift)),\(EngramFeatureVariant.patch3x3Square.readable(r.key))\n"
+        }
+        return text
+    }
+
+    static func moves(_ rows: [EngramMoveSignal.Row], variant: EngramFeatureVariant) -> String {
+        var text = "rank,key,lookups,involved,involvement_rate,top_move,top_move_share,move_entropy_bits,pattern\n"
+        for (i, r) in rows.enumerated() {
+            let top = r.involved > 0 ? EngramMoveCode.describe(r.topMove) : ""
+            let topShare = r.involved > 0 ? share(r.topMoveShare) : ""
+            text += "\(i + 1),\(r.key),\(r.lookups),\(r.involved),\(share(r.involvementRate)),\(top),\(topShare),"
+                + "\(String(format: "%.4f", r.entropyBits)),\(variant.readable(r.key))\n"
+        }
+        return text
+    }
+
+    static func summary(outcome: [EngramOutcomeSignal], nonTrivial: [EngramNonTrivialPatterns]) -> String {
+        var text = "variant,baseline_score,sigma_z,eligible_patterns,eligible_lookup_share,"
+            + "weighted_mean_abs_score_deviation,nontrivial_lookup_share\n"
+        for (o, n) in zip(outcome, nonTrivial) {
+            text += "\(o.variant.rawValue),\(share(o.baselineScore)),\(share(o.sigmaZ)),\(o.eligiblePatterns),"
+                + "\(share(o.eligibleLookupShare)),\(share(o.weightedMeanAbsDeviation)),\(share(n.lookupShare))\n"
+        }
+        return text
+    }
+
+    static func moveSummary(_ all: [EngramMoveSignal]) -> String {
+        var text = "variant,eligible_lookups,involved_lookups,involvement_rate,move_entropy_bits,"
+            + "conditional_entropy_bits,information_bits\n"
+        for m in all {
+            text += "\(m.variant.rawValue),\(m.lookups),\(m.involved),"
+                + "\(share(m.lookups > 0 ? Double(m.involved) / Double(m.lookups) : 0)),"
+                + "\(String(format: "%.4f", m.moveEntropyBits)),\(String(format: "%.4f", m.conditionalEntropyBits)),"
+                + "\(String(format: "%.4f", m.informationBits))\n"
+        }
+        return text
+    }
+}

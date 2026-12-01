@@ -97,12 +97,12 @@ final class EngramFeatureKeyTests: XCTestCase {
         let counter = EngramFrequencyCounter()
         let start = try codes("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
         let other = try codes("4k3/8/2n5/8/3Q4/8/1P6/R3K2N w - - 0 1")
-        counter.count(start)
-        counter.count(start)
-        counter.count(other)
+        counter.count(start, outcome: 1)
+        counter.count(start, outcome: 0)
+        counter.count(other, outcome: -1)
         XCTAssertEqual(counter.positions, 3)
         for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
-            let s = EngramVariantStatistics(variant: variant, counts: counter.counts[index])
+            let s = EngramVariantStatistics(variant: variant, counts: counter.counts(at: index))
             XCTAssertEqual(s.lookups, 3 * 64)
             XCTAssertEqual(s.histogram.reduce(0) { $0 + $1.occurrences }, s.lookups)
             XCTAssertEqual(s.histogram.reduce(0) { $0 + $1.patterns }, s.distinct)
@@ -132,5 +132,113 @@ final class EngramFeatureKeyTests: XCTestCase {
         XCTAssertEqual(s.patternsForCoverage.map(\.patterns), [1, 2, 3, 3])   // 50%, 80%, 90%, 95%
         XCTAssertEqual(s.topPatterns.map(\.key), [7, 8, 9], "ties by ascending key")
         XCTAssertEqual(s.coverage.map(\.share), [1.0, 1.0, 0.6, 0.0, 0.0, 0.0])
+    }
+
+    // MARK: Relevance measures
+
+    func testPieceCountOfAKey() throws {
+        let c = try codes("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+        XCTAssertEqual(EngramFeatureVariant.pieceCount(ofKey: EngramFeatureVariant.patch3x3.key(c, square: 0)), 4)
+        XCTAssertEqual(EngramFeatureVariant.pieceCount(ofKey: EngramFeatureVariant.patch3x3Square.key(c, square: 9)), 6)
+        XCTAssertEqual(EngramFeatureVariant.pieceCount(ofKey: EngramFeatureVariant.patch3x3.key(c, square: 28)), 0)
+    }
+
+    func testCounterKeepsOutcomeAndSquareTotals() throws {
+        let counter = EngramFrequencyCounter()
+        let start = try codes("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+        counter.count(start, outcome: 1)
+        counter.count(start, outcome: -1)
+        counter.count(start, outcome: 1)
+        XCTAssertEqual(counter.outcomeSum, 1)
+        XCTAssertEqual(counter.decisivePositions, 3)
+        XCTAssertEqual(counter.squareCodeCounts[4][6], 3, "my king on e1 in every position")
+        XCTAssertEqual(counter.squareCodeCounts[28][0], 3)
+        let tally = counter.tallies[counter.index(of: .patch3x3)][EngramFeatureVariant.patch3x3.key(start, square: 0)]
+        XCTAssertEqual(tally, EngramKeyTally(count: 3, outcomeSum: 1))
+    }
+
+    /// The policy index is in the mover's (encoder) frame, so white's e2–e4
+    /// and black's e7–e5 are the same plan move: rank 1 → rank 3 on file e.
+    func testPolicyIndexDecodesToPlanSquaresInTheMoversFrame() {
+        let whiteMove = ChessMove(fromRow: 6, fromCol: 4, toRow: 4, toCol: 4, promotion: nil)
+        let blackMove = ChessMove(fromRow: 1, fromCol: 4, toRow: 3, toCol: 4, promotion: nil)
+        let w = EngramMoveCode.planSquares(ofPolicyIndex: PolicyEncoding.policyIndex(whiteMove, currentPlayer: .white))
+        let b = EngramMoveCode.planSquares(ofPolicyIndex: PolicyEncoding.policyIndex(blackMove, currentPlayer: .black))
+        XCTAssertEqual(w.from, 12); XCTAssertEqual(w.to, 28)
+        XCTAssertEqual(b.from, 12); XCTAssertEqual(b.to, 28)
+        let knight = ChessMove(fromRow: 7, fromCol: 6, toRow: 5, toCol: 5, promotion: nil)   // Ng1–f3
+        let k = EngramMoveCode.planSquares(ofPolicyIndex: PolicyEncoding.policyIndex(knight, currentPlayer: .white))
+        XCTAssertEqual(k.from, 6); XCTAssertEqual(k.to, 21)
+    }
+
+    func testMoveCodeRelativeToTheWindow() {
+        // e2 (12) → e4 (28) seen from the window centred on e2: starts at the centre, +2 ranks.
+        let fromCentre = EngramMoveCode.code(from: 12, to: 28, center: 12)
+        XCTAssertEqual(fromCentre.map(EngramMoveCode.describe), "(0,0)→(+2,0)")
+        // Window centred on e4 (28): the move enters at the centre.
+        XCTAssertEqual(EngramMoveCode.code(from: 12, to: 28, center: 28).map(EngramMoveCode.describe), "enters (0,0)")
+        // Window centred on d3 (19): e2 is its lower-right square.
+        XCTAssertEqual(EngramMoveCode.code(from: 12, to: 28, center: 19).map(EngramMoveCode.describe), "(-1,+1)→(+1,+1)")
+        // Window centred on a8 (56): not involved.
+        XCTAssertNil(EngramMoveCode.code(from: 12, to: 28, center: 56))
+        // Every from-window code is below the entering codes.
+        XCTAssertLessThan(EngramMoveCode.code(from: 63, to: 0, center: 63) ?? .max, EngramMoveCode.enteringBase)
+    }
+
+    func testOutcomeSignalDeviationAndStrength() {
+        // 400 positions, mean z 0.1 (score 0.55); z² sum 200 (σ_z = √(0.5 − 0.01) = 0.7).
+        let tallies: [UInt64: EngramKeyTally] = [
+            1: EngramKeyTally(count: 100, outcomeSum: 60),   // mean z 0.6: score 0.8, +0.25
+            2: EngramKeyTally(count: 100, outcomeSum: -40),  // mean z −0.4: score 0.3, −0.25
+            3: EngramKeyTally(count: 400, outcomeSum: 40),   // at the baseline
+            4: EngramKeyTally(count: 99, outcomeSum: 99),    // below the minimum count
+        ]
+        let s = EngramOutcomeSignal(variant: .patch3x3, tallies: tallies, positions: 400, outcomeSum: 40, decisivePositions: 200)
+        XCTAssertEqual(s.baselineScore, 0.55, accuracy: 1e-12)
+        XCTAssertEqual(s.sigmaZ, 0.49.squareRoot(), accuracy: 1e-12)
+        XCTAssertEqual(s.eligiblePatterns, 3)
+        XCTAssertEqual(s.top.map(\.key), [1, 2, 3], "equal |strength| ties by key; the baseline pattern last")
+        XCTAssertEqual(s.top[0].deviation, 0.25, accuracy: 1e-12)
+        XCTAssertEqual(s.top[1].deviation, -0.25, accuracy: 1e-12)
+        XCTAssertEqual(s.top[0].strength, 0.5 / (0.7 / 10), accuracy: 1e-9)
+        XCTAssertEqual(s.weightedMeanAbsDeviation, (100 * 0.25 + 100 * 0.25) / 600, accuracy: 1e-12)
+    }
+
+    func testLiftExpectedCountUsesEachSquaresOwnFrequency() throws {
+        let counter = EngramFrequencyCounter()
+        let start = try codes("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+        let open = try codes("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+        counter.count(start, outcome: 0)
+        counter.count(start, outcome: 0)
+        counter.count(open, outcome: 0)
+        counter.count(open, outcome: 0)
+        // a1's window (all squares identical in both positions): expected = 4 × 1 = 4, lift 1.
+        let a1 = EngramFeatureVariant.patch3x3Square.key(start, square: 0)
+        XCTAssertEqual(EngramCooccurrenceLift.expectedCount(ofKey: a1, squareCodeCounts: counter.squareCodeCounts, positions: 4), 4,
+                       accuracy: 1e-12)
+        // e7's window (plan square 52 = rank 6 × 8 + file 4) in the start position: its centre holds their pawn there, but in
+        // `open` (black to move, so the mover's frame is black's) the opponent's e-pawn has left that
+        // square; every other square of the window matches. Expected = 4 × ½ = 2.
+        let e7 = EngramFeatureVariant.patch3x3Square.key(start, square: 52)
+        XCTAssertEqual(EngramCooccurrenceLift.expectedCount(ofKey: e7, squareCodeCounts: counter.squareCodeCounts, positions: 4), 2,
+                       accuracy: 1e-12)
+    }
+
+    func testMoveSignalEntropies() {
+        var predictable = EngramMoveCounter.Tally()
+        for _ in 0..<150 { predictable.record(7) }
+        for _ in 0..<50 { predictable.record(nil) }
+        var mixed = EngramMoveCounter.Tally()
+        for i in 0..<200 { mixed.record(i % 2 == 0 ? 1 : 2) }
+        let m = EngramMoveSignal(variant: .patch3x3, tallies: [10: predictable, 11: mixed])
+        XCTAssertEqual(m.lookups, 400)
+        XCTAssertEqual(m.involved, 350)
+        XCTAssertEqual(m.conditionalEntropyBits, (150 * 0 + 200 * 1) / 350, accuracy: 1e-12)
+        let p7 = 150.0 / 350, p12 = 100.0 / 350
+        XCTAssertEqual(m.moveEntropyBits, -(p7 * log2(p7) + 2 * p12 * log2(p12)), accuracy: 1e-12)
+        XCTAssertEqual(m.mostPredictable.map(\.key), [10, 11])
+        XCTAssertEqual(m.mostPredictable[0].topMoveShare, 1.0)
+        XCTAssertEqual(m.mostPredictable[0].involvementRate, 0.75)
+        XCTAssertEqual(m.mostInvolved.map(\.key), [11, 10])
     }
 }

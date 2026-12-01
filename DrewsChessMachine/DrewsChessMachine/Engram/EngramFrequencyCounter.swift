@@ -1,39 +1,79 @@
 import Foundation
 
+/// One key's tally: how often it was looked up, and the sum of the sampled
+/// positions' outcomes z (+1 win / 0 draw / −1 loss for the side to move)
+/// over those lookups, for the outcome signal.
+struct EngramKeyTally: Equatable {
+    var count: UInt32 = 0
+    var outcomeSum: Int32 = 0
+
+    mutating func add(outcome: Int32) {
+        count += 1
+        outcomeSum += outcome
+    }
+}
+
 /// Exact occurrence counts of every 3×3-family key over a stream of
 /// positions, and the statistics the frequency analysis reports from them
 /// (`documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`, "Counting
-/// and metrics"). Keys are counted exactly — no hashing — so the counts are
-/// the patterns' real frequencies.
+/// and metrics" and "Second pass"). Keys are counted exactly — no hashing —
+/// so the counts are the patterns' real frequencies.
+///
+/// Besides the per-key tallies it keeps the position-level totals the
+/// relevance measures need: the outcome sum and the number of decisive
+/// positions (z² = 1), for the outcome baseline and its spread, and how often
+/// each absolute square held each code, for the co-occurrence lift.
 ///
 /// Single-threaded: the analysis command feeds positions one at a time.
 final class EngramFrequencyCounter {
     static let variants = EngramFeatureVariant.allCases
 
     /// One map per variant, in `variants` order.
-    private(set) var counts: [[UInt64: UInt32]]
+    private(set) var tallies: [[UInt64: EngramKeyTally]]
     private(set) var positions = 0
+    /// Σ z over positions.
+    private(set) var outcomeSum = 0
+    /// Positions with z ≠ 0 (= Σ z², since z ∈ {−1, 0, +1}).
+    private(set) var decisivePositions = 0
+    /// `squareCodeCounts[square][code]`: positions with `code` (0…12) on plan square `square`.
+    private(set) var squareCodeCounts: [[Int]]
 
     init() {
-        counts = Array(repeating: [:], count: Self.variants.count)
+        tallies = Array(repeating: [:], count: Self.variants.count)
+        squareCodeCounts = Array(repeating: Array(repeating: 0, count: 13), count: 64)
     }
 
-    func count(_ codes: EngramSquareCodes) {
+    /// Count one position. `outcome` is its z for the side to move.
+    func count(_ codes: EngramSquareCodes, outcome: Int) {
+        precondition((-1...1).contains(outcome), "an outcome is −1, 0 or +1, got \(outcome)")
+        let z = Int32(outcome)
         for square in 0..<64 {
+            squareCodeCounts[square][Int(codes.codes[square])] += 1
             let patch = EngramFeatureVariant.patch(codes, rank: square / 8, file: square % 8)
             for (index, variant) in Self.variants.enumerated() {
                 let key = variant.key(patch: patch, square: square)
-                counts[index][key, default: 0] += 1
+                tallies[index][key, default: EngramKeyTally()].add(outcome: z)
             }
         }
         positions += 1
+        outcomeSum += outcome
+        if outcome != 0 { decisivePositions += 1 }
+    }
+
+    /// Occurrence counts of the variant at `index` (in `variants` order).
+    func counts(at index: Int) -> [UInt64: UInt32] {
+        tallies[index].mapValues(\.count)
     }
 
     func counts(of variant: EngramFeatureVariant) -> [UInt64: UInt32] {
+        counts(at: index(of: variant))
+    }
+
+    func index(of variant: EngramFeatureVariant) -> Int {
         guard let index = Self.variants.firstIndex(of: variant) else {
             preconditionFailure("\(variant) is not counted")
         }
-        return counts[index]
+        return index
     }
 }
 
