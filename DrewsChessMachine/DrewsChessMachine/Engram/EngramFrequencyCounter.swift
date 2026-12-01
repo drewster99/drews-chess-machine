@@ -6,10 +6,20 @@ import Foundation
 struct EngramKeyTally: Equatable {
     var count: UInt32 = 0
     var outcomeSum: Int32 = 0
+    /// Lookups whose outcome was decisive (z ≠ 0); with `outcomeSum` it splits
+    /// the count into wins, draws and losses.
+    var decisive: UInt32 = 0
 
     mutating func add(outcome: Int32) {
         count += 1
         outcomeSum += outcome
+        if outcome != 0 { decisive += 1 }
+    }
+
+    /// (wins, draws, losses) for the side to move.
+    var results: (wins: Int, draws: Int, losses: Int) {
+        let sum = Int(outcomeSum), d = Int(decisive)
+        return ((d + sum) / 2, Int(count) - d, (d - sum) / 2)
     }
 }
 

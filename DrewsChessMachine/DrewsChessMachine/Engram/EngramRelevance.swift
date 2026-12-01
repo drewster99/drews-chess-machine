@@ -420,6 +420,114 @@ struct EngramMoveSignal {
     }
 }
 
+/// Impact: the training signal each frequent pattern carries over all its
+/// occurrences, in bits, and how many rows hold most of a set's total
+/// (`documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`, "Impact
+/// and table sizing").
+///
+/// Move bits = involved × KL(move | pattern ‖ move over the set's involved
+/// lookups); outcome bits = n × KL(W/D/L | pattern ‖ W/D/L over all
+/// positions). Each is Miller–Madow corrected (minus (k − 1) / (2 ln 2), k the
+/// outcomes the pattern shows), floored at 0: a plug-in KL on n samples is
+/// inflated by about that much even when the pattern says nothing. Summed over
+/// patterns, the uncorrected terms are exactly the set's mutual information
+/// with the move and with the result (times the lookups).
+struct EngramImpact {
+    struct Row: Equatable {
+        let key: UInt64
+        let count: Int
+        let involved: Int
+        let moveBits: Double
+        let outcomeBits: Double
+        var impactBits: Double { moveBits + outcomeBits }
+    }
+
+    static let coverageTargets = [0.5, 0.8, 0.9, 0.95]
+
+    let variant: EngramFeatureSet
+    /// All eligible patterns, most impact first; ties by ascending key.
+    let ranked: [Row]
+    let totalBits: Double
+    let totalMoveBits: Double
+    let totalOutcomeBits: Double
+    /// Lookups of the set (eligible or not), for bits per lookup.
+    let lookups: Int
+    /// Fewest top-impact patterns holding each `coverageTargets` share of `totalBits`.
+    let rowsForShare: [(target: Double, rows: Int)]
+
+    static func klBits(_ counts: [Int], total: Int, reference: [Double]) -> Double {
+        guard total > 0 else { return 0 }
+        var kl = 0.0
+        for (c, q) in zip(counts, reference) where c > 0 {
+            let p = Double(c) / Double(total)
+            precondition(q > 0, "a seen outcome has a nonzero reference probability")
+            kl += p * log2(p / q)
+        }
+        return kl
+    }
+
+    static func corrected(_ bits: Double, outcomes k: Int) -> Double {
+        max(0, bits - Double(max(0, k - 1)) / (2 * log(2)))
+    }
+
+    init(variant: EngramFeatureSet, tallies: [UInt64: EngramKeyTally], moves: [UInt64: EngramMoveCounter.Tally]?,
+         positions: Int, outcomeSum: Int, decisivePositions: Int) {
+        self.variant = variant
+        let wins = (decisivePositions + outcomeSum) / 2
+        let losses = (decisivePositions - outcomeSum) / 2
+        let draws = positions - decisivePositions
+        let resultReference = [wins, draws, losses].map { Double($0) / Double(positions) }
+        var marginal: [Int: Int] = [:]
+        var involvedTotal = 0
+        if let moves {
+            for t in moves.values {
+                involvedTotal += t.involved
+                for (code, c) in t.moves { marginal[code, default: 0] += c }
+            }
+        }
+        var rows: [Row] = []
+        var lookups = 0
+        for (key, tally) in tallies {
+            lookups += Int(tally.count)
+            guard Int(tally.count) >= EngramRelevance.minimumCount else { continue }
+            let r = tally.results
+            let resultCounts = [r.wins, r.draws, r.losses]
+            let outcomeBits = Self.corrected(Double(tally.count) * Self.klBits(resultCounts, total: Int(tally.count),
+                                                                                 reference: resultReference),
+                                             outcomes: resultCounts.filter { $0 > 0 }.count)
+            var moveBits = 0.0
+            var involved = 0
+            if let t = moves?[key], t.involved > 0 {
+                involved = t.involved
+                var kl = 0.0
+                for (code, c) in t.moves {
+                    let p = Double(c) / Double(t.involved)
+                    let q = Double(marginal[code] ?? 0) / Double(involvedTotal)
+                    kl += p * log2(p / q)
+                }
+                moveBits = Self.corrected(Double(t.involved) * kl, outcomes: t.moves.count)
+            }
+            rows.append(Row(key: key, count: Int(tally.count), involved: involved, moveBits: moveBits, outcomeBits: outcomeBits))
+        }
+        rows.sort { $0.impactBits != $1.impactBits ? $0.impactBits > $1.impactBits : $0.key < $1.key }
+        ranked = rows
+        self.lookups = lookups
+        totalMoveBits = rows.reduce(0) { $0 + $1.moveBits }
+        totalOutcomeBits = rows.reduce(0) { $0 + $1.outcomeBits }
+        let total = totalMoveBits + totalOutcomeBits
+        totalBits = total
+        rowsForShare = Self.coverageTargets.map { target in
+            guard total > 0 else { return (target, 0) }
+            var cumulative = 0.0
+            for (i, row) in rows.enumerated() {
+                cumulative += row.impactBits
+                if cumulative >= target * total { return (target, i + 1) }
+            }
+            return (target, rows.count)
+        }
+    }
+}
+
 /// CSV text for the relevance outputs (same fixed number formats as
 /// `EngramFrequencyCSV`).
 enum EngramRelevanceCSV {
@@ -485,6 +593,31 @@ enum EngramRelevanceCSV {
                 + "\(share(m.lookups > 0 ? Double(m.involved) / Double(m.lookups) : 0)),"
                 + "\(String(format: "%.4f", m.moveEntropyBits)),\(String(format: "%.4f", m.conditionalEntropyBits)),"
                 + "\(String(format: "%.4f", m.informationBits))\n"
+        }
+        return text
+    }
+
+    static func impact(_ s: EngramImpact) -> String {
+        var text = "rank,key,count,involved,move_bits,outcome_bits,impact_bits,cumulative_share,pattern\n"
+        var cumulative = 0.0
+        for (i, r) in s.ranked.prefix(EngramRelevance.listedPatterns).enumerated() {
+            cumulative += r.impactBits
+            text += "\(i + 1),\(r.key),\(r.count),\(r.involved),\(String(format: "%.1f", r.moveBits)),"
+                + "\(String(format: "%.1f", r.outcomeBits)),\(String(format: "%.1f", r.impactBits)),"
+                + "\(share(s.totalBits > 0 ? cumulative / s.totalBits : 0)),\(s.variant.readable(r.key))\n"
+        }
+        return text
+    }
+
+    static func impactSummary(_ all: [EngramImpact]) -> String {
+        var text = "variant,lookups,eligible_patterns,total_bits,move_bits,outcome_bits,bits_per_lookup,"
+            + "move_bits_per_lookup,outcome_bits_per_lookup,rows_for_50pct,rows_for_80pct,rows_for_90pct,rows_for_95pct\n"
+        for m in all {
+            let per = { (b: Double) in String(format: "%.6f", m.lookups > 0 ? b / Double(m.lookups) : 0) }
+            text += "\(m.variant.rawValue),\(m.lookups),\(m.ranked.count),\(String(format: "%.0f", m.totalBits)),"
+                + "\(String(format: "%.0f", m.totalMoveBits)),\(String(format: "%.0f", m.totalOutcomeBits)),"
+                + "\(per(m.totalBits)),\(per(m.totalMoveBits)),\(per(m.totalOutcomeBits)),"
+                + m.rowsForShare.map { String($0.rows) }.joined(separator: ",") + "\n"
         }
         return text
     }

@@ -11,15 +11,28 @@ documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md ("Report").
 """
 import csv, html, json, math, os, sys
 
-VARIANTS = ["patch3x3", "patch3x3_rank", "patch3x3_file", "patch3x3_square"]
+# Set by main() from the manifest: the feature sets this run counted, in output order.
+VARIANTS = []
+WINDOW_SETS = ["patch3x3", "patch3x3_rank", "patch3x3_file", "patch3x3_square"]
 LABELS = {"patch3x3": "3×3 patch", "patch3x3_rank": "3×3 + rank", "patch3x3_file": "3×3 + file",
-          "patch3x3_square": "3×3 + square"}
+          "patch3x3_square": "3×3 + square", "pawn_window5x5": "pawn window 5×5", "pawn_files": "pawn files",
+          "rays": "rays", "king_zone": "king zone", "material": "material", "knight_squares": "knight squares"}
 # Categorical slots 1-4 of the reference palette (light, dark), fixed order by variant.
-SERIES = [("#257de0", "#338ced"), ("#f47230", "#e76624"), ("#00b894", "#00a888"), ("#f2a600", "#d28e05")]
+# Categorical slots 1-8 of the reference palette (light, dark); each chart group starts at slot 1.
+SERIES = [("#257de0", "#338ced"), ("#f47230", "#e76624"), ("#00b894", "#00a888"), ("#f2a600", "#d28e05"),
+          ("#ee7fac", "#e24d8b"), ("#008a17", "#0aac23"), ("#6a4ce2", "#9887ef"), ("#ec4647", "#eb6263")]
+
+
+def groups():
+    """Chart groups: the 3×3 family, then the other sets (each ≤ 8 series)."""
+    window = [v for v in VARIANTS if v in WINDOW_SETS]
+    other = [v for v in VARIANTS if v not in WINDOW_SETS]
+    return [(name, g) for name, g in (("3×3 family", window), ("Other feature sets", other)) if g]
 # Filled glyphs for both sides; side is shown by color (mover light, opponent dark), not glyph outline.
-GLYPH = {".": "", "#": "", "P": "♟", "N": "♞", "B": "♝", "R": "♜", "Q": "♛", "K": "♚",
+GLYPH = {".": "", "#": "", "-": "", "o": "", "P": "♟", "N": "♞", "B": "♝", "R": "♜", "Q": "♛", "K": "♚",
          "p": "♟", "n": "♞", "b": "♝", "r": "♜", "q": "♛", "k": "♚"}
 TOP_SHOWN = 24
+LIFT_SHOWN_IMPACT = 48
 
 
 def read_csv(path):
@@ -115,9 +128,9 @@ def svg_line_chart(series, xs_in, x_labels, y_max, title, y_fmt, x_title, y_titl
     return "".join(out)
 
 
-def legend():
+def legend(group):
     return '<div class="legend">' + "".join(
-        f'<span><i class="sw s{i + 1}"></i>{esc(LABELS[v])}</span>' for i, v in enumerate(VARIANTS)) + "</div>"
+        f'<span><i class="sw s{i + 1}"></i>{esc(LABELS[v])}</span>' for i, v in enumerate(group)) + "</div>"
 
 
 def move_marks(top_move):
@@ -146,16 +159,22 @@ def move_marks(top_move):
 def board(pattern, marks=None):
     """'#PP/#RN/### rank=0' -> 3×3 grid, top row first. `marks` outlines move squares."""
     marks = marks or {}
+    if "/" not in pattern.split(" ")[0]:
+        # A one-row key (rays) or plain text (material).
+        if " | " in pattern:
+            return f'<div class="textkey">{esc(pattern)}</div><div class="coord"></div>'
     rows = pattern.split(" ")[0].split("/")
     suffix = " ".join(pattern.split(" ")[1:])
     cells = []
     for r, row in enumerate(rows):
         for c, ch in enumerate(row):
-            cls = "off" if ch == "#" else ("dark" if (r + c) % 2 else "light")
+            cls = {"#": "off", "-": "none", "o": "centre"}.get(ch, "dark" if (r + c) % 2 else "light")
             side = " mine" if ch.isupper() else (" theirs" if ch.islower() else "")
             mark = f" mark-{marks[(r, c)]}" if (r, c) in marks else ""
             cells.append(f'<div class="cell {cls}{side}{mark}">{GLYPH[ch]}</div>')
-    return f'<div class="board">{"".join(cells)}</div><div class="coord">{esc(suffix)}</div>'
+    width = max(len(row) for row in rows)
+    return (f'<div class="board" style="grid-template-columns:repeat({width},28px)">{"".join(cells)}</div>'
+            f'<div class="coord">{esc(suffix)}</div>')
 
 
 def pattern_grid(rows, caption):
@@ -176,6 +195,8 @@ def main():
         out_path = args[args.index("--out") + 1]
     m = json.load(open(os.path.join(folder, "manifest.json")))
     checkpoints = sorted(m["checkpoints"])
+    global VARIANTS
+    VARIANTS = [v["name"] for v in m["variants"]]
 
     data = {}
     for n in checkpoints:
@@ -190,7 +211,8 @@ def main():
             "nontrivial": {v: read_csv(os.path.join(d, f"{v}-top1000-nontrivial.csv")) for v in VARIANTS},
             "outcome": {v: read_csv(os.path.join(d, f"{v}-outcome.csv")) for v in VARIANTS},
             "relevance": {r["variant"]: r for r in read_csv(os.path.join(d, "relevance-summary.csv"))},
-            "lift": {v: read_csv(os.path.join(d, f"{v}-lift.csv")) for v in VARIANTS},
+            "lift": {v: read_csv(os.path.join(d, f"{v}-lift.csv")) for v in VARIANTS
+                     if os.path.exists(os.path.join(d, f"{v}-lift.csv"))},
         }
 
     p = []
@@ -235,15 +257,19 @@ def main():
     # Coverage chart per checkpoint.
     p.append("<h2>Coverage</h2><p class=\"note\">Share of lookups that land on a pattern seen at least k times. "
              "Higher and flatter means more of what training sees is a pattern a table row could learn.</p>")
-    p.append(legend())
+    for gname, group in groups():
+        p.append(f"<h3>{esc(gname)}</h3>" + legend(group))
+        for n in checkpoints:
+            ks = [r["min_times_seen"] for r in data[n]["coverage"][group[0]]]
+            series = [(LABELS[v], i + 1, [float(r["share_of_lookups"]) for r in data[n]["coverage"][v]])
+                      for i, v in enumerate(group)]
+            p.append(f"<h4>{fmt_int(n)} positions</h4>")
+            p.append(svg_line_chart(series, ks, [f"≥ {k}" for k in ks], 1.0, f"Coverage at {n} positions",
+                                    lambda t: f"{100 * t:.0f}%", "min times seen (k)", "share of lookups"))
     for n in checkpoints:
         ks = [r["min_times_seen"] for r in data[n]["coverage"][VARIANTS[0]]]
-        series = [(LABELS[v], i + 1, [float(r["share_of_lookups"]) for r in data[n]["coverage"][v]])
-                  for i, v in enumerate(VARIANTS)]
         p.append(f"<h3>{fmt_int(n)} positions</h3>")
-        p.append(svg_line_chart(series, ks, [f"≥ {k}" for k in ks], 1.0, f"Coverage at {n} positions",
-                                lambda t: f"{100 * t:.0f}%", "min times seen (k)", "share of lookups"))
-        p.append('<table><thead><tr><th>Variant</th>' + "".join(f"<th>k ≥ {esc(k)}</th>" for k in ks)
+        p.append('<table><thead><tr><th>Feature set</th>' + "".join(f"<th>k ≥ {esc(k)}</th>" for k in ks)
                  + "</tr></thead><tbody>" + "".join(
                      f'<tr><td>{esc(LABELS[v])}</td>' + "".join(
                          f'<td class="num">{fmt_pct(r["share_of_lookups"])}</td>' for r in data[n]["coverage"][v]) + "</tr>"
@@ -269,23 +295,25 @@ def main():
     # Count-of-counts (log-binned).
     p.append("<h2>How often patterns recur</h2><p class=\"note\">Number of distinct patterns by how many times each "
              "was seen, in power-of-two bins (1, 2–3, 4–7, …). Log scale.</p>")
-    p.append(legend())
-    for n in checkpoints:
-        max_seen = max(int(data[n]["hist"][v][-1]["times_seen"]) for v in VARIANTS)
-        nbins = max_seen.bit_length()
-        xs = [1 << b for b in range(nbins)]
-        labels = [f"{1 << b}" if b == 0 else f"{1 << b}–{(1 << (b + 1)) - 1}" for b in range(nbins)]
-        series, vmax = [], 1
-        for i, v in enumerate(VARIANTS):
-            bins = [0] * nbins
-            for r in data[n]["hist"][v]:
-                bins[int(r["times_seen"]).bit_length() - 1] += int(r["patterns"])
-            vmax = max(vmax, max(bins))
-            series.append((LABELS[v], i + 1, [b if b > 0 else None for b in bins]))
-        ticks = [10 ** e for e in range(0, len(str(max_seen)))]
-        p.append(f"<h3>{fmt_int(n)} positions</h3>")
-        p.append(svg_line_chart(series, xs, labels, vmax, f"Patterns by times seen at {n} positions", lambda t: f"{t:,.0f}",
-                                "times seen (bin start, log scale)", "patterns", log_y=True, y_min=1, log_x=True, x_ticks=ticks))
+    for gname, group in groups():
+        p.append(f"<h3>{esc(gname)}</h3>" + legend(group))
+        for n in checkpoints:
+            max_seen = max(int(data[n]["hist"][v][-1]["times_seen"]) for v in group)
+            nbins = max_seen.bit_length()
+            xs = [1 << b for b in range(nbins)]
+            labels = [f"{1 << b}" if b == 0 else f"{1 << b}–{(1 << (b + 1)) - 1}" for b in range(nbins)]
+            series, vmax = [], 1
+            for i, v in enumerate(group):
+                bins = [0] * nbins
+                for r in data[n]["hist"][v]:
+                    bins[int(r["times_seen"]).bit_length() - 1] += int(r["patterns"])
+                vmax = max(vmax, max(bins))
+                series.append((LABELS[v], i + 1, [b if b > 0 else None for b in bins]))
+            ticks = [10 ** e for e in range(0, len(str(max_seen)))]
+            p.append(f"<h4>{fmt_int(n)} positions</h4>")
+            p.append(svg_line_chart(series, xs, labels, vmax, f"Patterns by times seen at {n} positions",
+                                    lambda t: f"{t:,.0f}", "times seen (bin start, log scale)", "patterns",
+                                    log_y=True, y_min=1, log_x=True, x_ticks=ticks))
 
     # Growth.
     later = [n for n in checkpoints if data[n]["growth"]]
@@ -314,14 +342,43 @@ def main():
     frame_note_base = ("Side-to-move frame: white pieces are the mover's, black the opponent's; hatched squares are off "
                        "the board.")
 
+    # Impact and table sizing (last checkpoint, after the move pass).
+    imp_path = os.path.join(folder, str(last), "impact-summary.csv")
+    if os.path.exists(imp_path):
+        isum = {r["variant"]: r for r in read_csv(imp_path)}
+        order = sorted([v for v in VARIANTS if v in isum], key=lambda v: -float(isum[v]["bits_per_lookup"]))
+        p.append(f"<h2>Impact and table sizing ({fmt_int(last)} positions)</h2><p class=\"note\">How much training signal "
+                 "each pattern carries over all its occurrences, in bits: <b>move bits</b> (how much the pattern tells about "
+                 "the move played near it) plus <b>outcome bits</b> (how much it tells about the game result), each "
+                 "bias-corrected. Summed over a set, divided by its lookups, it is the set's information per lookup, which "
+                 "compares sets. <b>Rows for x%</b>: the fewest highest-impact patterns that hold x% of the set's total; the "
+                 "table-size estimate (exact rows, before hashing). Patterns seen ≥ 100×. Move bits partly reflect which "
+                 "moves the pattern makes legal.</p>")
+        p.append('<table><thead><tr><th>Feature set</th><th>Bits per lookup</th><th>Move</th><th>Outcome</th>'
+                 '<th>Patterns ≥ 100×</th><th>Rows for 50%</th><th>80%</th><th>90%</th><th>95%</th></tr></thead><tbody>')
+        for v in order:
+            r = isum[v]
+            p.append(f'<tr><td>{esc(LABELS[v])}</td><td class="num">{float(r["bits_per_lookup"]):.4f}</td>'
+                     f'<td class="num">{float(r["move_bits_per_lookup"]):.4f}</td>'
+                     f'<td class="num">{float(r["outcome_bits_per_lookup"]):.4f}</td>'
+                     f'<td class="num">{fmt_int(r["eligible_patterns"])}</td>'
+                     + "".join(f'<td class="num">{fmt_int(r[f"rows_for_{x}pct"])}</td>' for x in (50, 80, 90, 95)) + "</tr>")
+        p.append("</tbody></table>")
+        for v in order:
+            rows = read_csv(os.path.join(folder, str(last), f"{v}-impact.csv"))[:LIFT_SHOWN_IMPACT]
+            p.append(f"<h3>{esc(LABELS[v])}: most impactful</h3>")
+            p.append(pattern_grid(rows, lambda r: f'{float(r["impact_bits"]):,.0f} b (mv {float(r["move_bits"]):,.0f} · '
+                                                  f'out {float(r["outcome_bits"]):,.0f}) · n {fmt_int(r["count"])}'))
+
     # 1. Non-trivial frequency.
-    nontrivial_share = fmt_pct(L["relevance"][VARIANTS[0]]["nontrivial_lookup_share"])
     p.append(f"<h2>Most frequent patterns with at least 2 pieces ({fmt_int(last)} positions)</h2>"
-             f"<p class=\"note\">{frame_note_base} {nontrivial_share} of lookups land on a window holding at least 2 pieces; "
-             "the share is the same for every variant, because all four read the same 3×3 window and differ only in the "
-             "rank, file or square they add to the key. Ranked by count; the raw most-frequent lists (mostly empty squares "
-             f"and board edges) are in each variant's <code>-top1000.csv</code>. First {TOP_SHOWN} of the 1,000 in "
-             "<code>-top1000-nontrivial.csv</code>.</p>")
+             f"<p class=\"note\">{frame_note_base} Pieces counted per set: every piece for the 3×3 sets, king zone, "
+             "knight squares and rays; pawns for the pawn sets; all pieces but kings for material. The four 3×3 sets "
+             "share one value (same window). Ranked by count; the raw lists are in each set's <code>-top1000.csv</code>. "
+             f"First {TOP_SHOWN} of <code>-top1000-nontrivial.csv</code>.</p>")
+    p.append('<table><thead><tr><th>Feature set</th><th>Lookups holding ≥ 2 pieces</th></tr></thead><tbody>'
+             + "".join(f'<tr><td>{esc(LABELS[v])}</td><td class="num">{fmt_pct(L["relevance"][v]["nontrivial_lookup_share"])}</td></tr>'
+                       for v in VARIANTS) + "</tbody></table>")
     for v in VARIANTS:
         p.append(f"<h3>{esc(LABELS[v])}</h3>")
         p.append(pattern_grid(L["nontrivial"][v][:TOP_SHOWN],
@@ -372,9 +429,9 @@ def main():
                      f'<tr><td>{esc(LABELS[v])}</td><td class="num">{fmt_pct(ms[v]["involvement_rate"])}</td>'
                      f'<td class="num">{float(ms[v]["move_entropy_bits"]):.3f}</td>'
                      f'<td class="num">{float(ms[v]["conditional_entropy_bits"]):.3f}</td>'
-                     f'<td class="num">{float(ms[v]["information_bits"]):.3f}</td></tr>' for v in VARIANTS)
+                     f'<td class="num">{float(ms[v]["information_bits"]):.3f}</td></tr>' for v in VARIANTS if v in ms)
                  + "</tbody></table>")
-        for v in VARIANTS:
+        for v in [v for v in VARIANTS if v in ms]:
             rows = read_csv(os.path.join(folder, str(last), f"{v}-move-predictable.csv"))[:TOP_SHOWN]
             p.append(f"<h3>{esc(LABELS[v])}: most predictable move</h3>")
             p.append(pattern_grid(rows, lambda r: f'{esc(r["top_move"])} {fmt_pct(r["top_move_share"], 0)} · '
@@ -386,9 +443,9 @@ def main():
              "pieces together than if each square held its piece independently, at the frequency that piece has on that "
              "square (summed over every square the variant's window can sit on). Lift alone favours rare, dense windows, "
              "so patterns are ranked by n × log₂(lift), each pattern's contribution to how strongly the squares depend on "
-             "one another: common and coherent first. Patterns seen ≥ 100×. First "
+             "one another: common and coherent first. Windows seen ≥ 100× holding ≥ 2 pieces; 3×3 sets only. First "
              f"{LIFT_SHOWN} of each variant's <code>-lift.csv</code>; the pure-lift ranking is in <code>-lift-ratio.csv</code>.</p>")
-    for v in VARIANTS:
+    for v in [v for v in VARIANTS if v in L["lift"]]:
         p.append(f"<h3>{esc(LABELS[v])}</h3>")
         p.append(pattern_grid(L["lift"][v][:LIFT_SHOWN], lambda r: f'lift {float(r["lift"]):,.1f}× · n {fmt_int(r["count"])}'))
 
@@ -422,11 +479,14 @@ table.kv th{{width:11rem}}
 .legend{{display:flex;flex-wrap:wrap;gap:14px;font-size:.9rem;margin:.3rem 0}}
 .sw{{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}}
 .patterns{{display:flex;flex-wrap:wrap;gap:12px}}figure{{margin:0;text-align:center;width:max-content}}
-.board{{display:inline-grid;grid-template-columns:repeat(3,28px);grid-template-rows:repeat(3,28px);border:1px solid var(--rule)}}
+.board{{display:inline-grid;grid-auto-rows:28px;border:1px solid var(--rule)}}
 .cell{{display:flex;align-items:center;justify-content:center;font-size:21px;line-height:1;color:#111}}
 .cell.mine{{color:#ffffff;text-shadow:0 0 1px #000,0 0 1px #000,0 0 2px #000}}.cell.theirs{{color:#101010;text-shadow:0 0 1px #fff8}}.cell.light{{background:var(--sq-light)}}.cell.dark{{background:var(--sq-dark)}}
 .cell.off{{background:repeating-linear-gradient(45deg,var(--sq-off) 0 3px,transparent 3px 6px)}}
 .cell.mark-from{{box-shadow:inset 0 0 0 3px var(--series-2)}}.cell.mark-to{{outline:3px dashed var(--series-2);outline-offset:-3px}}
+.cell.none{{background:transparent}}.cell.centre{{background:var(--sq-off);border-radius:50%}}
+.textkey{{font-family:ui-monospace,Menlo,monospace;font-size:.8rem;padding:6px 8px;border:1px solid var(--rule);white-space:nowrap}}
+h4{{font-size:.95rem;color:var(--text2);margin:.8rem 0 .3rem}}
 .coord{{font-size:.75rem;color:var(--text2);font-family:ui-monospace,Menlo,monospace;min-height:1em}}
 figcaption{{font-size:.75rem;color:var(--text2);font-family:ui-monospace,Menlo,monospace}}
 """

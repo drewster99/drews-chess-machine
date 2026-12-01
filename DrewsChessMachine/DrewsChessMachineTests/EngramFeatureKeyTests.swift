@@ -154,7 +154,7 @@ final class EngramFeatureKeyTests: XCTestCase {
         XCTAssertEqual(counter.squareCodeCounts[4][6], 3, "my king on e1 in every position")
         XCTAssertEqual(counter.squareCodeCounts[28][0], 3)
         let tally = counter.tallies[counter.index(of: .patch3x3)][EngramFeatureVariant.patch3x3.key(start, square: 0)]
-        XCTAssertEqual(tally, EngramKeyTally(count: 3, outcomeSum: 1))
+        XCTAssertEqual(tally, EngramKeyTally(count: 3, outcomeSum: 1, decisive: 3), "outcomes +1, -1, +1: all decisive")
     }
 
     /// The policy index is in the mover's (encoder) frame, so white's e2–e4
@@ -364,5 +364,38 @@ final class EngramFeatureKeyTests: XCTestCase {
         XCTAssertNil(EngramFeatureSet.parseList("rays,rays"))
         XCTAssertNil(EngramFeatureSet.parseList("rays,bogus"))
         XCTAssertNil(EngramFeatureSet.parseList(""))
+    }
+
+    // MARK: Impact
+
+    func testImpactBitsRankingAndRowsNeeded() {
+        // 400 positions: 150 wins, 200 draws, 50 losses for the side to move (reference 0.375 / 0.5 / 0.125).
+        let a = EngramKeyTally(count: 200, outcomeSum: 100, decisive: 200)   // 150 W, 0 D, 50 L: KL = 1 bit
+        let b = EngramKeyTally(count: 200, outcomeSum: 0, decisive: 0)       // all draws: KL = 1 bit
+        let rare = EngramKeyTally(count: 99, outcomeSum: 99, decisive: 99)   // below the minimum count
+        XCTAssertTrue(a.results == (150, 0, 50))
+        let correction = 1 / (2 * log(2.0))
+        let outcomeOnly = EngramImpact(variant: .material, tallies: [1: a, 2: b, 3: rare], moves: nil,
+                                       positions: 400, outcomeSum: 100, decisivePositions: 200)
+        XCTAssertEqual(outcomeOnly.ranked.map(\.key), [2, 1], "all-draw pattern: 200 bits, no correction (one outcome)")
+        XCTAssertEqual(outcomeOnly.ranked[0].outcomeBits, 200, accuracy: 1e-9)
+        XCTAssertEqual(outcomeOnly.ranked[1].outcomeBits, 200 - correction, accuracy: 1e-9)
+        XCTAssertEqual(outcomeOnly.lookups, 499)
+        XCTAssertEqual(outcomeOnly.rowsForShare.map(\.rows), [1, 2, 2, 2])
+
+        // Moves: marginal over involved lookups {1: 300, 2: 100}.
+        var movesA = EngramMoveCounter.Tally(); for _ in 0..<200 { movesA.record(1) }
+        var movesB = EngramMoveCounter.Tally(); for i in 0..<200 { movesB.record(i % 2 == 0 ? 1 : 2) }
+        let withMoves = EngramImpact(variant: .patch3x3, tallies: [1: a, 2: b], moves: [1: movesA, 2: movesB],
+                                     positions: 400, outcomeSum: 100, decisivePositions: 200)
+        let rowA = withMoves.ranked.first { $0.key == 1 }, rowB = withMoves.ranked.first { $0.key == 2 }
+        XCTAssertEqual(rowA?.moveBits ?? -1, 200 * log2(1 / 0.75), accuracy: 1e-9)
+        XCTAssertEqual(rowB?.moveBits ?? -1, 200 * (0.5 * log2(0.5 / 0.75) + 0.5 * log2(0.5 / 0.25)) - correction, accuracy: 1e-9)
+        XCTAssertEqual(withMoves.totalBits, withMoves.totalMoveBits + withMoves.totalOutcomeBits, accuracy: 1e-9)
+
+        // A pattern exactly at the reference carries nothing.
+        let flat = EngramKeyTally(count: 400, outcomeSum: 100, decisive: 200)
+        let none = EngramImpact(variant: .material, tallies: [9: flat], moves: nil, positions: 400, outcomeSum: 100, decisivePositions: 200)
+        XCTAssertEqual(none.ranked[0].impactBits, 0, accuracy: 1e-9)
     }
 }

@@ -406,6 +406,16 @@ enum EngramFrequencyCLI {
                       "\(folder)/\(variant.rawValue)-move-involved.csv")
         }
         out.write(EngramRelevanceCSV.moveSummary(signals), "\(folder)/move-summary.csv")
+        var impacts: [EngramImpact] = []
+        for (index, set) in counter.sets.enumerated() {
+            let impact = EngramImpact(variant: set, tallies: counter.tallies[index],
+                                      moves: set.regions.isEmpty ? nil : moveCounter.tallies[index],
+                                      positions: counter.positions, outcomeSum: counter.outcomeSum,
+                                      decisivePositions: counter.decisivePositions)
+            impacts.append(impact)
+            out.write(EngramRelevanceCSV.impact(impact), "\(folder)/\(set.rawValue)-impact.csv")
+        }
+        out.write(EngramRelevanceCSV.impactSummary(impacts), "\(folder)/impact-summary.csv")
     }
 
     /// manifest.json: every input, the corpus's shards, the feed and the batch
