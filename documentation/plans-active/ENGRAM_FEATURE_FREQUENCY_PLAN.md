@@ -152,7 +152,24 @@ Per feature set, report:
 
 ## Open questions
 
-- ~~Confirm the key packers use exactly the same flip as the input-plane encoder (rank mirror only, files unchanged?), ideally by sharing that code.~~ **Answered 2026-11-30:** yes. `BoardEncoder` (`Encoding/BoardEncoder.swift`) mirrors ranks only when black is to move (`sourceRow = 7 − row`); files are unchanged. Pieces are coded mine 0–5 / theirs 6–11 in `PieceType` order P, N, B, R, Q, K, so this plan's square code is 1 + that plane offset. One difference in numbering: the encoder's row 0 is the opponent's back rank (the mover sits at rows 6–7), while this plan's rank 0 is the mover's back rank, so plan rank = 7 − encoder row. The packers should read the encoder's flipped board rather than re-deriving the flip.
-- Count raw training frequency or unique positions as the primary signal for sizing?
-- Is 16M positions enough, or does the full corpus change the picture for sparse sets like 3×3 + square?
-- Should the self-play buffer be measured now, or only once the corpus results are in?
+- ~~Confirm the key packers use exactly the same flip as the input-plane encoder (rank mirror only, files unchanged?), ideally by sharing that code.~~ Answered: see decision D1.
+- ~~Count raw training frequency or unique positions as the primary signal for sizing?~~ D2.
+- ~~Is 16M positions enough, or does the full corpus change the picture for sparse sets like 3×3 + square?~~ D3.
+- ~~Should the self-play buffer be measured now, or only once the corpus results are in?~~ D4.
+
+## Decisions (owner, 2026-11-30)
+
+These override the sections above where they differ.
+
+- **D1 Perspective flip.** The packers use the input encoder's convention. `BoardEncoder` (`Encoding/BoardEncoder.swift`) mirrors ranks only when black is to move (`sourceRow = 7 − row`); files are unchanged. Pieces are mine 0–5 / theirs 6–11 in `PieceType` order P, N, B, R, Q, K, so this plan's square code is 1 + that plane offset. The encoder's row 0 is the opponent's back rank (the mover sits at rows 6–7), while this plan's rank 0 is the mover's back rank, so plan rank = 7 − encoder row. The packers read the encoder's flipped board rather than re-deriving the flip.
+- **D2 Raw frequency.** Count raw occurrences (what training sees); no unique-position counts.
+- **D3 Sample sizes 1M, then 3M.** Run at 1M positions, then again at 3M, and compare the histograms to see how many new repeated patterns appear. Replaces the 1M / 4M / 16M schedule.
+- **D4 No self-play measurement now.** Corpus only.
+- **D5 Sample like training.** Draw positions through corpus replay's own sampler and feed rules (per-game ply caps, target sampled game length, draw cap per batch), seeded, not uniformly over all positions.
+- **D6 Pawn files use chess ranks 2–7.** In this plan's 0-based ranks that is ranks 1–6 (pawns can't stand on the first or last rank). Slot k = 0…5 is rank k + 1.
+- **D7 No dedup, no Zobrist for now.** Drop the full-position Zobrist dedup and the unique-position counts from the first pass.
+- **D8 Collision simulation later.** When it is done: Zobrist-style XOR with a per-head nonce (or similar) applied to each key. The first pass measures only raw frequencies per encoding.
+- **D9 App command.** The analysis is an app CLI command (for example `--engram-frequency`) using the real shard reader, encoder and seeded random streams; Python only reads its CSVs.
+- **D10 Memory: not a constraint now.** Plenty of memory for the histograms; revisit only if a run needs it.
+- **D11 Running beside training is fine.** R-mxrv (the small-model baseline for the later engram comparison) may slow while the analysis runs.
+- **D12 Phases: TBD.** Phase tagging (opening / middlegame / endgame by ply or material) is deferred; leave it out of the first pass.
