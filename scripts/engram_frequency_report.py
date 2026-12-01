@@ -333,13 +333,22 @@ def main():
              f"pattern is present, against the mean over all sampled positions ({base:.3f}). Ranked by deviation ÷ (σ/√n): "
              "how far the pattern's mean sits from the baseline for its count. Lookups within a game are correlated, so "
              "this ranks rather than tests.</p>")
+    p.append('<p class="note"><b>Winning / losing lookups</b>: share of all lookups that land on a pattern whose mean '
+             'score is at least 0.05 above / below the baseline. <b>Average gain / loss</b>: on the patterns above / below '
+             'the baseline, how much better / worse the side to move scores, weighted by how often each is seen. '
+             '<b>Average shift</b>: the same over both, ignoring direction.</p>')
     p.append('<table><thead><tr><th>Variant</th><th>Patterns seen ≥ 100×</th><th>Their share of lookups</th>'
-             '<th>Occurrence-weighted mean |deviation| (score)</th></tr></thead><tbody>')
+             '<th>Winning lookups (≥ +0.05)</th><th>Losing lookups (≤ −0.05)</th><th>Average gain</th>'
+             '<th>Average loss</th><th>Average shift</th></tr></thead><tbody>')
     for n in checkpoints:
         for v in VARIANTS:
             r = data[n]["relevance"][v]
             p.append(f'<tr><td>{esc(LABELS[v])} · {fmt_int(n)}</td><td class="num">{fmt_int(r["eligible_patterns"])}</td>'
                      f'<td class="num">{fmt_pct(r["eligible_lookup_share"])}</td>'
+                     f'<td class="num">{fmt_pct(r["winning_lookup_share"])}</td>'
+                     f'<td class="num">{fmt_pct(r["losing_lookup_share"])}</td>'
+                     f'<td class="num">{float(r["mean_positive_deviation"]):+.4f}</td>'
+                     f'<td class="num">{float(r["mean_negative_deviation"]):+.4f}</td>'
                      f'<td class="num">{float(r["weighted_mean_abs_score_deviation"]):.4f}</td></tr>')
     p.append("</tbody></table>")
     cap = lambda r: f'{float(r["mean_score"]):.3f} ({float(r["deviation"]):+.3f}) · n {fmt_int(r["count"])}'

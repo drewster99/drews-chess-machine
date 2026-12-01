@@ -202,6 +202,11 @@ final class EngramFeatureKeyTests: XCTestCase {
         XCTAssertEqual(s.top[1].deviation, -0.25, accuracy: 1e-12)
         XCTAssertEqual(s.top[0].strength, 0.5 / (0.7 / 10), accuracy: 1e-9)
         XCTAssertEqual(s.weightedMeanAbsDeviation, (100 * 0.25 + 100 * 0.25) / 600, accuracy: 1e-12)
+        // All lookups (eligible or not) = 699; one pattern each way past ±0.05.
+        XCTAssertEqual(s.winningLookupShare, 100.0 / 699, accuracy: 1e-12)
+        XCTAssertEqual(s.losingLookupShare, 100.0 / 699, accuracy: 1e-12)
+        XCTAssertEqual(s.meanPositiveDeviation, 0.25, accuracy: 1e-12)
+        XCTAssertEqual(s.meanNegativeDeviation, -0.25, accuracy: 1e-12, "the baseline pattern counts on neither side")
     }
 
     func testLiftExpectedCountUsesEachSquaresOwnFrequency() throws {

@@ -17,6 +17,9 @@ enum EngramRelevance {
     static let listedPatterns = 1_000
     /// A window counts as non-trivial when it holds at least this many pieces.
     static let nonTrivialPieces = 2
+    /// A pattern counts as winning (losing) for the side to move when its
+    /// mean score sits at least this far above (below) the baseline.
+    static let outcomeDeviationThreshold = 0.05
 }
 
 extension EngramFeatureVariant {
@@ -92,6 +95,14 @@ struct EngramOutcomeSignal {
     let eligibleLookupShare: Double
     /// Occurrence-weighted mean |deviation| (score units) over eligible patterns.
     let weightedMeanAbsDeviation: Double
+    /// Share of all lookups on eligible patterns at least
+    /// `outcomeDeviationThreshold` above (winning) or below (losing) the baseline.
+    let winningLookupShare: Double
+    let losingLookupShare: Double
+    /// Occurrence-weighted mean deviation over eligible patterns above (below)
+    /// the baseline: how much better (worse) the side to move does on them.
+    let meanPositiveDeviation: Double
+    let meanNegativeDeviation: Double
     /// The `listedPatterns` rows with the largest |strength|; ties by ascending key.
     let top: [Row]
 
@@ -107,6 +118,12 @@ struct EngramOutcomeSignal {
         var total = 0
         var eligibleLookups = 0
         var weightedAbs = 0.0
+        var winningLookups = 0
+        var losingLookups = 0
+        var positiveLookups = 0
+        var negativeLookups = 0
+        var positiveSum = 0.0
+        var negativeSum = 0.0
         for (key, tally) in tallies {
             let n = Int(tally.count)
             total += n
@@ -114,7 +131,17 @@ struct EngramOutcomeSignal {
             let patternMeanZ = Double(tally.outcomeSum) / Double(n)
             let deviationZ = patternMeanZ - meanZ
             eligibleLookups += n
-            weightedAbs += Double(n) * abs(deviationZ) / 2
+            let deviation = deviationZ / 2
+            weightedAbs += Double(n) * abs(deviation)
+            if deviation > 0 {
+                positiveLookups += n
+                positiveSum += Double(n) * deviation
+            } else if deviation < 0 {
+                negativeLookups += n
+                negativeSum += Double(n) * deviation
+            }
+            if deviation >= EngramRelevance.outcomeDeviationThreshold { winningLookups += n }
+            if deviation <= -EngramRelevance.outcomeDeviationThreshold { losingLookups += n }
             let strength = sigmaZ > 0 ? deviationZ / (sigmaZ / Double(n).squareRoot()) : 0
             rows.append(Row(key: key, count: n, meanScore: (patternMeanZ + 1) / 2,
                             deviation: deviationZ / 2, strength: strength))
@@ -122,6 +149,10 @@ struct EngramOutcomeSignal {
         eligiblePatterns = rows.count
         eligibleLookupShare = total > 0 ? Double(eligibleLookups) / Double(total) : 0
         weightedMeanAbsDeviation = eligibleLookups > 0 ? weightedAbs / Double(eligibleLookups) : 0
+        winningLookupShare = total > 0 ? Double(winningLookups) / Double(total) : 0
+        losingLookupShare = total > 0 ? Double(losingLookups) / Double(total) : 0
+        meanPositiveDeviation = positiveLookups > 0 ? positiveSum / Double(positiveLookups) : 0
+        meanNegativeDeviation = negativeLookups > 0 ? negativeSum / Double(negativeLookups) : 0
         rows.sort { abs($0.strength) != abs($1.strength) ? abs($0.strength) > abs($1.strength) : $0.key < $1.key }
         top = Array(rows.prefix(EngramRelevance.listedPatterns))
     }
@@ -390,10 +421,13 @@ enum EngramRelevanceCSV {
 
     static func summary(outcome: [EngramOutcomeSignal], nonTrivial: [EngramNonTrivialPatterns]) -> String {
         var text = "variant,baseline_score,sigma_z,eligible_patterns,eligible_lookup_share,"
-            + "weighted_mean_abs_score_deviation,nontrivial_lookup_share\n"
+            + "weighted_mean_abs_score_deviation,nontrivial_lookup_share,winning_lookup_share,losing_lookup_share,"
+            + "mean_positive_deviation,mean_negative_deviation\n"
         for (o, n) in zip(outcome, nonTrivial) {
             text += "\(o.variant.rawValue),\(share(o.baselineScore)),\(share(o.sigmaZ)),\(o.eligiblePatterns),"
-                + "\(share(o.eligibleLookupShare)),\(share(o.weightedMeanAbsDeviation)),\(share(n.lookupShare))\n"
+                + "\(share(o.eligibleLookupShare)),\(share(o.weightedMeanAbsDeviation)),\(share(n.lookupShare)),"
+                + "\(share(o.winningLookupShare)),\(share(o.losingLookupShare)),"
+                + "\(share(o.meanPositiveDeviation)),\(share(o.meanNegativeDeviation))\n"
         }
         return text
     }
