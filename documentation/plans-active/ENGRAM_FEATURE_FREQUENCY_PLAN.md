@@ -152,7 +152,7 @@ Per feature set, report:
 
 ## Open questions
 
-- Confirm the key packers use exactly the same flip as the input-plane encoder (rank mirror only, files unchanged?), ideally by sharing that code.
+- ~~Confirm the key packers use exactly the same flip as the input-plane encoder (rank mirror only, files unchanged?), ideally by sharing that code.~~ **Answered 2026-11-30:** yes. `BoardEncoder` (`Encoding/BoardEncoder.swift`) mirrors ranks only when black is to move (`sourceRow = 7 − row`); files are unchanged. Pieces are coded mine 0–5 / theirs 6–11 in `PieceType` order P, N, B, R, Q, K, so this plan's square code is 1 + that plane offset. One difference in numbering: the encoder's row 0 is the opponent's back rank (the mover sits at rows 6–7), while this plan's rank 0 is the mover's back rank, so plan rank = 7 − encoder row. The packers should read the encoder's flipped board rather than re-deriving the flip.
 - Count raw training frequency or unique positions as the primary signal for sizing?
 - Is 16M positions enough, or does the full corpus change the picture for sparse sets like 3×3 + square?
 - Should the self-play buffer be measured now, or only once the corpus results are in?
