@@ -311,16 +311,17 @@ def main():
 
     last = checkpoints[-1]
     L = data[last]
-    frame_note = ("Side-to-move frame: white pieces are the mover's, black the opponent's; hatched squares are off "
-                  "the board. Only patterns seen at least 100 times are ranked.")
+    frame_note_base = ("Side-to-move frame: white pieces are the mover's, black the opponent's; hatched squares are off "
+                       "the board.")
 
     # 1. Non-trivial frequency.
+    nontrivial_share = fmt_pct(L["relevance"][VARIANTS[0]]["nontrivial_lookup_share"])
     p.append(f"<h2>Most frequent patterns with at least 2 pieces ({fmt_int(last)} positions)</h2>"
-             f"<p class=\"note\">{frame_note} The raw most-frequent lists (mostly empty squares and board edges) are in "
-             f"each variant's <code>-top1000.csv</code>. First {TOP_SHOWN} of the 1,000 in <code>-top1000-nontrivial.csv</code>.</p>")
-    p.append('<table><thead><tr><th>Variant</th><th>Lookups on windows with ≥ 2 pieces</th></tr></thead><tbody>'
-             + "".join(f'<tr><td>{esc(LABELS[v])}</td><td class="num">{fmt_pct(L["relevance"][v]["nontrivial_lookup_share"])}</td></tr>'
-                       for v in VARIANTS) + "</tbody></table>")
+             f"<p class=\"note\">{frame_note_base} {nontrivial_share} of lookups land on a window holding at least 2 pieces; "
+             "the share is the same for every variant, because all four read the same 3×3 window and differ only in the "
+             "rank, file or square they add to the key. Ranked by count; the raw most-frequent lists (mostly empty squares "
+             f"and board edges) are in each variant's <code>-top1000.csv</code>. First {TOP_SHOWN} of the 1,000 in "
+             "<code>-top1000-nontrivial.csv</code>.</p>")
     for v in VARIANTS:
         p.append(f"<h3>{esc(LABELS[v])}</h3>")
         p.append(pattern_grid(L["nontrivial"][v][:TOP_SHOWN],
