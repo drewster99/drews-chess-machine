@@ -51,7 +51,7 @@ At 3M positions, patterns seen ≥ 100×:
 - **Non-trivial frequency:** 72.9 % of lookups land on windows with ≥ 2 pieces; the top of that list is home-rank pawn groups.
 - **Outcome signal:** baseline score 0.503. Frequent patterns move the expected score by about 0.02 on average (occurrence-weighted); the strongest by deviation ÷ (σ/√n) are the mover's advanced pawns (+0.04 to +0.05) and the opponent's advanced pawns (−0.04); rarer ones with the mover's queen deep in the opponent's half reach +0.09 to +0.10. Lookups within a game are correlated, so the ratio ranks, not tests.
 - **Move signal:** a pattern roughly halves the entropy of the involved move (6.7 → 2.8–3.1 bits, 3.6–3.8 bits of information); position info adds little (+0.17 bits from patch to +square). The most predictable patterns (100 % one move) are recaptures: the opponent's queen next to the mover's pieces, taken every time.
-- **Co-occurrence lift (+square):** the highest-lift patterns are castled-king and fianchetto structures (lift 10,000–19,000×), as expected for coherent piece groups.
+- **Co-occurrence lift (+square):** the top patterns (lift 8,000–19,000×) are queenside-castled clusters (king c1, rook d1, queen and knights beside them; the same for the opponent on c8/d8) and dense minor-piece clusters in the centre, each seen only 100–260 times. Lift multiplies nine square frequencies, so it favours dense, rare windows; it picks out coherent structures, not common ones.
 
 ## Reproduce
 
