@@ -1,0 +1,158 @@
+# Plan: Feature-Set Frequency Analysis
+
+Nov 30, 2026 · @Andrew Benson
+
+Measure how often each candidate Engram feature set's patterns recur, to decide which sets are worth a table and how big each table should be. Companion to [Engram-Style Memory for Drew's Chess Machine](https://claude.ai/artifact/Ero4ju6JbaRgokTU4Bn7hA).
+
+## Goal
+
+Produce, for each candidate feature set, a frequency profile that answers three questions:
+
+1. **Keep or drop?** Do enough occurrences fall on patterns that recur often enough to train a row?
+2. **Table size?** How many distinct patterns carry most of the mass, and so how many rows are needed?
+3. **Collision risk?** At a chosen table size and head count, how often do frequent patterns share rows?
+
+No model changes. Corpus reading already exists: the engine's PGN conversion and shard reader supply the positions. The new code is only the pattern encoders (one per feature set) plus counting and reporting.
+
+## Feature sets and exact keys
+
+Count on exact packed keys, not hashes, so the counts reflect real patterns with no collisions. Every set below fits in a UInt64. Square states: 0 empty, 1–12 pieces, 13 off-board.
+
+| Feature set | Packed key | Bits | Keys per position |
+| --- | --- | --- | --- |
+| 3×3 patch | 9 slots, base 14 | \~35 | 64 |
+| 3×3 + rank | Patch + rank (0–7) | \~38 | 64 |
+| 3×3 + file | Patch + file (0–7) | \~38 | 64 |
+| 3×3 + square | Patch + square (0–63) | \~41 | 64 |
+| Pawn window 5×5 | 25 slots × 2 bits (empty, my pawn, their pawn, off-board) | 50 | 64 |
+| Pawn files | Pawns on ranks 2–7 of own + adjacent files, 2 bits each, + file | 39 | 8 (one per file) |
+| Rays | Up to 8 pieces × 4 bits, + piece count, + line type and line id | \~42 | 46 lines (8 ranks, 8 files, 30 diagonals) |
+| King zone | 3×3 around king + king square + side bit | 42 | 2 |
+| Material signature | Count per piece type per side, 4 bits each | 40 | 1 |
+| Knight squares | Up to 8 jump squares, base 14 | \~31 | 64 |
+
+Piece + king (HalfKP-style) is left out: at \~41k combinations it's indexed directly, so frequency doesn't decide its table size.
+
+Rays are counted per line, not per square. Each square later looks up the four lines through it.
+
+### Encoding details
+
+**Conventions (all variants)**
+
+- Square index sq = rank × 8 + file, in the side-to-move frame. Rank 0 is the mover's back rank and rank 7 is the opponent's; file 0–7 is files a–h.
+- Square code (4 bits, values 0–13): 0 empty; 1–6 my P, N, B, R, Q, K; 7–12 their P, N, B, R, Q, K; 13 off-board.
+- Pawn code (2 bits, values 0–3): 0 no pawn (empty or any non-pawn piece), 1 my pawn, 2 their pawn, 3 off-board.
+- All keys use the engine's own perspective: board flipped so the side to move is at the bottom, pieces coded mine and theirs. There is no white or black anywhere. This matches the input planes, and it roughly halves the number of distinct patterns. Cost is near zero. Flipping ranks and swapping colors is an exact symmetry of chess, so no chess information is lost. The only thing given up is knowing which color you are, which matters slightly in the opening (white's tempo, asymmetric opening theory). Doubling the training data per pattern outweighs that. Lc0 uses the same convention.
+- Slot 0 is the least significant digit or bit field. Each variant has its own count map, so keys need no variant tag.
+
+**1. 3×3 patch** (64 keys, 35 bits)
+
+For center (r, f), slot i = (dr + 1) × 3 + (df + 1), with dr and df in −1…+1, so slot 0 is the lower-left neighbor and slot 8 the upper-right. Key = Σ codeᵢ × 14ⁱ. Max 14⁹ − 1 ≈ 2.07 × 10¹⁰ < 2³⁵.
+
+**2. 3×3 + rank** (64 keys, 38 bits): patch | (rank << 35).
+
+**3. 3×3 + file** (64 keys, 38 bits): patch | (file << 35).
+
+**4. 3×3 + square** (64 keys, 41 bits): patch | (sq << 35).
+
+**5. Pawn window 5×5** (64 keys, 50 bits)
+
+Slot i = (dr + 2) × 5 + (df + 2), with dr and df in −2…+2. Each slot holds a 2-bit pawn code at bits 2i to 2i + 1.
+
+**6. Pawn files** (8 keys, 39 bits)
+
+For file f, take columns j = 0, 1, 2 (files f − 1, f, f + 1) and ranks 2–7 (k = 0…5). Slot = j × 6 + k, 2-bit pawn code at bits 2 × slot. A missing edge file is all off-board (3). Key = slots | (f << 36).
+
+**7. Rays** (46 keys, 42 bits)
+
+| Line type (2 bits) | Line id (4 bits) | Walk order |
+| --- | --- | --- |
+| 0 rank | 0–7, the rank | a → h |
+| 1 file | 0–7, the file | rank 0 → 7 |
+| 2 diagonal (a1–h8 direction) | rank − file + 7, 0–14 | rank ascending |
+| 3 anti-diagonal (h1–a8 direction) | rank + file, 0–14 | rank ascending |
+
+Walk the line, skip empties, and write each piece's 4-bit code (1–12) into slot n at bits 4n. Then: piece count (0–8) at bits 32–35, line type at bits 36–37, line id at bits 38–41.
+
+**8. King zone** (2 keys, 42 bits)
+
+A 3×3 patch centered on the king (as in variant 1), then (kingSq << 35) and (side << 41), where side is 0 for my king and 1 for theirs.
+
+**9. Material signature** (1 key, 40 bits)
+
+Counts of P, N, B, R, Q, 4 bits each, mine then theirs, in 10 fields at bits 4i. Kings are omitted. Four bits covers promotions up to 15 of a piece.
+
+**10. Knight squares** (64 keys, 31 bits)
+
+The 8 jump squares in a fixed order of (dr, df): (+1, +2), (+2, +1), (+2, −1), (+1, −2), (−1, −2), (−2, −1), (−2, +1), (−1, +2). Key = Σ codeᵢ × 14ⁱ, with off-board as 13. Max 14⁸ − 1 < 2³¹. The center square's own contents are excluded.
+
+**Piece + king (not counted; reference only)**
+
+Direct index per non-king piece, one per king perspective: kingSq × 640 + pieceKind × 64 + sq, where pieceKind is 0–9 (5 types × mine or theirs). That's 40,960 rows, with no hashing. A relative-offset alternative uses (dr + 7) × 15 + (df + 7) in place of kingSq.
+
+**Attack map (direct index; not counted; reference only)**
+
+One lookup per square, in a 7,488-row table with no hashing:
+
+- **Contents:** 0–12, using the square codes without off-board.
+- **My lowest-value attacker:** 0 none, 1 pawn, 2 minor (knight or bishop), 3 rook, 4 queen, 5 king.
+- **Their lowest-value attacker:** same scale.
+- **My attacker count:** 0–3, capped at 3.
+- **Their attacker count:** 0–3, capped at 3.
+
+Index = (((contents × 6 + myLow) × 6 + theirLow) × 4 + myCount) × 4 + theirCount, which is 13 × 6 × 6 × 4 × 4 = 7,488 rows.
+
+Count direct attacks only: no x-rays, and pins ignored. Compute on the CPU at batch time with the engine's existing attack generation. Like piece + king, it gets wider rows instead of multiple heads, since there are no collisions to resolve.
+
+## Sampling
+
+- **Source:** the Lichess elite corpus via the existing slice reader. Optionally a second pass over a self-play replay buffer dump, since its distribution differs.
+- **Size:** run at 1M, 4M, and 16M positions. How distinct-pattern counts grow with sample size shows whether a set keeps finding new patterns (bad) or saturates (good).
+- **Dedup:** report both raw counts and counts over unique positions (full-position Zobrist). Openings repeat heavily and inflate raw counts. Raw is what training sees; unique shows real diversity.
+- **Selection:** sample slices with the seeded Philox RNG, so runs are reproducible.
+- **Slices by phase:** tag each position opening, middlegame, or endgame (by ply or material) to see whether a set is useful only in one phase.
+
+## Counting and metrics
+
+One `[UInt64: UInt32]` count map per feature set. At 16M positions × 64 keys, a set could see up to \~1B occurrences and tens of millions of distinct keys, roughly 1–2 GB per map. Run sets one at a time, or in parallel per core with merged maps, if memory is tight.
+
+Per feature set, report:
+
+1. **Distinct patterns** and total occurrences.
+2. **Singleton fraction:** share of distinct patterns seen once, and share of occurrences they account for.
+3. **Coverage curve:** fraction of lookups that land on patterns seen ≥ k times, for k = 1, 2, 5, 10, 100, 1,000. Counted per lookup, not per position: 5M positions × 64 squares = 320M lookups.
+4. **Top-N mass and its reverse:** occurrences covered by the top 10k, 100k, 1M, 10M patterns, and the number of patterns needed to reach 50%, 80%, 90%, 95% coverage. This is the table-sizing curve.
+5. **Growth:** distinct patterns at 1M vs 4M vs 16M positions. Some growth is normal; the test is whether coverage at k = 100 holds steady.
+6. **Simulated collisions:** apply the planned Zobrist hash at candidate table sizes (2^18 to 2^24 rows) and head counts (1, 2, 4). Report the fraction of occurrences whose pattern collides with a more frequent one in every head.
+7. **Stability across chunks:** split the sample by corpus shard. Measure the overlap of each shard's top patterns (e.g. top 100k), and the coverage of shard B's lookups by patterns frequent in shard A. Low overlap means the table would memorize particular games rather than generalize.
+8. **Outcome signal:** for patterns seen ≥ 100 times, compare the side to move's score (win 1, draw ½, loss 0) when the pattern is present against the overall baseline. Summarize per set as the occurrence-weighted mean absolute deviation from baseline. Sets whose frequent patterns all score near baseline are common but uninformative. Use the elite corpus, since results in weaker games are dominated by blunders; repeat on self-play data later.
+
+## Outputs and decision rules
+
+**Outputs:** one CSV per feature set (the metrics above at each sample size), a top-1,000 pattern dump decoded back to readable squares for sanity checks, and a one-page summary table across sets.
+
+**Starting rules** (adjust once real numbers are in):
+
+- **Keep** a set if at least \~50% of occurrences fall on patterns seen ≥ 100 times in the 16M sample.
+- **Drop or simplify** if singletons carry more than \~30% of occurrences, or distinct counts still roughly scale with sample size.
+- **Table rows** ≈ 2× the number of patterns seen ≥ 100 times, rounded up to a power of two.
+- **Head count:** the smallest that keeps simulated all-head collisions under \~1% of occurrences.
+
+## Implementation steps
+
+- [ ] Define a `FeatureSet` protocol: name, keys-per-position, `keys(for board) -> [UInt64]`, and `decode(key)` for dumps
+- [ ] Implement key packers for the 3×3 family first (plain, +rank, +file, +square)
+- [ ] Unit-test packers: round-trip decode, edge and corner squares, off-board padding, perspective flip
+- [ ] Hook the encoders onto the existing shard reader: take each decoded position, add seeded sampling, phase tagging, and dedup by full-position Zobrist
+- [ ] Count maps, per-core with merge; metrics and CSV writer
+- [ ] Run the 3×3 family at 1M, 4M, 16M; review before adding more sets
+- [ ] Add pawn window, pawn files, rays, king zone, material, knight packers; rerun
+- [ ] Add collision simulation with the planned Zobrist hash
+- [ ] Summarize: keep/drop per set, table sizes, head counts
+
+## Open questions
+
+- Confirm the key packers use exactly the same flip as the input-plane encoder (rank mirror only, files unchanged?), ideally by sharing that code.
+- Count raw training frequency or unique positions as the primary signal for sizing?
+- Is 16M positions enough, or does the full corpus change the picture for sparse sets like 3×3 + square?
+- Should the self-play buffer be measured now, or only once the corpus results are in?
