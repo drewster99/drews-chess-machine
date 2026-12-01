@@ -204,6 +204,12 @@ struct DrewsChessMachineApp: App {
         // exits before SwiftUI / Metal GUI init.
         EvalCorpusCLI.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: Engram feature-key frequency analysis (--engram-frequency).
+        // Counts 3×3-family pattern keys over the positions corpus-replay
+        // training samples; CSVs + manifest into a new folder. Read-only on the
+        // corpus; exits before SwiftUI / Metal GUI init.
+        EngramFrequencyCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: headless loss-surface sharpness probe (--sharpness).
         // λmax of the training loss's Hessian at saved trainer checkpoints,
         // through a trainer built in this process; one JSON line per

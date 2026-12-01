@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""HTML report for one `--engram-frequency` output folder.
+
+Usage: engram_frequency_report.py <output folder> [--out <file>]
+
+Reads only the folder's manifest.json and CSVs and writes report.html into the
+folder (or --out). Deterministic: no clock, no randomness, inputs read in sorted
+order, numbers in fixed formats, charts as inline SVG — the same folder always
+gives the same file byte for byte. Plan:
+documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md ("Report").
+"""
+import csv, html, json, math, os, sys
+
+VARIANTS = ["patch3x3", "patch3x3_rank", "patch3x3_file", "patch3x3_square"]
+LABELS = {"patch3x3": "3×3 patch", "patch3x3_rank": "3×3 + rank", "patch3x3_file": "3×3 + file",
+          "patch3x3_square": "3×3 + square"}
+# Categorical slots 1-4 of the reference palette (light, dark), fixed order by variant.
+SERIES = [("#257de0", "#338ced"), ("#f47230", "#e76624"), ("#00b894", "#00a888"), ("#f2a600", "#d28e05")]
+GLYPH = {".": "", "#": "", "P": "♙", "N": "♘", "B": "♗", "R": "♖", "Q": "♕", "K": "♔",
+         "p": "♟", "n": "♞", "b": "♝", "r": "♜", "q": "♛", "k": "♚"}
+TOP_SHOWN = 24
+
+
+def read_csv(path):
+    with open(path, newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def esc(x):
+    return html.escape(str(x), quote=True)
+
+
+def fmt_int(n):
+    return f"{int(n):,}"
+
+
+def fmt_pct(x, digits=2):
+    return f"{100 * float(x):.{digits}f}%"
+
+
+def svg_line_chart(series, x_labels, y_max, title, y_fmt, x_title, y_title, log_y=False, y_min=None):
+    """series: [(label, slot, [y or None per x])]. Evenly spaced categorical x."""
+    w, h, ml, mr, mt, mb = 640, 300, 64, 120, 16, 44
+    pw, ph = w - ml - mr, h - mt - mb
+    n = len(x_labels)
+    xs = [ml + (pw * i / (n - 1) if n > 1 else pw / 2) for i in range(n)]
+    if log_y:
+        lo, hi = math.log10(y_min), math.log10(y_max)
+        ty = lambda v: mt + ph - (math.log10(v) - lo) / (hi - lo) * ph
+        ticks = [10 ** e for e in range(int(math.floor(lo)), int(math.ceil(hi)) + 1)]
+    else:
+        ty = lambda v: mt + ph - v / y_max * ph
+        ticks = [y_max * i / 4 for i in range(5)]
+    out = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="{esc(title)}" class="chart">']
+    for t in ticks:
+        y = ty(t)
+        out.append(f'<line x1="{ml}" x2="{ml + pw}" y1="{y:.1f}" y2="{y:.1f}" class="grid"/>')
+        out.append(f'<text x="{ml - 8}" y="{y + 4:.1f}" text-anchor="end" class="tick">{esc(y_fmt(t))}</text>')
+    for x, lab in zip(xs, x_labels):
+        out.append(f'<text x="{x:.1f}" y="{mt + ph + 18}" text-anchor="middle" class="tick">{esc(lab)}</text>')
+    out.append(f'<text x="{ml + pw / 2}" y="{h - 6}" text-anchor="middle" class="axis-title">{esc(x_title)}</text>')
+    out.append(f'<text x="14" y="{mt + ph / 2}" text-anchor="middle" class="axis-title" '
+               f'transform="rotate(-90 14 {mt + ph / 2})">{esc(y_title)}</text>')
+    for label, slot, ys in series:
+        pts = [(x, ty(v), v, xl) for x, v, xl in zip(xs, ys, x_labels) if v is not None and (not log_y or v > 0)]
+        if not pts:
+            continue
+        d = " ".join(f"{'M' if i == 0 else 'L'}{px:.1f},{py:.1f}" for i, (px, py, _, _) in enumerate(pts))
+        out.append(f'<path d="{d}" class="s{slot} line"/>')
+        for px, py, v, xl in pts:
+            out.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="4" class="s{slot} dot">'
+                       f'<title>{esc(label)} · {esc(xl)}: {esc(y_fmt(v))}</title></circle>')
+        lx, ly = pts[-1][0], pts[-1][1]
+        out.append(f'<text x="{lx + 8:.1f}" y="{ly + 4:.1f}" class="direct">{esc(label)}</text>')
+    out.append("</svg>")
+    return "".join(out)
+
+
+def legend():
+    return '<div class="legend">' + "".join(
+        f'<span><i class="sw s{i + 1}"></i>{esc(LABELS[v])}</span>' for i, v in enumerate(VARIANTS)) + "</div>"
+
+
+def board(pattern):
+    """'#PP/#RN/### rank=0' -> 3×3 grid, top row first."""
+    rows = pattern.split(" ")[0].split("/")
+    suffix = " ".join(pattern.split(" ")[1:])
+    cells = []
+    for r, row in enumerate(rows):
+        for c, ch in enumerate(row):
+            cls = "off" if ch == "#" else ("dark" if (r + c) % 2 else "light")
+            cells.append(f'<div class="cell {cls}">{GLYPH[ch]}</div>')
+    return f'<div class="board">{"".join(cells)}</div><div class="coord">{esc(suffix)}</div>'
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0].startswith("-"):
+        sys.exit("usage: engram_frequency_report.py <output folder> [--out <file>]")
+    folder = args[0]
+    out_path = os.path.join(folder, "report.html")
+    if "--out" in args:
+        out_path = args[args.index("--out") + 1]
+    m = json.load(open(os.path.join(folder, "manifest.json")))
+    checkpoints = sorted(m["checkpoints"])
+
+    data = {}
+    for n in checkpoints:
+        d = os.path.join(folder, str(n))
+        data[n] = {
+            "summary": {r["variant"]: r for r in read_csv(os.path.join(d, "summary.csv"))},
+            "coverage": {v: read_csv(os.path.join(d, f"{v}-coverage.csv")) for v in VARIANTS},
+            "mass": {v: read_csv(os.path.join(d, f"{v}-mass.csv")) for v in VARIANTS},
+            "hist": {v: read_csv(os.path.join(d, f"{v}-count-histogram.csv")) for v in VARIANTS},
+            "top": {v: read_csv(os.path.join(d, f"{v}-top1000.csv")) for v in VARIANTS},
+            "growth": read_csv(os.path.join(d, "growth.csv")) if os.path.exists(os.path.join(d, "growth.csv")) else None,
+        }
+
+    p = []
+    corpus = m["corpus"]
+    games = sum(s["games"] for s in corpus["shards"])
+    plies = sum(s["plies"] for s in corpus["shards"])
+    p.append("<h1>Engram feature-set frequencies: 3×3 family</h1>")
+    p.append('<p class="lede">Exact occurrence counts of each 3×3-family key over the positions corpus-replay '
+             'training samples. Every position contributes 64 lookups per variant (one per square).</p>')
+
+    # Provenance.
+    prov = [
+        ("Seed", m["seed"]),
+        ("Corpus", f'{corpus["corpus_id"]} · {len(corpus["shards"])} sealed shards · {fmt_int(games)} games · {fmt_int(plies)} positions'),
+        ("Parameters", f'{os.path.basename(m["parameters"]["file"])} · snapshot SHA-256 {m["parameters"]["snapshot_sha256"][:16]}…'),
+        ("Model (encoding)", f'{os.path.basename(m["model"]["file"])} · {m["model"]["input_encoding"]} · SHA-256 {m["model"]["file_sha256"][:16]}…'),
+        ("Build", f'{m["build"]["build_number"]} ({m["build"]["git_hash"]}{", dirty" if m["build"]["git_dirty"] else ""})'),
+        ("Feed", f'batch {fmt_int(m["feed"]["batch_size"])} · {fmt_int(m["feed"]["batches_sampled"])} batches · '
+                 f'{fmt_int(m["feed"]["games_fed"])} games / {fmt_int(m["feed"]["positions_fed"])} positions fed'),
+        ("Checkpoints", " · ".join(fmt_int(n) for n in checkpoints) + " positions"),
+    ]
+    p.append('<h2>Provenance</h2><table class="kv">' + "".join(
+        f"<tr><th>{esc(k)}</th><td>{esc(v)}</td></tr>" for k, v in prov) + "</table>")
+    p.append('<p class="note">Command: <code>' + esc(" ".join(m["argv"][1:])) + "</code></p>")
+
+    # Summary per checkpoint.
+    p.append("<h2>Summary</h2>")
+    for n in checkpoints:
+        rows = data[n]["summary"]
+        p.append(f"<h3>{fmt_int(n)} positions</h3><table><thead><tr><th>Variant</th><th>Distinct patterns</th>"
+                 "<th>Singletons (share of patterns)</th><th>Singleton share of lookups</th>"
+                 "<th>Lookups on patterns seen ≥ 100×</th><th>Patterns for 90% of lookups</th></tr></thead><tbody>")
+        for v in VARIANTS:
+            r = rows[v]
+            p.append(f'<tr><td>{esc(LABELS[v])}</td><td class="num">{fmt_int(r["distinct"])}</td>'
+                     f'<td class="num">{fmt_int(r["singleton_patterns"])} ({fmt_pct(r["singleton_pattern_share"], 1)})</td>'
+                     f'<td class="num">{fmt_pct(r["singleton_occurrence_share"])}</td>'
+                     f'<td class="num">{fmt_pct(r["coverage_min100"])}</td>'
+                     f'<td class="num">{fmt_int(r["patterns_for_90pct"])}</td></tr>')
+        p.append("</tbody></table>")
+
+    # Coverage chart per checkpoint.
+    p.append("<h2>Coverage</h2><p class=\"note\">Share of lookups that land on a pattern seen at least k times. "
+             "Higher and flatter means more of what training sees is a pattern a table row could learn.</p>")
+    p.append(legend())
+    for n in checkpoints:
+        ks = [r["min_times_seen"] for r in data[n]["coverage"][VARIANTS[0]]]
+        series = [(LABELS[v], i + 1, [float(r["share_of_lookups"]) for r in data[n]["coverage"][v]])
+                  for i, v in enumerate(VARIANTS)]
+        p.append(f"<h3>{fmt_int(n)} positions</h3>")
+        p.append(svg_line_chart(series, ks, 1.0, f"Coverage at {n} positions", lambda t: f"{100 * t:.0f}%",
+                                "min times seen (k)", "share of lookups"))
+        p.append('<table><thead><tr><th>Variant</th>' + "".join(f"<th>k ≥ {esc(k)}</th>" for k in ks)
+                 + "</tr></thead><tbody>" + "".join(
+                     f'<tr><td>{esc(LABELS[v])}</td>' + "".join(
+                         f'<td class="num">{fmt_pct(r["share_of_lookups"])}</td>' for r in data[n]["coverage"][v]) + "</tr>"
+                     for v in VARIANTS) + "</tbody></table>")
+
+    # Table sizing.
+    p.append("<h2>Table sizing</h2><p class=\"note\">Most frequent patterns needed to cover a share of lookups, "
+             "and the share the top N patterns cover.</p>")
+    for n in checkpoints:
+        mass0 = data[n]["mass"][VARIANTS[0]]
+        need = [r for r in mass0 if r["kind"] == "patterns_for_share"]
+        top = [r for r in mass0 if r["kind"] == "top_patterns_share"]
+        head = "".join(f"<th>{fmt_pct(r['value'], 0)} needs</th>" for r in need) + "".join(
+            f"<th>top {fmt_int(r['value'])}</th>" for r in top)
+        p.append(f"<h3>{fmt_int(n)} positions</h3><table><thead><tr><th>Variant</th>{head}</tr></thead><tbody>")
+        for v in VARIANTS:
+            rows = data[n]["mass"][v]
+            cells = "".join(f'<td class="num">{fmt_int(r["result"])}</td>' for r in rows if r["kind"] == "patterns_for_share")
+            cells += "".join(f'<td class="num">{fmt_pct(r["result"])}</td>' for r in rows if r["kind"] == "top_patterns_share")
+            p.append(f"<tr><td>{esc(LABELS[v])}</td>{cells}</tr>")
+        p.append("</tbody></table>")
+
+    # Count-of-counts (log-binned).
+    p.append("<h2>How often patterns recur</h2><p class=\"note\">Number of distinct patterns by how many times each "
+             "was seen, in power-of-two bins (1, 2–3, 4–7, …). Log scale.</p>")
+    p.append(legend())
+    for n in checkpoints:
+        max_seen = max(int(data[n]["hist"][v][-1]["times_seen"]) for v in VARIANTS)
+        nbins = max_seen.bit_length()
+        labels = [f"{1 << b}" if b == 0 else f"{1 << b}–{(1 << (b + 1)) - 1}" for b in range(nbins)]
+        series, vmax = [], 1
+        for i, v in enumerate(VARIANTS):
+            bins = [0] * nbins
+            for r in data[n]["hist"][v]:
+                bins[int(r["times_seen"]).bit_length() - 1] += int(r["patterns"])
+            vmax = max(vmax, max(bins))
+            series.append((LABELS[v], i + 1, [b if b > 0 else None for b in bins]))
+        p.append(f"<h3>{fmt_int(n)} positions</h3>")
+        p.append(svg_line_chart(series, labels, vmax, f"Patterns by times seen at {n} positions", lambda t: f"{t:,.0f}",
+                                "times seen", "patterns", log_y=True, y_min=1))
+
+    # Growth.
+    later = [n for n in checkpoints if data[n]["growth"]]
+    if later:
+        p.append("<h2>Growth between checkpoints</h2><p class=\"note\">Patterns seen at least k times at the later "
+                 "checkpoint; how many the earlier one had never seen, and how many it had seen fewer than k times.</p>")
+        for n in later:
+            rows = data[n]["growth"]
+            p.append(f"<h3>{fmt_int(int(rows[0]['positions_before']))} → {fmt_int(n)} positions</h3><table><thead><tr>"
+                     "<th>Variant</th><th>Distinct before → now</th><th>k</th><th>Patterns ≥ k now</th>"
+                     "<th>Unseen before</th><th>Below k before</th></tr></thead><tbody>")
+            for v in VARIANTS:
+                vr = [r for r in rows if r["variant"] == v]
+                for j, r in enumerate(vr):
+                    first = (f'<td rowspan="{len(vr)}">{esc(LABELS[v])}</td><td rowspan="{len(vr)}" class="num">'
+                             f'{fmt_int(r["distinct_before"])} → {fmt_int(r["distinct_now"])}</td>') if j == 0 else ""
+                    now = int(r["patterns_now"])
+                    share = lambda x: f" ({100 * int(x) / now:.1f}%)" if now else ""
+                    p.append(f'<tr>{first}<td class="num">{esc(r["min_times_seen"])}</td><td class="num">{fmt_int(now)}</td>'
+                             f'<td class="num">{fmt_int(r["unseen_before"])}{share(r["unseen_before"])}</td>'
+                             f'<td class="num">{fmt_int(r["below_threshold_before"])}{share(r["below_threshold_before"])}</td></tr>')
+            p.append("</tbody></table>")
+
+    # Top patterns at the last checkpoint.
+    last = checkpoints[-1]
+    p.append(f"<h2>Most frequent patterns ({fmt_int(last)} positions)</h2><p class=\"note\">Side-to-move frame: "
+             "white pieces are the mover's, black the opponent's; hatched squares are off the board. "
+             f"First {TOP_SHOWN} of the top 1,000 in each variant's CSV.</p>")
+    for v in VARIANTS:
+        p.append(f"<h3>{esc(LABELS[v])}</h3><div class=\"patterns\">")
+        for r in data[last]["top"][v][:TOP_SHOWN]:
+            p.append(f'<figure>{board(r["pattern"])}<figcaption>#{esc(r["rank"])} · {fmt_int(r["count"])} '
+                     f'({fmt_pct(r["share_of_lookups"])})</figcaption></figure>')
+        p.append("</div>")
+
+    style_vars_light = "".join(f"--series-{i + 1}:{c[0]};" for i, c in enumerate(SERIES))
+    style_vars_dark = "".join(f"--series-{i + 1}:{c[1]};" for i, c in enumerate(SERIES))
+    series_rules = "".join(
+        f".s{i + 1}.line{{stroke:var(--series-{i + 1})}}.s{i + 1}.dot{{fill:var(--series-{i + 1})}}"
+        f".sw.s{i + 1}{{background:var(--series-{i + 1})}}" for i in range(len(SERIES)))
+    css = f"""
+:root{{color-scheme:light;--surface:#ffffff;--text:#191919;--text2:#666666;--grid:#e6e6e6;--rule:#d0d0d0;
+--sq-light:#f0e6d2;--sq-dark:#c8b48c;--sq-off:#bdbdbd;{style_vars_light}}}
+@media (prefers-color-scheme: dark){{:root:not([data-theme="light"]){{color-scheme:dark;--surface:#191919;--text:#efefef;
+--text2:#9c9c9c;--grid:#333333;--rule:#444444;--sq-light:#5a5245;--sq-dark:#433b30;--sq-off:#2a2a2a;{style_vars_dark}}}}}
+:root[data-theme="dark"]{{color-scheme:dark;--surface:#191919;--text:#efefef;--text2:#9c9c9c;--grid:#333333;
+--rule:#444444;--sq-light:#5a5245;--sq-dark:#433b30;--sq-off:#2a2a2a;{style_vars_dark}}}
+body{{background:var(--surface);color:var(--text);font-family:"Apple Garamond",Garamond,Georgia,serif;
+max-width:1000px;margin:0 auto;padding:24px 16px;line-height:1.45}}
+h1{{font-size:1.7rem;margin:0 0 .3rem}}h2{{margin-top:2.2rem;border-bottom:1px solid var(--rule);padding-bottom:.2rem}}
+h3{{font-size:1.05rem;color:var(--text2);margin:1.2rem 0 .4rem}}
+.lede,.note{{color:var(--text2)}}code{{font-size:.85em;word-break:break-all}}
+table{{border-collapse:collapse;width:100%;margin:.4rem 0 1rem;font-size:.92rem;display:block;overflow-x:auto}}
+th,td{{padding:4px 10px;border-bottom:1px solid var(--grid);text-align:left;vertical-align:top}}
+th{{font-weight:600;color:var(--text2)}}
+.num{{text-align:right;font-family:ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}}
+table.kv th{{width:11rem}}
+.chart{{width:100%;max-width:640px;height:auto;display:block}}
+.chart .grid{{stroke:var(--grid);stroke-width:1}}.chart .tick{{fill:var(--text2);font-size:11px;font-family:ui-monospace,Menlo,monospace}}
+.chart .axis-title{{fill:var(--text2);font-size:12px}}.chart .direct{{fill:var(--text);font-size:12px}}
+.chart .line{{fill:none;stroke-width:2}}.chart .dot{{stroke:var(--surface);stroke-width:2}}
+{series_rules}
+.legend{{display:flex;flex-wrap:wrap;gap:14px;font-size:.9rem;margin:.3rem 0}}
+.sw{{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}}
+.patterns{{display:flex;flex-wrap:wrap;gap:12px}}figure{{margin:0;text-align:center}}
+.board{{display:grid;grid-template-columns:repeat(3,28px);grid-template-rows:repeat(3,28px);border:1px solid var(--rule)}}
+.cell{{display:flex;align-items:center;justify-content:center;font-size:21px;line-height:1;color:#111}}
+.cell.light{{background:var(--sq-light)}}.cell.dark{{background:var(--sq-dark)}}
+.cell.off{{background:repeating-linear-gradient(45deg,var(--sq-off) 0 3px,transparent 3px 6px)}}
+.coord{{font-size:.75rem;color:var(--text2);font-family:ui-monospace,Menlo,monospace;min-height:1em}}
+figcaption{{font-size:.75rem;color:var(--text2);font-family:ui-monospace,Menlo,monospace}}
+"""
+    doc = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+           '<meta name="viewport" content="width=device-width,initial-scale=1">'
+           f"<title>Engram Feature Frequencies</title><style>{css}</style></head><body>"
+           + "\n".join(p) + "\n</body></html>\n")
+    if os.path.exists(out_path):
+        sys.exit(f"refusing to overwrite {out_path}")
+    with open(out_path, "x", encoding="utf-8") as f:
+        f.write(doc)
+    print(out_path)
+
+
+if __name__ == "__main__":
+    main()

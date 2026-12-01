@@ -143,6 +143,17 @@ enum CommandLineHelp {
                                       the same per ply bucket, and skipped games by reason. --eval-out must
                                       not exist unless --eval-out-overwrite is given, and is never a model.
                                       Exits non-zero after the sweep if any model failed.
+      --engram-frequency <corpus id or folder> --engram-parameters <file> --engram-model <file>
+                         --engram-seed <n> --engram-positions <n>[,<n>...] --engram-out <new folder>
+                                      Exact occurrence counts of the 3x3-family Engram feature keys (patch,
+                                      +rank, +file, +square) over the positions corpus-replay training
+                                      samples from game 0 with these parameters (file values over the
+                                      declared defaults) and seed; the model file fixes the input encoding.
+                                      At each checkpoint (positions, ascending) writes per-variant count
+                                      histogram, coverage, mass and top-1000 CSVs, a summary and, after the
+                                      first, growth vs the previous checkpoint; manifest.json records the
+                                      seed, corpus shards (SHA-256), parameters, model SHA-256 and every
+                                      100th batch hash. The output folder must not exist.
       --graph-audit <config.json> --graph-audit-out <new file>
                                       fp64 audit of the network's own MPSGraph: every forward op (inference or
                                       training mode, at the config's batch sizes) recomputed in float64 from
