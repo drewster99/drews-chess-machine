@@ -7,7 +7,7 @@ generator lives when there is one. Republishing an artifact means updating its c
 | artifact | link | file | source / generator |
 |---|---|---|---|
 | Leela Network 42850 (lc0 architecture analysis, comparison with DCM, ideas to borrow) | https://claude.ai/artifact/7jz9LioXaz6xvqmJGCRgD1 | `lc0-network-42850.html` | written by hand; this copy is the source |
-| Engram Feature Frequencies (ten feature sets, 1M / 3M positions of R-mxrv's batches) | https://claude.ai/artifact/RXuNQKqffza3YY7B2JVj92 | `engram-feature-frequencies.html` | `scripts/engram_frequency_report.py experiments/20261201-engram-frequency/run-1m-3m-fair` |
+| Engram Feature Frequencies (ten feature sets, 16M positions of R-mxrv's batches) | https://claude.ai/artifact/RXuNQKqffza3YY7B2JVj92 | `engram-feature-frequencies.html` | `scripts/engram_frequency_report.py experiments/20261201-engram-frequency/run-16m` |
 | DCM Training Step Tables | https://claude.ai/artifact/JBDkj3xWshHd6RARZ1HwLe | `dcm-training-step-tables.html` | `experiments/20261008-zlra-selfplay-lr/tables/` (`tables_html.py` → `training_tables.html`) |
 | ReLU Inputs and Logits | https://claude.ai/artifact/PcjJrobNKwsmVoEBxwrscb | `relu-inputs-and-logits.html` | `experiments/20261004-head-logits-relu-inputs/report.html` (artifact is the later version) |
 | SE Style A/B/C | https://claude.ai/artifact/XNcSMDgAPX9wyTeXq4nX1w | `se-style-abc.html` | `experiments/20260929-se-style-ab/` (`report-30k.html`, `report-final.html`) |

@@ -346,7 +346,10 @@ def main():
     imp_path = os.path.join(folder, str(last), "impact-summary.csv")
     if os.path.exists(imp_path):
         isum = {r["variant"]: r for r in read_csv(imp_path)}
-        order = sorted([v for v in VARIANTS if v in isum], key=lambda v: -float(isum[v]["bits_per_lookup"]))
+        # Impact per lookup = choice + outcome per lookup (signed sums). The CSV's bits_per_lookup is the
+        # positive-only total the row counts use, which noise inflates for sets with many negative patterns.
+        impact = {v: float(isum[v]["choice_bits_per_lookup"]) + float(isum[v]["outcome_bits_per_lookup"]) for v in isum}
+        order = sorted([v for v in VARIANTS if v in isum], key=lambda v: -impact[v])
         p.append(f"<h2>Impact and table sizing ({fmt_int(last)} positions)</h2><p class=\"note\">How much training "
                  "signal each pattern carries over all its occurrences, in bits. <b>Choice bits</b>: how much better the "
                  "pattern predicts the move played near it than a uniform pick among the legal moves touching its squares "
@@ -355,13 +358,13 @@ def main():
                  "game result. <b>Impact</b> = choice + outcome, each bias-corrected. <b>Per involved lookup</b> divides by "
                  "the lookups the played move touches, so sets that read more squares are not favoured just for that. "
                  "<b>Rows for x%</b>: the fewest highest-impact patterns holding x% of the set's total impact; the "
-                 "table-size estimate (exact rows, before hashing). Patterns seen ≥ 100×.</p>")
-        p.append('<table><thead><tr><th>Feature set</th><th>Impact bits / lookup</th><th>Choice / lookup</th>'
+                 "table-size estimate (exact rows, before hashing), counting only patterns with positive impact. Patterns seen ≥ 100×.</p>")
+        p.append('<table><thead><tr><th>Feature set</th><th>Impact (choice + outcome) / lookup</th><th>Choice / lookup</th>'
                  '<th>Outcome / lookup</th><th>Involvement</th><th>Move bits / involved</th><th>Choice / involved</th>'
                  '<th>Rows 50%</th><th>80%</th><th>90%</th><th>95%</th></tr></thead><tbody>')
         for v in order:
             r = isum[v]
-            p.append(f'<tr><td>{esc(LABELS[v])}</td><td class="num">{float(r["bits_per_lookup"]):.4f}</td>'
+            p.append(f'<tr><td>{esc(LABELS[v])}</td><td class="num">{impact[v]:.4f}</td>'
                      f'<td class="num">{float(r["choice_bits_per_lookup"]):.4f}</td>'
                      f'<td class="num">{float(r["outcome_bits_per_lookup"]):.4f}</td>'
                      f'<td class="num">{fmt_pct(r["involvement_rate"], 1)}</td>'
