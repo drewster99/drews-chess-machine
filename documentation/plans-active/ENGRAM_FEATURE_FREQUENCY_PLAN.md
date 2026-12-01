@@ -239,3 +239,11 @@ Encoders for sets 5–10 exactly as specified above (pawn window 5×5, pawn file
 - **`--engram-sets <set>[,<set>…]`** (required) chooses the sets a run counts; the manifest records it. Memory grows with the sets counted.
 - **Tests** per new set: bit layout and maximum, decode / readable round trip on known positions, the colour-mirror invariance (same keys for a position and its mirror with the other side to move), edge padding, and the generalised move code.
 - **Run** all ten sets on the same R-mxrv batches at 1M / 3M; report republished; README results.
+
+### Impact and table sizing (owner, 2026-12-01)
+
+The goal: which sets and patterns matter most, and how many rows each table needs.
+
+- **Per-pattern impact** (patterns seen ≥ 100 times): the total bits of training signal the pattern carries over all its occurrences. Move bits = involved × KL(move | pattern ‖ move over the set's involved lookups); outcome bits = n × KL(W/D/L | pattern ‖ W/D/L over all positions); impact = their sum. Each is bias-corrected (Miller–Madow: minus (k − 1) / (2 ln 2) bits, k = outcomes the pattern shows) and floored at 0, since a plug-in KL on n samples is inflated by about that much even when the pattern says nothing. Lookups are correlated within a game, so these are estimates, not tests.
+- **Per set:** total impact and impact per lookup (comparable across sets), and the **rows needed**: the fewest top-impact patterns holding 50 / 80 / 90 / 95 % of the set's total impact. Patterns below 100 sightings are left out (their corrected contribution is small, and their estimates are noise); the row counts are for exact rows before any hashing.
+- Needs a per-pattern decisive count (z ≠ 0) beside the outcome sum, for the W/D/L split. Written at the last checkpoint, after the move pass: `<set>-impact.csv` (top 1,000 by impact, with move / outcome bits and the cumulative share) and `impact-summary.csv`.
