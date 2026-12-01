@@ -228,3 +228,14 @@ Raw frequency ranks empty squares and board edges first. Four measures of what a
 4. **Co-occurrence lift** (+square variant only, where every slot is a fixed board square): count ÷ the count expected if the nine squares were independent, from each absolute square's code frequencies (off-board slots contribute 1). `patch3x3_square-lift.csv`: top 1,000 by lift among patterns seen ≥ 100.
 
 Report: a section per measure (summary table per variant, boards for the top patterns with their numbers).
+
+## Third pass: the other six feature sets (owner go, 2026-12-01)
+
+Encoders for sets 5–10 exactly as specified above (pawn window 5×5, pawn files with D6's ranks, rays, king zone, material signature, knight squares), counted, tested and reported like the 3×3 family. Also (owner): the lift ranking keeps only windows holding ≥ 2 pieces.
+
+- **One feature-set type.** `EngramFeatureSet` (10 cases: the four 3×3 variants and the six new sets) replaces the 3×3-only variant enum everywhere a set is named (counter, statistics, CSV names, manifest, report). Each set: name, key bits, keys per position, its keys for a position (each with a *region*: the board squares the key reads, for the move signal), a readable form for the dumps (rows separated by `/`, so the report draws any rectangular grid; material is text), and its piece count (for the non-trivial filter).
+- **Move signal, generalised.** A lookup's region has an anchor square: the centre for windows, the king for the king zone, (rank 0, file f) for pawn files, a line's first square for rays. The move code is from-offset → to-offset relative to the anchor when the move starts in the region, `enters` + to-offset when it only ends there; not involved otherwise. For the 3×3 sets this is the same partition and the same readable form as before. Material has no region: no move signal.
+- **Lift** stays for the 3×3 family (its expected count uses each square's piece frequencies); it is not defined for the new sets in this pass (their slots are pawn codes, line orders or counts). Decision T1.
+- **`--engram-sets <set>[,<set>…]`** (required) chooses the sets a run counts; the manifest records it. Memory grows with the sets counted.
+- **Tests** per new set: bit layout and maximum, decode / readable round trip on known positions, the colour-mirror invariance (same keys for a position and its mirror with the other side to move), edge padding, and the generalised move code.
+- **Run** all ten sets on the same R-mxrv batches at 1M / 3M; report republished; README results.
