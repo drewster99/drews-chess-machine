@@ -190,7 +190,7 @@ def main():
             "nontrivial": {v: read_csv(os.path.join(d, f"{v}-top1000-nontrivial.csv")) for v in VARIANTS},
             "outcome": {v: read_csv(os.path.join(d, f"{v}-outcome.csv")) for v in VARIANTS},
             "relevance": {r["variant"]: r for r in read_csv(os.path.join(d, "relevance-summary.csv"))},
-            "lift": read_csv(os.path.join(d, "patch3x3_square-lift.csv")),
+            "lift": {v: read_csv(os.path.join(d, f"{v}-lift.csv")) for v in VARIANTS},
         }
 
     p = []
@@ -380,11 +380,17 @@ def main():
             p.append(pattern_grid(rows, lambda r: f'{esc(r["top_move"])} {fmt_pct(r["top_move_share"], 0)} · '
                                                   f'inv {fmt_int(r["involved"])}'))
 
-    # 4. Co-occurrence lift (+square).
-    p.append("<h2>Co-occurrence lift (3×3 + square)</h2><p class=\"note\">How many times more often the nine squares "
-             "hold these pieces together than if each square were independent at its own frequency. High lift picks "
-             f"out structures (castled kings, pawn chains). First {TOP_SHOWN} of <code>patch3x3_square-lift.csv</code>.</p>")
-    p.append(pattern_grid(L["lift"][:TOP_SHOWN], lambda r: f'lift {float(r["lift"]):,.0f}× · n {fmt_int(r["count"])}'))
+    # 4. Co-occurrence lift.
+    LIFT_SHOWN = 48
+    p.append("<h2>Co-occurrence lift</h2><p class=\"note\">Lift: how many times more often the nine squares hold these "
+             "pieces together than if each square held its piece independently, at the frequency that piece has on that "
+             "square (summed over every square the variant's window can sit on). Lift alone favours rare, dense windows, "
+             "so patterns are ranked by n × log₂(lift), each pattern's contribution to how strongly the squares depend on "
+             "one another: common and coherent first. Patterns seen ≥ 100×. First "
+             f"{LIFT_SHOWN} of each variant's <code>-lift.csv</code>; the pure-lift ranking is in <code>-lift-ratio.csv</code>.</p>")
+    for v in VARIANTS:
+        p.append(f"<h3>{esc(LABELS[v])}</h3>")
+        p.append(pattern_grid(L["lift"][v][:LIFT_SHOWN], lambda r: f'lift {float(r["lift"]):,.1f}× · n {fmt_int(r["count"])}'))
 
     style_vars_light = "".join(f"--series-{i + 1}:{c[0]};" for i, c in enumerate(SERIES))
     style_vars_dark = "".join(f"--series-{i + 1}:{c[1]};" for i, c in enumerate(SERIES))

@@ -219,14 +219,32 @@ final class EngramFeatureKeyTests: XCTestCase {
         counter.count(open, outcome: 0)
         // a1's window (all squares identical in both positions): expected = 4 × 1 = 4, lift 1.
         let a1 = EngramFeatureVariant.patch3x3Square.key(start, square: 0)
-        XCTAssertEqual(EngramCooccurrenceLift.expectedCount(ofKey: a1, squareCodeCounts: counter.squareCodeCounts, positions: 4), 4,
+        XCTAssertEqual(EngramCooccurrenceLift.expectedCount(of: .patch3x3Square, key: a1, squareCodeCounts: counter.squareCodeCounts, positions: 4), 4,
                        accuracy: 1e-12)
         // e7's window (plan square 52 = rank 6 × 8 + file 4) in the start position: its centre holds their pawn there, but in
         // `open` (black to move, so the mover's frame is black's) the opponent's e-pawn has left that
         // square; every other square of the window matches. Expected = 4 × ½ = 2.
         let e7 = EngramFeatureVariant.patch3x3Square.key(start, square: 52)
-        XCTAssertEqual(EngramCooccurrenceLift.expectedCount(ofKey: e7, squareCodeCounts: counter.squareCodeCounts, positions: 4), 2,
+        XCTAssertEqual(EngramCooccurrenceLift.expectedCount(of: .patch3x3Square, key: e7, squareCodeCounts: counter.squareCodeCounts, positions: 4), 2,
                        accuracy: 1e-12)
+        // The plain patch sums over all 64 centres: a1's corner window fits only at a1 (off-board slots
+        // must line up with the edge), and e7's pieces (their q, k, b over their pawns) occur together
+        // only around e7 in these positions, so both expected counts are unchanged.
+        let a1Plain = EngramFeatureVariant.patch3x3.key(start, square: 0)
+        XCTAssertEqual(EngramCooccurrenceLift.expectedCount(of: .patch3x3, key: a1Plain, squareCodeCounts: counter.squareCodeCounts,
+                                                            positions: 4), 4, accuracy: 1e-12)
+        let e7Plain = EngramFeatureVariant.patch3x3.key(start, square: 52)
+        XCTAssertEqual(EngramCooccurrenceLift.expectedCount(of: .patch3x3, key: e7Plain, squareCodeCounts: counter.squareCodeCounts,
+                                                            positions: 4), 2, accuracy: 1e-12)
+        // An empty window fits at many centres: its expected count sums them.
+        let empty = EngramFeatureVariant.patch3x3.key(start, square: 28)
+        let rank3 = EngramFeatureVariant.patch3x3Rank.key(start, square: 28)
+        let plainExpected = EngramCooccurrenceLift.expectedCount(of: .patch3x3, key: empty, squareCodeCounts: counter.squareCodeCounts,
+                                                                 positions: 4)
+        let rankExpected = EngramCooccurrenceLift.expectedCount(of: .patch3x3Rank, key: rank3, squareCodeCounts: counter.squareCodeCounts,
+                                                                positions: 4)
+        XCTAssertGreaterThan(plainExpected, rankExpected)
+        XCTAssertGreaterThan(rankExpected, 4, "several centres on rank 3 have an empty window in both positions")
     }
 
     func testMoveSignalEntropies() {

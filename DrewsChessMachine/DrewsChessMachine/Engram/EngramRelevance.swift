@@ -158,52 +158,90 @@ struct EngramOutcomeSignal {
     }
 }
 
-/// Co-occurrence lift for the `+square` variant, whose nine slots are fixed
-/// board squares: a pattern's count divided by the count expected if each of
-/// its nine squares held its code independently, at that square's own
-/// frequency. Off-board slots contribute 1.
+/// Co-occurrence lift: a pattern's count divided by the count expected if
+/// each of its nine slots held its code independently, at the frequency that
+/// code has on that board square. The expected count sums over every centre
+/// the variant allows: all 64 squares for the plain patch, the 8 squares of
+/// its rank or file for `+rank` / `+file`, its one square for `+square`. A
+/// slot outside the board must hold the off-board code (and one on the board
+/// must not) for that centre to count; off-board slots contribute 1.
+///
+/// Ranked by `weight` = count × log₂(lift), the pattern's contribution to how
+/// strongly the squares depend on one another: lift alone puts rare, dense
+/// windows first (a product of nine frequencies is tiny), so the weighted
+/// rank favours patterns that are both coherent and common.
 struct EngramCooccurrenceLift {
     struct Row: Equatable {
         let key: UInt64
         let count: Int
         let expected: Double
         var lift: Double { Double(count) / expected }
+        var weight: Double { Double(count) * log2(lift) }
     }
 
+    let variant: EngramFeatureVariant
+    /// The `listedPatterns` eligible patterns with the highest weight; ties by ascending key.
+    let byWeight: [Row]
     /// The `listedPatterns` eligible patterns with the highest lift; ties by ascending key.
-    let top: [Row]
+    let byLift: [Row]
 
-    /// Expected count of `key` (a `+square` key) under independence.
-    static func expectedCount(ofKey key: UInt64, squareCodeCounts: [[Int]], positions: Int) -> Double {
-        let decoded = EngramFeatureVariant.patch3x3Square.decode(key)
-        guard let square = decoded.square else { preconditionFailure("a +square key carries its square") }
-        let rank = square / 8
-        let file = square % 8
-        var expected = Double(positions)
-        for dr in -1...1 {
-            for df in -1...1 {
-                let code = decoded.slots[(dr + 1) * 3 + (df + 1)]
-                let r = rank + dr
-                let f = file + df
-                guard (0..<8).contains(r), (0..<8).contains(f) else {
-                    precondition(code == EngramSquareCodes.offBoard, "an off-board slot holds code \(code)")
-                    continue
+    /// Centres a key of `variant` can sit on.
+    static func centres(of variant: EngramFeatureVariant, decoded: EngramFeatureVariant.Decoded) -> [Int] {
+        switch variant {
+        case .patch3x3: return Array(0..<64)
+        case .patch3x3Rank:
+            guard let rank = decoded.rank else { preconditionFailure("a +rank key carries its rank") }
+            return (0..<8).map { rank * 8 + $0 }
+        case .patch3x3File:
+            guard let file = decoded.file else { preconditionFailure("a +file key carries its file") }
+            return (0..<8).map { $0 * 8 + file }
+        case .patch3x3Square:
+            guard let square = decoded.square else { preconditionFailure("a +square key carries its square") }
+            return [square]
+        }
+    }
+
+    /// Expected count of `key` under independence, summed over its variant's centres.
+    static func expectedCount(of variant: EngramFeatureVariant, key: UInt64, squareCodeCounts: [[Int]],
+                              positions: Int) -> Double {
+        let decoded = variant.decode(key)
+        var expected = 0.0
+        for centre in centres(of: variant, decoded: decoded) {
+            let rank = centre / 8
+            let file = centre % 8
+            var probability = 1.0
+            slots: for dr in -1...1 {
+                for df in -1...1 {
+                    let code = decoded.slots[(dr + 1) * 3 + (df + 1)]
+                    let r = rank + dr
+                    let f = file + df
+                    let onBoard = (0..<8).contains(r) && (0..<8).contains(f)
+                    if !onBoard {
+                        if code != EngramSquareCodes.offBoard { probability = 0; break slots }
+                        continue
+                    }
+                    if code == EngramSquareCodes.offBoard { probability = 0; break slots }
+                    probability *= Double(squareCodeCounts[r * 8 + f][Int(code)]) / Double(positions)
                 }
-                expected *= Double(squareCodeCounts[r * 8 + f][Int(code)]) / Double(positions)
             }
+            expected += Double(positions) * probability
         }
         return expected
     }
 
-    init(squareCounts: [UInt64: UInt32], squareCodeCounts: [[Int]], positions: Int) {
+    init(variant: EngramFeatureVariant, counts: [UInt64: UInt32], squareCodeCounts: [[Int]], positions: Int) {
+        self.variant = variant
         var rows: [Row] = []
-        for (key, count) in squareCounts where Int(count) >= EngramRelevance.minimumCount {
-            let expected = Self.expectedCount(ofKey: key, squareCodeCounts: squareCodeCounts, positions: positions)
+        for (key, count) in counts where Int(count) >= EngramRelevance.minimumCount {
+            let expected = Self.expectedCount(of: variant, key: key, squareCodeCounts: squareCodeCounts,
+                                              positions: positions)
             precondition(expected > 0, "a pattern seen \(count) times has every square's code seen")
             rows.append(Row(key: key, count: Int(count), expected: expected))
         }
-        rows.sort { $0.lift != $1.lift ? $0.lift > $1.lift : $0.key < $1.key }
-        top = Array(rows.prefix(EngramRelevance.listedPatterns))
+        byWeight = Array(rows.sorted { $0.weight != $1.weight ? $0.weight > $1.weight : $0.key < $1.key }
+            .prefix(EngramRelevance.listedPatterns))
+        byLift = Array(rows.sorted { $0.lift != $1.lift ? $0.lift > $1.lift : $0.key < $1.key }
+            .prefix(EngramRelevance.listedPatterns))
     }
 }
 
@@ -398,11 +436,11 @@ enum EngramRelevanceCSV {
         return text
     }
 
-    static func lift(_ s: EngramCooccurrenceLift) -> String {
-        var text = "rank,key,count,expected,lift,pattern\n"
-        for (i, r) in s.top.enumerated() {
+    static func lift(_ rows: [EngramCooccurrenceLift.Row], variant: EngramFeatureVariant) -> String {
+        var text = "rank,key,count,expected,lift,weight_bits,pattern\n"
+        for (i, r) in rows.enumerated() {
             text += "\(i + 1),\(r.key),\(r.count),\(String(format: "%.3f", r.expected)),"
-                + "\(String(format: "%.3f", r.lift)),\(EngramFeatureVariant.patch3x3Square.readable(r.key))\n"
+                + "\(String(format: "%.3f", r.lift)),\(String(format: "%.1f", r.weight)),\(variant.readable(r.key))\n"
         }
         return text
     }

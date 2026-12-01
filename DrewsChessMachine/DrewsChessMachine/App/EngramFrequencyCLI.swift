@@ -333,9 +333,12 @@ enum EngramFrequencyCLI {
         }
         out.write(EngramFrequencyCSV.summary(all, positions: n), "\(folder)/summary.csv")
         out.write(EngramRelevanceCSV.summary(outcome: outcomes, nonTrivial: nonTrivial), "\(folder)/relevance-summary.csv")
-        let lift = EngramCooccurrenceLift(squareCounts: currentCounts[counter.index(of: .patch3x3Square)],
-                                          squareCodeCounts: counter.squareCodeCounts, positions: n)
-        out.write(EngramRelevanceCSV.lift(lift), "\(folder)/patch3x3_square-lift.csv")
+        for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
+            let lift = EngramCooccurrenceLift(variant: variant, counts: currentCounts[index],
+                                              squareCodeCounts: counter.squareCodeCounts, positions: n)
+            out.write(EngramRelevanceCSV.lift(lift.byWeight, variant: variant), "\(folder)/\(variant.rawValue)-lift.csv")
+            out.write(EngramRelevanceCSV.lift(lift.byLift, variant: variant), "\(folder)/\(variant.rawValue)-lift-ratio.csv")
+        }
         if let previous {
             var growth: [EngramVariantGrowth] = []
             for (index, variant) in EngramFrequencyCounter.variants.enumerated() {
