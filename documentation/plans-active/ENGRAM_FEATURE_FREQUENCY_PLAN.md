@@ -270,3 +270,48 @@ The fourth pass's choice bits score each pattern's move distribution on the look
 4. **Validation.** Unit tests: the held-out formula (no data → 0 bits; unseen played move takes α's share), and the matched overlap counting only lookups where the comparison key is eligible. Rerun the 16M configuration: in-sample files must equal `run-16m/`'s byte for byte (same inputs), held-out numbers are the new result.
 
 Decisions (made while implementing, noted for the owner): α = 0.5; split by position-index parity (both halves sample the whole stream's span, so neither half is earlier in the corpus); one fold, not two (two folds would double passes 4–5; each half is 8M positions).
+
+## Sixth pass: table width and hashed-row capacity for 3×3 + square (owner go, 2026-12-02)
+
+The held-out run ranks 3×3 + square first per lookup (0.473 held-out choice bits, 91 % of the patch's involved lookups). The minimal training test (step 3 below) puts one hashed table for that key into R-mxrv's model. Two offline checks size it first, on the CPU, inside the existing held-out passes 4–5 (no extra pass over the corpus). They run whenever `patch3x3_square` is among the counted sets.
+
+### Check 1: width (rank)
+
+- **Model.** For each eligible pattern k (≥ 100 occurrences in pass 1, as before) and move code m: logit = u_k · v_m + b_m, u_k and v_m of width d, b_m per code. v and b are shared by all patterns, as a table row read through a shared projection would be. Codes are pattern-relative (`EngramMoveCode`), so one vocabulary covers every square: the codes seen in the fit half, plus one "other" code for codes never seen there.
+- **Fit.** Pass 4's fit-half move counts per eligible pattern; loss Σ_k Σ_m c_k(m) · −log softmax(logits_k)(m) over all codes (weighted by count, so each pattern weighs as its lookups do). Full-batch Adam (learning rate 0.02, β 0.9 / 0.999), 400 iterations, U and V initialised uniform ±0.05 from a seeded generator (the run seed), b from the log of the smoothed global code frequency. Rows are processed in chunks, in parallel, with partial gradients summed in chunk order (deterministic up to Accelerate's BLAS). Widths 4, 8, 16, 32, 64.
+- **Score (pass 5).** For each involved lookup of an eligible pattern: q = the model's softmax restricted to the legal codes L and renormalised; p(played) = (n_L · q(played) + α) / (n_L + α·|L|), with n_L the pattern's fit count on L and α = 0.5. This is the exact table's held-out formula with its counts replaced by n_L · q, so as the width grows the score tends to the exact table's (0.473 at 16M); a pattern with no fit count scores 0 as before. Choice bits = log₂ p(played) + log₂ |L|.
+- **Output** `capacity-width.csv`: width, parameters (patterns × d + codes × (d + 1)), final fit loss (bits per fit involved lookup), relative loss change over the last 50 iterations (a convergence flag), scored lookups, held-out choice bits per involved lookup; plus a row `exact` (the fifth pass's number).
+- **Decision rule.** The smallest width whose held-out bits are within 0.01 of the exact table's.
+
+### Check 2: hashed rows
+
+- **Hash.** One 64-bit mix of the exact key (splitmix64's finalizer, a bijection on 64 bits, so no collisions before slicing). Head h of a table with 2^b rows uses bits [h·b, (h+1)·b) of the mix; at most 3 heads and (h+1)·b ≤ 64 (3 × 21 = 63).
+- **Fit-half counts for every pattern.** Pass 4 records every involved lookup of the 3×3 + square key, eligible or not, as one packed value (key << 16 | move code; keys use 41 bits, codes < 2^16), then sorts them into per-pattern move counts. Each (b, h) folds those into per-row move counts (all patterns hashed to a row share its counts), b = 17…21, h = 0…2.
+- **Score (pass 5)**, every involved lookup of the key (eligible or not):
+  - exact: the pattern's own fit counts with the fifth pass's formula (eligible lookups must reproduce the fifth pass's number exactly; the run fails if not, as a bug);
+  - hashed, 1 / 2 / 3 heads at each b: each head's row counts with the same formula give p_h over L; heads combined two ways — geometric (p ∝ Π p_h^{1/H} over L, the analogue of summing the heads' embeddings into one set of logits) and arithmetic (mean of p_h);
+  - reported over eligible lookups and over all involved lookups.
+- **Collisions** (fit-half involved lookups, every pattern): per (b, H) the share of lookups whose pattern holds ≥ 90 % of the lookups of at least one of its rows (a clean row), the share holding < 50 % in every row, and the share of rows occupied.
+- **Outputs** `capacity-hash.csv` (b, heads, combine, population, lookups, hashed bits, exact bits on the same lookups, gap) and `capacity-collisions.csv`. Manifest schema 6 adds `relevance.capacity`. The report gets three tables.
+- **Decision rule.** The smallest b and H whose geometric-combined gap to exact is ≤ 0.005 bits on eligible lookups and ≤ 0.01 on all involved lookups.
+
+### Training scale
+
+Training sees far more positions than the sample (R-mxrv: ~530M positions sampled by step 130,000; 16M here), so more patterns become frequent enough to matter. Rather than model that, run the checks at two sample sizes, 16M and 64M positions (`--engram-sets patch3x3_square`, otherwise the 16M command), and read the trend of the chosen width and b; if 64M moves either choice, consider 128M.
+
+### Validation
+
+- Unit tests:
+  - the hash: bit slices for each head, the (h + 1)·b ≤ 64 limit, determinism;
+  - packing and sorting into per-pattern counts;
+  - folding patterns into rows (two patterns in one row add up);
+  - the hashed score equals the exact score when every row holds one pattern;
+  - geometric and arithmetic combination with one head equal the single head;
+  - the low-rank fit on a toy problem recovers a rank-1 distribution and scores within 0.01 of exact.
+- Run checks: batch hashes equal across passes; 16M's exact-eligible bits equal `run-16m-heldout/`'s `patch3x3_square` held-out number exactly.
+
+### Step 3 (after the checks; needs its own owner go)
+
+R-mxrv's architecture plus one hashed 3×3 + square table (heads, rows and width from checks 1–2), read per square, gated by the trunk's features, projected 1×1 to 128 channels (zero-initialised) and added after the stem; same corpus, seed, schedule and loss, from scratch to 40,000 steps, batch hashes matching R-mxrv's; baseline R-mxrv's own rows; a win is ≥ +30 large-set pElo sustained over the four learning-rate cycles. Only if it wins: the king zone, then the 3×3 + pawn-window joint key, each ablated; knight squares last.
+
+Decisions (made while planning, noted for the owner): both checks ride on passes 4–5 rather than new passes; width scored through the exact formula with counts n_L·q so width and exact are on one scale; Adam 400 iterations with a convergence column rather than a tuned optimiser; geometric combination as the primary hashed score; training scale read from a 16M/64M trend, not extrapolated by a model.
