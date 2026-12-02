@@ -1,6 +1,6 @@
 # 2026-11-30 — Engram feature-set frequencies, first pass (3×3 family)
 
-**Question:** how often do the 3×3-family Engram keys recur in what training actually sees, and how many distinct patterns carry most of the lookups? Plan and decisions: `documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`. Report: `run-16m/report.html` (artifact https://claude.ai/artifact/RXuNQKqffza3YY7B2JVj92; the first run's report is `run-1m-3m/report.html`).
+**Question:** how often do the 3×3-family Engram keys recur in what training actually sees, and how many distinct patterns carry most of the lookups? Plan and decisions: `documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`. Report: `run-16m-heldout/report.html` (artifact https://claude.ai/artifact/RXuNQKqffza3YY7B2JVj92; earlier: `run-16m/report.html`, `run-1m-3m/report.html`).
 
 ## Setup
 
@@ -130,16 +130,50 @@ Build DCM-2733-bc8d6668 (each pass frees its replay buffer before the next); che
 | pawn files | 0.148 → 0.039 | 0.033 | 8,762 → 13,953 | 11,547 → 23,040 | 19,926 → 54,297 |
 | pawn window 5×5 | 0.092 → 0.018 | 0.021 | 41,947 → 87,432 | 58,713 → 150,110 | 111,932 → 357,520 |
 
-Added choice bits on top of the 3×3 patch at 16M: +rank +0.044, +file +0.085, +square +0.133; pawn window (joint) +0.405, knight squares (joint) +0.428.
+Added choice bits on top of the 3×3 patch at 16M: +rank +0.044, +file +0.085, +square +0.133; pawn window (joint) +0.405, knight squares (joint) +0.428. **Overstated** — in-sample, and each joint key's bits are over its own eligible lookups (the common positions) against the patch's over all of its lookups; see the held-out section below.
 
 - Choice bits per involved lookup are stable from 3M to 16M for the 3×3 family, king zone, knight squares and rays: those per-pattern estimates have converged. The pawn sets' fell four- to five-fold (pawn files 0.148 → 0.039, pawn window 0.092 → 0.018): their 3M values were mostly in-sample fit, and they carry almost nothing beyond legality.
 - The row counts are not converged: rows for 90 % of impact grow 2–3× from 3M to 16M (patterns crossing 100 sightings keep adding impact). They are a lower bound for a table trained on the full corpus; the growth rate between checkpoints is the better guide to sizing.
 - Best per key: 3×3 + square and the king zone (~0.5 choice bits per involved lookup; the king zone needs only ~2k rows for 90 %).
 
+## 16M held out and matched (`run-16m-heldout/`, 2026-12-01)
+
+Build DCM-2735-10a81bec; same command as `run-16m/`; 14,036 s (3 h 54 min), 20.4 GB maximum resident. Passes 4–5 (plan, "Fifth pass"): move distributions fitted on the even-indexed sampled positions (8M), scored on the odd-indexed ones (8M, 839,335,556 involved lookups), pseudocount 0.5 per legal move. Checks:
+- In-sample outputs: every 1M / 3M / 16M file from passes 1–3 is byte-identical to `run-16m/`'s.
+- Batch hashes: all passes equal (`passes_batch_hashes_equal`).
+- Played move legal: 0 lookups where it was not.
+
+| set | scored involved lookups | held-out choice / involved | in-sample |
+|---|---:|---:|---:|
+| 3×3 + square | 85,239,842 | 0.473 | 0.503 |
+| king zone | 2,713,469 | 0.450 | 0.470 |
+| 3×3 + file | 89,262,451 | 0.429 | 0.455 |
+| 3×3 + rank | 90,812,841 | 0.391 | 0.414 |
+| 3×3 patch | 94,144,451 | 0.351 | 0.370 |
+| knight squares | 84,135,837 | 0.224 | 0.236 |
+| rays | 55,900,736 | 0.148 | 0.164 |
+| pawn files | 23,503,227 | −0.006 | 0.039 |
+| pawn window 5×5 | 198,046,904 | −0.026 | 0.018 |
+
+Matched overlap — the patch scored on exactly the lookups where the other key is eligible and involved, at the same window:
+
+| added to the patch | how | matched lookups | set | patch, same lookups | added | patch, all its lookups |
+|---|---|---:|---:|---:|---:|---:|
+| 3×3 + rank | contains the patch | 90,812,841 | 0.391 | 0.352 | +0.039 | 0.351 |
+| 3×3 + file | contains the patch | 89,262,451 | 0.429 | 0.352 | +0.077 | 0.351 |
+| 3×3 + square | contains the patch | 85,239,842 | 0.473 | 0.358 | +0.115 | 0.351 |
+| pawn window 5×5 | joint key | 60,484,846 | 0.728 | 0.413 | +0.315 | 0.351 |
+| knight squares | joint key | 55,090,952 | 0.750 | 0.437 | +0.313 | 0.351 |
+
+- Overfit was small for keys with many sightings per pattern (0.02–0.03 bits; 3×3 family, king zone, knight squares, rays) and the whole of the pawn sets' signal: alone, both are below a uniform pick among legal moves held out.
+- The joint keys' +0.405 / +0.428 were overstated by about a quarter: −0.06 / −0.09 from the easier population (patch 0.413 / 0.437 on those lookups vs 0.351 overall), about −0.03 from in-sample fit. What remains, +0.31 bits per matched lookup, is held out.
+- What +0.31 measures: a key that sees the 3×3 patch together with the pawns of the 5×5 around it (or the knight-move squares) predicts the played move better than the 3×3 alone. That is wider context, which the network's convolutions also reach (3 blocks of 3×3 see 7×7 plus the stem). It does not say a table adds anything beyond what the network already computes; only a trained comparison can.
+- The joint keys cover 64 % / 59 % of the patch's involved lookups (eligible ≥ 100 sightings); the rest has no row.
+
 ## Reproduce
 
 ```
-B="$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-2733-bc8d6668.app/Contents/MacOS/DrewsChessMachine"   # earlier runs: DCM-2706-fec5a966, DCM-2716-0e4d1151, DCM-2722-fa3b2129, DCM-2728-687db8d2, DCM-2731-87082b5e
+B="$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-2735-10a81bec.app/Contents/MacOS/DrewsChessMachine"   # earlier runs: DCM-2733-bc8d6668, DCM-2706-fec5a966, DCM-2716-0e4d1151, DCM-2722-fa3b2129, DCM-2728-687db8d2, DCM-2731-87082b5e
 "$B" --engram-frequency 20260704-215145-op24Gp \
   --engram-parameters experiments/20261201-mxrv-5x3x3-elite/parameters.json \
   --engram-model "$HOME/Library/Application Support/DrewsChessMachine/Models/20261201-041023-20261201-3-MxRV-manual.safetensors" \
