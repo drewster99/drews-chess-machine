@@ -1,12 +1,12 @@
 # 2026-11-30 — R-mxrv: new 5×3×3 model on the elite corpus
 
-**Status:** paused on battery at trainer step 106,140 (2026-12-01 16:21 CST, owner standing order); segment 2 starts on AC (`wait_ac_then_launch.sh 2` → `launch-seg2.sh`, exact resume from 106,140, target 1,000,000).
+**Status:** training, segment 2 (exact resume from 106,140, started 2026-12-01 18:40 CST on battery by owner order; target 1,000,000).
 
 | seg | start | end | how it ended | launcher | log | results |
 |---:|---:|---:|---|---|---|---|
 | 0 | 0 | 765 | on battery 2026-11-30 22:23 (owner standing order) | `launch.sh` | `dcm_log_20261130-221309.txt` | `results-seg0.json` |
 | 1 | 765 | 106,140 | on battery 2026-12-01 16:21 (owner standing order; SIGINT, abort save + `-step106140`) | `launch-seg1.sh` (via `wait_ac_then_launch.sh 1`) | `dcm_log_20261130-222312.txt` | `results-seg1.json` |
-| 2 | 106,140 | pending AC | — | `launch-seg2.sh` (via `wait_ac_then_launch.sh 2`) | — | `results-seg2.json` |
+| 2 | 106,140 | — | running (started 2026-12-01 18:40 on battery by owner order) | `launch-seg2.sh` | `dcm_log_20261201-184016.txt` | `results-seg2.json` |
 
 A 22:11:53 log (`dcm_log_20261130-221153.txt`, run 15E98255) is a launch that was cancelled during prefill: no step trained, no file written.
 

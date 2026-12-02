@@ -2419,6 +2419,12 @@
           "elapsed_base_sec": 527.5814282894135,
           "wall_base_sec": 587.6284680366516,
           "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261201-184016.txt",
+          "label": "exact resume at 106,140 after battery stop",
+          "date": "20261201",
+          "device": "M5 Max"
         }
       ]
     }
