@@ -170,14 +170,49 @@ Matched overlap — the patch scored on exactly the lookups where the other key 
 - What +0.31 measures: a key that sees the 3×3 patch together with the pawns of the 5×5 around it (or the knight-move squares) predicts the played move better than the 3×3 alone. That is wider context, which the network's convolutions also reach (3 blocks of 3×3 see 7×7 plus the stem). It does not say a table adds anything beyond what the network already computes; only a trained comparison can.
 - The joint keys cover 64 % / 59 % of the patch's involved lookups (eligible ≥ 100 sightings); the rest has no row.
 
+## Sixth pass: table width and hashed rows for 3×3 + square (`run-16m-capacity/`, 2026-12-02)
+
+Build DCM-2738-49fa6fc9; the 16M command with `--engram-sets patch3x3_square`; 4,395 s, 9.6 GB maximum resident. Plan: "Sixth pass". Fit half: 101,540,391 involved lookups, 6,502,446 patterns, 14,946,563 (pattern, move code) pairs; width fit over the 419,371 eligible patterns, 554 move codes. Checks:
+- Exact score over eligible lookups: identical to `run-16m-heldout/`'s 0.473178 (the run checks it).
+- Batch hashes: all passes equal. Played move legal: 0 lookups where it was not.
+
+Width (check 1), held-out choice bits per eligible involved lookup:
+
+| width | parameters | fit loss (bits) | convergence | held out | gap to exact |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 1,680,254 | 4.399 | 4.7e-3 | −0.032 | 0.505 |
+| 8 | 3,359,954 | 3.484 | 5.6e-3 | 0.230 | 0.243 |
+| 16 | 6,719,354 | 2.976 | 3.5e-3 | 0.438 | 0.036 |
+| 32 | 13,438,154 | 2.881 | 8.4e-4 | 0.472 | 0.0015 |
+| 64 | 26,875,754 | 2.869 | 1.8e-4 | 0.473 | −0.00001 |
+| exact | | | | 0.473 | |
+
+Hashed rows (check 2), geometric combination, gap to exact (eligible / all involved lookups; exact all = 0.463):
+
+| rows per head | 1 head | 2 heads | 3 heads |
+|---|---|---|---|
+| 2^17 | 0.066 / 0.182 | 0.038 / 0.126 | 0.029 / 0.108 |
+| 2^18 | 0.036 / 0.115 | 0.016 / 0.069 | 0.009 / 0.054 |
+| 2^19 | 0.019 / 0.068 | 0.006 / 0.034 | 0.002 / 0.023 |
+| 2^20 | 0.010 / 0.038 | 0.002 / 0.016 | −0.0003 / 0.009 |
+| 2^21 | 0.005 / 0.020 | 0.0007 / 0.007 | −0.0005 / 0.004 |
+
+Collisions at 2^20 × 3 heads: 89 % of eligible lookups (75 % of all) have a row of their own (≥ 90 % of its lookups); 0.6 % (11 %) are crowded out in every row. Arithmetic combination is 0.001–0.007 worse than geometric throughout.
+
+- **Width 32.** Width 16 loses 0.036 bits (8 % of the signal); 32 is within 0.0015 and 64 equals the exact table. Widths 4–16 were still improving at 400 iterations (relative change 3.5–5.6e-3), so their gaps are upper bounds; 32 and 64 had converged. This is one vector per pattern read through a shared linear map — a network reading the row through more layers may need less.
+- **2^20 rows × 3 heads** is the smallest configuration inside both thresholds (≤ 0.005 eligible, ≤ 0.01 all); 2^21 × 2 also passes with more rows (4.2M vs 3.1M). Three heads beat two at every size, and a second head is worth about a doubling of rows.
+- Size at width 32: 3 × 2^20 × 32 = 100.7M parameters (384 MB fp32, plus as much again for momentum) — about 60× R-mxrv's 1.7M trunk; per position the network reads 64 squares × 3 rows. At 2^19 × 3: 50.3M parameters, gap 0.002 eligible / 0.023 all.
+- The rare patterns are where hashing costs most (the all-lookups gap is several times the eligible one): at 16M they have few fit counts of their own, so sharing a row hurts them more. The 64M run (`run-64m-capacity/`, running) shows whether more data moves the required rows up.
+
 ## Reproduce
 
 ```
-B="$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-2735-10a81bec.app/Contents/MacOS/DrewsChessMachine"   # earlier runs: DCM-2733-bc8d6668, DCM-2706-fec5a966, DCM-2716-0e4d1151, DCM-2722-fa3b2129, DCM-2728-687db8d2, DCM-2731-87082b5e
+B="$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-2738-49fa6fc9.app/Contents/MacOS/DrewsChessMachine"   # earlier runs: DCM-2735-10a81bec, DCM-2733-bc8d6668, DCM-2706-fec5a966, DCM-2716-0e4d1151, DCM-2722-fa3b2129, DCM-2728-687db8d2, DCM-2731-87082b5e
 "$B" --engram-frequency 20260704-215145-op24Gp \
   --engram-parameters experiments/20261201-mxrv-5x3x3-elite/parameters.json \
   --engram-model "$HOME/Library/Application Support/DrewsChessMachine/Models/20261201-041023-20261201-3-MxRV-manual.safetensors" \
   --engram-seed 7039237889981393104 --engram-positions 1000000,3000000,16000000 --engram-sets all --engram-out <new folder>
+# sixth pass only: --engram-positions 16000000 (or 64000000) --engram-sets patch3x3_square
 python3 scripts/engram_frequency_report.py <new folder>
 ```
 

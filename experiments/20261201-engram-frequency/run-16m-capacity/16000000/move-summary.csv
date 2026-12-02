@@ -1,0 +1,2 @@
+variant,eligible_lookups,involved_lookups,involvement_rate,move_entropy_bits,conditional_entropy_bits,information_bits
+patch3x3_square,947542048,170486770,0.179925282,6.6931,2.8907,3.8024

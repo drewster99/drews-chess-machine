@@ -1,0 +1,2 @@
+variant,positions,lookups,distinct,singleton_patterns,singleton_pattern_share,singleton_occurrence_share,coverage_min100,patterns_for_90pct
+patch3x3_square,16000000,1024000000,12496211,4583785,0.366813989,0.004476353,0.925334031,240182

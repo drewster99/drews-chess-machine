@@ -1,0 +1,2 @@
+variant,lookups,eligible_patterns,involved_lookups,involvement_rate,total_bits,move_bits,choice_bits,legality_bits,outcome_bits,bits_per_lookup,choice_bits_per_lookup,outcome_bits_per_lookup,move_bits_per_involved,choice_bits_per_involved,rows_for_50pct,rows_for_80pct,rows_for_90pct,rows_for_95pct
+patch3x3_square,1024000000,421168,170486770,0.166490986,99231973,645095763,85691576,559404187,13117176,0.096906,0.083683,0.012810,3.783846,0.502629,1691,37024,103040,180446
