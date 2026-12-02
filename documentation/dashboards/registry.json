@@ -2423,7 +2423,14 @@
         {
           "log": "dcm_log_20261201-184016.txt",
           "label": "exact resume at 106,140 after battery stop",
+          "model_id": "20261202-1-pITc",
+          "lineage_run_id": "5D17A5D6-0557-4563-904B-F9E4FBF8CE11",
+          "segment_id": "23B369B1-430D-4AF7-AB9A-E122FAD8C408",
           "date": "20261201",
+          "cumstep_base": 106140,
+          "games_base": 10520732,
+          "elapsed_base_sec": 58450.24474930763,
+          "wall_base_sec": 65271.64501309395,
           "device": "M5 Max"
         }
       ]
