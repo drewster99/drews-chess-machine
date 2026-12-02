@@ -1,0 +1,1036 @@
+{
+  "argv" : [
+    "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/FrozenBuilds\/DCM-2738-49fa6fc9.app\/Contents\/MacOS\/DrewsChessMachine",
+    "--engram-frequency",
+    "20260704-215145-op24Gp",
+    "--engram-parameters",
+    "experiments\/20261201-mxrv-5x3x3-elite\/parameters.json",
+    "--engram-model",
+    "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Models\/20261201-041023-20261201-3-MxRV-manual.safetensors",
+    "--engram-seed",
+    "7039237889981393104",
+    "--engram-positions",
+    "64000000",
+    "--engram-sets",
+    "patch3x3_square",
+    "--engram-out",
+    "experiments\/20261201-engram-frequency\/run-64m-capacity"
+  ],
+  "batch_hashes" : [
+    {
+      "batch_hash" : "1a4b858f03230ea79406d8fe67f12ffef00d82e9e343a7c3a8014f3d2745ba43",
+      "trainer_step" : 100
+    },
+    {
+      "batch_hash" : "fa8ee883bee2063f97c9da6a4a14885de43bb114f8dd763531b4272555e38d4f",
+      "trainer_step" : 200
+    },
+    {
+      "batch_hash" : "b3917d42c472ad498908fa12cf3c9aec55d1776482facff61eed4e49d9f77fec",
+      "trainer_step" : 300
+    },
+    {
+      "batch_hash" : "77b18642d34b5dc52a4d6896f973dba15ac5bbb0ee5fd76a9bd18362dc4362f6",
+      "trainer_step" : 400
+    },
+    {
+      "batch_hash" : "f2f56ecfb257d821db489157efb4e13298f3862a9e296ead299db8cd020eadcc",
+      "trainer_step" : 500
+    },
+    {
+      "batch_hash" : "c9f88926c3892adc63890ca99c3805e9374139836b09ec902b39e1af0dada015",
+      "trainer_step" : 600
+    },
+    {
+      "batch_hash" : "dc958ff18dd60ab83945568a69e7a295e3ed021dc47e8e5ee89e4e36dca27255",
+      "trainer_step" : 700
+    },
+    {
+      "batch_hash" : "5cf1bd24ec23473d8b2d48c06ff11b05984f9683bfa30585015b15e7c83cee13",
+      "trainer_step" : 800
+    },
+    {
+      "batch_hash" : "152ee67d0443ce9291f481739359b6b9b3cf8bcb33c94ab504d722dab006505d",
+      "trainer_step" : 900
+    },
+    {
+      "batch_hash" : "70bced7447e642a359974c720dc8734d79b485e5c87ef8bbfbf9e2d8e0cb6eed",
+      "trainer_step" : 1000
+    },
+    {
+      "batch_hash" : "50976a27c8f81062627150312fb5976565393ee81cff5fe4934f3f72f27f6fd2",
+      "trainer_step" : 1100
+    },
+    {
+      "batch_hash" : "f221634ac3486011f47cb556d6e5172a31e3d00f3cba9a322ef8d4192789a76f",
+      "trainer_step" : 1200
+    },
+    {
+      "batch_hash" : "9d351214c9f25f68ca8b564c4e12075535ccdd60b1dccf94d723f17768d75a36",
+      "trainer_step" : 1300
+    },
+    {
+      "batch_hash" : "c11b518b3a10ba3cc03e00728c59ab3861a1507c64313e99f6373a4bcb1b7701",
+      "trainer_step" : 1400
+    },
+    {
+      "batch_hash" : "e99456449db74902428cedc3cb29fce5ece991d6ffe303cc6bbb43b791f56ea0",
+      "trainer_step" : 1500
+    },
+    {
+      "batch_hash" : "7d5e048d4bc39fb541612f780cc6b017c6678c41be72a09e889a222124ec148d",
+      "trainer_step" : 1600
+    },
+    {
+      "batch_hash" : "d5e8501f1b305faa2650ae1541d387b98e097c320d0a88fe325f392e85319e47",
+      "trainer_step" : 1700
+    },
+    {
+      "batch_hash" : "c4f01ea23a3a5ebb09f8b3194f6ec6b9371ba01db06f052d6025987b55e9ee6f",
+      "trainer_step" : 1800
+    },
+    {
+      "batch_hash" : "394aa313d754e56bd2408935a9207c8687c4a7608a736e5744e3f847f9316e1d",
+      "trainer_step" : 1900
+    },
+    {
+      "batch_hash" : "d0479122108cd9a87de3e02421eae5844a02e3d00563fd32e64e14a1e0aedd35",
+      "trainer_step" : 2000
+    },
+    {
+      "batch_hash" : "f4a89570ddaac32a86e80efcc8b92ba0f39d0ef3326ca9821b45a685482b2e54",
+      "trainer_step" : 2100
+    },
+    {
+      "batch_hash" : "015ad3614cd6f1d8ebf860100cb46c11d3c38d9c6606d15e47002fa4e1668007",
+      "trainer_step" : 2200
+    },
+    {
+      "batch_hash" : "b25ca5107db156b83c772a917860b2985ff6bcf6e8a19e19b4f7d62a746ad05a",
+      "trainer_step" : 2300
+    },
+    {
+      "batch_hash" : "f177da2ef248d2768e1c62f32620c9561caa3bb7f885d07d332efcc58f6780e7",
+      "trainer_step" : 2400
+    },
+    {
+      "batch_hash" : "b6746ea00b143493081c7055813e9d4da5f35eaced1142adbbb8980011e0ed8f",
+      "trainer_step" : 2500
+    },
+    {
+      "batch_hash" : "91778417603a18764259916a6d18dacc998d4b8f289a16e5d1a724f0defcf207",
+      "trainer_step" : 2600
+    },
+    {
+      "batch_hash" : "3555b46afc280d55b9438d96c511a07249697743235a1e4b478d1a744d2c2b95",
+      "trainer_step" : 2700
+    },
+    {
+      "batch_hash" : "9e490dd3e328b8f41d56deb435a4f3f98a9ad27d4915641d5a3f361f87fc319a",
+      "trainer_step" : 2800
+    },
+    {
+      "batch_hash" : "d090542c6faa7df632d4532019b8fd83df4ccc04bb5ddaac1c24767bcf4f671a",
+      "trainer_step" : 2900
+    },
+    {
+      "batch_hash" : "dd766f046575b8fb6d07c54734fb02f42f0c6ca875ea92097af6818c4172b510",
+      "trainer_step" : 3000
+    },
+    {
+      "batch_hash" : "4074a94b61506926c8c34f94d5f97fdf10afeddc03496519917d47304f0308db",
+      "trainer_step" : 3100
+    },
+    {
+      "batch_hash" : "e7ac5907f717bd9ecbef298c4a82e1d018dc28bde7de1a4abeffcec410f7ff05",
+      "trainer_step" : 3200
+    },
+    {
+      "batch_hash" : "db3bc72b84c380e031c84601ffdeff6be2099b988f4ff8082ede04c21582f4c2",
+      "trainer_step" : 3300
+    },
+    {
+      "batch_hash" : "65d4ec92e4db894fe46bf94df1228c8e551bde3844a1afb42642d3891e15c572",
+      "trainer_step" : 3400
+    },
+    {
+      "batch_hash" : "918457d7d72f47f47ca415ea01bf0883f9ba77f7e0bd0f0af0711200203a4333",
+      "trainer_step" : 3500
+    },
+    {
+      "batch_hash" : "6f5542ab69cdeac81e4e4b71326313050c515873041ccca4736aac3dc9fe717a",
+      "trainer_step" : 3600
+    },
+    {
+      "batch_hash" : "0c57211f31f6787c8a6456df30209a18ce21dd79684b3fae6fdaa49eb0544260",
+      "trainer_step" : 3700
+    },
+    {
+      "batch_hash" : "1134756840e0b6e45ff1bfad19cbcaabfe5abc9c1f4312e6a455120f0fb6222b",
+      "trainer_step" : 3800
+    },
+    {
+      "batch_hash" : "42fe7f60745e6c10a9580d804edce985ae5d621dddc28a4158ba9d276b05669b",
+      "trainer_step" : 3900
+    },
+    {
+      "batch_hash" : "0cdcd36a4ed3138aefb3f81f2a8ed34b857f464b5068c3e2b59a9a8221082db8",
+      "trainer_step" : 4000
+    },
+    {
+      "batch_hash" : "fde9b47a189e639be44d0254cc98edfcf14da02106ee6ee40829780649cadb33",
+      "trainer_step" : 4100
+    },
+    {
+      "batch_hash" : "ce9e53abba74d419252881d67ec10b0f2fd528f0a059e8ed7f2233f0927be54a",
+      "trainer_step" : 4200
+    },
+    {
+      "batch_hash" : "f142080c5c175396cd4207b9b466cc1ede5db568814767cb44373d998ace8c5f",
+      "trainer_step" : 4300
+    },
+    {
+      "batch_hash" : "4688104d38ce68beb337aa2b9a47013122c64b35b204db2860963347bab47795",
+      "trainer_step" : 4400
+    },
+    {
+      "batch_hash" : "a71816aa2bbca5a4eb3b63ad983e932eba40fee7509ba297d8c6d8eb248601c9",
+      "trainer_step" : 4500
+    },
+    {
+      "batch_hash" : "7346bdb6841066867d1cffe5de467d00c986ad3c8c4f9225daca5aee36a16254",
+      "trainer_step" : 4600
+    },
+    {
+      "batch_hash" : "3b642156596b6776e9b4a2a4d37c2dda4fe2d3026392c8b5d08207829bb368d9",
+      "trainer_step" : 4700
+    },
+    {
+      "batch_hash" : "015b5f127009a840ed96e5f0bcd63a8de1ef7d9edbb311f00fe116871eae3c22",
+      "trainer_step" : 4800
+    },
+    {
+      "batch_hash" : "0c8b9b05956e0fd4aa04d40f6e87de33e541421bc7c011d20260d329ee227538",
+      "trainer_step" : 4900
+    },
+    {
+      "batch_hash" : "84da29d6162e4029afef20987a83580136693219dac9df1db7ef3ba732400f13",
+      "trainer_step" : 5000
+    },
+    {
+      "batch_hash" : "d0c48590496a4078859f20ee9b213f2430b7a298275c1fe7f3c7e4d63fbd9c10",
+      "trainer_step" : 5100
+    },
+    {
+      "batch_hash" : "ce8d5dc23970812fd8cc836092092ecf242e7c14f6f53930c5d33c209e3a3f14",
+      "trainer_step" : 5200
+    },
+    {
+      "batch_hash" : "a95a90a2381cc999629e8875c2f15824e6d7b968bddc25739b3efebb6770e78d",
+      "trainer_step" : 5300
+    },
+    {
+      "batch_hash" : "68e83f24d45a5795e3b3e5daf04368b00b97def1a6b9785af2c349e00fe740c0",
+      "trainer_step" : 5400
+    },
+    {
+      "batch_hash" : "1f78e2175f16bb01488c108a437bde85448cb2149534ef7a028de857b5692cd7",
+      "trainer_step" : 5500
+    },
+    {
+      "batch_hash" : "55c66784f75c9c1fda67755d906dbcabc88210ce286ec1dab46192e2e8aa6e03",
+      "trainer_step" : 5600
+    },
+    {
+      "batch_hash" : "e542c6319cac939fe5af0e9ca18c03c35786de8b20b2bb86661b8535084e88c3",
+      "trainer_step" : 5700
+    },
+    {
+      "batch_hash" : "ec0abc31b1cbebfb6067cb77f01bc017e406c8431a17a6d64f2d1920b1b5a9e9",
+      "trainer_step" : 5800
+    },
+    {
+      "batch_hash" : "8dcabdfa4e599b1e3d083b0c9c7f54ead3b11f2233ef1a139fc833dce874d844",
+      "trainer_step" : 5900
+    },
+    {
+      "batch_hash" : "a501407479615f63b5ac9abeb171d4ddc515e5bb6477451222db478733dca2bc",
+      "trainer_step" : 6000
+    },
+    {
+      "batch_hash" : "754484ff102e9811e56159a04640a99665b8031ed62b0f35c32bcc497934a8d7",
+      "trainer_step" : 6100
+    },
+    {
+      "batch_hash" : "65a4ba0caf16911127852f4d3d0dfb6029f24dfea5f3bef1fbefac60c524c03f",
+      "trainer_step" : 6200
+    },
+    {
+      "batch_hash" : "105c4ad65449c91ac044669b664addcadb30f2b42d9a4a5e1d20148cb7f8ac8d",
+      "trainer_step" : 6300
+    },
+    {
+      "batch_hash" : "21f54e961de7e0b77c71f9ff18090d2d492dd90d2d7f2f9830312b7298168046",
+      "trainer_step" : 6400
+    },
+    {
+      "batch_hash" : "d13c346fa4d4ec3c023d7213d2f30093cad5078b5f0083d8b78dd860642ce750",
+      "trainer_step" : 6500
+    },
+    {
+      "batch_hash" : "0b284affb02a1e912e98354f75ed193a16c0017b14e2f7947bcb595cf3c2968a",
+      "trainer_step" : 6600
+    },
+    {
+      "batch_hash" : "f10c1a4ef5fe4ae086a4e095c89a5937065555f97e9bfad9a0e731ec59b9e13a",
+      "trainer_step" : 6700
+    },
+    {
+      "batch_hash" : "8fb07cd0a86e6c48c79c269141512e7bb3ad9ae7a8d289c1008da67fd4893ce5",
+      "trainer_step" : 6800
+    },
+    {
+      "batch_hash" : "f069ff705f302c1ae555d080b416cdc3e89cc08bb2d1e98c9d693dd1890b7fe4",
+      "trainer_step" : 6900
+    },
+    {
+      "batch_hash" : "2dee96602fd88adbbdd3ef908d95b1b0910a6ec2d38aab360faa9d673a287965",
+      "trainer_step" : 7000
+    },
+    {
+      "batch_hash" : "ac98de7686560c2dabf8f38ad4da7e1d7a1f7c8ae2a17ac0214398aac8e7bf22",
+      "trainer_step" : 7100
+    },
+    {
+      "batch_hash" : "fb2c11d18e261dde36c9b0da2f2bedad4e0d2a1802f9e33a4940044671494c4b",
+      "trainer_step" : 7200
+    },
+    {
+      "batch_hash" : "98a4cd83665a690b7dd031e9e7450e802aaa2f6754084adebb56e358f7e76f6a",
+      "trainer_step" : 7300
+    },
+    {
+      "batch_hash" : "80f0cc7e76ef935a1e116a379d667cd81828e948178bb5d8eab31d71d6fa4dca",
+      "trainer_step" : 7400
+    },
+    {
+      "batch_hash" : "b1b4220c5a94dc975a16887fa44815b7d154f1c45c2813bca453a5fe47e44ad3",
+      "trainer_step" : 7500
+    },
+    {
+      "batch_hash" : "365a9a43c61db6faab202bd48053e6c9b331ea4cfbf8c9fa48e0761a03d73755",
+      "trainer_step" : 7600
+    },
+    {
+      "batch_hash" : "88862fac1a1a2c0daefc1ce884740dd0fb6a7254a20a9393103c8bba52e7b796",
+      "trainer_step" : 7700
+    },
+    {
+      "batch_hash" : "c24ffba74a40d20c31a59efda9bbfb81e2c59f31106e9e5347b99b98b31f6ea2",
+      "trainer_step" : 7800
+    },
+    {
+      "batch_hash" : "52ef278bde13ae893f1a36262eb5eb37d7de3a946f8206dd89de7e0a6ed25124",
+      "trainer_step" : 7900
+    },
+    {
+      "batch_hash" : "0573cb54392afd23080b87b91c4cc78cbcc028265ef5b5e4977387d141529306",
+      "trainer_step" : 8000
+    },
+    {
+      "batch_hash" : "44f9f691645b573f641bf188c37660e5dc7b0b795e7fd55ab379142328adfe03",
+      "trainer_step" : 8100
+    },
+    {
+      "batch_hash" : "d1f54e16cdaa35d12320514d2727f3003973be5884fe058a5c36689e89a797c5",
+      "trainer_step" : 8200
+    },
+    {
+      "batch_hash" : "1301859e33adb220daa70bf9fc7e91b9c23fbb57e894a769e2cb135e468b8ea2",
+      "trainer_step" : 8300
+    },
+    {
+      "batch_hash" : "7d0c1db38372f97f13ff53118f38767b257f40d9ec32c7615523b85d9aec4192",
+      "trainer_step" : 8400
+    },
+    {
+      "batch_hash" : "0ad3e60dbf653114509b591adf559b3c7020d8ba8c849106bb863bf9ad599d05",
+      "trainer_step" : 8500
+    },
+    {
+      "batch_hash" : "283c3c63516bb25d43077dbe2c099334475f55af3c426c3e048849b466fee5dc",
+      "trainer_step" : 8600
+    },
+    {
+      "batch_hash" : "ab649478d460099bc95be7a7289f58fc82000aa24dbb811bc16487062ff06e05",
+      "trainer_step" : 8700
+    },
+    {
+      "batch_hash" : "d71e80850df88c444f9bf768931349e2c57c17d4d3c79f609685656be03b330c",
+      "trainer_step" : 8800
+    },
+    {
+      "batch_hash" : "0a8acb4440bb47551d2a36deeea33216d82f584adfcd3d2363badabdcffa5b75",
+      "trainer_step" : 8900
+    },
+    {
+      "batch_hash" : "65328c911002cac2dbc803b79a2fae4ae0c45be2d1971695d6af0a8a24f02bd6",
+      "trainer_step" : 9000
+    },
+    {
+      "batch_hash" : "cd0195aa92b0e903558361860a154dcc02c6a514a6edfa0d4b9e78360697168e",
+      "trainer_step" : 9100
+    },
+    {
+      "batch_hash" : "e780ed1bc1a34d954bd3a0f8122d558eb35d9dbc5fc5c3c4c0bbaf48f84d64ff",
+      "trainer_step" : 9200
+    },
+    {
+      "batch_hash" : "1fc1cabab4d2b07b94358f12c912142cb44deee69c1a4f9a35bdbaac2e2527e5",
+      "trainer_step" : 9300
+    },
+    {
+      "batch_hash" : "e48fe6274b89fc27280547aad7fb1530100a4f7a93c5d69991661e900f27c0a5",
+      "trainer_step" : 9400
+    },
+    {
+      "batch_hash" : "dd81071bd07e63e844f28bb9ca9bd4e805db5bdd96d46c55cd89ff6e22bb3ea5",
+      "trainer_step" : 9500
+    },
+    {
+      "batch_hash" : "ac0ee9b5d795daf0f56e87154dd2dc1a3b8fc8b4354d9dc18d5d301568f0854b",
+      "trainer_step" : 9600
+    },
+    {
+      "batch_hash" : "65982edba44443c5677c1480c7181d3858d89b70965f9d3b2a0d8f3e3bff3ad7",
+      "trainer_step" : 9700
+    },
+    {
+      "batch_hash" : "1f2de89cabd39221efdbcc2938f6fc1438228a5241798257e4dc225ad0159a54",
+      "trainer_step" : 9800
+    },
+    {
+      "batch_hash" : "3cba8bdc5a60474ca139646a2e2b51fac10f2f278fe79e9e498b678cf4e46851",
+      "trainer_step" : 9900
+    },
+    {
+      "batch_hash" : "56bbf37ef8186f11a563719907e9ee66dfecbfcfababbd525137c92fdcba55a4",
+      "trainer_step" : 10000
+    },
+    {
+      "batch_hash" : "4146d3111f76b40b2eb5f39068fd227cc508f11a775b0c8519b4db76be7dd4df",
+      "trainer_step" : 10100
+    },
+    {
+      "batch_hash" : "aba45e06abe9e664decf485da116b9da880e96998bdf97d328fd1c84e9aabb35",
+      "trainer_step" : 10200
+    },
+    {
+      "batch_hash" : "3b62f3ca04e8ecbdd0172cc6155b154422fe0a281cf74c6ed35f1ed2c1709aee",
+      "trainer_step" : 10300
+    },
+    {
+      "batch_hash" : "6a016865cab9472ae30fff4bd578aec75efdbaf9a42a183d0fcde053220d08c9",
+      "trainer_step" : 10400
+    },
+    {
+      "batch_hash" : "5913b7eb6c8e37f4abec288ddbf11dda113b32203be4915d4c8b184377b86d1d",
+      "trainer_step" : 10500
+    },
+    {
+      "batch_hash" : "c44365448d9f9fb39a05935034437fa010f55d2e253bd100e14b91971e6b68db",
+      "trainer_step" : 10600
+    },
+    {
+      "batch_hash" : "15fb2f173a201c059df52961637638037813a9e7431059bb2a3e45ecf85ee7fc",
+      "trainer_step" : 10700
+    },
+    {
+      "batch_hash" : "68b57478651d41bae89a7b1558a981247bb79d5bb9fe31a58a5801bdda24344c",
+      "trainer_step" : 10800
+    },
+    {
+      "batch_hash" : "7514adc0f778f6d98a6e21aa3c469d5f6341bb476c69bd06b47d6a729ccd1df9",
+      "trainer_step" : 10900
+    },
+    {
+      "batch_hash" : "532afdd9a361170c8ab644512b35fdf91c61cd0f522953e8bf88c64167cbf604",
+      "trainer_step" : 11000
+    },
+    {
+      "batch_hash" : "151821144e65e213f87576b21a09a8af73fcaacf7b80eee1d1292f4d3290739f",
+      "trainer_step" : 11100
+    },
+    {
+      "batch_hash" : "7d328698e90abd618bfbcd2e053a835eeb1dd47892348f3a1f0bbae0d54c4380",
+      "trainer_step" : 11200
+    },
+    {
+      "batch_hash" : "e4059772bc16b971b11ded844eee76bcc05b2c83c55c0ba702bb7004196a3546",
+      "trainer_step" : 11300
+    },
+    {
+      "batch_hash" : "a8a282f6f835412e3770dad301c8c936e7e011f97a981abbf55977f91aaf0f4a",
+      "trainer_step" : 11400
+    },
+    {
+      "batch_hash" : "95f59de405f5626cf51df63547219c67dfdcb9f91cea65d24e312bca40bf219f",
+      "trainer_step" : 11500
+    },
+    {
+      "batch_hash" : "13c118cf3ecb39c90a362600a3fcdd879cca3232c77f18f2bd0cd7a41292e4f1",
+      "trainer_step" : 11600
+    },
+    {
+      "batch_hash" : "1c63dae3ba8b2fb55734635e49801a5c6750616ee9054eb1b27f25602ebb84e5",
+      "trainer_step" : 11700
+    },
+    {
+      "batch_hash" : "56dbfd52d0a5968a39358c96d87bac1ac3d92f2b016e1b03f2d5b89303398eff",
+      "trainer_step" : 11800
+    },
+    {
+      "batch_hash" : "5919be9332c557e35123b4b523bae1506988e5f2749b1b0c76ad55a903b6c7a1",
+      "trainer_step" : 11900
+    },
+    {
+      "batch_hash" : "d11588c460456490ffe5e166c147af137c58c3348cf0f5844c12241cf1dda38b",
+      "trainer_step" : 12000
+    },
+    {
+      "batch_hash" : "cf3aaec8cd58fe5d92227a3ed961934da2f7b4cd810c2dd58f30d95700240e7e",
+      "trainer_step" : 12100
+    },
+    {
+      "batch_hash" : "3ca9d3c90f3e276c91708f791b1d8500084f6647907c2f13fe12c0b80ec3dbda",
+      "trainer_step" : 12200
+    },
+    {
+      "batch_hash" : "9e41da49a007f87c5adef2fe88bb6a8f39985d5aec5b61c314f9b613857e74e7",
+      "trainer_step" : 12300
+    },
+    {
+      "batch_hash" : "b46102418f335bac9bb744359e9d03d585f38079745b34abcccb3054fcd01ff4",
+      "trainer_step" : 12400
+    },
+    {
+      "batch_hash" : "baea26939bedc0ada183b93c0bd945417618ce5c132732de2b6094654563ca37",
+      "trainer_step" : 12500
+    },
+    {
+      "batch_hash" : "a4aeab8cff3f8b35a4ef1684e762b1c1e39fe1edf0b863abf75fea3ec3cb2f4f",
+      "trainer_step" : 12600
+    },
+    {
+      "batch_hash" : "5b5b0f27b7aed4aa86f2c47bc55230e2238ebd083a653d5c3d087e8f7a195a99",
+      "trainer_step" : 12700
+    },
+    {
+      "batch_hash" : "a270a754521ef35755d9cb5fb32f73d14db44854c1233527f1bb28e8e6d2eacc",
+      "trainer_step" : 12800
+    },
+    {
+      "batch_hash" : "2239432d2f310d39396ff970b12d684fb78cb1c01dfc49b6d85b3a1894d7cd75",
+      "trainer_step" : 12900
+    },
+    {
+      "batch_hash" : "f0a3b254627162059f30e69f99d3e30271f2cbba8c192939e43f0281e373d482",
+      "trainer_step" : 13000
+    },
+    {
+      "batch_hash" : "c47881a7d9ce58ea6fb57a712fa5203405b8d1a281ad8d0cf11d127223253b15",
+      "trainer_step" : 13100
+    },
+    {
+      "batch_hash" : "6028444819a8c3d55443225a4952b5de3ececc403bc22e0e56e8f0fca0ed4cfe",
+      "trainer_step" : 13200
+    },
+    {
+      "batch_hash" : "fe530dd3c72c54282eb362dc124fbd647f78b38754ad5e28833e130c95113cd4",
+      "trainer_step" : 13300
+    },
+    {
+      "batch_hash" : "204ccc535152e9f60031d7165ab4f8453b2bc81b89ae5dbb737450e2c6d72aa2",
+      "trainer_step" : 13400
+    },
+    {
+      "batch_hash" : "ceafa74f12a3489034a1c6e344c185688b31088b99955d351eebbf92d82f7a28",
+      "trainer_step" : 13500
+    },
+    {
+      "batch_hash" : "ec25d9ba35745251f99be35635e4008866cda7018ca4d30ceae9fd147921d05c",
+      "trainer_step" : 13600
+    },
+    {
+      "batch_hash" : "1307a8de2a97c5a50dfaea15eaf2b3b0b861da3aa38369acf55e6324884d1b76",
+      "trainer_step" : 13700
+    },
+    {
+      "batch_hash" : "588dcaf621c374f1868bd4dcad38c43274b9e9473f4cf5f3716332cb767b34a5",
+      "trainer_step" : 13800
+    },
+    {
+      "batch_hash" : "42e858ea211d1b5c475c43f2f10f827976833a1fdc8f1c2c22fa3d74688ff7d6",
+      "trainer_step" : 13900
+    },
+    {
+      "batch_hash" : "f8b8080278fe999ca2beb662e0399016155c7e20157c2fd672c435541d5ef69a",
+      "trainer_step" : 14000
+    },
+    {
+      "batch_hash" : "f96977168cefb070947e72ffff021f25ab572b371576395a9c799610075a2dd8",
+      "trainer_step" : 14100
+    },
+    {
+      "batch_hash" : "10cacb089f812fe08845aee79d80aab394e7262813f0491cd82687f4e031d770",
+      "trainer_step" : 14200
+    },
+    {
+      "batch_hash" : "20c12ae49de098f77f0dcbc28a3c486faebe102a55221f188e7ce8912e87b917",
+      "trainer_step" : 14300
+    },
+    {
+      "batch_hash" : "6e7eedb8c0b6f53ea337aadac4cd9daf169ea2bce2d3aa94760812b3a48d9d20",
+      "trainer_step" : 14400
+    },
+    {
+      "batch_hash" : "58c1627e5c47022d2e0cf0828059f6872f2065089c30d9430262524363e4e64c",
+      "trainer_step" : 14500
+    },
+    {
+      "batch_hash" : "1e9cda9365b7ee4b5257736a1e3494484076bc58d5356eed087e1025c9cf4c4e",
+      "trainer_step" : 14600
+    },
+    {
+      "batch_hash" : "b76361eef1ceb6d5b3261757a7bd6525d846738227ced511c64ea9ae4fca8f8b",
+      "trainer_step" : 14700
+    },
+    {
+      "batch_hash" : "0bd20c9dc88a5e375b45c1ce8c16870ed3632a30253a85d9b79d9d67e75436f5",
+      "trainer_step" : 14800
+    },
+    {
+      "batch_hash" : "aba09440ede2f9a85d8abcff2abb8aa52c3af84b71346867331c204840b02d24",
+      "trainer_step" : 14900
+    },
+    {
+      "batch_hash" : "10c0630c1ef748a1902d9cc42e474cb9cd9825f84020a03817508ac4d1ea72ba",
+      "trainer_step" : 15000
+    },
+    {
+      "batch_hash" : "51d81c6f2fb7f00ac2db32f9a6bbabf6bca0f1e59cd88079abb6dca7e0d11b47",
+      "trainer_step" : 15100
+    },
+    {
+      "batch_hash" : "ef803da89b5d259417907d435ba4cf99f57cf2e310edf846ff745f6ece18b4eb",
+      "trainer_step" : 15200
+    },
+    {
+      "batch_hash" : "de5de5ab672c59222b3d138ef686a554cf845c96d4d867b8399b6c1c45847dfc",
+      "trainer_step" : 15300
+    },
+    {
+      "batch_hash" : "2722813fe4e3be8d3fe034d6d95fe2a2188aa3b105ddc3fba34e4047198cc3cd",
+      "trainer_step" : 15400
+    },
+    {
+      "batch_hash" : "fba0e5baa17303be03e62b99497a5c7207535c5fddfa0f63771b3c880a56b95a",
+      "trainer_step" : 15500
+    },
+    {
+      "batch_hash" : "b985dcc5b158fd31f1ea59f48cc2dd45fa07a0e9457c0caef2b185849d8098ed",
+      "trainer_step" : 15600
+    }
+  ],
+  "build" : {
+    "build_number" : 2738,
+    "configuration" : "Release",
+    "git_diff_sha256" : null,
+    "git_dirty" : false,
+    "git_hash" : "49fa6fc9"
+  },
+  "checkpoint_records" : [
+    {
+      "batches_sampled" : 15625,
+      "games_fed" : 1609173,
+      "positions" : 64000000,
+      "positions_fed" : 133819672,
+      "statistics_seconds" : 8.2230000000000008
+    }
+  ],
+  "checkpoints" : [
+    64000000
+  ],
+  "command" : "engram-frequency",
+  "corpus" : {
+    "corpus_id" : "20260704-215145-op24Gp",
+    "ignored_open_shards" : [
+
+    ],
+    "path" : "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Corpora\/20260704-215145-op24Gp",
+    "shards" : [
+      {
+        "file" : "shard-00000.dcmgames",
+        "games" : 372372,
+        "plies" : 30761515,
+        "seal_sha256" : "0ef581937990ef44d10b24d026ddbbb42f245fb33acc3264d2f259bd5a157e15"
+      },
+      {
+        "file" : "shard-00001.dcmgames",
+        "games" : 369291,
+        "plies" : 30784680,
+        "seal_sha256" : "6e93fa1237366c0f6d3a826db9218affaae15561208b5b397188b88e37047b56"
+      },
+      {
+        "file" : "shard-00002.dcmgames",
+        "games" : 368840,
+        "plies" : 30788075,
+        "seal_sha256" : "5951b46f21ea8531439c20fb69dfafd020cb57ca83722a3f75ef9f8898c2c954"
+      },
+      {
+        "file" : "shard-00003.dcmgames",
+        "games" : 369225,
+        "plies" : 30785154,
+        "seal_sha256" : "b62b49ff1c3ca762f76db7b67df7ec774c443947a4b504ad4d49e790c6108027"
+      },
+      {
+        "file" : "shard-00004.dcmgames",
+        "games" : 371280,
+        "plies" : 30769738,
+        "seal_sha256" : "98c8e5177e38c88be37bbee60bdd3207e7eac7df05d9a3b6e72974327cc7b478"
+      },
+      {
+        "file" : "shard-00005.dcmgames",
+        "games" : 370954,
+        "plies" : 30772176,
+        "seal_sha256" : "696a273a95b7925050ccf9a8f49e7c105a0d5ee62515146df80ee288d84b6beb"
+      },
+      {
+        "file" : "shard-00006.dcmgames",
+        "games" : 366609,
+        "plies" : 30804743,
+        "seal_sha256" : "b6c8441444317f5cae33407840274a3dcd5a1f0c625d6b58552039ec3fd2730f"
+      },
+      {
+        "file" : "shard-00007.dcmgames",
+        "games" : 361386,
+        "plies" : 30843932,
+        "seal_sha256" : "bd25d0b3219562c59e978359abf093785d6375e374bf51fcbf2269588c6376a3"
+      },
+      {
+        "file" : "shard-00008.dcmgames",
+        "games" : 358047,
+        "plies" : 30869011,
+        "seal_sha256" : "809f104025524d516bdbb6db6e25facd2d5a45d6b1aca69384c371c12ccb9263"
+      },
+      {
+        "file" : "shard-00009.dcmgames",
+        "games" : 346273,
+        "plies" : 30957315,
+        "seal_sha256" : "8ddba4a32807186933cbbd9f8648d4ec6319d1304b38651e108a0f2aa6d6a89e"
+      },
+      {
+        "file" : "shard-00010.dcmgames",
+        "games" : 345561,
+        "plies" : 30962648,
+        "seal_sha256" : "9c7d3c7cea040113929d134dd6aff94ebdf73321c1eeae59b45826dc0d3db5c4"
+      },
+      {
+        "file" : "shard-00011.dcmgames",
+        "games" : 347385,
+        "plies" : 30948928,
+        "seal_sha256" : "7674831bd6d277fa4481acc06f095baa9ab792978132482e9e0e101190667bb9"
+      },
+      {
+        "file" : "shard-00012.dcmgames",
+        "games" : 364397,
+        "plies" : 30821359,
+        "seal_sha256" : "3818ede36a2e2a56bce5a2c63257ba7073cdddd995b0de464b12eba3400274b3"
+      },
+      {
+        "file" : "shard-00013.dcmgames",
+        "games" : 367169,
+        "plies" : 30800552,
+        "seal_sha256" : "ba506946d1c8bfa28ed2426fbee8b4ed23da9dd8ec9c7a5805c70b1f3de21937"
+      },
+      {
+        "file" : "shard-00014.dcmgames",
+        "games" : 362427,
+        "plies" : 30836151,
+        "seal_sha256" : "b6ae01f18d0eb65e22212b9799cbfef4ed0583f04154f7d3130e8873847e3787"
+      },
+      {
+        "file" : "shard-00015.dcmgames",
+        "games" : 355904,
+        "plies" : 30885122,
+        "seal_sha256" : "9cf84ec2de830ab791ef6c246b5ae6b6befd9d57a2edc9cc48a401fb6ac7c282"
+      },
+      {
+        "file" : "shard-00016.dcmgames",
+        "games" : 356299,
+        "plies" : 30882134,
+        "seal_sha256" : "4e348b58f9359f55b64a209d7b50d0013408a508541099fad77dc5bf35289cf7"
+      },
+      {
+        "file" : "shard-00017.dcmgames",
+        "games" : 358930,
+        "plies" : 30862405,
+        "seal_sha256" : "692978b09bc1fc5aa32dab9de9617411cb896b8134651261b98f0e79ceecaf6c"
+      },
+      {
+        "file" : "shard-00018.dcmgames",
+        "games" : 359867,
+        "plies" : 30855323,
+        "seal_sha256" : "c08524cc088e467b50c8813ac4b3848785eceae98e64c43d3f1cae2764a17126"
+      },
+      {
+        "file" : "shard-00019.dcmgames",
+        "games" : 355812,
+        "plies" : 30885839,
+        "seal_sha256" : "1db650e4bc6527f877a27e8744760f4b14e93cfd51f855964911ea0964cc0068"
+      },
+      {
+        "file" : "shard-00020.dcmgames",
+        "games" : 348999,
+        "plies" : 30936822,
+        "seal_sha256" : "973d32d523af9191b32f06c4088eeb3f32496cffa129a9c587bbaaf1b3de04be"
+      },
+      {
+        "file" : "shard-00021.dcmgames",
+        "games" : 347386,
+        "plies" : 30948974,
+        "seal_sha256" : "2c01436b6ef6dd35ad58170402d1252b37f04e5e9f62000481747163891bf0ed"
+      },
+      {
+        "file" : "shard-00022.dcmgames",
+        "games" : 348540,
+        "plies" : 30940362,
+        "seal_sha256" : "61529058291f31165cf4f93d400aff2690c9df9ed0822076adcc1e012a82c267"
+      },
+      {
+        "file" : "shard-00023.dcmgames",
+        "games" : 350190,
+        "plies" : 30927984,
+        "seal_sha256" : "bda2be48afb7db351265079183eca9652de1bcc70083ada0b02b8b1cd7246943"
+      },
+      {
+        "file" : "shard-00024.dcmgames",
+        "games" : 353816,
+        "plies" : 30900719,
+        "seal_sha256" : "3249d37c7231edf9e6188c38b0bf0d5ec4088c0d0ece1a8fd2da8137786081c4"
+      },
+      {
+        "file" : "shard-00025.dcmgames",
+        "games" : 351740,
+        "plies" : 30916343,
+        "seal_sha256" : "3fe65b90a7466ceb47d3d47a7b591450130ed5dc75268fa04b13ee35578055f5"
+      },
+      {
+        "file" : "shard-00026.dcmgames",
+        "games" : 352372,
+        "plies" : 30911562,
+        "seal_sha256" : "08f9bbfabfe4be90f14624c4310db628480316bac53ac86a87f7083eb1f50903"
+      },
+      {
+        "file" : "shard-00027.dcmgames",
+        "games" : 355560,
+        "plies" : 30887707,
+        "seal_sha256" : "1a1d9b23073264f0a73bed3d0a2a3b541bf6105e04923fd108f054cfac07d1d6"
+      },
+      {
+        "file" : "shard-00028.dcmgames",
+        "games" : 356305,
+        "plies" : 30882048,
+        "seal_sha256" : "2c2708123760a75ffb52e66c32e34e8cbf078b8dacd2f1eddd68166e3081371b"
+      },
+      {
+        "file" : "shard-00029.dcmgames",
+        "games" : 357214,
+        "plies" : 30875211,
+        "seal_sha256" : "73a94f95a5aa85987e2fb4b8e6e4668390fa57b3fd080d148c5a6e898c77dd98"
+      },
+      {
+        "file" : "shard-00030.dcmgames",
+        "games" : 353066,
+        "plies" : 30906397,
+        "seal_sha256" : "93c0d6cccf507a4e56d20ddb758e5084ee1f9c7a3c49799964f832b936ab8aaa"
+      },
+      {
+        "file" : "shard-00031.dcmgames",
+        "games" : 349978,
+        "plies" : 30929488,
+        "seal_sha256" : "51c924b853455eabb23687f295179e1528a882b91359ff5fd498f2f1e0f99c3f"
+      },
+      {
+        "file" : "shard-00032.dcmgames",
+        "games" : 352610,
+        "plies" : 30909806,
+        "seal_sha256" : "5c23eaf989fbcec7420fa5cc55ca8c899f82e40da01d51d5f0715326cfbde597"
+      },
+      {
+        "file" : "shard-00033.dcmgames",
+        "games" : 348545,
+        "plies" : 30940278,
+        "seal_sha256" : "c06353a636e8e02bf5e17e9158f4c1cfc93883739289b15715388ecfd172e5e2"
+      },
+      {
+        "file" : "shard-00034.dcmgames",
+        "games" : 342132,
+        "plies" : 30988432,
+        "seal_sha256" : "42357bce8f764793f193d38bd3789682250c956f0101fd82c3e40fecbf6453df"
+      },
+      {
+        "file" : "shard-00035.dcmgames",
+        "games" : 336570,
+        "plies" : 31030133,
+        "seal_sha256" : "8bd11760f058c0f34d61105ddfe8c07d66457e48f8f6c63b5a4b5cdd5f9fdab8"
+      },
+      {
+        "file" : "shard-00036.dcmgames",
+        "games" : 339580,
+        "plies" : 31007756,
+        "seal_sha256" : "44ce41f19d75f8221accb86040c1b71c97c44dc231d1f1fc1ec4ba61a8ecde7e"
+      },
+      {
+        "file" : "shard-00037.dcmgames",
+        "games" : 343259,
+        "plies" : 30979879,
+        "seal_sha256" : "7cf3b7227a424b30cdefb8d51e43fd5275885d6c2ebf675a34233951ce2fba9f"
+      },
+      {
+        "file" : "shard-00038.dcmgames",
+        "games" : 347530,
+        "plies" : 30947958,
+        "seal_sha256" : "97f23868fa369c79bfa145d7c01b0d9de82da6470eda6cfc9c13024c6192995b"
+      },
+      {
+        "file" : "shard-00039.dcmgames",
+        "games" : 346859,
+        "plies" : 30952967,
+        "seal_sha256" : "9046b0dfdda2130ec4d0fd64da53e9b27b59c84189278a85875f9044eca8e11f"
+      },
+      {
+        "file" : "shard-00040.dcmgames",
+        "games" : 348941,
+        "plies" : 30937279,
+        "seal_sha256" : "6c6ae94354e457dac5ac513bfb5ed35fad81180ad6684ff8a3aafcd54c1bc244"
+      },
+      {
+        "file" : "shard-00041.dcmgames",
+        "games" : 59933,
+        "plies" : 5327891,
+        "seal_sha256" : "4c737bd89ba975127eaae7bdf92a476c96d06bdf721359dfe08dfd52d7911b37"
+      }
+    ]
+  },
+  "elapsed_seconds" : 17141.554,
+  "feed" : {
+    "batch_size" : 4096,
+    "batches_sampled" : 15625,
+    "buffer_capacity" : 1000000,
+    "games_fed" : 1609173,
+    "games_rejected" : 0,
+    "games_skipped" : 0,
+    "last_epoch" : 0,
+    "min_prefill" : 500000,
+    "next_game_within_epoch" : 1609173,
+    "positions_fed" : 133819672,
+    "positions_fed_per_step" : 8533,
+    "replay_ratio_target" : 0.47999999999999998
+  },
+  "model" : {
+    "file" : "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Models\/20261201-041023-20261201-3-MxRV-manual.safetensors",
+    "file_sha256" : "abb8368894c624e8236fbb9b6d4d54ecfc26573db286677de38bfb200f421695",
+    "input_encoding" : "basic25"
+  },
+  "outcomes" : {
+    "decisive_positions" : 57804655,
+    "outcome_sum" : 344795,
+    "positions" : 64000000
+  },
+  "parameters" : {
+    "file" : "\/Users\/andrew\/cursor\/drews-chess-machine\/experiments\/20261201-mxrv-5x3x3-elite\/parameters.json",
+    "file_sha256" : "0457899a1ac73dd435d780957ee605cd33b4574b470c4966e9fed58a4da9ed17",
+    "keys_from_declared_defaults" : [
+      "random_seed",
+      "random_seed_mode"
+    ],
+    "snapshot_json" : "{\"arena_auto_interval_sec\":400,\"arena_concurrency\":400,\"arena_games_per_tournament\":400,\"arena_promote_threshold\":0.53000000000000003,\"arena_promotion_criterion\":1,\"arena_sprt_alpha\":0.050000000000000003,\"arena_sprt_beta\":0.050000000000000003,\"arena_sprt_elo0\":0,\"arena_sprt_elo1\":10,\"arena_sprt_max_games\":20000,\"arena_sprt_min_games\":32,\"arena_start_tau\":0.59999999999999998,\"arena_target_tau\":0.20000000000000001,\"arena_tau_decay_per_ply\":0.02,\"automatic_save_pruning_enabled\":false,\"batch_stats_interval\":10,\"candidate_probe_interval_sec\":15,\"draw_penalty\":0,\"draw_watch_p_draw_threshold\":0.98499999999999999,\"draw_watch_streak_length\":8,\"draw_watch_terminate_games\":false,\"dropout_rate\":0,\"entropy_bonus\":0,\"grad_clip_max_norm\":15,\"illegal_mass_weight\":1,\"kl_probe_interval\":100,\"learning_rate\":0.002,\"legal_mass_collapse_grace_seconds\":600,\"legal_mass_collapse_no_improvement_probes\":8,\"legal_mass_collapse_threshold\":0.98999999999999999,\"lr_cycle_count\":0,\"lr_cycle_enabled\":true,\"lr_cycle_invert\":false,\"lr_cycle_keyframes\":[{\"momentum_at_peak\":0.90000000000000002,\"momentum_at_trough\":0.90000000000000002,\"peak\":0.02,\"step\":0,\"trough\":0.002}],\"lr_cycle_period_steps\":10000,\"lr_warmup_steps\":1000,\"max_draw_percent_per_batch\":100,\"max_periodic_autosaves_kept\":3,\"max_plies_from_any_one_game\":10,\"momentum_coeff\":0.90000000000000002,\"momentum_cycle_count\":0,\"momentum_cycle_enabled\":false,\"momentum_cycle_invert\":false,\"momentum_cycle_max\":0.90000000000000002,\"momentum_cycle_min\":0.75,\"momentum_cycle_period_steps\":1000,\"momentum_follows_lr_cycle\":false,\"negative_advantage_policy_loss\":2,\"periodic_autosave_interval_sec\":21600,\"policy_label_smoothing_epsilon\":0.10000000000000001,\"policy_label_smoothing_mode\":0,\"policy_label_smoothing_per_move\":0.0033,\"policy_label_smoothing_per_move_cap\":0.5,\"policy_loss_weight\":1,\"record_self_play_games\":false,\"relative_grad_clip_floor\":0.75,\"relative_grad_clip_min_history_steps\":100,\"relative_grad_clip_mode\":2,\"relative_grad_clip_multiple\":3,\"relative_grad_clip_window_steps\":1000,\"replay_buffer_capacity\":1000000,\"replay_buffer_min_positions_before_training\":500000,\"replay_buffer_stratify_by_material\":false,\"replay_ratio_auto_adjust\":true,\"replay_ratio_target\":0.47999999999999998,\"self_play_concurrency\":250,\"self_play_delay_ms\":0,\"self_play_draw_keep_fraction\":1,\"self_play_max_plies_per_game\":450,\"self_play_start_tau\":1,\"self_play_target_tau\":0.29999999999999999,\"self_play_tau_decay_per_ply\":0.02,\"session_save_include_replay_buffer\":false,\"sqrt_batch_scaling_lr\":false,\"step_line_interval_sec\":180,\"target_sampled_game_length_plies\":999,\"training_batch_size\":4096,\"training_health_action_bn_running_variance_jump\":0,\"training_health_action_bn_running_variance_runaway\":0,\"training_health_action_dead_channels\":0,\"training_health_action_divergence\":0,\"training_health_action_gradient_collapse\":0,\"training_health_action_gradient_spike\":0,\"training_health_action_illegal_mass\":0,\"training_health_action_legal_mass_stall\":0,\"training_health_action_loss_spike\":0,\"training_health_action_non_finite\":0,\"training_health_action_policy_offset_drift\":0,\"training_health_action_value_draw_saturation\":0,\"training_health_action_value_fc1_zero_velocity\":0,\"training_health_action_value_saturation\":0,\"training_health_alarms_enabled\":true,\"training_health_check_interval_steps\":1000,\"training_health_learning_grace_steps\":1000,\"training_step_delay_ms\":0,\"value_label_smoothing_epsilon\":0.012999999999999999,\"value_loss_weight\":1,\"weight_decay\":0.00029999999999999997}",
+    "snapshot_sha256" : "b5327a9896542c17dc48c55008be84c6c91a7f911c7137f4b2647d86e54bb710"
+  },
+  "relevance" : {
+    "capacity" : {
+      "exact_eligible_equals_fifth_pass" : true,
+      "fit_involved_lookups" : 406101247,
+      "fit_pattern_code_entries" : 36997615,
+      "fit_patterns" : 14407498,
+      "hash" : "DCMSplitMix64.mix(key); head h reads bits [h*b, (h+1)*b)",
+      "heads" : 3,
+      "key" : "patch3x3_square",
+      "played_not_legal" : 0,
+      "row_bits" : [
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "score_seconds" : 8312.5990000000002,
+      "tables_seconds" : 82.468999999999994,
+      "width_fit" : {
+        "init_scale" : 0.05000000074505806,
+        "iterations" : 400,
+        "learning_rate" : 0.019999999552965164,
+        "patterns" : 1117859,
+        "seed_streams" : [
+          "engram.capacity.width.4",
+          "engram.capacity.width.8",
+          "engram.capacity.width.16",
+          "engram.capacity.width.32",
+          "engram.capacity.width.64"
+        ],
+        "vocabulary" : 554
+      },
+      "width_fit_seconds" : 825.35900000000004,
+      "widths" : [
+        4,
+        8,
+        16,
+        32,
+        64
+      ]
+    },
+    "choice_pass_involved_lookups" : 732654292,
+    "choice_pass_played_not_legal" : 0,
+    "eligible_patterns_by_stream" : {
+      "patch3x3_square" : 1120427
+    },
+    "held_out" : {
+      "fit_positions" : 32000000,
+      "passes_batch_hashes_equal" : true,
+      "played_not_legal" : 0,
+      "pseudocount" : 0.5,
+      "scored_involved_lookups" : 366331699,
+      "scored_positions" : 32000000,
+      "split" : "fit on even-indexed sampled positions (pass 4), score odd-indexed (pass 5)"
+    },
+    "joint_keys" : [
+
+    ],
+    "listed_patterns" : 1000,
+    "minimum_count" : 100,
+    "move_signal_checkpoint" : 64000000,
+    "move_signal_passes_batch_hashes_equal" : true,
+    "nontrivial_min_pieces" : 2
+  },
+  "rng_stream" : "sampler (DCMRandomStreams, master seed above)",
+  "schema" : 6,
+  "seed" : "7039237889981393104",
+  "variants" : [
+    {
+      "key_bits" : 41,
+      "keys_per_position" : 64,
+      "name" : "patch3x3_square"
+    }
+  ]
+}

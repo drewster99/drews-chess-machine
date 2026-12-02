@@ -1,6 +1,6 @@
 # 2026-11-30 — Engram feature-set frequencies, first pass (3×3 family)
 
-**Question:** how often do the 3×3-family Engram keys recur in what training actually sees, and how many distinct patterns carry most of the lookups? Plan and decisions: `documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`. Report: `run-16m-heldout/report.html` (artifact https://claude.ai/artifact/RXuNQKqffza3YY7B2JVj92; earlier: `run-16m/report.html`, `run-1m-3m/report.html`).
+**Question:** how often do the 3×3-family Engram keys recur in what training actually sees, and how many distinct patterns carry most of the lookups? Plan and decisions: `documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`. Report: `run-16m-heldout/report.html` (artifact https://claude.ai/artifact/RXuNQKqffza3YY7B2JVj92; table sizing `run-64m-capacity/report.html`, artifact https://claude.ai/artifact/N2jfaS2Le4m6CTiMG1BZjB; earlier: `run-16m/report.html`, `run-1m-3m/report.html`).
 
 ## Setup
 
@@ -202,7 +202,34 @@ Collisions at 2^20 × 3 heads: 89 % of eligible lookups (75 % of all) have a row
 - **Width 32.** Width 16 loses 0.036 bits (8 % of the signal); 32 is within 0.0015 and 64 equals the exact table. Widths 4–16 were still improving at 400 iterations (relative change 3.5–5.6e-3), so their gaps are upper bounds; 32 and 64 had converged. This is one vector per pattern read through a shared linear map — a network reading the row through more layers may need less.
 - **2^20 rows × 3 heads** is the smallest configuration inside both thresholds (≤ 0.005 eligible, ≤ 0.01 all); 2^21 × 2 also passes with more rows (4.2M vs 3.1M). Three heads beat two at every size, and a second head is worth about a doubling of rows.
 - Size at width 32: 3 × 2^20 × 32 = 100.7M parameters (384 MB fp32, plus as much again for momentum) — about 60× R-mxrv's 1.7M trunk; per position the network reads 64 squares × 3 rows. At 2^19 × 3: 50.3M parameters, gap 0.002 eligible / 0.023 all.
-- The rare patterns are where hashing costs most (the all-lookups gap is several times the eligible one): at 16M they have few fit counts of their own, so sharing a row hurts them more. The 64M run (`run-64m-capacity/`, running) shows whether more data moves the required rows up.
+- The rare patterns are where hashing costs most (the all-lookups gap is several times the eligible one): at 16M they have few fit counts of their own, so sharing a row hurts them more.
+
+### 64M positions (`run-64m-capacity/`, 2026-12-02)
+
+Same build and command at `--engram-positions 64000000`; 17,142 s (4 h 46 min), 12.2 GB maximum resident. Fit half: 406,101,247 involved lookups, 14,407,498 patterns (16M: 6.5M), 36,997,615 (pattern, code) pairs; 1,117,859 eligible patterns (16M: 419,371). Checks: exact eligible score equals the fifth-pass computation (0.483318); batch hashes equal; played move legal everywhere.
+
+| | 16M | 64M |
+|---|---:|---:|
+| exact, eligible / all | 0.473 / 0.463 | 0.483 / 0.480 |
+| width 16 gap | 0.036 | 0.047 |
+| width 32 gap | 0.0015 | 0.0030 |
+| width 64 gap | 0.0000 | 0.0000 |
+
+Hashed rows, geometric, gap to exact (eligible / all):
+
+| rows per head | 2 heads 16M | 2 heads 64M | 3 heads 16M | 3 heads 64M |
+|---|---|---|---|---|
+| 2^19 | 0.006 / 0.034 | 0.017 / 0.057 | 0.002 / 0.023 | 0.010 / 0.044 |
+| 2^20 | 0.002 / 0.016 | 0.006 / 0.028 | −0.0003 / 0.009 | 0.002 / 0.019 |
+| 2^21 | 0.0007 / 0.007 | 0.002 / 0.013 | −0.0005 / 0.004 | −0.0001 / 0.007 |
+
+Collisions, 3 heads, eligible lookups with a clean row: 2^20 82 % (16M: 89 %), 2^21 91 % (16M: 96 %).
+
+- **Width 32 still holds** (gap 0.003, within the 0.01 rule), though the gap doubled with four times the data; width 16's grew from 0.036 to 0.047.
+- **Rows needed doubled for four times the data.** At 64M the smallest passing configuration is 2^21 × 3 heads (2^20 × 3 now misses the all-lookups threshold: 0.019); at 16M it was 2^20 × 3. Rows scale roughly with the square root of the data here.
+- **Training scale.** R-mxrv has sampled ~600M positions by step 150,000 — about 9× this run. At the same rate that suggests about 3× more rows again (~2^22.5 per head), beyond the 3 × 21 bits one 64-bit mix provides. A trained table need not match a count table exactly, and the eligible-lookup gap at 2^21 × 3 is already 0; the remaining gap is on rare patterns.
+- **Size:** 3 × 2^21 × 32 = 201.3M parameters (768 MB fp32, plus momentum) — about 120× R-mxrv's 1.7M trunk; still 64 squares × 3 rows read per position.
+
 
 ## Reproduce
 

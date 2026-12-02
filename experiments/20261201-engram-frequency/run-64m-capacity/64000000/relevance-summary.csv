@@ -1,0 +1,2 @@
+variant,baseline_score,sigma_z,eligible_patterns,eligible_lookup_share,weighted_mean_abs_score_deviation,nontrivial_lookup_share,winning_lookup_share,losing_lookup_share,mean_positive_deviation,mean_negative_deviation
+patch3x3_square,0.502693711,0.950351887,1120427,0.958031997,0.022054781,0.728587597,0.052758127,0.048159063,0.023157537,-0.021051772
