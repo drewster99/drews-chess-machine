@@ -262,10 +262,11 @@ enum EngramFrequencyCLI {
         let lastCheckpoint = checkpoints[checkpoints.count - 1]
 
         let passRecord = runMovePass(inputs, counter: counter, feed: feed, positions: lastCheckpoint, out: out)
+        let heldOutRecord = runHeldOutPass(inputs, counter: counter, feed: feed, positions: lastCheckpoint, out: out)
 
         let elapsed = seconds(since: started)
         let manifest = makeManifest(inputs, counter: counter, feed: feed, checkpointRecords: checkpointRecords,
-                                    passRecord: passRecord, elapsed: elapsed)
+                                    passRecord: passRecord, heldOutRecord: heldOutRecord, elapsed: elapsed)
         do {
             let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
             out.write(String(decoding: data, as: UTF8.self) + "\n", "manifest.json")
@@ -424,6 +425,37 @@ enum EngramFrequencyCLI {
         var playedNotLegal = 0
     }
 
+    /// The key streams the relevance passes (2–5) track, each with its
+    /// eligible patterns (≥ `EngramRelevance.minimumCount` occurrences in
+    /// pass 1): the counted sets that have regions, then the joint keys. One
+    /// builder, so the in-sample and held-out passes score the same patterns.
+    private struct RelevanceStreams {
+        var streams: [EngramKeyStream] = []
+        var eligible: [[UInt64]] = []
+        var setStreamIndex: [EngramFeatureSet: Int] = [:]
+        var jointBase = 0
+    }
+
+    private static func relevanceStreams(_ counter: EngramFrequencyCounter) -> RelevanceStreams {
+        func eligibleKeys(_ tallies: [UInt64: EngramKeyTally]) -> [UInt64] {
+            var keys: [UInt64] = []
+            for (key, tally) in tallies where Int(tally.count) >= EngramRelevance.minimumCount { keys.append(key) }
+            return keys
+        }
+        var r = RelevanceStreams()
+        for (index, set) in counter.sets.enumerated() where !set.regions.isEmpty {
+            r.setStreamIndex[set] = r.streams.count
+            r.streams.append(.of(set))
+            r.eligible.append(eligibleKeys(counter.tallies[index]))
+        }
+        r.jointBase = r.streams.count
+        for joint in counter.joints {
+            r.streams.append(joint.stream())
+            r.eligible.append(eligibleKeys(joint.tallies))
+        }
+        return r
+    }
+
     /// Pass 2 (move signal) and pass 3 (choice bits): the same batches again
     /// (same seed), for every pattern seen ≥ `minimumCount` times by the last
     /// checkpoint, in each counted set and each joint (patch, set) key. Both
@@ -432,25 +464,11 @@ enum EngramFrequencyCLI {
     /// overlap files.
     private static func runMovePass(_ inputs: RunInputs, counter: EngramFrequencyCounter, feed: FeedSummary,
                                     positions: Int, out: OutputFolder) -> PassRecord {
-        func eligibleKeys(_ tallies: [UInt64: EngramKeyTally]) -> [UInt64] {
-            var keys: [UInt64] = []
-            for (key, tally) in tallies where Int(tally.count) >= EngramRelevance.minimumCount { keys.append(key) }
-            return keys
-        }
-        // Streams: the counted sets that have regions, then the joint keys.
-        var streams: [EngramKeyStream] = []
-        var eligible: [[UInt64]] = []
-        var setStreamIndex: [EngramFeatureSet: Int] = [:]
-        for (index, set) in counter.sets.enumerated() where !set.regions.isEmpty {
-            setStreamIndex[set] = streams.count
-            streams.append(.of(set))
-            eligible.append(eligibleKeys(counter.tallies[index]))
-        }
-        let jointBase = streams.count
-        for joint in counter.joints {
-            streams.append(joint.stream())
-            eligible.append(eligibleKeys(joint.tallies))
-        }
+        let relevance = relevanceStreams(counter)
+        let streams = relevance.streams
+        let eligible = relevance.eligible
+        let setStreamIndex = relevance.setStreamIndex
+        let jointBase = relevance.jointBase
         var record = PassRecord()
         for (stream, keys) in zip(streams, eligible) { record.eligible[stream.name] = keys.count }
         progress("pass 2: move signal for " + zip(streams, eligible).map { "\($0.name)=\($1.count)" }.joined(separator: " "))
@@ -519,15 +537,92 @@ enum EngramFrequencyCLI {
         return record
     }
 
+    /// Diagnostics of the held-out passes, for the manifest.
+    struct HeldOutRecord {
+        let fitPositions: Int
+        let scoredPositions: Int
+        let scoredInvolvedLookups: Int
+        let playedNotLegal: Int
+    }
+
+    /// Passes 4 and 5 (fifth pass): fit each eligible pattern's move
+    /// distribution on the even-indexed sampled positions, score the
+    /// odd-indexed ones (`EngramHeldOutScorer`), and compare each per-square
+    /// set with the 3×3 patch on the same lookups. Parity rather than first
+    /// half / second half, so both halves span the whole stream (the corpus
+    /// is fed in order; a later half would be later games). Both passes' batch
+    /// hashes must equal pass 1's. Called after pass 3's counters are freed.
+    private static func runHeldOutPass(_ inputs: RunInputs, counter: EngramFrequencyCounter, feed: FeedSummary,
+                                       positions: Int, out: OutputFolder) -> HeldOutRecord {
+        let relevance = relevanceStreams(counter)
+        let pass1Hashes = feed.batchHashes.map(\.hash)
+
+        progress("pass 4: held-out fit (even-indexed positions)")
+        let fitCounter = EngramMoveCounter(streams: relevance.streams, eligible: relevance.eligible)
+        var positionIndex = 0
+        var fitPositions = 0
+        let pass4Hashes = replayPass(inputs, positions: positions, label: "pass 4") { batch, i in
+            defer { positionIndex += 1 }
+            guard positionIndex % 2 == 0 else { return }
+            fitPositions += 1
+            fitCounter.count(EngramSquareCodes(encodedPosition: batch.board(i)), policyIndex: batch.policyIndex(i))
+        }
+        guard pass4Hashes == pass1Hashes else {
+            fail("error: pass 4 drew different batches than pass 1 (batch hashes differ); held-out results not written",
+                 code: .corpusFailed)
+        }
+
+        // Comparisons with the patch: sets keyed over its 3×3 windows (decision T2).
+        let patchIndex = relevance.setStreamIndex[.patch3x3]
+        var comparisons: [Int] = []
+        var methods: [String: String] = [:]
+        if patchIndex != nil {
+            for set in [EngramFeatureSet.patch3x3Rank, .patch3x3File, .patch3x3Square] {
+                guard let index = relevance.setStreamIndex[set] else { continue }
+                comparisons.append(index)
+                methods[set.rawValue] = "contains the patch"
+            }
+            for (j, joint) in counter.joints.enumerated() {
+                comparisons.append(relevance.jointBase + j)
+                methods[joint.name] = "joint key"
+            }
+        }
+        let scorer = EngramHeldOutScorer(streams: relevance.streams, eligible: relevance.eligible,
+                                         fitTallies: fitCounter.tallies, patchStreamIndex: patchIndex,
+                                         comparisonStreamIndices: comparisons)
+
+        progress("pass 5: held-out scoring (odd-indexed positions)")
+        positionIndex = 0
+        var scoredPositions = 0
+        let pass5Hashes = replayPass(inputs, positions: positions, label: "pass 5") { batch, i in
+            defer { positionIndex += 1 }
+            guard positionIndex % 2 == 1 else { return }
+            scoredPositions += 1
+            let board = batch.board(i)
+            scorer.count(EngramSquareCodes(encodedPosition: board), policyIndex: batch.policyIndex(i),
+                         legal: EngramLegality.planMoves(encodedPosition: board))
+        }
+        guard pass5Hashes == pass1Hashes else {
+            fail("error: pass 5 drew different batches than pass 1 (batch hashes differ); held-out results not written",
+                 code: .corpusFailed)
+        }
+        let folder = "\(positions)"
+        out.write(EngramRelevanceCSV.heldOut(scorer), "\(folder)/held-out.csv")
+        out.write(EngramRelevanceCSV.heldOutOverlap(scorer, methods: methods), "\(folder)/held-out-overlap.csv")
+        return HeldOutRecord(fitPositions: fitPositions, scoredPositions: scoredPositions,
+                             scoredInvolvedLookups: scorer.tallies.reduce(0) { $0 + $1.lookups },
+                             playedNotLegal: scorer.playedNotLegal)
+    }
+
     /// manifest.json: every input, the corpus's shards, the feed and the batch
     /// hashes, so a rerun can be checked against this one. Built key by key
     /// (one large heterogeneous literal is slow to type-check).
     private static func makeManifest(_ inputs: RunInputs, counter: EngramFrequencyCounter, feed summary: FeedSummary,
                                      checkpointRecords: [[String: Any]], passRecord: PassRecord,
-                                     elapsed: Double) -> [String: Any] {
+                                     heldOutRecord: HeldOutRecord, elapsed: Double) -> [String: Any] {
         let options = inputs.options
         var manifest: [String: Any] = [:]
-        manifest["schema"] = 4
+        manifest["schema"] = 5
         manifest["command"] = "engram-frequency"
         manifest["argv"] = inputs.argv
         var build: [String: Any] = [:]
@@ -550,6 +645,15 @@ enum EngramFrequencyCLI {
         relevance["joint_keys"] = counter.joints.map(\.name)
         relevance["choice_pass_involved_lookups"] = passRecord.choiceInvolvedLookups
         relevance["choice_pass_played_not_legal"] = passRecord.playedNotLegal
+        var heldOut: [String: Any] = [:]
+        heldOut["split"] = "fit on even-indexed sampled positions (pass 4), score odd-indexed (pass 5)"
+        heldOut["pseudocount"] = EngramHeldOutScorer.pseudocount
+        heldOut["fit_positions"] = heldOutRecord.fitPositions
+        heldOut["scored_positions"] = heldOutRecord.scoredPositions
+        heldOut["scored_involved_lookups"] = heldOutRecord.scoredInvolvedLookups
+        heldOut["played_not_legal"] = heldOutRecord.playedNotLegal
+        heldOut["passes_batch_hashes_equal"] = true
+        relevance["held_out"] = heldOut
         manifest["relevance"] = relevance
         var corpusRecord: [String: Any] = [:]
         corpusRecord["corpus_id"] = inputs.corpus.corpusID

@@ -392,6 +392,40 @@ def main():
                          f'<td class="num">{float(r["patch_choice_bits_per_involved"]):.3f}</td>'
                          f'<td class="num">{float(r["added_choice_bits_per_involved"]):+.3f}</td></tr>')
             p.append("</tbody></table>")
+        ho_path = os.path.join(folder, str(last), "held-out.csv")
+        if os.path.exists(ho_path):
+            ho = {r["stream"]: r for r in read_csv(ho_path)}
+            p.append("<h3>Held-out choice bits</h3><p class=\"note\">Each pattern's move distribution fitted on the "
+                     "even-indexed sampled positions and scored on the odd-indexed ones (pseudocount 0.5 per legal "
+                     "move), so a pattern cannot score on lookups it was fitted to. Beside it, the in-sample figure "
+                     "above.</p>")
+            p.append('<table><thead><tr><th>Set</th><th>Scored involved lookups</th><th>Held-out choice / involved</th>'
+                     '<th>In-sample choice / involved</th></tr></thead><tbody>')
+            for v in order:
+                if v not in ho:
+                    continue
+                r = ho[v]
+                p.append(f'<tr><td>{esc(LABELS[v])}</td><td class="num">{fmt_int(r["scored_involved_lookups"])}</td>'
+                         f'<td class="num">{float(r["held_out_choice_bits_per_involved"]):.3f}</td>'
+                         f'<td class="num">{float(isum[v]["choice_bits_per_involved"]):.3f}</td></tr>')
+            p.append("</tbody></table>")
+        hov_path = os.path.join(folder, str(last), "held-out-overlap.csv")
+        if os.path.exists(hov_path):
+            p.append("<h3>What a set adds on top of the 3×3 patch, held out and matched</h3><p class=\"note\">Held-out "
+                     "choice bits on exactly the lookups where the set's key is eligible and involved, with the patch "
+                     "scored on the same lookups. The last column is the patch over all its own involved lookups; its "
+                     "gap to the matched patch figure is how much easier the set's eligible lookups are.</p>")
+            p.append('<table><thead><tr><th>Added to the patch</th><th>How</th><th>Matched lookups</th><th>Set</th>'
+                     '<th>Patch, same lookups</th><th>Added</th><th>Patch, all its lookups</th></tr></thead><tbody>')
+            for r in read_csv(hov_path):
+                name = r["comparison"].replace("patch3x3+", "")
+                p.append(f'<tr><td>{esc(LABELS.get(name, name))}</td><td>{esc(r["method"])}</td>'
+                         f'<td class="num">{fmt_int(r["matched_lookups"])}</td>'
+                         f'<td class="num">{float(r["set_bits_per_involved"]):.3f}</td>'
+                         f'<td class="num">{float(r["patch_bits_per_involved_matched"]):.3f}</td>'
+                         f'<td class="num">{float(r["added_bits_per_involved"]):+.3f}</td>'
+                         f'<td class="num">{float(r["patch_bits_per_involved_all"]):.3f}</td></tr>')
+            p.append("</tbody></table>")
         for v in order:
             rows = read_csv(os.path.join(folder, str(last), f"{v}-impact.csv"))[:LIFT_SHOWN_IMPACT]
             p.append(f"<h3>{esc(LABELS[v])}: most impactful</h3>")

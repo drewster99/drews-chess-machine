@@ -154,8 +154,11 @@ enum CommandLineHelp {
                                       declared defaults) and seed; the model file fixes the input encoding.
                                       At each checkpoint (positions, ascending) writes per-set count
                                       histogram, coverage, mass, top-1000, non-trivial, outcome and (3x3
-                                      sets) lift CSVs, summaries and growth; a second pass over the same
-                                      batches writes the move signal at the last; manifest.json records the
+                                      sets) lift CSVs, summaries and growth; further passes over the same
+                                      batches write, at the last, the move signal, in-sample choice bits
+                                      and overlap, then held-out choice bits (fit on even-indexed,
+                                      scored on odd-indexed positions) and the matched overlap with the
+                                      3x3 patch; manifest.json records the
                                       seed, corpus shards (SHA-256), parameters, model SHA-256 and every
                                       100th batch hash. The output folder must not exist.
       --graph-audit <config.json> --graph-audit-out <new file>

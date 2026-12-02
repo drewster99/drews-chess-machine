@@ -32,6 +32,42 @@ enum EngramLegality {
         }
         return log2(Double(playedCount) / Double(mass)) + log2(Double(legalCodes.count))
     }
+
+    /// The distinct codes of the legal moves touching `region`, with the
+    /// played move's code added when the rebuilt position's moves lack it (so
+    /// the lookup still scores; `playedWasLegal` reports it, expected always
+    /// true). `playedCode` is the played move's code in this region.
+    static func legalCodes(_ legal: [(from: Int, to: Int)], region: EngramFeatureSet.Region,
+                           playedCode: Int) -> (codes: [Int], playedWasLegal: Bool) {
+        var codes: [Int] = []
+        for move in legal {
+            guard let code = EngramMoveCode.code(from: move.from, to: move.to, region: region),
+                  !codes.contains(code) else { continue }
+            codes.append(code)
+        }
+        if codes.contains(playedCode) { return (codes, true) }
+        codes.append(playedCode)
+        return (codes, false)
+    }
+
+    /// Held-out choice bits for one lookup: log₂ p(played) + log₂ |L|, where
+    /// p is the pattern's move counts from the *fit* positions restricted to
+    /// `legalCodes` with `pseudocount` added to every legal code
+    /// (Krichevsky–Trofimov at 0.5). The fitted counts never saw this lookup,
+    /// so unlike `choiceBits` no small-sample correction applies — and a played
+    /// move the fit half never saw must still get probability, hence the
+    /// pseudocount. A pattern without fit counts (`distribution` nil or no
+    /// mass on L) scores exactly 0: a uniform pick among the legal moves.
+    static func heldOutChoiceBits(played: Int, legalCodes: [Int], distribution: [Int: Int]?,
+                                  pseudocount: Double) -> Double {
+        precondition(pseudocount > 0, "a held-out score needs a positive pseudocount")
+        precondition(legalCodes.contains(played), "the played move's code is among the legal codes")
+        var mass = 0
+        if let distribution { for code in legalCodes { mass += distribution[code] ?? 0 } }
+        let playedCount = distribution?[played] ?? 0
+        let p = (Double(playedCount) + pseudocount) / (Double(mass) + pseudocount * Double(legalCodes.count))
+        return log2(p) + log2(Double(legalCodes.count))
+    }
 }
 
 /// Per-pattern choice bits over the third pass.
@@ -67,16 +103,8 @@ final class EngramChoiceCounter {
                 guard regionID >= 0, let dist = distribution[key] else { return }
                 let region = regions[regionID]
                 guard let playedCode = EngramMoveCode.code(from: played.from, to: played.to, region: region) else { return }
-                var legalCodes: [Int] = []
-                for move in legal {
-                    guard let code = EngramMoveCode.code(from: move.from, to: move.to, region: region),
-                          !legalCodes.contains(code) else { continue }
-                    legalCodes.append(code)
-                }
-                if !legalCodes.contains(playedCode) {
-                    playedNotLegal += 1
-                    legalCodes.append(playedCode)
-                }
+                let (legalCodes, playedWasLegal) = EngramLegality.legalCodes(legal, region: region, playedCode: playedCode)
+                if !playedWasLegal { playedNotLegal += 1 }
                 involvedLookups += 1
                 let bits = EngramLegality.choiceBits(played: playedCode, legalCodes: legalCodes, distribution: dist)
                 tallies[index][key]?.lookups += 1

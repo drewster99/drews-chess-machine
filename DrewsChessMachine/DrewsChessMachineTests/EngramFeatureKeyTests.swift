@@ -459,4 +459,102 @@ final class EngramFeatureKeyTests: XCTestCase {
         XCTAssertEqual(row1?.legalityBits ?? -1, row1?.moveBits ?? -2, accuracy: 1e-9, "all of key 1's move bits are legality")
         XCTAssertEqual(impact.totalChoiceBits, 300 - 1 / (2 * log(2.0)), accuracy: 1e-9, "key 3: two codes, corrected below 0")
     }
+
+    // MARK: Held-out scoring and matched overlap (fifth pass)
+
+    func testHeldOutChoiceBits() {
+        let kt = EngramHeldOutScorer.pseudocount
+        // No fit counts: the pseudocounts alone are uniform over L, so 0 bits.
+        XCTAssertEqual(EngramLegality.heldOutChoiceBits(played: 1, legalCodes: [1, 2, 3], distribution: nil, pseudocount: kt),
+                       0, accuracy: 1e-12)
+        XCTAssertEqual(EngramLegality.heldOutChoiceBits(played: 1, legalCodes: [1, 2, 3], distribution: [9: 5], pseudocount: kt),
+                       0, accuracy: 1e-12, "fit mass only outside L is no mass")
+        // Fit {A: 3, B: 1}, L = {A, B, C}: p(A) = 3.5 / 5.5.
+        XCTAssertEqual(EngramLegality.heldOutChoiceBits(played: 1, legalCodes: [1, 2, 3], distribution: [1: 3, 2: 1], pseudocount: kt),
+                       log2(3.5 / 5.5) + log2(3), accuracy: 1e-12)
+        // A played move the fit half never saw keeps the pseudocount's share and scores below uniform.
+        let unseen = EngramLegality.heldOutChoiceBits(played: 3, legalCodes: [1, 2, 3], distribution: [1: 3, 2: 1], pseudocount: kt)
+        XCTAssertEqual(unseen, log2(0.5 / 5.5) + log2(3), accuracy: 1e-12)
+        XCTAssertLessThan(unseen, 0)
+        // A code outside L takes no mass: p(A) = 3.5 / (3 + 2 · 0.5).
+        XCTAssertEqual(EngramLegality.heldOutChoiceBits(played: 1, legalCodes: [1, 2], distribution: [1: 3, 9: 100], pseudocount: kt),
+                       log2(3.5 / 4) + 1, accuracy: 1e-12)
+    }
+
+    func testLegalCodesAddThePlayedMoveOnlyWhenMissing() throws {
+        let region = EngramFeatureSet.patch3x3.regions[12]
+        let legal = [(from: 12, to: 28), (from: 12, to: 20), (from: 1, to: 16)]
+        let e2e4 = try XCTUnwrap(EngramMoveCode.code(from: 12, to: 28, region: region))
+        let present = EngramLegality.legalCodes(legal, region: region, playedCode: e2e4)
+        XCTAssertTrue(present.playedWasLegal)
+        XCTAssertEqual(present.codes.count, 2, "Nb1–a3 does not touch the e2 window")
+        let e2e5 = try XCTUnwrap(EngramMoveCode.code(from: 12, to: 36, region: region))
+        let missing = EngramLegality.legalCodes(legal, region: region, playedCode: e2e5)
+        XCTAssertFalse(missing.playedWasLegal)
+        XCTAssertEqual(missing.codes, present.codes + [e2e5])
+    }
+
+    /// The matched overlap scores the patch on exactly the lookups where the
+    /// comparison key is eligible and involved: all of them when every key is
+    /// eligible, only those squares otherwise.
+    func testHeldOutMatchedOverlapUsesTheComparisonsLookups() throws {
+        let c = try codes(startFEN)
+        let planes = BoardEncoder.encode(try FENParser.parse(startFEN), encoding: .basic25)
+        let legal = planes.withUnsafeBufferPointer { EngramLegality.planMoves(encodedPosition: $0.baseAddress!) }
+        let e2e4 = PolicyEncoding.policyIndex(ChessMove(fromRow: 6, fromCol: 4, toRow: 4, toCol: 4, promotion: nil),
+                                              currentPlayer: .white)
+        let streams = [EngramKeyStream.of(.patch3x3), .of(.patch3x3Square)]
+        func keys(_ stream: EngramKeyStream, squares: Set<Int>? = nil) -> [UInt64] {
+            var found = Set<UInt64>()
+            stream.forEachKey(c) { key, square in if squares?.contains(square) ?? true { found.insert(key) } }
+            return Array(found)
+        }
+        func scorer(eligible: [[UInt64]], fitted: Bool) -> EngramHeldOutScorer {
+            let fit = EngramMoveCounter(streams: streams, eligible: eligible)
+            if fitted { fit.count(c, policyIndex: e2e4) }
+            let s = EngramHeldOutScorer(streams: streams, eligible: eligible, fitTallies: fit.tallies,
+                                        patchStreamIndex: 0, comparisonStreamIndices: [1])
+            s.count(c, policyIndex: e2e4, legal: legal)
+            return s
+        }
+        // 3×3 windows touching e2 or e4: 9 + 9 − 3 shared (d3, e3, f3).
+        let involvedWindows = 15
+
+        let all = scorer(eligible: [keys(streams[0]), keys(streams[1])], fitted: true)
+        XCTAssertEqual(all.tallies[0].lookups, involvedWindows)
+        XCTAssertEqual(all.matched[1]?.lookups, involvedWindows)
+        XCTAssertEqual(all.matched[1]?.patchBits ?? .nan, all.tallies[0].bits, accuracy: 1e-9,
+                       "every patch lookup is matched")
+        XCTAssertEqual(all.matched[1]?.setBits ?? .nan, all.tallies[1].bits, accuracy: 1e-9)
+        XCTAssertEqual(all.playedNotLegal, 0)
+
+        let two = scorer(eligible: [keys(streams[0]), keys(streams[1], squares: [12, 28])], fitted: true)
+        XCTAssertEqual(two.tallies[0].lookups, involvedWindows, "the patch is scored on all its lookups")
+        XCTAssertEqual(two.matched[1]?.lookups, 2, "only e2's and e4's windows are matched")
+        XCTAssertEqual(two.tallies[1].lookups, 2)
+
+        let unfitted = scorer(eligible: [keys(streams[0]), keys(streams[1])], fitted: false)
+        XCTAssertEqual(unfitted.tallies[0].lookups, involvedWindows)
+        XCTAssertEqual(unfitted.tallies[0].bits, 0, accuracy: 1e-9, "no fit counts: a uniform legal pick")
+        XCTAssertEqual(unfitted.tallies[1].bits, 0, accuracy: 1e-9)
+    }
+
+    func testHeldOutOverlapCSV() throws {
+        let c = try codes(startFEN)
+        let streams = [EngramKeyStream.of(.patch3x3), .of(.patch3x3Rank)]
+        var eligible: [[UInt64]] = []
+        for stream in streams {
+            var found = Set<UInt64>()
+            stream.forEachKey(c) { key, _ in found.insert(key) }
+            eligible.append(Array(found))
+        }
+        let fit = EngramMoveCounter(streams: streams, eligible: eligible)
+        let s = EngramHeldOutScorer(streams: streams, eligible: eligible, fitTallies: fit.tallies,
+                                    patchStreamIndex: 0, comparisonStreamIndices: [1])
+        let lines = EngramRelevanceCSV.heldOutOverlap(s, methods: ["patch3x3_rank": "contains the patch"])
+            .split(separator: "\n")
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertTrue(lines[1].hasPrefix("patch3x3_rank,contains the patch,0,"))
+        XCTAssertEqual(EngramRelevanceCSV.heldOut(s).split(separator: "\n").count, 3)
+    }
 }

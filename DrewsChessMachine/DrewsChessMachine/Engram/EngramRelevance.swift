@@ -672,4 +672,37 @@ enum EngramRelevanceCSV {
         }
         return text
     }
+
+    /// Held-out choice bits per stream (fifth pass).
+    static func heldOut(_ scorer: EngramHeldOutScorer) -> String {
+        var text = "stream,scored_involved_lookups,held_out_choice_bits,held_out_choice_bits_per_involved\n"
+        for (stream, t) in zip(scorer.streams, scorer.tallies) {
+            let per = t.lookups > 0 ? t.bits / Double(t.lookups) : 0
+            text += "\(stream.name),\(t.lookups),\(String(format: "%.0f", t.bits)),\(String(format: "%.6f", per))\n"
+        }
+        return text
+    }
+
+    /// What each set adds to the 3×3 patch on held-out lookups, with the patch
+    /// scored on the same lookups (fifth pass). `patch_bits_per_involved_all`
+    /// is the patch over all its own involved lookups: the difference from
+    /// the matched figure is the selection effect the fourth pass's overlap
+    /// included.
+    static func heldOutOverlap(_ scorer: EngramHeldOutScorer, methods: [String: String]) -> String {
+        var text = "comparison,method,matched_lookups,set_bits_per_involved,patch_bits_per_involved_matched,"
+            + "added_bits_per_involved,patch_bits_per_involved_all\n"
+        guard let patchIndex = scorer.patchStreamIndex else { return text }
+        let patch = scorer.tallies[patchIndex]
+        let patchAll = patch.lookups > 0 ? patch.bits / Double(patch.lookups) : 0
+        let f = { (v: Double) in String(format: "%.6f", v) }
+        for index in scorer.comparisonStreamIndices {
+            guard let m = scorer.matched[index] else { preconditionFailure("every comparison has a matched tally") }
+            let name = scorer.streams[index].name
+            guard let method = methods[name] else { preconditionFailure("no overlap method named for \(name)") }
+            let set = m.lookups > 0 ? m.setBits / Double(m.lookups) : 0
+            let patchMatched = m.lookups > 0 ? m.patchBits / Double(m.lookups) : 0
+            text += "\(name),\(method),\(m.lookups),\(f(set)),\(f(patchMatched)),\(f(set - patchMatched)),\(f(patchAll))\n"
+        }
+        return text
+    }
 }
