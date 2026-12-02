@@ -297,7 +297,9 @@ The held-out run ranks 3×3 + square first per lookup (0.473 held-out choice bit
 
 ### Training scale
 
-Training sees far more positions than the sample (R-mxrv: ~530M positions sampled by step 130,000; 16M here), so more patterns become frequent enough to matter. Rather than model that, run the checks at two sample sizes, 16M and 64M positions (`--engram-sets patch3x3_square`, otherwise the 16M command), and read the trend of the chosen width and b; if 64M moves either choice, consider 128M.
+Training sees far more positions than the sample (R-mxrv: ~530M positions sampled by step 130,000; 16M here), so more patterns become frequent enough to matter. Rather than model that, run the checks at two sample sizes, 16M and 64M positions (`--engram-sets patch3x3_square`, otherwise the 16M command), and read the trend of the chosen width and b; if 64M moves either choice, consider 128M. Eligibility stays ≥ 100 occurrences in pass 1, so at 64M more patterns are eligible and the exact baseline itself moves; the trend is read gap to exact, not raw bits.
+
+Cost: the packed fit lookups are ~10.6 per fit position (8 B each: ~0.7 GB at 16M, ~2.7 GB at 64M), freed once sorted; the row tables (one per b and head, codes and counts per row, built by bucketing on the row) are at most the number of distinct (pattern, code) pairs each. The width fit is ~400 full-batch iterations of three matrix products per width over ~421k patterns × ~600 codes at 16M (minutes, all cores). Passes 4–5 stay single-threaded otherwise; the 64M run is roughly four times the per-pass time of the 16M one.
 
 ### Validation
 
