@@ -158,7 +158,9 @@ enum CommandLineHelp {
                                       batches write, at the last, the move signal, in-sample choice bits
                                       and overlap, then held-out choice bits (fit on even-indexed,
                                       scored on odd-indexed positions) and the matched overlap with the
-                                      3x3 patch; manifest.json records the
+                                      3x3 patch; with patch3x3_square counted, also its table-width
+                                      (low-rank) and hashed-row capacity checks (capacity-*.csv);
+                                      manifest.json records the
                                       seed, corpus shards (SHA-256), parameters, model SHA-256 and every
                                       100th batch hash. The output folder must not exist.
       --graph-audit <config.json> --graph-audit-out <new file>

@@ -543,6 +543,7 @@ enum EngramFrequencyCLI {
         let scoredPositions: Int
         let scoredInvolvedLookups: Int
         let playedNotLegal: Int
+        let capacity: [String: Any]?
     }
 
     /// Passes 4 and 5 (fifth pass): fit each eligible pattern's move
@@ -559,13 +560,18 @@ enum EngramFrequencyCLI {
 
         progress("pass 4: held-out fit (even-indexed positions)")
         let fitCounter = EngramMoveCounter(streams: relevance.streams, eligible: relevance.eligible)
+        // Sixth pass: every involved fit lookup of the capacity key, eligible or not.
+        let capacityStreamIndex = relevance.setStreamIndex[EngramCapacityCheck.set]
+        let recorder = capacityStreamIndex.map { EngramFitLookupRecorder(stream: relevance.streams[$0]) }
         var positionIndex = 0
         var fitPositions = 0
         let pass4Hashes = replayPass(inputs, positions: positions, label: "pass 4") { batch, i in
             defer { positionIndex += 1 }
             guard positionIndex % 2 == 0 else { return }
             fitPositions += 1
-            fitCounter.count(EngramSquareCodes(encodedPosition: batch.board(i)), policyIndex: batch.policyIndex(i))
+            let codes = EngramSquareCodes(encodedPosition: batch.board(i))
+            fitCounter.count(codes, policyIndex: batch.policyIndex(i))
+            recorder?.count(codes, policyIndex: batch.policyIndex(i))
         }
         guard pass4Hashes == pass1Hashes else {
             fail("error: pass 4 drew different batches than pass 1 (batch hashes differ); held-out results not written",
@@ -591,16 +597,25 @@ enum EngramFrequencyCLI {
                                          fitTallies: fitCounter.tallies, patchStreamIndex: patchIndex,
                                          comparisonStreamIndices: comparisons)
 
+        var capacity: CapacityState?
+        if let capacityStreamIndex, let recorder {
+            capacity = prepareCapacity(recorder: recorder, stream: relevance.streams[capacityStreamIndex],
+                                       eligible: relevance.eligible[capacityStreamIndex], seed: inputs.options.seed)
+        }
+
         progress("pass 5: held-out scoring (odd-indexed positions)")
         positionIndex = 0
         var scoredPositions = 0
+        let scoreStarted = DispatchTime.now()
         let pass5Hashes = replayPass(inputs, positions: positions, label: "pass 5") { batch, i in
             defer { positionIndex += 1 }
             guard positionIndex % 2 == 1 else { return }
             scoredPositions += 1
             let board = batch.board(i)
-            scorer.count(EngramSquareCodes(encodedPosition: board), policyIndex: batch.policyIndex(i),
-                         legal: EngramLegality.planMoves(encodedPosition: board))
+            let codes = EngramSquareCodes(encodedPosition: board)
+            let legal = EngramLegality.planMoves(encodedPosition: board)
+            scorer.count(codes, policyIndex: batch.policyIndex(i), legal: legal)
+            capacity?.scorer.count(codes, policyIndex: batch.policyIndex(i), legal: legal)
         }
         guard pass5Hashes == pass1Hashes else {
             fail("error: pass 5 drew different batches than pass 1 (batch hashes differ); held-out results not written",
@@ -609,9 +624,90 @@ enum EngramFrequencyCLI {
         let folder = "\(positions)"
         out.write(EngramRelevanceCSV.heldOut(scorer), "\(folder)/held-out.csv")
         out.write(EngramRelevanceCSV.heldOutOverlap(scorer, methods: methods), "\(folder)/held-out-overlap.csv")
+
+        var capacityRecord: [String: Any]?
+        if let capacity, let capacityStreamIndex {
+            // The exact score over eligible lookups is the fifth pass's, recomputed
+            // from the packed counts: any difference is a bug in one of them.
+            let fifth = scorer.tallies[capacityStreamIndex]
+            guard let exactEligible = capacity.scorer.exact[.eligible],
+                  exactEligible.lookups == fifth.lookups, exactEligible.bits == fifth.bits else {
+                fail("error: sixth pass exact score over eligible lookups (\(String(describing: capacity.scorer.exact[.eligible]))) "
+                     + "differs from the fifth pass's (\(fifth.lookups) lookups, \(fifth.bits) bits); capacity results not written",
+                     code: .corpusFailed)
+            }
+            out.write(EngramCapacityCSV.width(capacity.scorer), "\(folder)/capacity-width.csv")
+            out.write(EngramCapacityCSV.hash(capacity.scorer), "\(folder)/capacity-hash.csv")
+            out.write(EngramCapacityCSV.collisions(capacity.collisions), "\(folder)/capacity-collisions.csv")
+            var record = capacity.record
+            record["exact_eligible_equals_fifth_pass"] = true
+            record["score_seconds"] = (seconds(since: scoreStarted) * 1000).rounded() / 1000
+            record["played_not_legal"] = capacity.scorer.playedNotLegal
+            capacityRecord = record
+        }
         return HeldOutRecord(fitPositions: fitPositions, scoredPositions: scoredPositions,
                              scoredInvolvedLookups: scorer.tallies.reduce(0) { $0 + $1.lookups },
-                             playedNotLegal: scorer.playedNotLegal)
+                             playedNotLegal: scorer.playedNotLegal, capacity: capacityRecord)
+    }
+
+    /// The sixth pass's state between passes 4 and 5.
+    private struct CapacityState {
+        let scorer: EngramCapacityScorer
+        let collisions: [EngramCollisionStats]
+        let record: [String: Any]
+    }
+
+    /// After pass 4: the per-pattern fit counts, the hashed row tables, their
+    /// collision statistics and the low-rank models (sixth pass, checks 1–2).
+    private static func prepareCapacity(recorder: EngramFitLookupRecorder, stream: EngramKeyStream, eligible: [UInt64],
+                                        seed: UInt64) -> CapacityState {
+        let started = DispatchTime.now()
+        let recorded = recorder.recordedLookups
+        let patterns = recorder.finish()
+        let eligibleSet = Set(eligible)
+        progress("sixth pass: \(recorded) fit involved lookups, \(patterns.keys.count) patterns, "
+                 + "\(patterns.codes.count) (pattern, code) entries")
+        let mixedKeys = patterns.keys.map(EngramRowHash.mixed)
+        var tables: [[EngramHashedRows]] = []
+        var collisions: [EngramCollisionStats] = []
+        for rowBits in EngramCapacityCheck.rowBits {
+            let heads = (0..<EngramCapacityCheck.heads).map {
+                EngramHashedRows(patterns: patterns, mixedKeys: mixedKeys, rowBits: rowBits, head: $0)
+            }
+            tables.append(heads)
+            for headCount in 1...EngramCapacityCheck.heads {
+                collisions.append(EngramCollisionStats(patterns: patterns, eligible: eligibleSet, tables: heads, heads: headCount))
+            }
+            progress("sixth pass: hashed rows at 2^\(rowBits) built")
+        }
+        let tablesSeconds = seconds(since: started)
+        let fitStarted = DispatchTime.now()
+        let models = EngramCapacityCheck.widths.map { width in
+            EngramLowRankModel.fit(patterns: patterns, eligible: eligibleSet, width: width, seed: seed, progress: progress)
+        }
+        precondition(!models.isEmpty, "the width check fits at least one width")
+        let scorer = EngramCapacityScorer(stream: stream, patterns: patterns, eligible: eligibleSet, tables: tables,
+                                          heads: EngramCapacityCheck.heads, models: models)
+        var record: [String: Any] = [:]
+        record["key"] = EngramCapacityCheck.set.rawValue
+        record["hash"] = "DCMSplitMix64.mix(key); head h reads bits [h*b, (h+1)*b)"
+        record["row_bits"] = EngramCapacityCheck.rowBits
+        record["heads"] = EngramCapacityCheck.heads
+        record["widths"] = EngramCapacityCheck.widths
+        record["fit_involved_lookups"] = recorded
+        record["fit_patterns"] = patterns.keys.count
+        record["fit_pattern_code_entries"] = patterns.codes.count
+        record["width_fit"] = [
+            "iterations": EngramLowRankModel.iterations,
+            "learning_rate": Double(EngramLowRankModel.learningRate),
+            "init_scale": Double(EngramLowRankModel.initScale),
+            "patterns": models[0].patternKeys.count,
+            "vocabulary": models[0].vocabularySize,
+            "seed_streams": EngramCapacityCheck.widths.map { "engram.capacity.width.\($0)" },
+        ] as [String: Any]
+        record["tables_seconds"] = (tablesSeconds * 1000).rounded() / 1000
+        record["width_fit_seconds"] = (seconds(since: fitStarted) * 1000).rounded() / 1000
+        return CapacityState(scorer: scorer, collisions: collisions, record: record)
     }
 
     /// manifest.json: every input, the corpus's shards, the feed and the batch
@@ -622,7 +718,7 @@ enum EngramFrequencyCLI {
                                      heldOutRecord: HeldOutRecord, elapsed: Double) -> [String: Any] {
         let options = inputs.options
         var manifest: [String: Any] = [:]
-        manifest["schema"] = 5
+        manifest["schema"] = 6
         manifest["command"] = "engram-frequency"
         manifest["argv"] = inputs.argv
         var build: [String: Any] = [:]
@@ -654,6 +750,7 @@ enum EngramFrequencyCLI {
         heldOut["played_not_legal"] = heldOutRecord.playedNotLegal
         heldOut["passes_batch_hashes_equal"] = true
         relevance["held_out"] = heldOut
+        relevance["capacity"] = heldOutRecord.capacity ?? NSNull()
         manifest["relevance"] = relevance
         var corpusRecord: [String: Any] = [:]
         corpusRecord["corpus_id"] = inputs.corpus.corpusID

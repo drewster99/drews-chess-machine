@@ -60,13 +60,24 @@ enum EngramLegality {
     /// mass on L) scores exactly 0: a uniform pick among the legal moves.
     static func heldOutChoiceBits(played: Int, legalCodes: [Int], distribution: [Int: Int]?,
                                   pseudocount: Double) -> Double {
+        guard let playedIndex = legalCodes.firstIndex(of: played) else {
+            preconditionFailure("the played move's code is among the legal codes")
+        }
+        let counts = legalCodes.map { distribution?[$0] ?? 0 }
+        return heldOutChoiceBits(playedIndex: playedIndex, legalCounts: counts, pseudocount: pseudocount)
+    }
+
+    /// The same score from counts already gathered per legal code
+    /// (`legalCounts[i]` for the i-th legal code, `playedIndex` the played
+    /// move's position): the one formula, shared with the sixth pass's exact
+    /// and hashed-row scores so they agree with the fifth pass bit for bit.
+    static func heldOutChoiceBits(playedIndex: Int, legalCounts: [Int], pseudocount: Double) -> Double {
         precondition(pseudocount > 0, "a held-out score needs a positive pseudocount")
-        precondition(legalCodes.contains(played), "the played move's code is among the legal codes")
+        precondition(legalCounts.indices.contains(playedIndex), "the played move is one of the legal codes")
         var mass = 0
-        if let distribution { for code in legalCodes { mass += distribution[code] ?? 0 } }
-        let playedCount = distribution?[played] ?? 0
-        let p = (Double(playedCount) + pseudocount) / (Double(mass) + pseudocount * Double(legalCodes.count))
-        return log2(p) + log2(Double(legalCodes.count))
+        for count in legalCounts { mass += count }
+        let p = (Double(legalCounts[playedIndex]) + pseudocount) / (Double(mass) + pseudocount * Double(legalCounts.count))
+        return log2(p) + log2(Double(legalCounts.count))
     }
 }
 

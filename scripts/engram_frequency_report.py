@@ -426,6 +426,59 @@ def main():
                          f'<td class="num">{float(r["added_bits_per_involved"]):+.3f}</td>'
                          f'<td class="num">{float(r["patch_bits_per_involved_all"]):.3f}</td></tr>')
             p.append("</tbody></table>")
+        cw_path = os.path.join(folder, str(last), "capacity-width.csv")
+        if os.path.exists(cw_path):
+            p.append("<h3>3×3 + square: table row width (held out)</h3><p class=\"note\">Each eligible pattern's move "
+                     "distribution fitted as a low-rank model (pattern vector · move-code vector + code bias, the "
+                     "move-code side shared by all patterns) on the fit half, then scored on the held-out half with the "
+                     "exact table's formula (its counts replaced by the model's). The gap is what that width loses "
+                     "against a full per-pattern table. Convergence: relative fit-loss change over the last 50 "
+                     "iterations.</p>")
+            p.append('<table><thead><tr><th>Width</th><th>Parameters</th><th>Fit loss (bits)</th><th>Convergence</th>'
+                     '<th>Scored lookups</th><th>Held-out choice / involved</th><th>Exact</th><th>Gap</th></tr></thead><tbody>')
+            conv_col = [k for k in read_csv(cw_path)[0].keys() if k.startswith("relative_loss_change")][0]
+            for r in read_csv(cw_path):
+                exact_row = r["width"] == "exact"
+                p.append(f'<tr><td>{esc(r["width"])}</td>'
+                         f'<td class="num">{"" if exact_row else fmt_int(r["parameters"])}</td>'
+                         f'<td class="num">{"" if exact_row else format(float(r["fit_loss_bits_per_involved"]), ".4f")}</td>'
+                         f'<td class="num">{"" if exact_row else format(float(r[conv_col]), ".1e")}</td>'
+                         f'<td class="num">{fmt_int(r["scored_lookups"])}</td>'
+                         f'<td class="num">{float(r["held_out_choice_bits_per_involved"]):.4f}</td>'
+                         f'<td class="num">{float(r["exact_bits_per_involved"]):.4f}</td>'
+                         f'<td class="num">{float(r["gap_to_exact"]):.4f}</td></tr>')
+            p.append("</tbody></table>")
+        ch_path = os.path.join(folder, str(last), "capacity-hash.csv")
+        if os.path.exists(ch_path):
+            p.append("<h3>3×3 + square: hashed rows (held out)</h3><p class=\"note\">Every pattern's fit counts added "
+                     "into the rows its key hashes to (one 64-bit mix; head h reads bits h·b to (h+1)·b), each head's "
+                     "row scored with the exact formula, heads combined geometrically (mean log-probability, as summed "
+                     "embeddings would) or arithmetically. Gap = exact minus hashed on the same lookups; eligible = "
+                     "patterns seen at least 100 times.</p>")
+            p.append('<table><thead><tr><th>Rows per head</th><th>Heads</th><th>Combination</th><th>Population</th>'
+                     '<th>Lookups</th><th>Hashed</th><th>Exact</th><th>Gap</th></tr></thead><tbody>')
+            for r in read_csv(ch_path):
+                p.append(f'<tr><td>2^{esc(r["row_bits"])}</td><td class="num">{esc(r["heads"])}</td>'
+                         f'<td>{esc(r["combination"])}</td><td>{esc(r["population"])}</td>'
+                         f'<td class="num">{fmt_int(r["lookups"])}</td>'
+                         f'<td class="num">{float(r["hashed_bits_per_involved"]):.4f}</td>'
+                         f'<td class="num">{float(r["exact_bits_per_involved"]):.4f}</td>'
+                         f'<td class="num">{float(r["gap_to_exact"]):.4f}</td></tr>')
+            p.append("</tbody></table>")
+        cc_path = os.path.join(folder, str(last), "capacity-collisions.csv")
+        if os.path.exists(cc_path):
+            p.append("<h3>3×3 + square: row collisions (fit half)</h3><p class=\"note\">Weighted by fit-half involved "
+                     "lookups. Clean row: the pattern holds at least 90 % of one of its rows' lookups. Crowded: under "
+                     "50 % in every row. Occupied: share of a head's rows holding any pattern.</p>")
+            p.append('<table><thead><tr><th>Rows per head</th><th>Heads</th><th>Population</th><th>Lookups</th>'
+                     '<th>With a clean row</th><th>Crowded everywhere</th><th>Rows occupied</th></tr></thead><tbody>')
+            for r in read_csv(cc_path):
+                p.append(f'<tr><td>2^{esc(r["row_bits"])}</td><td class="num">{esc(r["heads"])}</td>'
+                         f'<td>{esc(r["population"])}</td><td class="num">{fmt_int(r["fit_involved_lookups"])}</td>'
+                         f'<td class="num">{fmt_pct(float(r["share_with_clean_row"]))}</td>'
+                         f'<td class="num">{fmt_pct(float(r["share_crowded_everywhere"]))}</td>'
+                         f'<td class="num">{fmt_pct(float(r["occupied_row_share"]))}</td></tr>')
+            p.append("</tbody></table>")
         for v in order:
             rows = read_csv(os.path.join(folder, str(last), f"{v}-impact.csv"))[:LIFT_SHOWN_IMPACT]
             p.append(f"<h3>{esc(LABELS[v])}: most impactful</h3>")
