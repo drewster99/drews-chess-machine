@@ -1,0 +1,173 @@
+<title>Training FP32 and BF16 Engram Tables</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column, a verdict panel up top, measured results as tables. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --fg: #16191f;
+  --muted: #5a6170;
+  --rule: #d9dde4;
+  --accent: #2f5fb3;
+  --good: #1f7a4d;
+  --good-soft: #e3f3ea;
+  --bad: #a8361f;
+  --bad-soft: #f8e6e1;
+  --code-bg: #eef1f5;
+  --font-text: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151a; --surface: #1a1e25; --fg: #e6e9ef; --muted: #9aa3b2; --rule: #2c323c;
+    --accent: #7ea6ec; --good: #5cc48f; --good-soft: #17301f; --bad: #e98a73; --bad-soft: #3a1f19;
+    --code-bg: #20252e; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151a; --surface: #1a1e25; --fg: #e6e9ef; --muted: #9aa3b2; --rule: #2c323c;
+  --accent: #7ea6ec; --good: #5cc48f; --good-soft: #17301f; --bad: #e98a73; --bad-soft: #3a1f19;
+  --code-bg: #20252e; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--font-text); font-size: 16px; line-height: 1.6; }
+main {
+  max-width: 46rem; margin: 0 auto;
+  padding-block: 2.5rem 4rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 2rem;
+}
+header { display: flex; flex-direction: column; gap: .6rem; }
+.eyebrow { font-family: var(--font-mono); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { font-size: 1.9rem; line-height: 1.2; margin: 0; font-weight: 600; text-wrap: balance; }
+h2 { font-size: 1.2rem; margin: 0; font-weight: 600; text-wrap: balance; }
+p { margin: 0; }
+section { display: flex; flex-direction: column; gap: .8rem; }
+.lead { color: var(--muted); }
+.verdict { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
+.verdict > div { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: .4rem; min-width: 0; }
+.verdict .tag { font-family: var(--font-mono); font-size: .8rem; font-weight: 500; align-self: flex-start; padding: .1rem .5rem; border-radius: 3px; }
+.tag.good { background: var(--good-soft); color: var(--good); }
+.tag.bad { background: var(--bad-soft); color: var(--bad); }
+.verdict h3 { margin: 0; font-size: 1.05rem; font-weight: 600; }
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+caption { text-align: left; padding: .7rem .9rem .3rem; color: var(--muted); font-size: .85rem; }
+th, td { padding: .5rem .9rem; text-align: left; border-top: 1px solid var(--rule); vertical-align: top; }
+th { font-weight: 600; font-size: .85rem; }
+td.num, th.num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ok { color: var(--good); font-weight: 500; }
+.no { color: var(--bad); font-weight: 500; }
+code { font-family: var(--font-mono); font-size: .88em; background: var(--code-bg); padding: .05em .3em; border-radius: 3px; }
+pre { font-family: var(--font-mono); font-size: .85rem; background: var(--code-bg); padding: .8rem 1rem; border-radius: 6px; overflow-x: auto; margin: 0; line-height: 1.5; }
+ul { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .35rem; }
+.note { font-size: .9rem; color: var(--muted); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0; font-size: .92rem; }
+dt { color: var(--muted); }
+dd { margin: 0; font-family: var(--font-mono); font-size: .88rem; }
+@media (max-width: 30rem) { dl { grid-template-columns: 1fr; } dd { margin-bottom: .4rem; } }
+footer { font-size: .85rem; color: var(--muted); border-top: 1px solid var(--rule); padding-top: 1rem; }
+</style>
+
+<main>
+  <header>
+    <div class="eyebrow">Drew's Chess Machine · Engram memory · Info sheet · 3 Dec 2026</div>
+    <h1>Training FP32 and BF16 Engram Tables on macOS Apple Silicon</h1>
+    <p class="lead">An Engram table is a large learned lookup table: each board square fetches rows by index, and training updates only the rows that were looked up. Before building one into the network we checked that Apple's GPU graph library, MPSGraph, can train such a table at all, in both 32-bit and bfloat16 precision, and what it costs.</p>
+  </header>
+
+  <section class="verdict" aria-label="Results at a glance">
+    <div>
+      <span class="tag good">BF16 · use this</span>
+      <h3>Correct and repeatable</h3>
+      <p>Gradients match a float64 reference to bf16 precision, and identical steps give bit-identical gradients (20 of 20 runs).</p>
+    </div>
+    <div>
+      <span class="tag bad">FP32 · not repeatable</span>
+      <h3>Correct, but differs run to run</h3>
+      <p>Gradients are exact to fp32 precision, but every repeat of the same step gave a slightly different result (19 of 19 repeats).</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>What was tested</h2>
+    <p>A plain MPSGraph graph with no chess code in it: a table variable of <code>rows × width</code> numbers, an <code>Int32</code> index placeholder, and a row gather. The loss multiplies the gathered rows by fixed random numbers and sums them in fp32, so the true gradient of each table row is simply the sum of the random numbers for every lookup of that row. That sum is the reference, computed on the CPU in float64.</p>
+    <pre>gathered = gather(table, indices, axis: 0)          // [lookups, width]
+loss     = Σ cast_fp32(gathered × noise)
+dTable   = graph.gradients(of: loss, with: [table])  // a scatter-add into looked-up rows</pre>
+    <p>The indices imitate real Engram traffic: 60% of lookups go to 64 hot rows and the rest spread over the whole table, so many lookups land on the same row and the order of accumulation matters.</p>
+  </section>
+
+  <section>
+    <h2>Results</h2>
+    <div class="table-wrap">
+      <table>
+        <caption>Gradient accuracy: 1,024 rows × 8, 4,096 lookups, against a float64 scatter-add</caption>
+        <thead><tr><th>table precision</th><th class="num">relative error</th><th>reading</th></tr></thead>
+        <tbody>
+          <tr><td>fp32</td><td class="num">2.3 × 10⁻⁹ (script) · 0 (Xcode)</td><td>exact to fp32 rounding</td></tr>
+          <tr><td>bf16</td><td class="num">1.6 × 10⁻³ · 1.7 × 10⁻³</td><td>bf16 rounding of sums over many duplicate lookups</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption>Repeatability at the planned test size: 2²⁰ rows × 32, 262,144 lookups (4,096 positions × 64 squares)</caption>
+        <thead><tr><th>table precision</th><th class="num">runs</th><th class="num">differing repeats</th><th>bit-identical?</th></tr></thead>
+        <tbody>
+          <tr><td>fp32</td><td class="num">20</td><td class="num">19 of 19</td><td class="no">no</td></tr>
+          <tr><td>bf16</td><td class="num">20</td><td class="num">0 of 19</td><td class="ok">yes</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption>Cost of one table per training step at the test size (bf16 working copy of an fp32 master; gather, gradient, dense fp32 momentum update)</caption>
+        <thead><tr><th>run</th><th class="num">median</th><th class="num">min</th><th class="num">max</th></tr></thead>
+        <tbody>
+          <tr><td>standalone script</td><td class="num">9.1 ms</td><td class="num">4.1 ms</td><td class="num">14.9 ms</td></tr>
+          <tr><td>Xcode test run</td><td class="num">4.6 ms</td><td class="num">4.1 ms</td><td class="num">15.3 ms</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Timings were taken while a live training run shared the GPU, so they are upper-end figures. Three tables add roughly 15–27 ms to a ~560 ms training step, about 3–5%.</p>
+  </section>
+
+  <section>
+    <h2>Why fp32 differs and bf16 does not</h2>
+    <p>The gradient of a gather is a scatter-add: every lookup adds its contribution into one table row. When many lookups share a row, the GPU adds them in parallel. Floating-point addition is not associative, so if the additions happen in a different order on each run, the last bits of the sum change.</p>
+    <p>The measurements fit an fp32 path that accumulates with atomic adds, whose order varies from run to run, and a bf16 path that accumulates in a fixed order. This explanation is inferred from the behaviour; Apple does not document which kernels MPSGraph chooses.</p>
+  </section>
+
+  <section>
+    <h2>A second precision effect: compiled kernels</h2>
+    <p>With the memory branch switched off (its value projection all zeros), the network's internal values stay bit-identical to the same network without the branch, in both precisions. In fp32 the final outputs are bit-identical too. In bf16, adding the branch can lead MPSGraph to pick a different kernel for a later layer (here the policy head), so policy outputs differ by up to about 0.4% of their magnitude. Changing only a compile setting on the plain network moves it by as much. Comparisons of bf16 graphs with and without a branch should therefore allow one bf16 rounding step rather than demand equal bits.</p>
+  </section>
+
+  <section>
+    <h2>What we do with this</h2>
+    <ul>
+      <li>Engram tables are stored in bf16, the model's training precision, so training steps stay repeatable.</li>
+      <li>fp32 tables remain an option in the model definition, flagged in the logs as making training steps non-repeatable.</li>
+      <li>The trainer keeps an fp32 master copy and fp32 momentum for each table, as it does for every other weight; only the working copy and its gradient are bf16.</li>
+      <li>A test asserts the fp32 behaviour above, so a change in a future macOS or MPSGraph release shows up as a failing test and a prompt to re-measure.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Environment and reproduction</h2>
+    <dl>
+      <dt>Machine</dt><dd>Apple M5 Max</dd>
+      <dt>System</dt><dd>macOS 27.2.1 (26B131)</dd>
+      <dt>Toolchain</dt><dd>Xcode 27.2 (27B52), MPSGraph</dd>
+      <dt>Tests</dt><dd>DrewsChessMachineTests/EngramGatherGradientFeasibilityTests.swift</dd>
+      <dt>Run</dt><dd>scheme "DrewsChessMachine Engram Tests"</dd>
+      <dt>Plan</dt><dd>documentation/plans-active/ENGRAM_MEMORY_PLAN.md, finding R1</dd>
+    </dl>
+  </section>
+
+  <footer>Measured 3 December 2026 during phase 0 of the Engram memory work. All numbers are from the test runs named above.</footer>
+</main>
