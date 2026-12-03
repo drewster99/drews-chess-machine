@@ -243,6 +243,11 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
       <figcaption>Each head reads its own slice of one 64-bit hash, so a pattern gets one row in each head's table. With 21 bits per slice, each table has 2²¹ = 2,097,152 rows.</figcaption>
     </figure>
     <p>Every pattern, rare ones included, is hashed into a fixed number of rows. All patterns that land in the same row pool their move counts. To predict, a pattern's rows from each head are combined by averaging their log-probabilities. That mirrors a network adding the rows' contributions together. We tried 2¹⁷ to 2²¹ rows per head, with 1, 2 and 3 heads.</p>
+    <p><strong>Why that range.</strong> We expected the answer to fall between 2¹⁸ and 2²¹ rows per head.</p>
+    <ul>
+      <li><strong>Low end, 2¹⁸ = 262,144.</strong> About 240,000 patterns carry 90% of lookups, so a table much smaller than that would force common patterns to share rows. We added 2¹⁷ below it to see the cost of going too small.</li>
+      <li><strong>High end, 2²¹ = 2,097,152.</strong> This is the largest size where three heads can each take their own slice of one 64-bit hash (3 × 21 = 63 bits). It is also about 8 times the common set, which leaves room for the rare tail.</li>
+    </ul>
 
     <h3>6. Set the bar in advance</h3>
     <p>Before running, we decided a configuration passes if it loses under 0.005 bits on common patterns and under 0.01 bits on all patterns.</p>
