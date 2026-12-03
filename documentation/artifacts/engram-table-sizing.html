@@ -92,13 +92,13 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
     <p class="lead">We plan to add a large lookup table of local board patterns to a chess-playing neural network. Before training anything, we measured how big that table needs to be: how many numbers each row should hold, and how many rows it needs.</p>
     <div class="answer">
       <p><strong>Answer:</strong> for each square, its pattern picks one row from each of 3 tables. Each table has 2,097,152 rows of 32 numbers.</p>
-      <p>Two separate tests support this. Rows of 32 numbers kept almost all of what each pattern knows about the move. Three hashed tables of 2,097,152 rows kept almost all of what a table with a private row for every pattern knows, measured on held-out positions. We have not yet tested the two choices together. The table holds about 201 million numbers (768 MB as 32-bit floats).</p>
+      <p>Two separate tests support this. For common patterns, rows of 32 numbers kept almost all of what each pattern knows about the move. Three hashed tables of 2,097,152 rows kept almost all of what a table with a private row for every pattern knows, measured on held-out positions. We have not yet tested the two choices together. The table holds about 201 million numbers (768 MB as 32-bit floats).</p>
     </div>
   </header>
 
   <section>
     <h2>Background</h2>
-    <p><strong>The engine.</strong> Drew's Chess Machine is a chess program that uses no search. It looks at a position once with a neural network and picks a move from the network's output. All of its strength has to come from the network. The network we measured against is a small residual convolutional network with 1,788,975 parameters, shown below. It learns from a database of 14.6 million games played by strong human players on Lichess.</p>
+    <p><strong>The engine.</strong> Drew's Chess Machine is a chess program that uses no search. It looks at a position once with a neural network and picks a move from the network's output. All of its strength has to come from the network. The network we measured against is a small convolutional network with 1,788,975 parameters, shown below. It keeps 128 numbers ("channels") describing each square, and each of its blocks adds its output back onto its input (a "residual" design). It learns from a database of 14.6 million games played by strong human players on Lichess.</p>
     <p><strong>The idea.</strong> DeepSeek's Engram (<a href="https://arxiv.org/abs/2601.07372">paper</a>, <a href="https://github.com/deepseek-ai/Engram">code</a>) adds a large memory table to a language model. Short runs of words are hashed into a table, the matching rows are looked up, and a learned gate decides how much of each row to add into the network. The model can then look up common patterns instead of recomputing them in its early layers.</p>
     <figure>
       <svg viewBox="0 0 560 300" role="img" aria-label="The existing network: board input, stem, block 1, blocks 2 to 5, policy and value heads. The memory table branch reads the board, looks up rows, and is added in after block 1.">
@@ -147,9 +147,9 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
           <text x="180" y="285" font-size="11" fill="var(--accent)">new: the memory table, sized in this report</text>
         </g>
       </svg>
-      <figcaption>The existing network (top) and the planned memory branch (bottom, blue). The board goes in as 25 layers of 8×8 numbers (where each piece type is, plus castling, repetition and similar facts). For each square, the branch fetches three rows of 32 numbers (one per table), joins them into 96 numbers, and a learned layer turns those into 128, one for each of the network's channels. A learned gate then decides how much of that to add after block 1. The gate reads the network's own state there (dashed line). It starts switched off, so training begins from the plain network.</figcaption>
+      <figcaption>The existing network (top) and the planned memory branch (bottom, blue). The board goes in as 25 layers of 8×8 numbers (where each piece type is, plus castling, repetition and similar facts). For each square, the branch fetches three rows of 32 numbers (one per table), joins them into 96 numbers, and a learned layer turns those into 128, one for each of the network's channels. A learned gate then decides how much of that to add after block 1. The gate reads the network's own state there (dashed line). It starts switched off, so training begins from the plain network. The table sizes shown are the ones this report arrives at.</figcaption>
     </figure>
-    <p>We want to try the same thing on a chess board. Each of the 64 squares would look up a row keyed by the pieces around it. The network learns what to store in each row and how much to trust it. Chess has a familiar precedent: NNUE, the evaluation used by strong chess engines, starts with a large learned table indexed by king position, piece and square.</p>
+    <p>We want to try the same thing on a chess board. Each of the 64 squares would look up a row keyed by the pieces around it. The network learns what to store in each row and how much to trust it. Strong chess engines already use large learned lookup tables of this general kind (NNUE).</p>
   </section>
 
   <section>
@@ -163,13 +163,13 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
       <svg viewBox="0 0 520 285" role="img" aria-label="Two boards. The same 3 by 3 arrangement of pieces is shown around e3 on the left and around b6 on the right; with the square added, these are two different patterns."><g transform="translate(24,16)"><rect x="0" y="0" width="224" height="224" fill="var(--sq-light)"/><g fill="var(--sq-dark)"><rect x="28" y="0" width="28" height="28"/><rect x="84" y="0" width="28" height="28"/><rect x="140" y="0" width="28" height="28"/><rect x="196" y="0" width="28" height="28"/><rect x="0" y="28" width="28" height="28"/><rect x="56" y="28" width="28" height="28"/><rect x="112" y="28" width="28" height="28"/><rect x="168" y="28" width="28" height="28"/><rect x="28" y="56" width="28" height="28"/><rect x="84" y="56" width="28" height="28"/><rect x="140" y="56" width="28" height="28"/><rect x="196" y="56" width="28" height="28"/><rect x="0" y="84" width="28" height="28"/><rect x="56" y="84" width="28" height="28"/><rect x="112" y="84" width="28" height="28"/><rect x="168" y="84" width="28" height="28"/><rect x="28" y="112" width="28" height="28"/><rect x="84" y="112" width="28" height="28"/><rect x="140" y="112" width="28" height="28"/><rect x="196" y="112" width="28" height="28"/><rect x="0" y="140" width="28" height="28"/><rect x="56" y="140" width="28" height="28"/><rect x="112" y="140" width="28" height="28"/><rect x="168" y="140" width="28" height="28"/><rect x="28" y="168" width="28" height="28"/><rect x="84" y="168" width="28" height="28"/><rect x="140" y="168" width="28" height="28"/><rect x="196" y="168" width="28" height="28"/><rect x="0" y="196" width="28" height="28"/><rect x="56" y="196" width="28" height="28"/><rect x="112" y="196" width="28" height="28"/><rect x="168" y="196" width="28" height="28"/></g><rect x="84" y="112" width="84" height="84" fill="var(--accent-soft)" fill-opacity="0.8" stroke="var(--accent)" stroke-width="2.5"/><rect x="112" y="140" width="28" height="28" fill="none" stroke="var(--accent)" stroke-width="2.5"/><g font-size="15" text-anchor="middle"><text x="98" y="131">·</text><text x="126" y="131">p</text><text x="154" y="131">·</text><text x="98" y="159">·</text><text x="126" y="159">N</text><text x="154" y="159">·</text><text x="98" y="187">P</text><text x="126" y="187">·</text><text x="154" y="187">P</text></g><g font-size="10" fill="var(--muted)" text-anchor="middle"><text x="14" y="238">a</text><text x="42" y="238">b</text><text x="70" y="238">c</text><text x="98" y="238">d</text><text x="126" y="238">e</text><text x="154" y="238">f</text><text x="182" y="238">g</text><text x="210" y="238">h</text></g><g font-size="10" fill="var(--muted)" text-anchor="end"><text x="-4" y="18">8</text><text x="-4" y="46">7</text><text x="-4" y="74">6</text><text x="-4" y="102">5</text><text x="-4" y="130">4</text><text x="-4" y="158">3</text><text x="-4" y="186">2</text><text x="-4" y="214">1</text></g><text x="112" y="258" font-size="12" text-anchor="middle">centred on e3: pattern A</text></g><g transform="translate(286,16)"><rect x="0" y="0" width="224" height="224" fill="var(--sq-light)"/><g fill="var(--sq-dark)"><rect x="28" y="0" width="28" height="28"/><rect x="84" y="0" width="28" height="28"/><rect x="140" y="0" width="28" height="28"/><rect x="196" y="0" width="28" height="28"/><rect x="0" y="28" width="28" height="28"/><rect x="56" y="28" width="28" height="28"/><rect x="112" y="28" width="28" height="28"/><rect x="168" y="28" width="28" height="28"/><rect x="28" y="56" width="28" height="28"/><rect x="84" y="56" width="28" height="28"/><rect x="140" y="56" width="28" height="28"/><rect x="196" y="56" width="28" height="28"/><rect x="0" y="84" width="28" height="28"/><rect x="56" y="84" width="28" height="28"/><rect x="112" y="84" width="28" height="28"/><rect x="168" y="84" width="28" height="28"/><rect x="28" y="112" width="28" height="28"/><rect x="84" y="112" width="28" height="28"/><rect x="140" y="112" width="28" height="28"/><rect x="196" y="112" width="28" height="28"/><rect x="0" y="140" width="28" height="28"/><rect x="56" y="140" width="28" height="28"/><rect x="112" y="140" width="28" height="28"/><rect x="168" y="140" width="28" height="28"/><rect x="28" y="168" width="28" height="28"/><rect x="84" y="168" width="28" height="28"/><rect x="140" y="168" width="28" height="28"/><rect x="196" y="168" width="28" height="28"/><rect x="0" y="196" width="28" height="28"/><rect x="56" y="196" width="28" height="28"/><rect x="112" y="196" width="28" height="28"/><rect x="168" y="196" width="28" height="28"/></g><rect x="0" y="28" width="84" height="84" fill="var(--accent-soft)" fill-opacity="0.8" stroke="var(--accent)" stroke-width="2.5"/><rect x="28" y="56" width="28" height="28" fill="none" stroke="var(--accent)" stroke-width="2.5"/><g font-size="15" text-anchor="middle"><text x="14" y="47">·</text><text x="42" y="47">p</text><text x="70" y="47">·</text><text x="14" y="75">·</text><text x="42" y="75">N</text><text x="70" y="75">·</text><text x="14" y="103">P</text><text x="42" y="103">·</text><text x="70" y="103">P</text></g><g font-size="10" fill="var(--muted)" text-anchor="middle"><text x="14" y="238">a</text><text x="42" y="238">b</text><text x="70" y="238">c</text><text x="98" y="238">d</text><text x="126" y="238">e</text><text x="154" y="238">f</text><text x="182" y="238">g</text><text x="210" y="238">h</text></g><g font-size="10" fill="var(--muted)" text-anchor="end"><text x="-4" y="18">8</text><text x="-4" y="46">7</text><text x="-4" y="74">6</text><text x="-4" y="102">5</text><text x="-4" y="130">4</text><text x="-4" y="158">3</text><text x="-4" y="186">2</text><text x="-4" y="214">1</text></g><text x="112" y="258" font-size="12" text-anchor="middle">centred on b6: pattern B</text></g></svg>
       <figcaption>The same 9-square arrangement around two different centres. Capitals are the side to move's pieces, lowercase the opponent's, dots are empty squares. Plain "3×3" would treat these as one pattern. "3×3 + square" treats them as two, because a knight and pawns on e3 mean something different from the same shape on b6.</figcaption>
     </figure>
-    <p>Every one of the 64 squares produces its own pattern, so each position makes 64 lookups, one per window. Boards are always seen from the side to move, with pieces marked "mine" and "theirs", so the same shape counts as the same pattern whether White or Black is to move.</p>
+    <p>Every one of the 64 squares produces its own pattern, so each position makes 64 lookups, one per window. Boards are always seen from the side to move: when Black is to move, the board is flipped so Black's pieces are "mine" and move up the board. So the same shape counts as the same pattern whether White or Black is to move.</p>
     <p>The final design will probably use several kinds of pattern, each with its own table: for example pawn structure, the squares around each king, and pieces along a line. Earlier tests compared ten candidates. 3×3 + square predicted the move played best of any single pattern, so it is the one we start with. This report sizes that one table, for a first training test with a single table. The other patterns will be sized the same way later.</p>
   </section>
 
   <section>
     <h2>What we wanted to find out</h2>
-    <p>The goal is to size the table before building it. A table that is too small forces many different patterns to share rows, and they blur together. A table that is too large wastes memory and spreads training too thin. We also wanted a method we can reuse to size each later table. We had three questions:</p>
+    <p>The goal is to size the table before building it. A table that is too small forces many different patterns to share rows, and they blur together. A table that is too large wastes memory, and each row gets fewer training updates, so rows for rarer patterns learn slowly. We also wanted a method we can reuse to size each later table. We had three questions:</p>
     <ol>
       <li><strong>How wide?</strong> How many numbers (elements) does each row need to hold what a pattern knows?</li>
       <li><strong>How many rows?</strong> There are far more patterns than we can give rows to, so patterns are hashed into a fixed number of rows and some must share. How many rows per table before sharing stops costing accuracy?</li>
@@ -193,13 +193,10 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
           <tr><td>positions drawn</td><td>16,000,000</td><td>64,000,000</td></tr>
           <tr><td>training batches this equals</td><td>3,907</td><td>15,625</td></tr>
           <tr><td>games the positions came from</td><td>409,252</td><td>1,609,173</td></tr>
-          <tr><td>distinct patterns seen</td><td>12,496,211</td><td>25,793,683</td></tr>
-          <tr><td>patterns making up 90% of lookups</td><td>240,182</td><td>241,497</td></tr>
           <tr><td>common patterns (seen 100+ times)</td><td>421,168</td><td>1,120,427</td></tr>
         </tbody>
       </table>
     </div>
-    <p>The counts are very lopsided. About 240,000 patterns make up 90% of all lookups at both sample sizes. Behind them is a long tail of patterns seen only a few times, and the tail keeps growing as more games come in.</p>
 
     <h3>First look: how fast new patterns appear</h3>
     <p>Before the sizing tests, we turned every sampled position (one position per move played, or ply) into its 64 patterns and counted them at four sample sizes. Each count shows how many different patterns had appeared so far, and how much of the traffic the common ones carried.</p>
@@ -210,39 +207,42 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
         <tbody>
           <tr><td>lookups (64 per position)</td><td>64M</td><td>192M</td><td>1,024M</td><td>4,096M</td></tr>
           <tr><td>distinct patterns</td><td>2,559,096</td><td>4,888,018</td><td>12,496,211</td><td>25,793,683</td></tr>
-          <tr><td>patterns making up 90% of lookups</td><td>228,433</td><td>236,846</td><td>240,182</td><td>241,497</td></tr>
+          <tr><td>most frequent patterns that together make 90% of lookups</td><td>228,433</td><td>236,846</td><td>240,182</td><td>241,497</td></tr>
           <tr><td>lookups on patterns seen 100+ times</td><td>80.0%</td><td>86.1%</td><td>92.5%</td><td>95.8%</td></tr>
         </tbody>
       </table>
     </div>
     <div class="chart" data-chart="growth"></div>
-    <p>Distinct patterns keep growing, roughly doubling for every fourfold increase in the sample, so a table cannot hope to give every pattern a row. But the set of patterns that carries most of the traffic hardly changes: about 240,000 patterns cover 90% of lookups whether we sample 3 million positions or 64 million. That is what makes a fixed-size, hashed table workable, and it is why the sizing tests below focus on 16M and 64M.</p>
+    <p>Distinct patterns keep growing, roughly doubling for every fourfold increase in the sample, so a table cannot hope to give every pattern a row. But the set of patterns that carries most of the traffic hardly changes: about 240,000 patterns cover 90% of lookups whether we sample 3 million positions or 64 million. That is what makes a fixed-size, hashed table workable. The sizing tests below use 16M and 64M: the largest samples we could process in a few hours each (the 64M run took under 5 hours), four times apart so we can see the trend.</p>
   </section>
 
   <section>
     <h2>How we did it</h2>
     <h3>1. Split the positions in two</h3>
-    <p>Positions with an even index in the stream build the tables; positions with an odd index test them. Every sizing result on this page is measured on the test half, which the tables were not built from, so a table can't score well by memorizing. (The two halves come from the same games, so the same position can appear in both; the split keeps each draw on one side.) The one exception is the game-result figure in step 2, noted there.</p>
-    <p>A pattern counts as <em>common</em> if it appears 100 or more times in the whole sample, both halves together. A pattern with no counts in the build half gets a blind guess.</p>
+    <p>Positions with an even index in the stream build the tables; positions with an odd index test them. Every sizing result on this page is measured on the test half, which the tables were not built from, so a table can't score well by memorizing. (Because positions are drawn at random from a pool, one position can be drawn more than once, and each draw goes to one half only. Positions from the same game can land in both halves.) The one exception is the game-result figure in step 2, noted there.</p>
+    <p>A pattern counts as <em>common</em> if it appears 100 or more times in the whole sample, both halves together; we chose 100 so that a pattern's move counts rest on a reasonable number of examples. Using both halves to pick the common set is a mild leak of test data, but it applies equally to every configuration compared. A pattern with no counts in the build half gets a blind guess.</p>
 
     <h3>2. Score how well a table predicts the move</h3>
     <p>We only score a lookup when its 3×3 window contains the square the played move started from or the square it ended on. About 13 of each position's 64 windows qualify.</p>
     <p>This matters because a pattern can only say something about moves that touch its own window. A window on the far side of the board says nothing about which move was played there. Counting those lookups would add zeros to the average and hide what the table actually knows. Each square's row records only moves that touch its window, described relative to the centre square ("the piece one square up-left moves two squares forward"). The centre square itself is still part of the pattern, so e3 and b6 in the example above keep separate rows.</p>
-    <p><strong>What about who won?</strong> The network has two outputs: which move to play, and whether the side to move will win, draw or lose. A table could help either one. So for every pattern we also recorded how the game ended for the player to move. That signal is much weaker. Measured on the 16M sample, knowing the pattern told us about 0.013 bits per lookup about the result, against 0.084 bits about the move. Across all patterns, the side to move scored 0.503 on average (1 for a win, ½ for a draw). The common patterns moved that by only about 0.02 either way. Pawns advanced deep into the opponent's half shifted it most, by 0.04 to 0.05. We therefore sized the table on the move signal, and the rest of this report measures only that.</p>
+    <p><strong>What about who won?</strong> The network has two outputs: which move to play, and whether the side to move will win, draw or lose. A table could help either one. So for every pattern we also recorded how the game ended for the player to move. That signal is much weaker. Measured on the 16M sample and averaged over all 64 lookups per position, knowing the pattern told us about 0.013 bits about the result, against 0.084 bits about the move. (The 0.084 is lower than the 0.47 below because it also averages in the windows that don't touch the move.) Across all patterns, the side to move scored 0.503 on average (1 for a win, ½ for a draw). The common patterns moved that by only about 0.02 either way. Pawns advanced deep into the opponent's half shifted it most, by 0.04 to 0.05. We therefore sized the table on the move signal, and the rest of this report measures only that.</p>
     <p class="note">The result figures were measured on the same positions the counts came from, not on held-out positions, so if anything they flatter the result signal.</p>
     <p>For each lookup that qualifies, we ask how well the table predicted the move. The baseline is a blind guess among the legal moves that touch the window.</p>
     <div class="example">
       <p>Say 8 legal moves touch the window. A blind guess gives the played move a 1-in-8 chance. If the pattern's row gives it a 1-in-2 chance, the table did 4 times better than guessing. That is log₂(4) = 2 bits.</p>
-      <p>The score is this number averaged over all test lookups. 0 means no better than guessing. A row's prediction comes from its move counts, with a small allowance (half a count per legal move) so that a move it never saw does not get zero chance.</p>
+      <p>The score is this number averaged over all test lookups. It is the standard log-loss measure of a prediction, counted as improvement over a blind guess. 0 means no better than guessing; below 0 means worse. A row's prediction comes from its move counts, with a small allowance (half a count per legal move) so that a move it never saw does not get zero chance.</p>
     </div>
 
     <h3>3. Build the yardstick</h3>
-    <p>The <em>full table</em> gives every pattern its own row of move counts, with nothing shared. It is our reference: it scores 0.473 bits per lookup on common patterns in the 16M sample, 0.483 in the 64M sample. Every other test reports its <em>gap</em>: how many bits it loses against the full table on the same lookups. A few gaps came out very slightly negative, meaning the hashed table did a hair better. Pooling counts in a shared row can smooth out a rare pattern's noisy counts.</p>
+    <p>The <em>full table</em> gives every pattern its own row of move counts, with nothing shared. It is our reference: it scores 0.473 bits per lookup on common patterns in the 16M sample and 0.483 in the 64M sample, and 0.463 and 0.480 on all patterns. Every other test reports its <em>gap</em>: how many bits it loses against the full table on the same lookups. A few gaps came out very slightly negative, meaning the hashed table did a hair better. Pooling counts in a shared row can smooth out a rare pattern's noisy counts.</p>
 
-    <h3>4. Test row widths</h3>
-    <p>A network table stores a short list of numbers per pattern, not a full list of move counts. To find how short that list can be, we gave each common pattern W numbers and each kind of move its own W numbers. We then fit them so that multiplying the two lists together, number by number, and adding up predicts how often that move is played. We tried W = 4, 8, 16, 32 and 64, then scored each fit the same way as the full table.</p>
+    <h3>4. Set the bar in advance</h3>
+    <p>Before running, we decided a configuration passes if it loses under 0.005 bits on common patterns and under 0.01 bits on all patterns. These are engineering targets: about 1% and 2% of the full table's score. We have not measured how a gap of this size affects playing strength.</p>
 
-    <h3>5. Test hashed rows</h3>
+    <h3>5. Test row widths</h3>
+    <p>A network table stores a short list of numbers per pattern, not a full list of move counts. To find how short that list can be, we gave each common pattern W numbers and each kind of move its own W numbers. A kind of move is a move described relative to the window's centre, like the example above; 554 kinds occur. We then fit the numbers so that multiplying a pattern's list and a move's list together, number by number, and adding up predicts how often that move is played, using the same log-loss as the score. This mirrors how a network would read a row: a learned layer turns the row's numbers into a score for each move. We tried W = 4, 8, 16, 32 and 64, then scored each fit the same way as the full table.</p>
+
+    <h3>6. Test hashed rows</h3>
     <figure>
       <svg viewBox="0 0 520 170" role="img" aria-label="One pattern is mixed into a 64-bit number, which is cut into three 21-bit row numbers, one per table">
         <g font-size="13">
@@ -265,15 +265,12 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
       </svg>
       <figcaption>Each head reads its own slice of one 64-bit hash, so a pattern gets one row in each head's table. With 21 bits per slice, each table has 2²¹ = 2,097,152 rows.</figcaption>
     </figure>
-    <p>Every pattern, rare ones included, is hashed into a fixed number of rows. All patterns that land in the same row pool their move counts. To predict, a pattern's rows from each head are combined by averaging their log-probabilities. That mirrors a network adding the rows' contributions together. We tried 2¹⁷ to 2²¹ rows per head, with 1, 2 and 3 heads.</p>
+    <p>Every pattern, rare ones included, is hashed into a fixed number of rows. All patterns that land in the same row pool their move counts. To predict, the heads' probabilities for each legal move are multiplied together (in practice, their logs are averaged) and then rescaled to add up to 1. This is roughly what adding the rows' contributions inside a network does. We tried 2¹⁷ to 2²¹ rows per head, with 1, 2 and 3 heads.</p>
     <p><strong>Why that range.</strong> We expected the answer to fall between 2¹⁸ and 2²¹ rows per head.</p>
     <ul>
       <li><strong>Low end, 2¹⁸ = 262,144.</strong> About 240,000 patterns carry 90% of lookups, so a table much smaller than that would force common patterns to share rows. We added 2¹⁷ below it to see the cost of going too small.</li>
-      <li><strong>High end, 2²¹ = 2,097,152.</strong> This is the largest size where three heads can each take their own slice of one 64-bit hash (3 × 21 = 63 bits). It is also about 8 times the common set, which leaves room for the rare tail.</li>
+      <li><strong>High end, 2²¹ = 2,097,152.</strong> This is the largest size where three heads can each take their own slice of one 64-bit hash (3 × 21 = 63 bits). It is also about 8 times the common set, which leaves room for the rare tail. Larger tables, such as 2 heads of 2²², or a second hash, were left for later.</li>
     </ul>
-
-    <h3>6. Set the bar in advance</h3>
-    <p>Before running, we decided a configuration passes if it loses under 0.005 bits on common patterns and under 0.01 bits on all patterns. These are engineering targets: about 1% and 2% of the full table's score. We have not measured how a gap of this size affects playing strength.</p>
 
     <h3>Checks on the work</h3>
     <ul>
@@ -285,11 +282,11 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
 
   <section>
     <h2>Results</h2>
-    <p>We tested five row widths, five table sizes and three head counts, at two sample sizes. Three findings stand out. Width stops mattering at 32 numbers per row. The table size needed grows with the data, but slowly. And extra heads are almost as good as extra rows.</p>
+    <p>We tested five row widths and five table sizes at two sample sizes, and three head counts (shown for the 64M sample).</p>
 
     <h3>Width: 32 numbers per row is enough</h3>
     <div class="chart" data-chart="width"></div>
-    <p>With 4 or 8 numbers per row, the table loses most of what the patterns know: with 4 it does worse than a blind guess. The gap closes fast after that. 16 numbers still lose 0.036 to 0.047 bits, about a tenth of the full table's 0.47 to 0.48. 32 numbers lose only 0.0015 to 0.003, and 64 lose nothing. Going from the 16M to the 64M sample widened every gap a little, because there were more patterns to fit, but did not change the answer.</p>
+    <p>With 4 or 8 numbers per row, the table loses most of what the patterns know: with 4 it does worse than a blind guess. The gap closes fast after that. 16 numbers still lose 0.036 to 0.047 bits, just under a tenth of the full table's 0.47 to 0.48. 32 numbers lose only 0.0015 to 0.003, and 64 lose nothing. Going from the 16M to the 64M sample widened every gap a little, because there were more patterns to fit, but did not change the answer.</p>
     <div class="table-wrap">
       <table>
         <caption>Bits lost against the full table, common patterns</caption>
@@ -309,7 +306,7 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
       <div class="chart" data-chart="rowsCommon"></div>
       <div class="chart" data-chart="rowsAll"></div>
     </div>
-    <p>Every doubling of the table roughly halves the loss or better. On common patterns (left), the loss drops under its bar at 2¹⁹ rows with the 16M sample and at 2²⁰ with the 64M sample. On all patterns (right) the losses are several times larger, because rare patterns have few counts of their own and suffer most from sharing a row. That bar is met at 2²⁰ with 16M and only at 2²¹ with 64M. The smallest size that passes both bars is therefore 2²⁰ at 16M and 2²¹ at 64M.</p>
+    <p>Every doubling of the table roughly halves the loss, a little less so at the small end. On common patterns (left), the loss drops under its bar at 2¹⁹ rows with the 16M sample and at 2²⁰ with the 64M sample. On all patterns (right) the losses are several times larger, because rare patterns have few counts of their own and suffer most from sharing a row. That bar is met at 2²⁰ with 16M and only at 2²¹ with 64M. The smallest size that passes both bars is therefore 2²⁰ at 16M and 2²¹ at 64M.</p>
     <p>So four times more data needed twice the rows. That fits the growth we saw earlier: the number of patterns needed to cover 90% of lookups barely changes, but the rare tail keeps getting longer, and more of it needs room. This works even though patterns far outnumber rows: 14.4 million patterns in the 64M build half against 2.1 million rows per head.</p>
     <div class="table-wrap">
       <table>
@@ -327,22 +324,23 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
 
     <h3>Heads: more heads help, with shrinking returns</h3>
     <div class="chart" data-chart="heads"></div>
-    <p>With one head, a pattern that shares its only row with a busier pattern has nowhere else to go. A second head gives it a second, independent chance at a clean row, and a third head a third. At every table size, 2 heads beat 1 and 3 beat 2. The second head is worth nearly as much as doubling the rows; the third helps less. At 2¹⁹ rows with the 64M sample, going from 2 to 3 heads cut the loss from 0.057 to 0.044, while doubling the rows instead cut it to 0.028. A pattern only needs one of its rows mostly to itself. With 3 heads at 2²¹ rows, 91% of lookups on common patterns had a row where their own pattern made up at least 90% of the traffic.</p>
+    <p>At every table size, 2 heads beat 1 and 3 beat 2. For the same memory, two smaller tables did as well or better than one bigger one: 2 heads of 2¹⁹ rows lost 0.057, the same as 1 head of 2²⁰; 2 heads of 2²⁰ lost 0.028, against 0.032 for 1 head of 2²¹. The second head is worth nearly as much as doubling the rows; the third helps less. At 2¹⁹ rows with the 64M sample, going from 2 to 3 heads cut the loss from 0.057 to 0.044, while doubling the rows instead cut it to 0.028. A pattern only needs one of its rows mostly to itself. With 3 heads at 2²¹ rows, 91% of lookups on common patterns had at least one row where 90% or more of the lookups landing in that row came from their own pattern.</p>
   </section>
 
   <section>
     <h2>Recommendation and limits</h2>
     <div class="answer">
       <p><strong>3 heads × 2²¹ rows × 32 numbers per row.</strong></p>
-      <p>That is 201,326,592 numbers: 768 MB as 32-bit floats, and the same again for the training optimizer's running averages. The network beside it has 1,788,975 parameters, so the table is about 110 times larger. The extra work per position is small: 64 squares × 3 rows read.</p>
+      <p>That is 201,326,592 numbers: 768 MiB (805 million bytes) as 32-bit floats. Training with SGD and momentum keeps one running average per number, so training needs the same again. The training Mac has 64 GB of memory shared by its CPU and GPU, so this fits. The network beside it has 1,788,975 parameters, so the table is about 113 times larger. The extra work per position is small: 3 row reads per square, plus about 1.6 million multiply-adds for the projection and gate, under 2% of the network's roughly 100 million.</p>
     </div>
     <ul>
+      <li><strong>The test run itself may want more rows.</strong> The planned 40,000-step test draws about 164 million positions, 2.6 times our largest sample. If rows keep doubling for every fourfold increase in data, it would want about 2²¹·⁷ rows per head to stay under the all-patterns bar, a bit more than 2²¹. The shortfall falls on rare patterns; common patterns already lose nothing at 2²¹.</li>
       <li><strong>Cheaper option.</strong> 2²⁰ rows per head halves the size. With the 64M sample it loses 0.002 bits on common patterns and 0.019 on all patterns, so it misses the all-patterns bar.</li>
-      <li><strong>More data wants more rows.</strong> Our current training run has drawn about 950 million positions, about 15 times the 64M sample. If rows keep doubling for every fourfold increase in data, a perfect match at that scale would want around 2²³ rows per head. Three heads can't each take 23 bits of one 64-bit hash, so going that big needs a second hash or fewer heads.</li>
+      <li><strong>More data wants more rows.</strong> Our current training run has drawn about 950 million positions, about 15 times the 64M sample. On the same trend, staying under the same bars at that scale would want around 2²³ rows per head. Three heads can't each take 23 bits of one 64-bit hash, so going that big needs a second hash or fewer heads.</li>
       <li><strong>These are counting tests.</strong> They measure what a table of move counts can hold. A trained table learns its rows, and may cope with shared rows and rare patterns differently. The width test also reads each row in the simplest possible way; a network reading through several layers may need fewer numbers.</li>
       <li><strong>One pattern only.</strong> These results are for the 3×3 + square pattern. Other patterns need their own sizing.</li>
     </ul>
-    <p><strong>Next step:</strong> add the table to the network and train it from scratch, with the same data, settings and random seed as the current run, for 40,000 steps. Then compare the two on the same chess puzzle tests.</p>
+    <p><strong>Next step:</strong> add the table to the network and train it from scratch, with the same data, settings and random seed as the current run, for 40,000 steps. Then compare the two on the Lichess puzzle sets used to track the current run, which score a network as a puzzle rating.</p>
   </section>
 
   <footer>
@@ -355,13 +353,13 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
   const S = ['var(--s1)', 'var(--s2)', 'var(--s3)'];
   const pow = ['2¹⁷', '2¹⁸', '2¹⁹', '2²⁰', '2²¹'];
   const charts = {
-    growth: { title: '3×3 + square patterns as the sample grows', x: ['1M', '3M', '16M', '64M'], xTitle: 'positions sampled',
+    growth: { title: '3×3 + square patterns as the sample grows', x: ['1M', '3M', '16M', '64M'], xv: [1e6, 3e6, 16e6, 64e6], xTitle: 'positions sampled',
       log: true, yTicks: [1e5, 1e6, 1e7, 1e8], fmt: v => v.toLocaleString('en-US'), yTitle: 'patterns (log scale)',
       series: [
         { name: 'distinct patterns', v: [2559096, 4888018, 12496211, 25793683] },
         { name: 'patterns covering 90%', v: [228433, 236846, 240182, 241497] } ] },
     width: { title: 'Bits lost against the full table, by row width', x: ['4', '8', '16', '32', '64'], xTitle: 'numbers per row',
-      max: 0.55, yTicks: [0, 0.1, 0.2, 0.3, 0.4, 0.5], fmt: v => v.toFixed(4), yTitle: 'bits lost per lookup',
+      log: true, floor: 1e-4, yTicks: [1e-4, 1e-3, 1e-2, 1e-1, 1], fmt: v => v.toFixed(4), yTitle: 'bits lost (log scale)',
       thr: 0.005, thrLabel: 'bar: 0.005',
       series: [ { name: '16M sample', v: [0.505046, 0.243380, 0.035621, 0.001452, -0.000012] },
                 { name: '64M sample', v: [0.522500, 0.272600, 0.046775, 0.003042, 0.000000] } ] },
@@ -393,13 +391,14 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
     const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': c.title });
     box.appendChild(svg);
     const n = c.x.length;
-    const xp = i => L + (n === 1 ? pw / 2 : i * pw / (n - 1));
+    const xl = c.xv ? c.xv.map(Math.log10) : null;
+    const xp = i => xl ? L + (xl[i] - xl[0]) / (xl[n - 1] - xl[0]) * pw : L + (n === 1 ? pw / 2 : i * pw / (n - 1));
     const lo = c.log ? Math.log10(c.yTicks[0]) : 0, hi = c.log ? Math.log10(c.yTicks[c.yTicks.length - 1]) : c.max;
-    const yp = v => { const t = c.log ? Math.log10(v) : Math.max(v, 0); return T + ph - (t - lo) / (hi - lo) * ph; };
+    const yp = v => { const t = c.log ? Math.log10(Math.max(v, c.floor || v)) : Math.max(v, 0); return T + ph - (t - lo) / (hi - lo) * ph; };
     c.yTicks.forEach(t => {
       el('line', { x1: L, x2: L + pw, y1: yp(t), y2: yp(t), stroke: 'var(--rule)', 'stroke-width': 1 }, svg);
       const lab = el('text', { x: L - 8, y: yp(t) + 4, 'text-anchor': 'end' }, svg);
-      lab.textContent = c.log ? (t >= 1e6 ? (t / 1e6) + 'M' : (t / 1e3) + 'k') : (t === 0 ? '0' : String(+t.toFixed(3)));
+      lab.textContent = c.log ? (t >= 1e6 ? (t / 1e6) + 'M' : t >= 1e3 ? (t / 1e3) + 'k' : String(t)) : (t === 0 ? '0' : String(+t.toFixed(3)));
     });
     c.x.forEach((x, i) => { const t = el('text', { x: xp(i), y: T + ph + 18, 'text-anchor': 'middle' }, svg); t.textContent = x; });
     const xt = el('text', { x: L + pw / 2, y: H - 4, 'text-anchor': 'middle' }, svg); xt.textContent = c.xTitle;
@@ -421,7 +420,7 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
     const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; box.appendChild(tip);
     function show(evt) {
       const r = svg.getBoundingClientRect(); const sx = (evt.clientX - r.left) * W / r.width;
-      let i = Math.round((sx - L) / (pw / (n - 1))); i = Math.max(0, Math.min(n - 1, i));
+      let i = 0; for (let k = 1; k < n; k++) if (Math.abs(xp(k) - sx) < Math.abs(xp(i) - sx)) i = k;
       cross.setAttribute('x1', xp(i)); cross.setAttribute('x2', xp(i)); cross.setAttribute('opacity', 1);
       tip.innerHTML = `<b>${c.xTitle}: ${c.x[i]}</b><br>` + c.series.map((s, si) => `<i style="background:${S[si]}"></i>${s.name}: ${c.fmt(s.v[i])}`).join('<br>');
       tip.hidden = false;
