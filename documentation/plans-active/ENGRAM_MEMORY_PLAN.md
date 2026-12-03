@@ -83,7 +83,7 @@ Algorithm `splitmix64_bit_slice`:
 - heads are packed in order: head h takes the next `row_bits(h)` bits of the current word; when a head does not fit in the bits left, it starts at bit 0 of the next word. Row index = that bit field.
 - the layout is deterministic, depends only on the head list, and is computed in one function (`EngramHashLayout`) used by the network, the capacity tool and the logs.
 
-Examples: 3 × 21 bits → one word (63 of 64 bits). 4 × 16 → one word (64 bits). 2 × 22 + 1 × 21 → word 0 holds the two 22-bit heads (44 bits); the 21-bit head does not fit in the 20 bits left, so it takes bits 0–20 of word 1. 3 × 31 → one head per word, three words.
+Examples: 3 × 21 bits → one word (63 of 64 bits). 4 × 16 → one word (64 bits). 2 × 22 + 1 × 21 → word 0 holds the two 22-bit heads (44 bits); the 21-bit head does not fit in the 20 bits left, so it takes bits 0–20 of word 1. 3 × 31 → heads 0 and 1 share word 0 (62 bits), head 2 takes word 1.
 
 Seeds, all from the overall seed:
 

@@ -175,14 +175,18 @@ final class EngramIndexerTests: XCTestCase {
         XCTAssertEqual(spill.heads.map(\.word), [0, 0, 1])
         XCTAssertEqual(spill.heads.map(\.shift), [0, 22, 0])
         XCTAssertEqual(spill.wordSeeds.count, 2)
-        // 3 × 2³¹ rows: each head is word h's low 31 bits.
+        // 3 × 2³¹ rows: heads 0 and 1 share word 0 (bits 0–30 and 31–61);
+        // head 2 does not fit in the 2 bits left and takes word 1's low 31.
         let wide = try EngramBranchHasher(hash: EngramHash(
             algorithm: .splitmix64BitSlice, seed: 0, heads: Array(repeating: EngramHead(rows: 1 << 31, width: 4), count: 3)))
-        XCTAssertEqual(wide.heads.map(\.word), [0, 1, 2])
+        XCTAssertEqual(wide.heads.map(\.word), [0, 0, 1])
+        XCTAssertEqual(wide.heads.map(\.shift), [0, 31, 0])
+        XCTAssertEqual(wide.wordSeeds.count, 2)
         for key in Self.sampleKeys(count: 200) {
             let rows = wide.rows(ofKey: key)
             for head in 0..<3 {
-                XCTAssertEqual(rows[head], Int(wide.word(head, ofKey: key) & ((1 << 31) - 1)))
+                let field = wide.heads[head]
+                XCTAssertEqual(rows[head], Int((wide.word(field.word, ofKey: key) >> field.shift) & ((1 << 31) - 1)))
                 XCTAssertLessThan(rows[head], 1 << 31)
             }
         }
@@ -403,7 +407,13 @@ final class EngramIndexerTests: XCTestCase {
                            .inputCountMismatch(positions: 3, expected: indexer.inputCount(positions: 3),
                                                actual: indexer.inputCount(positions: 2)))
         }
-        XCTAssertThrowsError(try Self.indices(indexer, [], positions: -1)) { error in
+        // Called directly: the `indices` helper sizes its output from the
+        // position count, which cannot be negative.
+        var emptyOutput: [Int32] = []
+        let emptyPlanes: [Float] = []
+        XCTAssertThrowsError(try emptyPlanes.withUnsafeBufferPointer { input in
+            try emptyOutput.withUnsafeMutableBufferPointer { try indexer.computeIndices(positions: -1, planes: input, into: $0) }
+        }) { error in
             XCTAssertEqual(error as? EngramIndexerError, .negativePositionCount(-1))
         }
     }

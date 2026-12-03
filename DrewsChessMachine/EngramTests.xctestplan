@@ -1,0 +1,43 @@
+{
+  "configurations": [
+    {
+      "id": "7E74E8C6-1127-4E1C-8C09-7A1F12FAEAC1",
+      "name": "Engram Tests",
+      "options": {
+        "environmentVariableEntries": [
+          {
+            "enabled": false,
+            "key": "DCM_RUN_LEGACY_LOAD",
+            "value": "1"
+          }
+        ]
+      }
+    }
+  ],
+  "defaultOptions": {
+    "environmentVariableEntries": [
+      {
+        "enabled": false,
+        "key": "DCM_RUN_LEGACY_LOAD",
+        "value": "1"
+      }
+    ],
+    "performanceAntipatternCheckerEnabled": true
+  },
+  "testTargets": [
+    {
+      "parallelizable": false,
+      "target": {
+        "containerPath": "container:DrewsChessMachine.xcodeproj",
+        "identifier": "49B1100A2F95D9DB00FC2EA5",
+        "name": "DrewsChessMachineTests"
+      },
+      "selectedTests": [
+        "EngramGatherGradientFeasibilityTests",
+        "EngramConfigurationTests",
+        "EngramIndexerTests"
+      ]
+    }
+  ],
+  "version": 1
+}

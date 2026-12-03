@@ -21,7 +21,8 @@ import Foundation
 /// Examples: 3 × 2²¹ rows → one word, bits 0–20, 21–41, 42–62. 4 × 2¹⁶ → one
 /// word, all 64 bits. 2 × 2²² + 1 × 2²¹ → word 0 holds the two 22-bit heads
 /// (44 bits); the 21-bit head does not fit in the 20 bits left and takes bits
-/// 0–20 of word 1. 3 × 2³¹ → one head per word, three words.
+/// 0–20 of word 1. 3 × 2³¹ → heads 0 and 1 share word 0 (62 bits), head 2 takes
+/// word 1.
 struct EngramHashLayout: Equatable, Sendable {
     /// Bits in one hash word.
     static let wordBits = 64

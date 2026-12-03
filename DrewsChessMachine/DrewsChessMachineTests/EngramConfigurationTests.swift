@@ -424,11 +424,13 @@ final class EngramConfigurationTests: XCTestCase {
                                      Field(word: 1, bitOffset: 0, bitCount: 21)])
         XCTAssertEqual(spill.wordCount, 2)
 
+        // Two 31-bit heads fill 62 bits of word 0; the third does not fit in
+        // the 2 bits left and starts word 1.
         let threeBy31 = try EngramHashLayout(rowCounts: [1 << 31, 1 << 31, 1 << 31])
         XCTAssertEqual(threeBy31.heads, [Field(word: 0, bitOffset: 0, bitCount: 31),
-                                         Field(word: 1, bitOffset: 0, bitCount: 31),
-                                         Field(word: 2, bitOffset: 0, bitCount: 31)])
-        XCTAssertEqual(threeBy31.wordCount, 3)
+                                         Field(word: 0, bitOffset: 31, bitCount: 31),
+                                         Field(word: 1, bitOffset: 0, bitCount: 31)])
+        XCTAssertEqual(threeBy31.wordCount, 2)
 
         // A later small head goes into the current word's leftover bits.
         let refill = try EngramHashLayout(rowCounts: [1 << 31, 1 << 31, 1 << 2])
