@@ -14,6 +14,9 @@
   --good: #2e7d4f;
   --sq-light: #e9edf2;
   --sq-dark: #c9d2dd;
+  --s1: #257de0;
+  --s2: #f47230;
+  --s3: #00b894;
   --font-body: "Apple Garamond", "EB Garamond", Georgia, serif;
   --font-data: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 }
@@ -21,13 +24,15 @@
   :root:not([data-theme="light"]) {
     --bg: #12161d; --surface: #1a2029; --fg: #e6e9ef; --muted: #9aa5b6; --rule: #2c3440;
     --accent: #8db4dc; --accent-soft: #24364a; --good: #7cc79a; --sq-light: #2a323d; --sq-dark: #222831;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #12161d; --surface: #1a2029; --fg: #e6e9ef; --muted: #9aa5b6; --rule: #2c3440;
   --accent: #8db4dc; --accent-soft: #24364a; --good: #7cc79a; --sq-light: #2a323d; --sq-dark: #222831;
-  color-scheme: dark;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888;
+    color-scheme: dark;
 }
 body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 19px; line-height: 1.55; }
 main {
@@ -55,6 +60,21 @@ th:first-child, td:first-child { text-align: left; }
 thead th { font-weight: 500; color: var(--muted); border-bottom: 1.5px solid var(--fg); }
 tr.pick td { color: var(--good); font-weight: 500; }
 .note { font-size: .95rem; color: var(--muted); }
+.chart { position: relative; display: flex; flex-direction: column; gap: .35rem; }
+.chart-title { font-size: 1rem; font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; font-family: var(--font-data); font-size: .75rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: .4rem; }
+.legend i { display: inline-block; width: 16px; height: 2px; border-radius: 1px; }
+.legend i.thr { height: 0; border-top: 1.5px dashed var(--muted); }
+.chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart svg text { font-family: var(--font-data); font-size: 11px; fill: var(--muted); }
+.chart svg .lbl { fill: var(--fg); font-size: 11px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: .35rem .55rem; font-family: var(--font-data); font-size: .75rem; line-height: 1.45; color: var(--fg); box-shadow: 0 2px 8px rgb(0 0 0 / .12); white-space: nowrap; }
+.tip b { font-weight: 500; }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: .35rem; vertical-align: 0; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.4rem; }
+.pair > * { min-width: 0; }
+
 .example { border-left: 3px solid var(--accent); padding: .2rem 0 .2rem 1rem; display: flex; flex-direction: column; gap: .35rem; }
 figure { margin: 0; display: flex; flex-direction: column; gap: .4rem; }
 figure svg { max-width: 100%; height: auto; }
@@ -151,10 +171,11 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
     <h2>What we wanted to find out</h2>
     <p>The goal is to size the table before building it. A table that is too small forces many different patterns to share rows, and they blur together. A table that is too large wastes memory and spreads training too thin. We also wanted a method we can reuse to size each later table. We had three questions:</p>
     <ol>
-      <li><strong>Width.</strong> How many numbers does each row need to carry what a pattern knows?</li>
-      <li><strong>Rows and heads.</strong> There are far more patterns than we can give rows to, so patterns must be hashed into a fixed number of rows. How many rows, and how many separate hash functions ("heads"), do we need before sharing stops costing accuracy?</li>
-      <li><strong>Growth.</strong> Do these answers change as the network sees more data?</li>
+      <li><strong>How wide?</strong> How many numbers (elements) does each row need to hold what a pattern knows?</li>
+      <li><strong>How many rows?</strong> There are far more patterns than we can give rows to, so patterns are hashed into a fixed number of rows and some must share. How many rows per table before sharing stops costing accuracy?</li>
+      <li><strong>How many hashes?</strong> Each hash function, or <em>head</em>, gets its own table, and every pattern looks up one row in each. A pattern that collides in one table may get a clean row in another. How many separate hashes and tables do we need?</li>
     </ol>
+    <p>We also checked whether the answers change as the network sees more data, by running every test at two sample sizes.</p>
     <p>Building the table into the network takes new code and GPU time. These questions can be answered first, by counting patterns in real training data on the CPU in a few hours.</p>
   </section>
 
@@ -194,6 +215,7 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
         </tbody>
       </table>
     </div>
+    <div class="chart" data-chart="growth"></div>
     <p>Distinct patterns keep growing, roughly doubling for every fourfold increase in the sample, so a table cannot hope to give every pattern a row. But the set of patterns that carries most of the traffic hardly changes: about 240,000 patterns cover 90% of lookups whether we sample 3 million positions or 64 million. That is what makes a fixed-size, hashed table workable, and it is why the sizing tests below focus on 16M and 64M.</p>
   </section>
 
@@ -262,7 +284,11 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
 
   <section>
     <h2>Results</h2>
-    <h3>Width: 32 numbers per row</h3>
+    <p>We tested five row widths, five table sizes and three head counts, at two sample sizes. Three findings stand out. Width stops mattering at 32 numbers per row. The table size needed grows with the data, but slowly. And extra heads are almost as good as extra rows.</p>
+
+    <h3>Width: 32 numbers per row is enough</h3>
+    <div class="chart" data-chart="width"></div>
+    <p>With 4 or 8 numbers per row, the table loses most of what the patterns know: with 4 it does worse than a blind guess. The gap closes fast after that. 16 numbers still lose 0.036 to 0.047 bits, about a tenth of the full table's 0.47 to 0.48. 32 numbers lose only 0.0015 to 0.003, and 64 lose nothing. Going from the 16M to the 64M sample widened every gap a little, because there were more patterns to fit, but did not change the answer.</p>
     <div class="table-wrap">
       <table>
         <caption>Bits lost against the full table, common patterns</caption>
@@ -276,9 +302,14 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
         </tbody>
       </table>
     </div>
-    <p>32 is the smallest width that loses almost nothing. 16 gives up about a tenth of what the full table offers. With four times the data the gaps grow slightly, but 32 still passes.</p>
 
-    <h3>Rows: 2²¹ per head</h3>
+    <h3>Rows: 2²¹ per head, and the need grows with data</h3>
+    <div class="pair">
+      <div class="chart" data-chart="rowsCommon"></div>
+      <div class="chart" data-chart="rowsAll"></div>
+    </div>
+    <p>Every doubling of the table roughly halves the loss. On common patterns (left), the table reaches the bar at 2²⁰ rows with the 16M sample and at 2²¹ with the 64M sample. On all patterns (right) the losses are several times larger, because rare patterns have few counts of their own and suffer most from sharing a row. Here too the bar is met at 2²⁰ with 16M and only at 2²¹ with 64M.</p>
+    <p>So four times more data needed twice the rows. That fits the growth we saw earlier: the set of common patterns barely changes, but the rare tail keeps getting longer, and more of it needs room. This works even though patterns far outnumber rows: 14.4 million patterns in the 64M build half against 2.1 million rows per head.</p>
     <div class="table-wrap">
       <table>
         <caption>Bits lost against the full table with 3 heads (common patterns / all patterns)</caption>
@@ -292,21 +323,10 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
         </tbody>
       </table>
     </div>
-    <p>With the 16M sample, 2²⁰ rows per head was enough. With the 64M sample it took 2²¹: four times the data needed twice the rows. This works even though there are far more patterns than rows (14.4 million patterns in the 64M build half, against 2.1 million rows per head). The common patterns, which carry most of the lookups, usually get a row nearly to themselves. Sharing mostly hurts rare patterns, which have few counts of their own.</p>
 
-    <h3>Heads: 3 beat 2</h3>
-    <div class="table-wrap">
-      <table>
-        <caption>2²¹ rows per head, 64M sample (common patterns / all patterns)</caption>
-        <thead><tr><th>heads</th><th>bits lost</th></tr></thead>
-        <tbody>
-          <tr><td>1</td><td>0.010 / 0.032</td></tr>
-          <tr><td>2</td><td>0.002 / 0.013</td></tr>
-          <tr class="pick"><td>3</td><td>0.000 / 0.007</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p>Each extra head is worth about as much as doubling the rows. A pattern needs only one of its rows to itself. At 2²¹ rows and 3 heads, 91% of lookups on common patterns had a row where their own pattern made up at least 90% of the traffic.</p>
+    <h3>Heads: each extra head is worth about a doubling of rows</h3>
+    <div class="chart" data-chart="heads"></div>
+    <p>With one head, a pattern that shares its only row with a busier pattern has nowhere else to go. A second head gives it a second, independent chance at a clean row, and a third head a third. At every table size, 2 heads beat 1 and 3 beat 2, and adding a head helps about as much as doubling the rows. A pattern only needs one of its rows mostly to itself. With 3 heads at 2²¹ rows, 91% of lookups on common patterns had a row where their own pattern made up at least 90% of the traffic.</p>
   </section>
 
   <section>
@@ -329,3 +349,89 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
     <div>Paper: Engram, DeepSeek, arXiv:2601.07372.</div>
   </footer>
 </main>
+<script>
+(function () {
+  const S = ['var(--s1)', 'var(--s2)', 'var(--s3)'];
+  const pow = ['2¹⁷', '2¹⁸', '2¹⁹', '2²⁰', '2²¹'];
+  const charts = {
+    growth: { title: '3×3 + square patterns as the sample grows', x: ['1M', '3M', '16M', '64M'], xTitle: 'positions sampled',
+      log: true, yTicks: [1e5, 1e6, 1e7, 1e8], fmt: v => v.toLocaleString('en-US'), yTitle: 'patterns (log scale)',
+      series: [
+        { name: 'distinct patterns', v: [2559096, 4888018, 12496211, 25793683] },
+        { name: 'patterns covering 90%', v: [228433, 236846, 240182, 241497] } ] },
+    width: { title: 'Bits lost against the full table, by row width', x: ['4', '8', '16', '32', '64'], xTitle: 'numbers per row',
+      max: 0.55, yTicks: [0, 0.1, 0.2, 0.3, 0.4, 0.5], fmt: v => v.toFixed(4), yTitle: 'bits lost per lookup',
+      thr: 0.01, thrLabel: 'bar: 0.01',
+      series: [ { name: '16M sample', v: [0.505046, 0.243380, 0.035621, 0.001452, -0.000012] },
+                { name: '64M sample', v: [0.522500, 0.272600, 0.046775, 0.003042, 0.000000] } ] },
+    rowsCommon: { title: 'Common patterns, 3 heads', x: pow, xTitle: 'rows per head', max: 0.07,
+      yTicks: [0, 0.02, 0.04, 0.06], fmt: v => v.toFixed(4), yTitle: 'bits lost per lookup', thr: 0.005, thrLabel: 'bar: 0.005',
+      series: [ { name: '16M sample', v: [0.028610, 0.009211, 0.001708, -0.000270, -0.000457] },
+                { name: '64M sample', v: [0.066341, 0.029546, 0.010071, 0.002180, -0.000076] } ] },
+    rowsAll: { title: 'All patterns, 3 heads', x: pow, xTitle: 'rows per head', max: 0.16,
+      yTicks: [0, 0.05, 0.10, 0.15], fmt: v => v.toFixed(4), yTitle: 'bits lost per lookup', thr: 0.01, thrLabel: 'bar: 0.01',
+      series: [ { name: '16M sample', v: [0.107510, 0.053601, 0.023005, 0.009130, 0.003677] },
+                { name: '64M sample', v: [0.150785, 0.088525, 0.044339, 0.018861, 0.007247] } ] },
+    heads: { title: 'All patterns, 64M sample, by number of heads', x: pow, xTitle: 'rows per head', max: 0.24,
+      yTicks: [0, 0.05, 0.10, 0.15, 0.20], fmt: v => v.toFixed(4), yTitle: 'bits lost per lookup', thr: 0.01, thrLabel: 'bar: 0.01',
+      series: [ { name: '1 head', v: [0.226014, 0.154049, 0.097058, 0.057122, 0.031897] },
+                { name: '2 heads', v: [0.169372, 0.104621, 0.057283, 0.027991, 0.012938] },
+                { name: '3 heads', v: [0.150785, 0.088525, 0.044339, 0.018861, 0.007247] } ] }
+  };
+  const NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+  function draw(box, c) {
+    const longest = Math.max(...c.series.map(s => s.name.length));
+    const W = 560, H = 270, L = 64, R = Math.round(longest * 6.8) + 18, T = 14, B = 44;
+    const pw = W - L - R, ph = H - T - B;
+    const title = document.createElement('div'); title.className = 'chart-title'; title.textContent = c.title; box.appendChild(title);
+    const leg = document.createElement('div'); leg.className = 'legend';
+    c.series.forEach((s, i) => { leg.insertAdjacentHTML('beforeend', `<span><i style="background:${S[i]}"></i>${s.name}</span>`); });
+    if (c.thr !== undefined) leg.insertAdjacentHTML('beforeend', `<span><i class="thr"></i>${c.thrLabel}</span>`);
+    box.appendChild(leg);
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': c.title });
+    box.appendChild(svg);
+    const n = c.x.length;
+    const xp = i => L + (n === 1 ? pw / 2 : i * pw / (n - 1));
+    const lo = c.log ? Math.log10(c.yTicks[0]) : 0, hi = c.log ? Math.log10(c.yTicks[c.yTicks.length - 1]) : c.max;
+    const yp = v => { const t = c.log ? Math.log10(v) : Math.max(v, 0); return T + ph - (t - lo) / (hi - lo) * ph; };
+    c.yTicks.forEach(t => {
+      el('line', { x1: L, x2: L + pw, y1: yp(t), y2: yp(t), stroke: 'var(--rule)', 'stroke-width': 1 }, svg);
+      const lab = el('text', { x: L - 8, y: yp(t) + 4, 'text-anchor': 'end' }, svg);
+      lab.textContent = c.log ? (t >= 1e6 ? (t / 1e6) + 'M' : (t / 1e3) + 'k') : (t === 0 ? '0' : String(+t.toFixed(3)));
+    });
+    c.x.forEach((x, i) => { const t = el('text', { x: xp(i), y: T + ph + 18, 'text-anchor': 'middle' }, svg); t.textContent = x; });
+    const xt = el('text', { x: L + pw / 2, y: H - 4, 'text-anchor': 'middle' }, svg); xt.textContent = c.xTitle;
+    const yt = el('text', { x: 14, y: T + ph / 2, 'text-anchor': 'middle', transform: `rotate(-90 14 ${T + ph / 2})` }, svg); yt.textContent = c.yTitle;
+    if (c.thr !== undefined) el('line', { x1: L, x2: L + pw, y1: yp(c.thr), y2: yp(c.thr), stroke: 'var(--muted)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }, svg);
+    const ends = [];
+    c.series.forEach((s, si) => {
+      const d = s.v.map((v, i) => (i ? 'L' : 'M') + xp(i).toFixed(1) + ',' + yp(v).toFixed(1)).join(' ');
+      el('path', { d, fill: 'none', stroke: S[si], 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+      s.v.forEach((v, i) => el('circle', { cx: xp(i), cy: yp(v), r: 4, fill: S[si], stroke: 'var(--bg)', 'stroke-width': 2 }, svg));
+      ends.push({ y: yp(s.v[n - 1]), name: s.name, si });
+    });
+    ends.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
+    ends.forEach(e => { const t = el('text', { x: L + pw + 10, y: e.y + 4, class: 'lbl' }, svg); t.textContent = e.name; });
+    // hover layer
+    const cross = el('line', { y1: T, y2: T + ph, stroke: 'var(--muted)', 'stroke-width': 1, opacity: 0 }, svg);
+    const hit = el('rect', { x: L - 20, y: T, width: pw + 40, height: ph, fill: 'transparent' }, svg);
+    const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; box.appendChild(tip);
+    function show(evt) {
+      const r = svg.getBoundingClientRect(); const sx = (evt.clientX - r.left) * W / r.width;
+      let i = Math.round((sx - L) / (pw / (n - 1))); i = Math.max(0, Math.min(n - 1, i));
+      cross.setAttribute('x1', xp(i)); cross.setAttribute('x2', xp(i)); cross.setAttribute('opacity', 1);
+      tip.innerHTML = `<b>${c.xTitle}: ${c.x[i]}</b><br>` + c.series.map((s, si) => `<i style="background:${S[si]}"></i>${s.name}: ${c.fmt(Math.abs(s.v[i]) < 5e-4 && !c.log ? 0 : s.v[i])}`).join('<br>');
+      tip.hidden = false;
+      const bx = box.getBoundingClientRect(); let left = evt.clientX - bx.left + 14; const top = evt.clientY - bx.top - 10;
+      if (left + tip.offsetWidth > bx.width) left = evt.clientX - bx.left - tip.offsetWidth - 14;
+      tip.style.left = Math.max(0, left) + 'px'; tip.style.top = top + 'px';
+    }
+    hit.addEventListener('pointermove', show);
+    hit.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('opacity', 0); });
+  }
+  document.querySelectorAll('[data-chart]').forEach(b => { const c = charts[b.dataset.chart]; if (c) draw(b, c); });
+})();
+</script>
+
