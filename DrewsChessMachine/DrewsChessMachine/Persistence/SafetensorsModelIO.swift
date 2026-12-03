@@ -880,8 +880,8 @@ enum SafetensorsModelIO {
             return [nativeShape[1], nativeShape[0]]   // native [in, out] -> torch [out, in]
         case .bias:
             return [nativeShape.reduce(1, *)]         // [1,N,1,1] / [1,N] -> [N]
-        case .conv, .bnAffine, .bnRunningStat, .scalar:
-            return nativeShape
+        case .conv, .bnAffine, .bnRunningStat, .scalar, .embeddingTable:
+            return nativeShape                        // embedding [rows, width] = torch nn.Embedding.weight
         }
     }
 
@@ -895,7 +895,7 @@ enum SafetensorsModelIO {
         case .linear:
             // native [in, out] -> torch [out, in]
             return (shape, transpose2D(data, rows: nativeShape[0], cols: nativeShape[1]))
-        case .bias, .conv, .bnAffine, .bnRunningStat, .scalar:
+        case .bias, .conv, .bnAffine, .bnRunningStat, .scalar, .embeddingTable:
             return (shape, data)
         }
     }
@@ -909,7 +909,7 @@ enum SafetensorsModelIO {
             let inDim = nativeShape[0]
             let outDim = nativeShape[1]
             return transpose2D(torchData, rows: outDim, cols: inDim)
-        case .conv, .bias, .bnAffine, .bnRunningStat, .scalar:
+        case .conv, .bias, .bnAffine, .bnRunningStat, .scalar, .embeddingTable:
             return torchData                       // count preserved; flat load is shape-agnostic
         }
     }

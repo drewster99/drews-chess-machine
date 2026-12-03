@@ -1322,6 +1322,10 @@ enum WeightKind: String, Sendable, Hashable {
     case bnAffine        // BN gamma / beta — [channels]
     case bnRunningStat   // BN running_mean / running_var — [channels]
     case scalar          // ReZero alpha — [1]
+    /// An Engram hash head's table, `[rows, width]`: row `r` is the `width`
+    /// numbers a key hashed to `r` reads. Native and on-disk layouts are
+    /// identical (like PyTorch's `nn.Embedding.weight`).
+    case embeddingTable
 }
 
 /// One persistent tensor's identity: PyTorch-ready name, native shape, and kind.
@@ -1422,8 +1426,62 @@ enum NetworkArchitectureError: Error, CustomStringConvertible, Equatable {
     /// implies none.
     case policyTailPrecisionRequired(computeDataType: ComputeDataType)
 
+    // Engram (format v13). Each names the branch by its index in
+    // `engram.branches` and, where it has one, its name.
+    /// `engram` is stated with no branches; an architecture without Engram
+    /// has `engram == nil`.
+    case engramWithoutBranches
+    /// A branch name is empty or holds a character other than `a`–`z`,
+    /// `0`–`9` and `_`.
+    case engramBranchNameMalformed(branch: Int, name: String)
+    /// A branch name is one the rest of the weight plan uses
+    /// (`EngramBranch.reservedNames`).
+    case engramBranchNameReserved(branch: Int, name: String)
+    /// Two branches share a name (their tensors would collide).
+    case engramBranchNameDuplicated(branch: Int, name: String, firstBranch: Int)
+    /// An `after_block` index outside `0 ..< blockCount`.
+    case engramInsertionBlockOutOfRange(branch: Int, name: String, blockIndex: Int, blockCount: Int)
+    /// Two branches at one insertion point (no order between them is defined yet).
+    case engramInsertionPointShared(branch: Int, name: String, firstBranch: Int, insertion: EngramInsertion)
+    /// A branch with no hash heads.
+    case engramBranchWithoutHeads(branch: Int, name: String)
+    /// A head's row count the branch's hash algorithm cannot index.
+    case engramHeadRowsUnsupported(branch: Int, name: String, head: Int, rows: Int, algorithm: EngramHashAlgorithm)
+    /// A head whose width is not positive.
+    case engramHeadWidthNonPositive(branch: Int, name: String, head: Int, width: Int)
+    /// `table_init` normal with a standard deviation that is not finite and > 0.
+    case engramTableInitStdInvalid(branch: Int, name: String, std: Float)
+    /// The heads' bit layout (`EngramHashLayout`) cannot be computed.
+    case engramHashLayoutInvalid(branch: Int, name: String, EngramHashLayout.LayoutError)
+
     var description: String {
         switch self {
+        case .engramWithoutBranches:
+            return "engram is stated with no branches; an architecture without Engram has engram null"
+        case .engramBranchNameMalformed(let branch, let name):
+            return "engram.branches[\(branch)].name '\(name)' must be non-empty and use only a-z, 0-9 and _"
+        case .engramBranchNameReserved(let branch, let name):
+            return "engram.branches[\(branch)].name '\(name)' is reserved for other tensors (reserved: "
+                + EngramBranch.reservedNames.sorted().joined(separator: ", ") + ")"
+        case .engramBranchNameDuplicated(let branch, let name, let firstBranch):
+            return "engram.branches[\(branch)].name '\(name)' is already the name of engram.branches[\(firstBranch)]"
+        case .engramInsertionBlockOutOfRange(let branch, let name, let blockIndex, let blockCount):
+            return "engram branch \(branch) ('\(name)') inserts after block \(blockIndex), but the tower has "
+                + "\(blockCount) blocks (indices 0...\(blockCount - 1))"
+        case .engramInsertionPointShared(let branch, let name, let firstBranch, let insertion):
+            return "engram branch \(branch) ('\(name)') inserts at \(insertion), where engram branch \(firstBranch) "
+                + "already inserts; one branch per insertion point is supported"
+        case .engramBranchWithoutHeads(let branch, let name):
+            return "engram branch \(branch) ('\(name)') has no hash heads; it needs at least one"
+        case .engramHeadRowsUnsupported(let branch, let name, let head, let rows, let algorithm):
+            return "engram branch \(branch) ('\(name)') head \(head) has \(rows) rows; '\(algorithm.rawValue)' needs "
+                + "a power of two from \(algorithm.minimumRows) to \(algorithm.maximumRows)"
+        case .engramHeadWidthNonPositive(let branch, let name, let head, let width):
+            return "engram branch \(branch) ('\(name)') head \(head) width must be positive (got \(width))"
+        case .engramTableInitStdInvalid(let branch, let name, let std):
+            return "engram branch \(branch) ('\(name)') table_init normal std must be finite and > 0 (got \(std))"
+        case .engramHashLayoutInvalid(let branch, let name, let layoutError):
+            return "engram branch \(branch) ('\(name)'): \(layoutError.description)"
         case .policyTailPrecisionMismatch(let computeDataType, let policyTailPrecision):
             return "policy_tail_precision is '\(policyTailPrecision.rawValue)' on a "
                 + "'\(computeDataType.rawValue)' model, but " + PolicyTailPrecisionSetting.consistencyRule
@@ -1566,6 +1624,12 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
     /// currently rejects this; carried so the axis is complete.)
     var featureSkipToFinalBlock: Bool
 
+    // Engram memory (format v13) ------------------------------------------
+    /// The Engram branches, or nil for a network without Engram (every
+    /// built-in preset, and every file older than v13). See
+    /// `EngramConfiguration`; checked by `validate()` (`validateEngram`).
+    var engram: EngramConfiguration?
+
     // Fixed-by-engine (not stored, not in init) ---------------------------
     static let boardSize = 8
     static let policyChannels = 76
@@ -1598,7 +1662,8 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         featureSkipFusion: FeatureSkipFusion,
         featureSkipToPolicyHead: Bool,
         featureSkipToValueHead: Bool,
-        featureSkipToFinalBlock: Bool
+        featureSkipToFinalBlock: Bool,
+        engram: EngramConfiguration?
     ) {
         self.inputEncoding = inputEncoding
         self.blockGroups = blockGroups
@@ -1624,6 +1689,7 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         self.featureSkipToPolicyHead = featureSkipToPolicyHead
         self.featureSkipToValueHead = featureSkipToValueHead
         self.featureSkipToFinalBlock = featureSkipToFinalBlock
+        self.engram = engram
     }
 
     /// Convenience for the (common) uniform tower: one group carrying every
@@ -1718,7 +1784,10 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
             featureSkipFusion: .concatDirect,
             featureSkipToPolicyHead: false,
             featureSkipToValueHead: false,
-            featureSkipToFinalBlock: false
+            featureSkipToFinalBlock: false,
+            // Every historical tower predates Engram; a tower with Engram
+            // sets `engram` on the returned value.
+            engram: nil
         )
         clearActivationSitesTheTopologyLacks()
     }
@@ -1769,6 +1838,7 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         case featureSkipToPolicyHead = "feature_skip_to_policy_head"
         case featureSkipToValueHead = "feature_skip_to_value_head"
         case featureSkipToFinalBlock = "feature_skip_to_final_block"
+        case engram
         // The tower-wide activation before format v9 — decode-only, never
         // written; refused in a v9+ block-groups file.
         case legacyActivationFunction = "activation_function"
@@ -1906,6 +1976,9 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         featureSkipToPolicyHead = try c.decodeIfPresent(Bool.self, forKey: .featureSkipToPolicyHead) ?? false
         featureSkipToValueHead = try c.decodeIfPresent(Bool.self, forKey: .featureSkipToValueHead) ?? false
         featureSkipToFinalBlock = try c.decodeIfPresent(Bool.self, forKey: .featureSkipToFinalBlock) ?? false
+        engram = try ArchitectureFormat.decodeEngram(
+            key: CodingKeys.engram, in: c, decoder: decoder, format: format,
+            legacyByConstruction: isUniformTowerForm)
         if let towerActivation = uniformTowerActivation {
             let legacyAlphaInit = try c.decode(Float.self, forKey: .legacyRezeroAlphaInit)
             let legacyAlphaCap = BlockGroup.legacyRezeroAlphaCap(forAlphaInit: legacyAlphaInit)
@@ -2024,6 +2097,13 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         try c.encode(featureSkipToPolicyHead, forKey: .featureSkipToPolicyHead)
         try c.encode(featureSkipToValueHead, forKey: .featureSkipToValueHead)
         try c.encode(featureSkipToFinalBlock, forKey: .featureSkipToFinalBlock)
+        // Always written from v13 on: JSON null states "no Engram"
+        // explicitly, so a current file never relies on an absent key.
+        if let engram {
+            try c.encode(engram, forKey: .engram)
+        } else {
+            try c.encodeNil(forKey: .engram)
+        }
     }
 
     // MARK: Derived shape scalars
@@ -2299,6 +2379,7 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
             throw NetworkArchitectureError.policyTailPrecisionMismatch(
                 computeDataType: computeDataType, policyTailPrecision: policyTailPrecision)
         }
+        try validateEngram()
         // Last: every width, kernel and count it multiplies is now known to
         // be positive, so the only way it can fail is an overflow.
         _ = try checkedParameterCountBreakdown()
@@ -2326,6 +2407,141 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         guard v > 0 else { throw NetworkArchitectureError.nonPositive(field: field, value: v) }
     }
 
+    // MARK: Engram (format v13)
+
+    /// The Engram rules (`validate()` runs them after the tower shape is
+    /// known good): at least one branch; each branch's name well formed,
+    /// not reserved and unique; its insertion point inside the tower and not
+    /// shared with an earlier branch; at least one head, each with a row
+    /// count its hash algorithm can index and a positive width; a normal
+    /// table init with a finite, positive std; and a computable bit layout
+    /// (always true once the row counts pass, checked anyway so the layout's
+    /// own rule can never be bypassed). Feature set, placement, algorithm,
+    /// value / key init, gate and storage are enums listing only what is
+    /// built, so their decode is their check (`EngramConfiguration`). The
+    /// parameter count, which `validate()` checks last, covers the branches'
+    /// sizes.
+    func validateEngram() throws {
+        guard let engram else { return }
+        guard !engram.branches.isEmpty else { throw NetworkArchitectureError.engramWithoutBranches }
+        var firstBranchNamed: [String: Int] = [:]
+        var firstBranchInserting: [EngramInsertion: Int] = [:]
+        for (index, branch) in engram.branches.enumerated() {
+            let name = branch.name
+            guard EngramBranch.isWellFormedName(name) else {
+                throw NetworkArchitectureError.engramBranchNameMalformed(branch: index, name: name)
+            }
+            guard !EngramBranch.reservedNames.contains(name) else {
+                throw NetworkArchitectureError.engramBranchNameReserved(branch: index, name: name)
+            }
+            if let first = firstBranchNamed[name] {
+                throw NetworkArchitectureError.engramBranchNameDuplicated(branch: index, name: name, firstBranch: first)
+            }
+            firstBranchNamed[name] = index
+            _ = try engramTrunkChannels(at: branch.insertion, branch: index, name: name)
+            if let first = firstBranchInserting[branch.insertion] {
+                throw NetworkArchitectureError.engramInsertionPointShared(
+                    branch: index, name: name, firstBranch: first, insertion: branch.insertion)
+            }
+            firstBranchInserting[branch.insertion] = index
+            guard !branch.hash.heads.isEmpty else {
+                throw NetworkArchitectureError.engramBranchWithoutHeads(branch: index, name: name)
+            }
+            for (head, spec) in branch.hash.heads.enumerated() {
+                guard branch.hash.algorithm.supports(rows: spec.rows) else {
+                    throw NetworkArchitectureError.engramHeadRowsUnsupported(
+                        branch: index, name: name, head: head, rows: spec.rows, algorithm: branch.hash.algorithm)
+                }
+                guard spec.width > 0 else {
+                    throw NetworkArchitectureError.engramHeadWidthNonPositive(
+                        branch: index, name: name, head: head, width: spec.width)
+                }
+            }
+            switch branch.tableInit {
+            case .normal(let std):
+                guard std.isFinite, std > 0 else {
+                    throw NetworkArchitectureError.engramTableInitStdInvalid(branch: index, name: name, std: std)
+                }
+            case .zero:
+                break
+            }
+            do {
+                _ = try branch.hash.layout()
+            } catch let layoutError as EngramHashLayout.LayoutError {
+                throw NetworkArchitectureError.engramHashLayoutInvalid(branch: index, name: name, layoutError)
+            }
+        }
+    }
+
+    /// The trunk's channel count at `insertion` — what a branch's value and
+    /// key projections map to: the stem's output width after the stem, block
+    /// `k`'s output width (its group's channels) after block `k`. Walks the
+    /// groups, never the expanded tower, so it costs the group count.
+    /// Requires a valid tower shape (`validateTowerShape()`); an `after_block`
+    /// index outside the tower throws `engramInsertionBlockOutOfRange` naming
+    /// branch `branch` (`name`).
+    func engramTrunkChannels(at insertion: EngramInsertion, branch: Int, name: String) throws -> Int {
+        switch insertion {
+        case .afterStem:
+            return stemOutputChannels
+        case .afterBlock(let blockIndex):
+            let blockCount = try checkedTotalBlockCount()
+            var firstBlockOfGroup = 0
+            for group in blockGroups where blockIndex >= 0 {
+                // `firstBlockOfGroup + group.count` is a prefix of the total
+                // block count, which fits in an `Int`.
+                if blockIndex < firstBlockOfGroup + group.count { return group.channels }
+                firstBlockOfGroup += group.count
+            }
+            throw NetworkArchitectureError.engramInsertionBlockOutOfRange(
+                branch: branch, name: name, blockIndex: blockIndex, blockCount: blockCount)
+        }
+    }
+
+    /// The Engram section of the parameter count, every product and sum
+    /// overflow-checked: per branch, each head's table (`rows × width`), the
+    /// value projection (`C × Σwidth`), and the key projection (the same
+    /// size) when the gate reads one, with `C` the trunk channels at the
+    /// insertion point. Requires the checks `validateEngram()` makes before
+    /// the size (positive widths, insertion points inside the tower).
+    func checkedEngramParameterCount() throws -> EngramParameterCount {
+        guard let engram else { return .noEngram }
+        let quantity = "the parameter count"
+        var tables = 0
+        var value = 0
+        var key = 0
+        for (index, branch) in engram.branches.enumerated() {
+            let channels = try engramTrunkChannels(at: branch.insertion, branch: index, name: branch.name)
+            let joinedWidth = try Self.checkedSum(branch.hash.heads.map(\.width), quantity: quantity)
+            for head in branch.hash.heads {
+                tables = try Self.checkedSum(
+                    [tables, Self.checkedProduct([head.rows, head.width], quantity: quantity)], quantity: quantity)
+            }
+            let projection = try Self.checkedProduct([channels, joinedWidth], quantity: quantity)
+            value = try Self.checkedSum([value, projection], quantity: quantity)
+            if branch.gate.hasKeyProjection {
+                key = try Self.checkedSum([key, projection], quantity: quantity)
+            }
+        }
+        return EngramParameterCount(
+            tables: tables, value: value, key: key,
+            total: try Self.checkedSum([tables, value, key], quantity: quantity))
+    }
+
+    /// Element counts of the Engram tensors (`checkedEngramParameterCount()`).
+    struct EngramParameterCount: Equatable, Sendable {
+        /// Every branch's hash-head tables.
+        let tables: Int
+        /// Every branch's value projection.
+        let value: Int
+        /// Every key projection (branches whose gate reads one).
+        let key: Int
+        let total: Int
+
+        /// The count of an architecture without Engram.
+        static let noEngram = EngramParameterCount(tables: 0, value: 0, key: 0, total: 0)
+    }
+
     // MARK: Parameter count (verified against all four documented presets)
 
     /// Total persistent-tensor element count (trainable weights + BN running
@@ -2345,7 +2561,8 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
 
     /// Persistent-tensor element counts by section of the network, the
     /// sections `weightTensorPlan` names: `stem.*`, the `blocks.*` of each
-    /// group, `tower_final_bn.*`, `feature_skip.*`, `policy.*` and `value.*`.
+    /// group, `tower_final_bn.*`, `feature_skip.*`, `policy.*`, `value.*` and
+    /// each Engram branch's `<name>.*`.
     struct ParameterCountBreakdown: Equatable, Sendable {
         let stem: Int
         /// One entry per block group, in tower order.
@@ -2355,6 +2572,9 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         let featureSkip: Int
         let policy: Int
         let value: Int
+        /// The Engram branches' tables and projections (`EngramParameterCount.noEngram`
+        /// without Engram).
+        let engram: EngramParameterCount
         let total: Int
     }
 
@@ -2463,10 +2683,13 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
             ? sum(product(sum(cT, featureSkipSourceChannels), cT), product(4, cT))
             : 0
 
-        let total = try sum(stem, Self.checkedSum(perGroup, quantity: quantity), towerEndBN, featureSkip, policy, value)
+        let engramCount = try checkedEngramParameterCount()
+
+        let total = try sum(stem, Self.checkedSum(perGroup, quantity: quantity), towerEndBN, featureSkip, policy, value,
+                            engramCount.total)
         return ParameterCountBreakdown(
             stem: stem, perGroup: perGroup, towerEndBN: towerEndBN,
-            featureSkip: featureSkip, policy: policy, value: value, total: total
+            featureSkip: featureSkip, policy: policy, value: value, engram: engramCount, total: total
         )
     }
 
@@ -2510,7 +2733,9 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         let chDesc = stemOutputChannels == towerOutputChannels
             ? "\(towerOutputChannels)ch"
             : "\(stemOutputChannels)→\(towerOutputChannels)ch"
-        return "\(numBlocks)-block \(kDesc) · \(chDesc) · \(parameterCount.formatted(.number)) params"
+        // The marker only when enabled, so every other label is unchanged.
+        let engramMarker = engram == nil ? "" : " + engram"
+        return "\(numBlocks)-block \(kDesc) · \(chDesc) · \(parameterCount.formatted(.number)) params" + engramMarker
     }
 
     /// Fully-explicit tower description — every attribute of every group is
@@ -2542,8 +2767,38 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
             + " . value \(valueDesc)"
             + headInitMarker
             + skipDesc
+            + engramClause
             + " . \(computeDataType.rawValue)" + policyTailClause
             + " . \(parameterCount.formatted(.number)) params"
+    }
+
+    /// The Engram clause of `architectureSummary`, e.g.
+    /// ` . engram engram0(patch3x3_square after_block 0, heads 3x1048576x32,
+    /// gate key_value_dot, storage model_compute_dtype)`, one parenthesis per
+    /// branch joined by `; `. Empty without Engram, so every other summary
+    /// (each preset's golden string) is byte-identical to the pre-Engram form.
+    /// Consecutive identical heads are written once with their count.
+    var engramClause: String {
+        guard let engram else { return "" }
+        let branches = engram.branches.map { branch -> String in
+            "\(branch.name)(\(branch.featureSet.rawValue) \(branch.insertion), heads "
+                + Self.engramHeadsDescription(branch.hash.heads)
+                + ", gate \(branch.gate.rawValue), storage \(branch.storage.rawValue))"
+        }
+        return " . engram " + branches.joined(separator: "; ")
+    }
+
+    /// `heads` as `count×rows×width` runs, e.g. `2x4194304x32+1x2097152x16`.
+    static func engramHeadsDescription(_ heads: [EngramHead]) -> String {
+        var runs: [(head: EngramHead, count: Int)] = []
+        for head in heads {
+            if let last = runs.last, last.head == head {
+                runs[runs.count - 1].count += 1
+            } else {
+                runs.append((head, 1))
+            }
+        }
+        return runs.map { "\($0.count)x\($0.head.rows)x\($0.head.width)" }.joined(separator: "+")
     }
 
     /// The one `[NUMERICS]` line naming the tail a path builds its networks
@@ -2688,10 +2943,30 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
             }
         }
 
+        // An Engram branch's trainables, at its insertion point in build
+        // order: each head's table, the value projection, then the key
+        // projection when the gate reads one (`channels` = the trunk width
+        // there). No running statistics.
+        func engramBranches(at insertion: EngramInsertion, channels: Int) {
+            guard let engram else { return }
+            for branch in engram.branches where branch.insertion == insertion {
+                for (head, spec) in branch.hash.heads.enumerated() {
+                    trainables.append(.init(name: branch.tableTensorName(head: head),
+                                            shape: [spec.rows, spec.width], kind: .embeddingTable))
+                }
+                let joinedWidth = branch.hash.heads.reduce(0) { $0 + $1.width }
+                trainables.append(.init(name: branch.valueTensorName, shape: [channels, joinedWidth, 1, 1], kind: .conv))
+                if branch.gate.hasKeyProjection {
+                    trainables.append(.init(name: branch.keyTensorName, shape: [channels, joinedWidth, 1, 1], kind: .conv))
+                }
+            }
+        }
+
         // Stem: conv -> BN.
         let c0 = stemOutputChannels
         trainables.append(.init(name: "stem.conv.weight", shape: [c0, inputPlanes, stemConvKernelSize, stemConvKernelSize], kind: .conv))
         bn("stem.bn", c0)
+        engramBranches(at: .afterStem, channels: c0)
 
         // Tower: thread the incoming width through the expanded blocks. The
         // per-block tensor order mirrors `ChessNetwork.residualBlock`'s
@@ -2740,6 +3015,8 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
                 trainables.append(.init(name: "\(p).res_ln.weight", shape: [outC], kind: .bnAffine))
                 trainables.append(.init(name: "\(p).res_ln.bias", shape: [outC], kind: .bnAffine))
             }
+            // An Engram branch after this block adds to its (normed) output.
+            engramBranches(at: .afterBlock(index: i), channels: outC)
             inC = outC
         }
 

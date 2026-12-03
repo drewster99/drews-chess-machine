@@ -146,6 +146,11 @@ struct ModelDescription {
                 "legacy_note": Self.json(reading.legacyResolution),
             ] as [String: Any],
         ]
+        // Only for an Engram model, so every other description is unchanged
+        // (its architecture states `"engram": null`).
+        if let engram = arch.engram {
+            object["engram_layout"] = try Self.engramLayoutObject(engram, architecture: arch)
+        }
         switch lineage {
         case .unrecorded(let formatVersion):
             object["lineage"] = ["status": "unrecorded", "format_version": formatVersion] as [String: Any]
@@ -165,6 +170,53 @@ struct ModelDescription {
                                           "record": try storedJSON(ModelTestSetResultsField.metadataKey)]
         }
         return object
+    }
+
+    /// Per Engram branch, what the architecture JSON leaves derived: the trunk
+    /// channels the projections map to, each head's bit field in the hash
+    /// words (`EngramHashLayout`, the indexer's own layout) and table size,
+    /// and the branch's table totals — bytes on disk (fp32, like every
+    /// tensor) and in the graph (the branch's storage dtype).
+    private static func engramLayoutObject(_ engram: EngramConfiguration,
+                                           architecture arch: NetworkArchitecture) throws -> [[String: Any]] {
+        let quantity = "an Engram table size"
+        let diskBytesPerElement = MemoryLayout<Float>.size
+        return try engram.branches.enumerated().map { (index, branch) -> [String: Any] in
+            let layout = try branch.hash.layout()
+            let graphDataType = branch.storage.tableDataType(modelComputeDataType: arch.computeDataType)
+            let graphBytesPerElement = branch.storage.bytesPerTableElement(modelComputeDataType: arch.computeDataType)
+            var branchElements = 0
+            var heads: [[String: Any]] = []
+            for (head, (spec, field)) in zip(branch.hash.heads, layout.heads).enumerated() {
+                let elements = try NetworkArchitecture.checkedProduct([spec.rows, spec.width], quantity: quantity)
+                branchElements = try NetworkArchitecture.checkedSum([branchElements, elements], quantity: quantity)
+                heads.append([
+                    "head": head,
+                    "tensor": branch.tableTensorName(head: head),
+                    "rows": spec.rows,
+                    "width": spec.width,
+                    "word": field.word,
+                    "bit_offset": field.bitOffset,
+                    "bit_count": field.bitCount,
+                    "table_elements": elements,
+                ])
+            }
+            return [
+                "branch": branch.name,
+                "insertion": branch.insertion.description,
+                "trunk_channels": try arch.engramTrunkChannels(at: branch.insertion, branch: index, name: branch.name),
+                "hash_algorithm": branch.hash.algorithm.rawValue,
+                "hash_seed": String(branch.hash.seed),
+                "hash_word_count": layout.wordCount,
+                "heads": heads,
+                "table_elements": branchElements,
+                "table_bytes_on_disk": try NetworkArchitecture.checkedProduct(
+                    [branchElements, diskBytesPerElement], quantity: quantity),
+                "table_data_type_in_graph": graphDataType.rawValue,
+                "table_bytes_in_graph": try NetworkArchitecture.checkedProduct(
+                    [branchElements, graphBytesPerElement], quantity: quantity),
+            ]
+        }
     }
 
     /// The header value under `key` (one the inspection decoded) as JSON.

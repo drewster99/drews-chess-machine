@@ -879,7 +879,8 @@ final class ArchitectureActivationSiteTests: XCTestCase {
                 valueHeadDrawPrior: NetworkArchitecture.standardValueHeadDrawPrior,
                 computeDataType: .float32, policyTailPrecision: .doesNotApply,
                 featureSkipSource: .none, featureSkipFusion: .concatDirect,
-                featureSkipToPolicyHead: false, featureSkipToValueHead: false, featureSkipToFinalBlock: false)
+                featureSkipToPolicyHead: false, featureSkipToValueHead: false, featureSkipToFinalBlock: false,
+                engram: nil)
         }
         var mixed = architecture(groups: [
             group(.scaleAndBias, main: .relu, se: .relu),
@@ -979,7 +980,7 @@ final class ArchitectureActivationSiteTests: XCTestCase {
             case .bnAffine: value = spec.name.hasSuffix(".weight") ? 1 : 0
             case .bnRunningStat: value = spec.name.hasSuffix(".running_var") ? 1 : 0
             case .scalar: value = 0.5
-            case .conv, .linear, .bias: value = 0.01
+            case .conv, .linear, .bias, .embeddingTable: value = 0.01
             }
             return [Float](repeating: value, count: spec.elementCount)
         }

@@ -88,6 +88,10 @@
 //    `SafetensorsModelIO.decodeArchitecture(fromMetadata:source:)`; carriers
 //    without a metadata map (presets, `architecture.json`, a session
 //    manifest's embedded architecture) record none.
+//  - v13: the architecture must state `engram`: the Engram memory branches
+//    (`EngramConfiguration`), or JSON `null` for a network without Engram.
+//    Older files resolve it to `null` — no file written before the field
+//    existed has Engram.
 //
 
 import Foundation
@@ -97,7 +101,7 @@ enum ArchitectureFormat {
     /// The version every writer stamps today. Safetensors write it as the
     /// string `dcm_format_version`; presets and `architecture.json` write it
     /// as the integer `format_version`.
-    static let currentVersion = 12
+    static let currentVersion = 13
 
     /// First version whose block groups must carry `se_beta_init`
     /// (`BlockGroup.seBetaInit`). Files older than this resolve a missing
@@ -173,6 +177,12 @@ enum ArchitectureFormat {
     /// else to `PolicyTailPrecisionSetting.historical(for:)` — on fp32 always
     /// `does_not_apply`.
     static let policyTailPrecisionRequiredFromVersion = 12
+
+    /// First version whose architectures must carry `engram`
+    /// (`NetworkArchitecture.engram`; `null` = no Engram). A file older than
+    /// this resolves a missing key to `null`, the only network that existed
+    /// before it.
+    static let engramRequiredFromVersion = 13
 
     /// The version reported for a carrier that predates version markers
     /// entirely — a safetensors file with no `dcm_format_version`, or a
@@ -336,6 +346,8 @@ enum ArchitectureFormat {
         var allowsMissingPolicyTailPrecision: Bool {
             formatVersion < ArchitectureFormat.policyTailPrecisionRequiredFromVersion
         }
+        /// True when `engram` may be absent and resolves to `null` (no Engram).
+        var allowsMissingEngram: Bool { formatVersion < ArchitectureFormat.engramRequiredFromVersion }
 
         /// The same file, re-stamped with the version a nested carrier
         /// declares (a preset's `format_version`), sharing the log.
@@ -502,6 +514,38 @@ enum ArchitectureFormat {
         let prefix = decoder.codingPath.isEmpty ? "" : "\(location(of: decoder))."
         format.legacyLog.record("\(prefix)\(key.stringValue) := \(resolved.rawValue) (\(reason))")
         return resolved
+    }
+
+    // MARK: Engram
+
+    /// Decodes `engram`: the stated configuration, or `null` stated
+    /// explicitly, at any version; else (the key absent), for a file older
+    /// than `engramRequiredFromVersion` or in the uniform-tower form
+    /// (`legacyByConstruction`), `nil` — recorded on the legacy log as
+    /// `engram := null`; else `missingRequiredField`. Presence is tested with
+    /// `contains`, because `decodeIfPresent` reads an absent key and a stated
+    /// `null` alike, and only the absent one is a gated omission.
+    static func decodeEngram<Key: CodingKey>(
+        key: Key,
+        in container: KeyedDecodingContainer<Key>,
+        decoder: Decoder,
+        format: DecodeFormat,
+        legacyByConstruction: Bool
+    ) throws -> EngramConfiguration? {
+        if container.contains(key) {
+            if try container.decodeNil(forKey: key) { return nil }
+            return try container.decode(EngramConfiguration.self, forKey: key)
+        }
+        guard legacyByConstruction || format.allowsMissingEngram else {
+            throw FormatError.missingRequiredField(
+                field: key.stringValue,
+                location: location(of: decoder),
+                formatVersion: format.formatVersion,
+                source: format.source)
+        }
+        let prefix = decoder.codingPath.isEmpty ? "" : "\(location(of: decoder))."
+        format.legacyLog.record("\(prefix)\(key.stringValue) := null (no Engram before format v\(engramRequiredFromVersion))")
+        return nil
     }
 
     // MARK: Site activations

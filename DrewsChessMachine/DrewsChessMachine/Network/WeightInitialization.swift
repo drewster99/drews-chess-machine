@@ -116,6 +116,10 @@ enum WeightInitScheme {
             return (spec.shape[0], spec.shape[1])
         case .bias, .bnAffine, .bnRunningStat, .scalar:
             throw WeightInitError.notRandomlyInitialized(name: spec.name, kind: spec.kind)
+        case .embeddingTable:
+            // Drawn, but at the branch's own std (`engramTableStoredValues`),
+            // never at a fan-derived one.
+            throw WeightInitError.noFanBasedDistribution(name: spec.name, kind: spec.kind)
         }
     }
 
@@ -147,6 +151,28 @@ enum WeightInitScheme {
         var stored = standardNormals(seed: tensorSeed(initSeed: initSeed, tensorName: spec.name), count: spec.elementCount)
         for index in stored.indices { stored[index] = std * stored[index] }
         return stored
+    }
+
+    /// An Engram table's initial fp32 values under `initSeed` and the branch's
+    /// `tableInit`: for `normal(std:)`, `std` × the tensor's own standard
+    /// normals (`tensorSeed(initSeed, name)`, drawn row-major like every other
+    /// tensor, so adding a table changes no other tensor's values); for
+    /// `zero`, zeros. A table's on-disk and native layouts are the same, so
+    /// these are both.
+    static func engramTableStoredValues(initSeed: UInt64, spec: WeightTensorSpec,
+                                        tableInit: EngramTableInit) throws -> [Float] {
+        guard spec.kind == .embeddingTable else {
+            throw WeightInitError.engramTableInitOnOtherTensor(name: spec.name, kind: spec.kind)
+        }
+        switch tableInit {
+        case .normal(let std):
+            var stored = standardNormals(seed: tensorSeed(initSeed: initSeed, tensorName: spec.name),
+                                         count: spec.elementCount)
+            for index in stored.indices { stored[index] = std * stored[index] }
+            return stored
+        case .zero:
+            return [Float](repeating: 0, count: spec.elementCount)
+        }
     }
 
     /// The initial SE FC2 bias of a block of `group`: the γ half (all of it
@@ -218,6 +244,11 @@ enum WeightInitError: Error, Equatable, LocalizedError {
     case seBiasOnSELessGroup
     /// An identity-like projection asked for on a tensor that is not a 1×1 conv.
     case identityLikeOnUnsupportedTensor(name: String, shape: [Int])
+    /// A fan-derived (He / Glorot) std asked for on a tensor drawn at its own
+    /// configured std (an Engram table).
+    case noFanBasedDistribution(name: String, kind: WeightKind)
+    /// An Engram table init asked for on a tensor that is not a table.
+    case engramTableInitOnOtherTensor(name: String, kind: WeightKind)
 
     var errorDescription: String? {
         switch self {
@@ -239,6 +270,10 @@ enum WeightInitError: Error, Equatable, LocalizedError {
             return "Weight init: an SE FC2 bias was requested for a block group with no SE block."
         case let .identityLikeOnUnsupportedTensor(name, shape):
             return "Weight init: an identity-like init applies only to a 1×1 conv, not '\(name)' with shape \(shape)."
+        case let .noFanBasedDistribution(name, kind):
+            return "Weight init: '\(name)' is a \(kind.rawValue) tensor, drawn at its configured std, not a fan-derived one."
+        case let .engramTableInitOnOtherTensor(name, kind):
+            return "Weight init: an Engram table init applies only to an embedding table, not the \(kind.rawValue) tensor '\(name)'."
         }
     }
 }
@@ -255,8 +290,12 @@ enum RandomTensorRole: String, Sendable, Equatable {
     /// identity_like` — a constant, not a draw.
     case identityLike = "identity_like"
     /// A head's final layer under `policy_head_final_init` /
-    /// `value_head_final_init: zero` — a constant, not a draw.
+    /// `value_head_final_init: zero` — a constant, not a draw. Also an Engram
+    /// table or value projection initialized to zero.
     case zero
+    /// An Engram table under `table_init: normal` — a draw at the branch's
+    /// configured std (`WeightInitScheme.engramTableStoredValues`).
+    case engramTableNormal = "engram_table_normal"
 
     init(_ distribution: WeightInitScheme.Distribution) {
         switch distribution {
@@ -271,7 +310,7 @@ enum RandomTensorRole: String, Sendable, Equatable {
     /// exactly without the model's own seed, so a new role must decide here.
     var isDrawnFromInitSeed: Bool {
         switch self {
-        case .heNormal, .glorotNormal, .glorotNormalZeroBeta: return true
+        case .heNormal, .glorotNormal, .glorotNormalZeroBeta, .engramTableNormal: return true
         case .identityLike, .zero: return false
         }
     }
@@ -379,9 +418,29 @@ final class TensorInitializer {
         }
     }
 
-    /// Throws unless every conv and FC weight in the plan was initialized.
+    /// The initial data of an Engram table under its branch's `tableInit`.
+    func engramTableData(_ name: String, nativeShape: [Int], tableInit: EngramTableInit,
+                         dataType: MPSDataType) throws -> Data {
+        let spec = try claim(name, nativeShape: nativeShape)
+        switch tableInit {
+        case .normal: randomTensorRoles[name] = .engramTableNormal
+        case .zero: randomTensorRoles[name] = .zero
+        }
+        switch initialization {
+        case let .seeded(initSeed):
+            let values = try WeightInitScheme.engramTableStoredValues(initSeed: initSeed, spec: spec, tableInit: tableInit)
+            return ChessNetwork.makeWeightData(values, dataType: dataType)
+        case .overwrittenByLoad:
+            return ChessNetwork.zerosData(count: spec.elementCount, dataType: dataType)
+        }
+    }
+
+    /// Throws unless every conv and FC weight and every Engram table in the
+    /// plan was initialized.
     func verifyEveryRandomTensorInitialized() throws {
-        let expected = planByName.values.filter { $0.kind == .conv || $0.kind == .linear }.map(\.name)
+        let expected = planByName.values.filter {
+            $0.kind == .conv || $0.kind == .linear || $0.kind == .embeddingTable
+        }.map(\.name)
         let missing = expected.filter { !initializedNames.contains($0) }.sorted()
         guard missing.isEmpty else { throw WeightInitError.planTensorsNotInitialized(names: missing) }
     }

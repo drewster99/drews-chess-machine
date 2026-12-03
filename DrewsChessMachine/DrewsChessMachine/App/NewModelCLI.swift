@@ -51,7 +51,7 @@ enum NewModelCLI {
         // Size guidance for this Mac (`ModelSizeGuidance`): logged for every
         // mint, and the one size refused — a training state larger than
         // physical memory, which no run here could hold.
-        let sizeGuidance = ModelSizeGuidance.forThisMac(parameterCount: arch.parameterCount)
+        let sizeGuidance = ModelSizeGuidance.forThisMac(architecture: arch)
         let sizeGuidanceLine = sizeGuidance.logLine(event: "--new-model \(name)")
         FileHandle.standardError.write(Data((sizeGuidanceLine + "\n").utf8))
         SessionLogger.shared.log(sizeGuidanceLine)

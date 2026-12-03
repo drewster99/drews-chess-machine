@@ -29,6 +29,14 @@ import Foundation
 /// √(referenceBatch / batch)`. Batches below `smallestRecommendedBatchSize`
 /// are not recommended, so a model too large even there is "likely too
 /// large to train on this Mac" — a warning, not a refusal.
+///
+/// Engram tables (`NetworkArchitecture.EngramParameterCount.tables`) count
+/// fully toward the training state, so toward the one refusal, but not toward
+/// the recommended and batch thresholds: those model the activation memory a
+/// batch needs, which grows with the dense network a position flows through,
+/// while a table adds only its state (a step reads 64 rows per position).
+/// Without tables every verdict, readout and log line is what it was before
+/// the tables existed.
 struct ModelSizeGuidance: Equatable, Sendable {
 
     /// Where a parameter count sits on this Mac.
@@ -59,16 +67,27 @@ struct ModelSizeGuidance: Equatable, Sendable {
     static let referenceBatchSize = 4096
     static let smallestRecommendedBatchSize = 512
 
+    /// Every parameter, Engram tables included: what the training state holds.
     let parameterCount: Int
+    /// The Engram table elements among `parameterCount` (0 without Engram).
+    let tableParameterCount: Int
     let physicalMemoryBytes: UInt64
     let verdict: Verdict
 
-    init(parameterCount: Int, physicalMemoryBytes: UInt64) {
+    /// The parameters the batch thresholds read: everything but the tables.
+    var denseParameterCount: Int { parameterCount - tableParameterCount }
+
+    /// Guidance for `parameterCount` parameters of which `tableParameterCount`
+    /// are Engram table elements (`0 ... parameterCount`).
+    init(parameterCount: Int, tableParameterCount: Int, physicalMemoryBytes: UInt64) {
+        precondition((0...max(0, parameterCount)).contains(tableParameterCount),
+                     "ModelSizeGuidance: \(tableParameterCount) table parameters of \(parameterCount)")
         self.parameterCount = parameterCount
+        self.tableParameterCount = tableParameterCount
         self.physicalMemoryBytes = physicalMemoryBytes
         let maximumParametersInMemory = physicalMemoryBytes / UInt64(Self.trainingBytesPerParameter)
         let scale = Double(physicalMemoryBytes) / Double(Self.referencePhysicalMemoryBytes)
-        let parameters = Double(parameterCount)
+        let parameters = Double(parameterCount - tableParameterCount)
         if parameterCount.magnitude > maximumParametersInMemory {
             verdict = .trainingStateExceedsPhysicalMemory
         } else if parameters <= Self.recommendedParametersAtReferenceMemory * scale {
@@ -84,9 +103,23 @@ struct ModelSizeGuidance: Equatable, Sendable {
         }
     }
 
-    /// Guidance for `parameterCount` on the Mac this process runs on.
-    static func forThisMac(parameterCount: Int) -> ModelSizeGuidance {
-        ModelSizeGuidance(parameterCount: parameterCount, physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory)
+    /// Guidance for a model of `parameterCount` parameters with no Engram
+    /// tables.
+    init(parameterCount: Int, physicalMemoryBytes: UInt64) {
+        self.init(parameterCount: parameterCount, tableParameterCount: 0, physicalMemoryBytes: physicalMemoryBytes)
+    }
+
+    /// Guidance for `architecture` (validated), its Engram tables counted as
+    /// tables.
+    init(architecture: NetworkArchitecture, physicalMemoryBytes: UInt64) {
+        let breakdown = architecture.parameterCountBreakdown
+        self.init(parameterCount: breakdown.total, tableParameterCount: breakdown.engram.tables,
+                  physicalMemoryBytes: physicalMemoryBytes)
+    }
+
+    /// Guidance for `architecture` (validated) on the Mac this process runs on.
+    static func forThisMac(architecture: NetworkArchitecture) -> ModelSizeGuidance {
+        ModelSizeGuidance(architecture: architecture, physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory)
     }
 
     /// The power-of-two batches below the reference batch, largest first,
@@ -130,8 +163,17 @@ struct ModelSizeGuidance: Equatable, Sendable {
         }
     }
 
-    /// One sentence for the Build New Model screen.
+    /// One sentence for the Build New Model screen (two with Engram tables).
     var readout: String {
+        // The refusal already counts every parameter, tables included.
+        guard tableParameterCount > 0, verdict != .trainingStateExceedsPhysicalMemory else { return denseReadout }
+        return denseReadout + " Engram tables (\(Self.parametersText(Double(tableParameterCount))) parameters) count "
+            + "only toward the memory limit; the sizes above are for the "
+            + "\(Self.parametersText(Double(denseParameterCount))) other parameters."
+    }
+
+    /// The verdict's sentence.
+    private var denseReadout: String {
         let memory = Self.gigabytesText(Double(physicalMemoryBytes))
         let recommended = Self.parametersText(recommendedMaximumParameters)
         let atReference = Self.parametersText(maximumParameters(atBatchSize: Self.referenceBatchSize))
@@ -169,6 +211,8 @@ struct ModelSizeGuidance: Equatable, Sendable {
     /// by `event` (e.g. `--new-model <name>`).
     func logLine(event: String) -> String {
         "[ARCH] size guidance (\(event)): parameters=\(parameterCount) "
+            + (tableParameterCount > 0
+                ? "dense_parameters=\(denseParameterCount) table_parameters=\(tableParameterCount) " : "")
             + "physical_memory=\(Self.gigabytesText(Double(physicalMemoryBytes)).replacingOccurrences(of: " ", with: "")) "
             + "recommended_max=\(Int(recommendedMaximumParameters.rounded(.down))) "
             + "batch\(Self.referenceBatchSize)_max=\(Int(maximumParameters(atBatchSize: Self.referenceBatchSize).rounded(.down))) "

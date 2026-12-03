@@ -106,6 +106,10 @@ final class BuildNewModelModel {
     /// Does not decide whether the compress fusion node is built
     /// (`featureSkipUsesCompressNode`), so it needs no site sync.
     var featureSkipToFinalBlock: Bool
+    /// The loaded architecture's Engram branches, carried unchanged: this
+    /// screen has no Engram editor yet (plan "Later work"), and dropping the
+    /// branches of a loaded preset would silently build a different network.
+    private(set) var engram: EngramConfiguration?
 
     /// The preset last chosen in Start from (or last saved with Save as
     /// Preset), with its architecture: what the built model records as the
@@ -172,6 +176,7 @@ final class BuildNewModelModel {
         self.featureSkipToPolicyHead = a.featureSkipToPolicyHead
         self.featureSkipToValueHead = a.featureSkipToValueHead
         self.featureSkipToFinalBlock = a.featureSkipToFinalBlock
+        self.engram = a.engram
         self.availablePresets = ArchitecturePresetStore.allPresets()
         self.blockGroupDrafts = a.blockGroups.map { makeDraft($0) }
     }
@@ -240,6 +245,7 @@ final class BuildNewModelModel {
         featureSkipToPolicyHead = a.featureSkipToPolicyHead
         featureSkipToValueHead = a.featureSkipToValueHead
         featureSkipToFinalBlock = a.featureSkipToFinalBlock
+        engram = a.engram
         stemActivation = a.stemActivation
         towerEndActivation = a.towerEndActivation
         featureSkipActivation = a.featureSkipActivation
@@ -280,7 +286,8 @@ final class BuildNewModelModel {
             featureSkipFusion: featureSkipFusion,
             featureSkipToPolicyHead: featureSkipToPolicyHead,
             featureSkipToValueHead: featureSkipToValueHead,
-            featureSkipToFinalBlock: featureSkipToFinalBlock
+            featureSkipToFinalBlock: featureSkipToFinalBlock,
+            engram: engram
         )
         composed.clearActivationSitesTheTopologyLacks()
         return composed
@@ -593,7 +600,7 @@ final class BuildNewModelModel {
         let arch = architecture
         do {
             try arch.validate()
-            try ModelSizeGuidance(parameterCount: arch.parameterCount, physicalMemoryBytes: physicalMemoryBytes)
+            try ModelSizeGuidance(architecture: arch, physicalMemoryBytes: physicalMemoryBytes)
                 .requireTrainingStateFitsInPhysicalMemory()
             // An fp32 architecture whose training graph could not avoid MPSGraph's
             // wrong fp32 weight gradient is not built.
@@ -610,7 +617,7 @@ final class BuildNewModelModel {
     /// (the readout's guidance line), or nil while it is invalid.
     var sizeGuidance: ModelSizeGuidance? {
         guard isValid else { return nil }
-        return ModelSizeGuidance(parameterCount: architecture.parameterCount, physicalMemoryBytes: physicalMemoryBytes)
+        return ModelSizeGuidance(architecture: architecture, physicalMemoryBytes: physicalMemoryBytes)
     }
 
     /// The warning shown when training the current architecture in fp32 splits

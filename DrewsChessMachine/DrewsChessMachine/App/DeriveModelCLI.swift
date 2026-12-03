@@ -288,7 +288,7 @@ enum DeriveModelCLI {
         SessionLogger.shared.log(summaryLine)
         // These operations never change a tensor's shape, so the size is the
         // source's: guidance only, never a refusal.
-        let sizeGuidanceLine = ModelSizeGuidance.forThisMac(parameterCount: result.targetArchitecture.parameterCount)
+        let sizeGuidanceLine = ModelSizeGuidance.forThisMac(architecture: result.targetArchitecture)
             .logLine(event: "--derive-model \(outURL.lastPathComponent)")
         FileHandle.standardError.write(Data((sizeGuidanceLine + "\n").utf8))
         SessionLogger.shared.log(sizeGuidanceLine)
@@ -362,7 +362,7 @@ enum DeriveModelCLI {
         // A graft builds the target fresh, so its size is checked here as a
         // new model's is: guidance logged, and a training state larger than
         // physical memory refused before the build.
-        let sizeGuidance = ModelSizeGuidance.forThisMac(parameterCount: named.architecture.parameterCount)
+        let sizeGuidance = ModelSizeGuidance.forThisMac(architecture: named.architecture)
         let sizeGuidanceLine = sizeGuidance.logLine(event: "--derive-model graft onto \(targetLabel)")
         FileHandle.standardError.write(Data((sizeGuidanceLine + "\n").utf8))
         SessionLogger.shared.log(sizeGuidanceLine)

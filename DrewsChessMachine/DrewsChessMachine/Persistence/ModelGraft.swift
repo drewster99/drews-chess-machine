@@ -332,9 +332,10 @@ extension ModelDerivation {
                 outputTensors.append(freshTensor)
                 initialized.append(freshTensor.name)
                 switch spec.kind {
-                case .conv, .linear:
-                    // Every conv / FC weight is drawn, and the build records
-                    // how; one without a recorded role is a build defect.
+                case .conv, .linear, .embeddingTable:
+                    // Every conv / FC weight and Engram table is initialized
+                    // by a recorded role (a draw or a configured constant);
+                    // one without a recorded role is a build defect.
                     guard let role = fresh.randomTensorRoles[freshTensor.name] else {
                         throw GraftError.freshTargetMismatch(detail: "no recorded draw for '\(freshTensor.name)'")
                     }

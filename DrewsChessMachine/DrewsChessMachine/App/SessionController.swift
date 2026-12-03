@@ -1209,7 +1209,7 @@ final class SessionController {
         // this is the backstop for any other caller.
         do {
             try arch.validate()
-            let sizeGuidance = ModelSizeGuidance.forThisMac(parameterCount: arch.parameterCount)
+            let sizeGuidance = ModelSizeGuidance.forThisMac(architecture: arch)
             SessionLogger.shared.log(sizeGuidance.logLine(event: "Build Network"))
             try sizeGuidance.requireTrainingStateFitsInPhysicalMemory()
             // fp32 conv weight-gradient workaround: logged when this model's fp32

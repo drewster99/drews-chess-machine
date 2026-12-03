@@ -162,7 +162,8 @@ final class NetworkArchitectureTowerShapeTests: XCTestCase {
             let breakdown = arch.parameterCountBreakdown
             XCTAssertEqual(breakdown, NetworkArchitecture.ParameterCountBreakdown(
                 stem: stem, perGroup: perGroup, towerEndBN: towerEndBN,
-                featureSkip: featureSkip, policy: policy, value: value, total: total
+                featureSkip: featureSkip, policy: policy, value: value,
+                engram: .noEngram, total: total
             ), arch.architectureSummary)
         }
     }

@@ -29,6 +29,10 @@ enum ChessNetworkError: LocalizedError {
     /// `init` was asked to record the inference graph of a training-mode
     /// network.
     case inferenceGraphRecordingOfTrainingGraph
+    /// The architecture has Engram branches, and this build has no Engram
+    /// graph builder yet (`ENGRAM_MEMORY_PLAN.md` phase 3). Refused before any
+    /// graph is built, so no network is ever built without its branches.
+    case engramGraphNotBuilt(branches: [String])
 
     var errorDescription: String? {
         switch self {
@@ -56,6 +60,9 @@ enum ChessNetworkError: LocalizedError {
             return "\(operation) on a network built to receive loaded weights, before any weights were loaded"
         case .inferenceGraphRecordingOfTrainingGraph:
             return "The inference graph can be recorded only from an inference-mode network"
+        case .engramGraphNotBuilt(let branches):
+            return "The architecture has Engram branches (\(branches.joined(separator: ", "))), but this build "
+                + "cannot build an Engram network yet: the Engram graph builder is not implemented"
         }
     }
 }
@@ -612,6 +619,9 @@ final class ChessNetwork: @unchecked Sendable {
          analysisTaps: Bool = false,
          graphRecorder: InferenceGraphRecorder? = nil) throws {
         try arch.validate()
+        if let engram = arch.engram {
+            throw ChessNetworkError.engramGraphNotBuilt(branches: engram.branches.map(\.name))
+        }
         // Training graphs split the convolutions MPSGraph's fp32 weight gradient
         // gets wrong; inference graphs have no weight gradient and are never
         // split. Decided before anything is built, so an architecture that

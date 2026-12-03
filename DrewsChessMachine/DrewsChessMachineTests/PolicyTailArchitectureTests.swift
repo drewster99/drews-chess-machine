@@ -91,7 +91,7 @@ final class PolicyTailArchitectureTests: XCTestCase {
     // MARK: - Format v12
 
     func testFormatV12RequiresTheField() throws {
-        XCTAssertEqual(ArchitectureFormat.currentVersion, 12)
+        XCTAssertGreaterThanOrEqual(ArchitectureFormat.currentVersion, 12)
         XCTAssertEqual(ArchitectureFormat.policyTailPrecisionRequiredFromVersion, 12)
         var object = try architectureObject(try bf16(.mixedFinalProjection))
         object.removeValue(forKey: Self.tailKey)

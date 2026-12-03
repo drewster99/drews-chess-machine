@@ -82,7 +82,7 @@ final class CoreMLExportParityTests: XCTestCase {
                 return spec.name.hasSuffix(".weight") ? draw(0.5, 1.5) : draw(-0.5, 0.5)
             case .bnRunningStat:
                 return spec.name.hasSuffix(".running_var") ? draw(0.25, 2.0) : draw(-0.75, 0.75)
-            case .conv, .linear, .bias, .scalar:
+            case .conv, .linear, .bias, .scalar, .embeddingTable:
                 return values
             }
         }

@@ -118,6 +118,8 @@ def architecture_at(architecture, format_version):
     (None: no version, the unversioned legacy form) holds it."""
     arch = json.loads(json.dumps(architecture))
     version = 0 if format_version is None else int(format_version)
+    if version < 13:
+        arch.pop("engram")
     if version < 12:
         arch.pop("policy_tail_precision")
     if version < 9:
@@ -143,7 +145,7 @@ def architecture_at(architecture, format_version):
     return arch
 
 
-def write_model_file(path, metadata, format_version="12", remove=(), keep_lineage=False):
+def write_model_file(path, metadata, format_version="13", remove=(), keep_lineage=False):
     """A copy of the tiny model at `path`, its lineage keys dropped (kept, the
     minted file's own record, with `keep_lineage`), `metadata` (string values) set
     over the rest, `remove` keys removed, and its format version `format_version`
@@ -190,7 +192,7 @@ def write_header(path, metadata):
     return write_model_file(path, stored, version, remove=() if "creator" in stored else ("creator",))
 
 
-def write_lineage_file(path, record, model_id, training_step=None, creator=None, format_version="12",
+def write_lineage_file(path, record, model_id, training_step=None, creator=None, format_version="13",
                        metadata=None):
     """A model file carrying `record` (passed through `app_record`), stating
     `model_id` and, when given, `training_step` and `creator`."""

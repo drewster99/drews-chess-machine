@@ -269,6 +269,11 @@ enum SharpnessVectorMath {
 ///   ReZero α and skip projections, and the feature-skip compress conv.
 /// - `policyHead` / `valueHead`: each head's convolutions, fully connected
 ///   layers and biases.
+/// - `engramTables`: every Engram hash-head table (`embeddingTable`), whose
+///   rows each see only the positions that hash to them. A branch's value and
+///   key projections are named after the branch, not a fixed family, so they
+///   are refused (`unclassified`) until a phase that builds Engram networks
+///   places them.
 ///
 /// A tensor no rule claims is an error (`unclassified`), never a silent
 /// member of some group: a new tensor family must be placed deliberately.
@@ -278,6 +283,7 @@ enum SharpnessParameterGroup: String, CaseIterable, Sendable {
     case normAffine = "norm_affine"
     case policyHead = "policy_head"
     case valueHead = "value_head"
+    case engramTables = "engram_tables"
 
     struct UnclassifiedTensor: LocalizedError, Equatable {
         let name: String
@@ -292,6 +298,8 @@ enum SharpnessParameterGroup: String, CaseIterable, Sendable {
             throw UnclassifiedTensor(name: spec.name)
         case .bnAffine:
             return .normAffine
+        case .embeddingTable:
+            return .engramTables
         case .conv, .linear, .bias, .scalar:
             if spec.name.hasPrefix("stem.") { return .stem }
             if spec.name.hasPrefix("blocks.") || spec.name.hasPrefix("feature_skip.") { return .tower }

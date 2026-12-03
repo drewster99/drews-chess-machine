@@ -434,7 +434,7 @@ final class LayerHealthTests: XCTestCase {
             case .bnAffine: value = spec.name.hasSuffix(".weight") ? 1 : 0
             case .bnRunningStat: value = spec.name.hasSuffix(".running_var") ? 1 : 0
             case .scalar: value = reZeroInit[spec.name] ?? 0
-            case .conv, .linear, .bias: value = 0.01
+            case .conv, .linear, .bias, .embeddingTable: value = 0.01
             }
             return [Float](repeating: value, count: spec.elementCount)
         }
