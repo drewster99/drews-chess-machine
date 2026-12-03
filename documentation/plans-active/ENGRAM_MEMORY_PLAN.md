@@ -50,8 +50,9 @@ EngramBranch {
     heads: [ { row_bits: Int (1...31), width: Int (≥1) }, ... ]   // 1 or more
   }
   table_init: { style: "normal" | "zero", std: Float }          // std ignored for zero
-  projection_init: "zero" | "standard"                          // 1×1 conv, Σwidth → trunk channels
-  gate: { style: "none" | "sigmoid_per_square" | "sigmoid_per_channel", bias_init: Float }
+  value_init: "zero" | "standard"                               // value projection W_V, 1×1 conv Σwidth → C
+  key_init: "standard"                                          // key projection W_K, 1×1 conv Σwidth → C (He)
+  gate: "key_value_dot" | "none"                                // α = σ(RMSNorm(h)·RMSNorm(k)/√C), or α = 1
   storage: "model_compute_dtype" | "fp32"                       // table variable dtype in the graph
 }
 ```
@@ -97,11 +98,11 @@ Per branch, built in `ChessNetwork` at its insertion point (after the stem, or r
 1. Input: a second placeholder `engram_indices`, Int32, shape `[B, totalHeads, 8, 8]` (all branches' heads, in branch then head order), in the encoder's square order (`row * 8 + col`, row 0 = the encoder's top row). Fed by every entry point (see Inputs).
 2. For each head: slice its index plane, reshape to `[B·64]`, gather rows from table `[2^row_bits, width]` → `[B·64, width]`.
 3. Concatenate heads → `[B·64, Σwidth]`, reshape/transpose to NCHW `[B, Σwidth, 8, 8]`, cast to the compute dtype.
-4. Projection: 1×1 convolution Σwidth → trunk channels C, built through `ChessNetwork.convolution` (so the fp32 weight-gradient workaround sees it), weight `<name>.proj.weight`, init per `projection_init` (zero: the network starts exactly as the same network without Engram).
-5. Gate (`sigmoid_per_square`: 1×1 conv C → 1 + bias, sigmoid; `sigmoid_per_channel`: C → C; `none`: 1), computed from the trunk tensor at the insertion point.
-6. Add: `x = x + gate ⊙ projected`. In a pre-activation tower this is the un-normalised residual stream, the same place a block's output lands.
+4. Value and key projections: two 1×1 convolutions Σwidth → trunk channels C, built through `ChessNetwork.convolution` (so the fp32 weight-gradient workaround sees them), weights `<name>.value.weight` (zero init: the network starts exactly as the same network without Engram) and `<name>.key.weight` (He init).
+5. Gate (`key_value_dot`, owner decision E3/E4, the paper's Eq. 4): per square, α = sigmoid(RMSNorm(h)·RMSNorm(k) / √C), with h the trunk's C numbers at that square. RMSNorm is built from existing `ForwardGraphOps` ops (multiply, mean, add, square root, divide); whether it gets learned scales is fixed in phase 3 (paper: plain RMSNorm). `none`: α = 1 and no key projection.
+6. Add: `x = x + α · v`. In a pre-activation tower this is the un-normalised residual stream, the same place a block's output lands.
 
-New `WeightKind.embeddingTable` (shape `[rows, width]`, torch layout identical, like `nn.Embedding.weight`). Every exhaustive switch on `WeightKind` gets a case (initialisation, safetensors layout transforms, graft, sharpness vector math). `weightTensorPlan()` lists, per branch, in build order: the tables, projection weight, gate weight and bias. `shouldDecay` per table follows the training parameter (below), projection and gate weights decay like other convs, gate bias does not.
+New `WeightKind.embeddingTable` (shape `[rows, width]`, torch layout identical, like `nn.Embedding.weight`). Every exhaustive switch on `WeightKind` gets a case (initialisation, safetensors layout transforms, graft, sharpness vector math). `weightTensorPlan()` lists, per branch, in build order: the tables, value weight, key weight. `shouldDecay` per table follows the training parameter (below); value and key weights decay like other convolutions.
 
 Every forward op goes through `ForwardGraphOps`: add `gather` (and an Int32 placeholder) to it. The inference-graph recorder and the Core ML exporter do not support gather or a second, integer input yet: an Engram network refuses recording with an explicit `InferenceGraphRecorder` error naming the feature, and `--coreml-benchmark` / export / `GraphAudit` refuse an Engram model up front with the same message. Supporting them is its own later phase.
 
