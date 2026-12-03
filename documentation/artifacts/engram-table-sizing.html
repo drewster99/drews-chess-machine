@@ -161,7 +161,8 @@ footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule
 
   <section>
     <h2>The data</h2>
-    <p>The games come from the Lichess Elite Database: 14,619,153 games played between December 2021 and November 2025, with an average rating of about 2568.</p>
+    <p><strong>Where the games come from.</strong> Lichess, the free online chess site, publishes every rated game played on it each month at <a href="https://database.lichess.org/">database.lichess.org</a>. The <a href="https://database.nikonoel.fr/">Lichess Elite Database</a> is a separately maintained filter of those files that keeps only strong players' games. For the months we used, a game is kept when one player is rated 2500 or more and the other 2300 or more, and bullet games are left out. It is published as one file per month.</p>
+    <p><strong>What we used.</strong> We downloaded the 48 monthly files from December 2021 through November 2025 and joined them into one file. The engine's importer converted that file into its own compact game format: 42 files totalling 2.57 GB, holding 14,619,153 games and 1,271,862,796 positions. The importer skipped 6,429 games it could not use. The games' average rating is about 2568.</p>
     <p>We drew positions exactly as a fresh training run would. Games are fed in order into a pool of one million positions. Each training step adds about 8,500 new positions and draws a batch of 4,096 at random from the pool. We recorded what those batches contained. The engine's own training code did the drawing, with the same settings and random seed as our current training run. So the patterns counted here are the ones the table would actually be trained on.</p>
     <div class="table-wrap">
       <table>
