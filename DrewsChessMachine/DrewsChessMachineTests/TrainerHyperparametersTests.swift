@@ -107,6 +107,8 @@ final class TrainerHyperparametersTests: XCTestCase {
         p.valueLabelSmoothingEpsilon = 0.02
         p.momentumCoeff = 0.85
         p.negativeAdvantagePolicyLoss = .off
+        p.engramTableLRMultiplier = 2.5
+        p.engramTableWeightDecay = true
         p.sqrtBatchScalingLR = false
         p.lrWarmupSteps = 321
         p.batchStatsInterval = 7
@@ -125,6 +127,8 @@ final class TrainerHyperparametersTests: XCTestCase {
         XCTAssertEqual(h.valueLabelSmoothingEpsilon, Float(0.02))
         XCTAssertEqual(h.momentumCoeff, Float(0.85))
         XCTAssertEqual(h.negativeAdvantagePolicyLoss, .off)
+        XCTAssertEqual(h.engramTableLRMultiplier, Float(2.5))
+        XCTAssertTrue(h.engramTableWeightDecay)
         XCTAssertFalse(h.sqrtBatchScalingForLR)
         XCTAssertEqual(h.lrWarmupSteps, 321)
         XCTAssertEqual(h.batchStatsInterval, 7)

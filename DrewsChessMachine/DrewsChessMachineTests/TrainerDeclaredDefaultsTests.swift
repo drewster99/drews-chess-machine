@@ -26,5 +26,7 @@ final class TrainerDeclaredDefaultsTests: XCTestCase {
         XCTAssertEqual(trainer.policyLabelSmoothingPerMoveCap, Float(PolicyLabelSmoothingPerMoveCap.declaredDefault))
         XCTAssertEqual(trainer.negativeAdvantagePolicyLoss.rawValue, NegativeAdvantagePolicyLossParameter.declaredDefault)
         XCTAssertEqual(trainer.sqrtBatchScalingForLR, SqrtBatchScalingLR.declaredDefault)
+        XCTAssertEqual(trainer.engramTableLRMultiplier, Float(EngramTableLRMultiplier.declaredDefault))
+        XCTAssertEqual(trainer.engramTableWeightDecay, EngramTableWeightDecay.declaredDefault)
     }
 }

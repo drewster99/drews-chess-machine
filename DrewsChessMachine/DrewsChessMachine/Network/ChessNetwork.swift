@@ -33,6 +33,14 @@ enum ChessNetworkError: LocalizedError {
     /// batch-input entry built without one — the network and its own feed
     /// cache disagree about whether it has Engram, a defect.
     case engramIndexFeedMissing(String)
+    /// A configured Engram branch was never reached by the builder (its
+    /// insertion point is not one the tower visits) — a defect, since
+    /// `validate()` checks every insertion point first.
+    case engramBranchNotBuilt(String)
+    /// Precomputed Engram indices handed to an entry point that takes them
+    /// (`computeValueBaselineGPU`) are the wrong length for the batch, or
+    /// were handed to a network without Engram.
+    case engramIndexCountMismatch(site: String, expected: Int, got: Int)
 
     var errorDescription: String? {
         switch self {
@@ -62,6 +70,10 @@ enum ChessNetworkError: LocalizedError {
             return "The inference graph can be recorded only from an inference-mode network"
         case .engramIndexFeedMissing(let site):
             return "Engram index feed missing at \(site): the network has Engram branches but no index array to feed"
+        case .engramBranchNotBuilt(let name):
+            return "Engram branch \(name) was not built: its insertion point was never reached"
+        case .engramIndexCountMismatch(let site, let expected, let got):
+            return "Engram indices at \(site): expected \(expected) Int32 values, got \(got)"
         }
     }
 }
@@ -238,6 +250,21 @@ final class ChessNetwork: @unchecked Sendable {
     }
     /// Nil for a network without Engram: no second placeholder, no index work.
     let engramIndexInput: EngramIndexInput?
+
+    /// The tensors of one built Engram branch a training step reduces into its
+    /// per-branch statistics (`ChessTrainer`'s `engramBranchStatistics`): the
+    /// trunk `h` at the insertion point, the gate α (`[B, 1, 8, 8]` fp32; nil
+    /// for gate `none`, where α is 1 by definition) and the contribution α·v
+    /// added to the trunk. Plain graph tensors, not taps: the training graph
+    /// reads them without the analysis-tap readbacks.
+    struct EngramBranchTensors {
+        let name: String
+        let trunk: MPSGraphTensor
+        let gate: MPSGraphTensor?
+        let contribution: MPSGraphTensor
+    }
+    /// One per Engram branch, in configuration order; empty without Engram.
+    private(set) var engramBranchTensors: [EngramBranchTensors] = []
 
     /// Growable Int32 scratch the indexer writes before an index array's
     /// `writeBytes`. Used only on `executionQueue`, like the batch caches.
@@ -787,6 +814,7 @@ final class ChessNetwork: @unchecked Sendable {
         var shouldDecay: [Bool] = []
         var runningStats: [MPSGraphTensor] = []
         var runningStatsAssigns: [MPSGraphOperation] = []
+        var builtEngramBranches: [EngramBranchTensors] = []
         var batchMeans: [MPSGraphTensor] = []
         var batchVars: [MPSGraphTensor] = []
 
@@ -844,7 +872,7 @@ final class ChessNetwork: @unchecked Sendable {
         if let placed = engramBranchesByInsertion[.afterStem] {
             x = try Self.engramBranch(
                 placed, trunk: x, channels: stemOutC, ops: ops, context: engramBuild,
-                trainables: &trainables, shouldDecay: &shouldDecay)
+                trainables: &trainables, shouldDecay: &shouldDecay, built: &builtEngramBranches)
         }
 
         // --- Dropout scaffolding (training-mode graphs only) ---
@@ -971,7 +999,7 @@ final class ChessNetwork: @unchecked Sendable {
             if let placed = engramBranchesByInsertion[.afterBlock(index: i)] {
                 x = try Self.engramBranch(
                     placed, trunk: x, channels: spec.channels, ops: ops, context: engramBuild,
-                    trainables: &trainables, shouldDecay: &shouldDecay)
+                    trainables: &trainables, shouldDecay: &shouldDecay, built: &builtEngramBranches)
             }
             towerInC = spec.channels
             taps?.record("block\(i)_output", x)
@@ -1117,6 +1145,15 @@ final class ChessNetwork: @unchecked Sendable {
 
         trainableVariables = trainables
         trainableShouldDecay = shouldDecay
+        // Branches are built at their insertion points (trunk order); listed
+        // here in configuration order, the order every per-branch readout uses.
+        let branchOrder = arch.engram?.branches.map(\.name) ?? []
+        engramBranchTensors = try branchOrder.map { name in
+            guard let built = builtEngramBranches.first(where: { $0.name == name }) else {
+                throw ChessNetworkError.engramBranchNotBuilt(name)
+            }
+            return built
+        }
         bnRunningStatsVariables = runningStats
         bnRunningStatsAssignOps = runningStatsAssigns
 
@@ -1764,6 +1801,35 @@ final class ChessNetwork: @unchecked Sendable {
         }
     }
 
+    /// Writes indices the caller already computed (from the boards it feeds
+    /// with them) into `array`, the index feed paired with that board feed.
+    /// Refuses indices on a network without Engram, none on an Engram
+    /// network, and a wrong length — each a caller defect that would
+    /// otherwise feed indices of other positions.
+    private func writePrecomputedEngramIndices(_ indices: [Int32]?, positions: Int,
+                                               into array: MPSNDArray?, site: String) throws {
+        guard let engramIndexInput else {
+            if let indices {
+                throw ChessNetworkError.engramIndexCountMismatch(site: site, expected: 0, got: indices.count)
+            }
+            return
+        }
+        guard let indices else { throw ChessNetworkError.engramIndexFeedMissing(site) }
+        guard let array else { throw ChessNetworkError.engramIndexFeedMissing(site) }
+        let expected = engramIndexInput.indexer.outputCount(positions: positions)
+        guard indices.count == expected else {
+            throw ChessNetworkError.engramIndexCountMismatch(site: site, expected: expected, got: indices.count)
+        }
+        // `writeBytes` only reads its source (the mutable pointer type is the
+        // API's), the same pattern the trainer's move feed uses.
+        indices.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else {
+                preconditionFailure("at least one position and one head make a non-empty index buffer")
+            }
+            array.writeBytes(UnsafeMutableRawPointer(mutating: base), strideBytes: nil)
+        }
+    }
+
     private func batchInputEntry(for count: Int) -> BatchInputEntry {
         if let cached = batchInputCache[count] {
             return cached
@@ -1899,19 +1965,31 @@ final class ChessNetwork: @unchecked Sendable {
         try pending?.verify()
     }
 
+    ///
+    /// `engramIndices`: the batch's Engram row indices, computed by the caller
+    /// from these same boards (`EngramIndexer` layout, `[count, totalHeads,
+    /// 8, 8]`). Required on an Engram network and refused on any other
+    /// (`engramIndexFeedMissing` / `engramIndexCountMismatch`): the trainer
+    /// computes a batch's indices once and feeds them to both this forward and
+    /// the training step (recheck R5), so this entry point never runs the
+    /// indexer itself — two computations could not disagree, and the batch is
+    /// not indexed twice.
     func computeValueBaselineGPU(
         batchBoards: [Float],
         count: Int,
+        engramIndices: [Int32]?,
         consume: @Sendable @escaping (MPSGraphTensorData) -> Void
     ) async throws {
         try await enqueue {
-            try self.internalComputeValueBaseline(batchBoards: batchBoards, count: count, consume: consume)
+            try self.internalComputeValueBaseline(batchBoards: batchBoards, count: count,
+                                                  engramIndices: engramIndices, consume: consume)
         }
     }
 
     private func internalComputeValueBaseline(
         batchBoards: [Float],
         count: Int,
+        engramIndices: [Int32]?,
         consume: (MPSGraphTensorData) -> Void
     ) throws {
         try requireLoadedWeights("computeValueBaseline")
@@ -1929,11 +2007,11 @@ final class ChessNetwork: @unchecked Sendable {
         let entry = batchInputEntry(for: count)
         let resultTD = valueBaselineResultTD(for: count)
         try autoreleasepool {
-            try batchBoards.withUnsafeBufferPointer { buf in
+            batchBoards.withUnsafeBufferPointer { buf in
                 Self.writeInferenceInput(buf, into: entry.ndArray)
-                try writeEngramIndices(planes: buf, positions: count,
-                                       into: entry.engramIndicesNDArray, site: "computeValueBaseline")
             }
+            try writePrecomputedEngramIndices(engramIndices, positions: count,
+                                              into: entry.engramIndicesNDArray, site: "computeValueBaseline")
             let baselineWork: GPUWorkSize = valueBaselineExecutables[count] == nil
                 ? .positionsOnNewlyCompiledShape(count) : .positions(count)
             let executable = valueBaselineExecutable(for: count, feeds: entry.feeds)
@@ -3081,7 +3159,8 @@ final class ChessNetwork: @unchecked Sendable {
     ///
     /// Variables are created in `weightTensorPlan()` order — each head's
     /// table, the value weight, the key weight — and appended to `trainables`
-    /// with that order's decay flags: tables undecayed (phase 4 makes it the
+    /// with that order's decay flags: tables never in the general decay group
+    /// (the trainer decays them, or not, by the live
     /// `engram_table_weight_decay` parameter), projections decayed like every
     /// convolution. Taps (numerics audit, tests): `<name>_trunk` (h),
     /// `<name>_value`, `<name>_key`, `<name>_gate` (α, fp32) and
@@ -3093,7 +3172,8 @@ final class ChessNetwork: @unchecked Sendable {
         ops: ForwardGraphOps,
         context: EngramBuildContext,
         trainables: inout [MPSGraphTensor],
-        shouldDecay: inout [Bool]
+        shouldDecay: inout [Bool],
+        built: inout [EngramBranchTensors]
     ) throws -> MPSGraphTensor {
         let branch = placed.branch
         let name = branch.name
@@ -3151,9 +3231,11 @@ final class ChessNetwork: @unchecked Sendable {
         context.taps?.record("\(name)_value", value)
 
         let contribution: MPSGraphTensor
+        let gateTensor: MPSGraphTensor?
         switch branch.gate {
         case .none:
             contribution = value
+            gateTensor = nil
         case .keyValueDot:
             let keyDistribution: WeightInitScheme.Distribution
             switch branch.keyInit {
@@ -3176,8 +3258,10 @@ final class ChessNetwork: @unchecked Sendable {
                 ? gate
                 : ops.cast(gate, to: context.computeDataType, name: "\(name)_gate_cast")
             contribution = ops.multiplication(gateInComputeType, value, name: "\(name)_gated_value")
+            gateTensor = gate
         }
         context.taps?.record("\(name)_contribution", contribution)
+        built.append(EngramBranchTensors(name: name, trunk: trunk, gate: gateTensor, contribution: contribution))
         return ops.addition(trunk, contribution, name: "\(name)_output")
     }
 

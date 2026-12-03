@@ -24,11 +24,11 @@ enum ChessTrainerError: LocalizedError {
     /// overflowing even the enlarged graph-build stack. Raised *before* the
     /// build runs so it surfaces as a catchable error instead of a SIGBUS.
     case towerTooDeepToBuild(numBlocks: Int, estimatedKB: Int, limitKB: Int)
-    /// The architecture has Engram branches, and the trainer does not feed
-    /// their row indices or train their tables yet (`ENGRAM_MEMORY_PLAN.md`
-    /// phase 4). Refused before any network is built, so an Engram trainer
-    /// never reaches a training step without its index feed.
-    case engramTrainingNotSupported(branches: [String])
+    /// A training step's Engram index feed disagrees with the network: an
+    /// Engram network given no indices, or indices given to a network
+    /// without Engram — a caller defect that would otherwise train on
+    /// another batch's rows or fail inside MPSGraph.
+    case engramIndexFeedMismatch(String)
 
     var errorDescription: String? {
         switch self {
@@ -50,9 +50,8 @@ enum ChessTrainerError: LocalizedError {
             return "Layer-health readback: tensor missing from graph.run results: \(name)"
         case .towerTooDeepToBuild(let numBlocks, let estimatedKB, let limitKB):
             return "Tower too deep to build gradients: \(numBlocks) residual blocks need ~\(estimatedKB) KB of build stack, over the \(limitKB) KB budget. Depth is the limit, not width or parameter count — reduce the block count."
-        case .engramTrainingNotSupported(let branches):
-            return "The architecture has Engram branches (\(branches.joined(separator: ", "))), but this build cannot "
-                + "train an Engram network yet: the trainer does not feed the Engram row indices"
+        case .engramIndexFeedMismatch(let detail):
+            return "Engram index feed: \(detail)"
         }
     }
 }
@@ -344,6 +343,12 @@ struct TrainStepTiming: Sendable {
     /// "not measured") only keeps memberwise construction that predates it
     /// compiling; the trainer always sets it.
     var advantageMeanSquare: Float = .nan
+    /// Per Engram branch, in configuration order: the batch mean of the gate
+    /// α and of the contribution ratio ‖α·v‖ / ‖h‖ over squares
+    /// (`EngramBranchStepStatistics`). Read back on diagnostics steps only,
+    /// like the diagnostic block; nil on other steps and on a model without
+    /// Engram.
+    var engramBranchStatistics: [EngramBranchStepStatistics]? = nil
 }
 
 // MARK: - Sweep Result
@@ -1619,6 +1624,31 @@ final class ChessTrainer: @unchecked Sendable {
     }
     private let _negativeAdvantagePolicyLoss: SyncBox<NegativeAdvantagePolicyLoss>
 
+    /// Learning-rate multiplier for the Engram hash tables only
+    /// (`engram_table_lr_multiplier`): each table's step uses
+    /// `lr · multiplier`, every other trainable exactly `lr`. Fed each step
+    /// through a scalar placeholder (`engramTableOptimizerFeeds`) built only
+    /// when the network has tables, so it is live-tunable and a network
+    /// without tables has no such input. Lock-boxed for the same reason as
+    /// `negativeAdvantagePolicyLoss`: written on the main actor, read on
+    /// `executionQueue` by `buildFeeds`.
+    var engramTableLRMultiplier: Float {
+        get { _engramTableLRMultiplier.value }
+        set { _engramTableLRMultiplier.value = newValue }
+    }
+    private let _engramTableLRMultiplier = SyncBox<Float>(Float(EngramTableLRMultiplier.declaredDefault))
+
+    /// Whether the Engram tables take the decoupled weight decay
+    /// (`engram_table_weight_decay`) at `weightDecayC`. Fed each step as the
+    /// tables' own decay coefficient — `weightDecayC` when on, exactly 0
+    /// when off — so it is live like the coefficient itself. Every other
+    /// trainable's decay is unchanged (`network.trainableShouldDecay`).
+    var engramTableWeightDecay: Bool {
+        get { _engramTableWeightDecay.value }
+        set { _engramTableWeightDecay.value = newValue }
+    }
+    private let _engramTableWeightDecay = SyncBox<Bool>(EngramTableWeightDecay.declaredDefault)
+
     /// Bootstrap-phase contempt knob. When `drawPenalty > 0`, every
     /// drawn game's outcome `z` is rewritten from `0.0` to
     /// `-drawPenalty` before the batch reaches the training graph —
@@ -1899,6 +1929,35 @@ final class ChessTrainer: @unchecked Sendable {
     private var valueLabelSmoothingEpsilonPlaceholder: MPSGraphTensor // [] scalar float
     private var momentumPlaceholder: MPSGraphTensor     // [] scalar float — Polyak μ
     private var negativeAdvantagePolicyLossSelectorPlaceholder: MPSGraphTensor // [1] scalar float (NegativeAdvantagePolicyLoss.graphSelectorValue: 0/1/2)
+
+    /// The two scalar inputs of the Engram tables' update — their learning-
+    /// rate multiplier and their decay coefficient — with the fp32 arrays
+    /// `buildFeeds` writes each step. Nil for a network without Engram
+    /// tables, whose training graph then has neither input, so its update is
+    /// built exactly as before the tables existed.
+    private struct EngramTableOptimizerFeeds {
+        let lrMultiplierPlaceholder: MPSGraphTensor
+        let lrMultiplierNDArray: MPSNDArray
+        let lrMultiplierTensorData: MPSGraphTensorData
+        let weightDecayPlaceholder: MPSGraphTensor
+        let weightDecayNDArray: MPSNDArray
+        let weightDecayTensorData: MPSGraphTensorData
+    }
+    private var engramTableOptimizerFeeds: EngramTableOptimizerFeeds?
+
+    /// Per Engram branch, in configuration order, two fp32 numbers — the
+    /// batch mean of the gate α and the batch mean over squares of
+    /// ‖α·v‖ / ‖h‖ (`buildEngramBranchStatistics`) — computed by every step
+    /// like the other diagnostic reductions and read back on diagnostics
+    /// steps (`TrainStepTiming.engramBranchStatistics`). Nil without Engram.
+    private var engramBranchStatisticsTensor: MPSGraphTensor?
+    /// Branch names parallel to `engramBranchStatisticsTensor`'s pairs.
+    private var engramBranchStatisticsNames: [String] = []
+
+    /// The row count of each Engram index plane, in plane order (branch then
+    /// head): the ranges the synthetic step draws its random indices from.
+    /// Empty without Engram.
+    private let engramIndexPlaneRowCounts: [Int]
     /// Per-trainable-variable momentum velocity buffers, allocated parallel
     /// to `network.trainableVariables`. Each step's update is
     /// `v_new = μ·v_old + clipped_grad` — weight decay does NOT enter the
@@ -2085,6 +2144,9 @@ final class ChessTrainer: @unchecked Sendable {
         let vBaselineTD: MPSGraphTensorData
         let legalMaskND: MPSNDArray
         let legalMaskTD: MPSGraphTensorData
+        /// `[batch, totalHeads, 8, 8]` Int32 Engram row indices, written by
+        /// `buildFeeds` every step; nil for a network without Engram.
+        let engramIndicesND: MPSNDArray?
         let feedsDict: [MPSGraphTensor: MPSGraphTensorData]
 
         /// Reusable host-side bf16 staging for the four real-valued
@@ -2293,6 +2355,7 @@ final class ChessTrainer: @unchecked Sendable {
     private var syntheticZs: [Float] = []
     private var syntheticVBaselines: [Float] = []
     private var syntheticLegalMasks: [Float] = []
+    private var syntheticEngramIndices: [Int32] = []
 
     // MARK: Init
 
@@ -2331,12 +2394,6 @@ final class ChessTrainer: @unchecked Sendable {
         disableAutoLayoutConversion: Bool = false,
         reducedPrecisionFastMathRaw: UInt? = nil
     ) throws {
-        // First, before anything is built: every construction (fresh, resume,
-        // benchmark, sweep) passes through here, and `resetNetwork` rebuilds
-        // with this same architecture.
-        if let engram = arch.engram {
-            throw ChessTrainerError.engramTrainingNotSupported(branches: engram.branches.map(\.name))
-        }
         self.dropoutStream = dropoutStream
         self.learningRate = learningRate
         self.entropyRegularizationCoeff = entropyRegularizationCoeff
@@ -2357,6 +2414,7 @@ final class ChessTrainer: @unchecked Sendable {
         self.sqrtBatchScalingForLR = sqrtBatchScalingForLR
         self.lrWarmupSteps = lrWarmupSteps
         self.arch = arch
+        self.engramIndexPlaneRowCounts = arch.engram?.branches.flatMap { $0.hash.heads.map(\.rows) } ?? []
         self.executableOptimizationLevel = executableOptimizationLevel
         self.splitWorkingWeightSync = splitWorkingWeightSync
         self.disableAutoLayoutConversion = disableAutoLayoutConversion
@@ -2394,6 +2452,11 @@ final class ChessTrainer: @unchecked Sendable {
         self.valueLabelSmoothingEpsilonPlaceholder = built.valueLabelSmoothingEpsilon
         self.momentumPlaceholder = built.momentum
         self.negativeAdvantagePolicyLossSelectorPlaceholder = built.negativeAdvantagePolicyLossSelector
+        self.engramTableOptimizerFeeds = Self.makeEngramTableOptimizerFeeds(
+            lrMultiplier: built.engramTableLRMultiplier, weightDecay: built.engramTableWeightDecay,
+            device: net.metalDevice)
+        self.engramBranchStatisticsTensor = built.engramBranchStatistics
+        self.engramBranchStatisticsNames = net.engramBranchTensors.map(\.name)
         self.velocityVariables = built.velocityVariables
         self.velocityLoadPlaceholders = built.velocityLoadPlaceholders
         self.velocityLoadAssignOps = built.velocityLoadAssignOps
@@ -2625,6 +2688,11 @@ final class ChessTrainer: @unchecked Sendable {
         self.valueLabelSmoothingEpsilonPlaceholder = built.valueLabelSmoothingEpsilon
         self.momentumPlaceholder = built.momentum
         self.negativeAdvantagePolicyLossSelectorPlaceholder = built.negativeAdvantagePolicyLossSelector
+        self.engramTableOptimizerFeeds = Self.makeEngramTableOptimizerFeeds(
+            lrMultiplier: built.engramTableLRMultiplier, weightDecay: built.engramTableWeightDecay,
+            device: net.metalDevice)
+        self.engramBranchStatisticsTensor = built.engramBranchStatistics
+        self.engramBranchStatisticsNames = net.engramBranchTensors.map(\.name)
         self.velocityVariables = built.velocityVariables
         self.velocityLoadPlaceholders = built.velocityLoadPlaceholders
         self.velocityLoadAssignOps = built.velocityLoadAssignOps
@@ -2805,10 +2873,87 @@ final class ChessTrainer: @unchecked Sendable {
         var ops: [MPSGraphOperation] = []
         ops.reserveCapacity(working.count)
         for i in 0..<working.count {
-            let synced = g.cast(masterVariables[i], to: dtype, name: "split_working_sync_\(i)")
+            // Each working variable in its own dtype: the compute dtype, or an
+            // Engram table's storage dtype (an fp32 table in a bf16 model).
+            let synced = g.cast(masterVariables[i], to: working[i].dataType, name: "split_working_sync_\(i)")
             ops.append(g.assign(working[i], tensor: synced, name: "split_working_assign_\(i)"))
         }
         return ops
+    }
+
+    /// Which of `network`'s trainables are Engram hash tables, parallel to
+    /// `trainableVariables`. Read from the architecture's tensor plan — the
+    /// one authority for what each position is, which the network build
+    /// checked against its variables position for position
+    /// (`validateAgainstPlan`; trainables lead the plan).
+    static func engramTableTrainableFlags(of network: ChessNetwork) -> [Bool] {
+        network.arch.weightTensorPlan()
+            .prefix(network.trainableVariables.count)
+            .map { $0.kind == .embeddingTable }
+    }
+
+    /// The epsilon under ‖h‖ in the contribution ratio ‖α·v‖ / (‖h‖ + ε):
+    /// keeps the ratio finite on an all-zero trunk square, and is far below
+    /// any non-degenerate trunk norm (a normalised trunk has ‖h‖ ≈ √C).
+    static let engramContributionRatioEpsilon: Float = 1e-6
+
+    /// Per Engram branch, in `branches` order, two fp32 scalars concatenated
+    /// into one `[2 × branches]` tensor: the batch mean of the gate α (1 for
+    /// gate `none`, where α is 1 by definition), and the mean over positions
+    /// and squares of ‖α·v‖ / (‖h‖ + ε) — how loud the memory is relative to
+    /// the trunk it is added to, the norms over the C channels at each
+    /// square. One small reduction each over `[B, C, 8, 8]`, in fp32 whatever
+    /// the compute dtype. Nil without branches. Feeds nothing back.
+    private static func buildEngramBranchStatistics(
+        _ branches: [ChessNetwork.EngramBranchTensors], graph: MPSGraph
+    ) -> MPSGraphTensor? {
+        guard !branches.isEmpty else { return nil }
+        func wide(_ t: MPSGraphTensor) -> MPSGraphTensor {
+            t.dataType == .float32 ? t : graph.cast(t, to: .float32, name: nil)
+        }
+        func channelNorm(_ t: MPSGraphTensor) -> MPSGraphTensor {
+            let w = wide(t)
+            return graph.squareRoot(
+                with: graph.reductionSum(with: graph.multiplication(w, w, name: nil), axis: 1, name: nil), name: nil)
+        }
+        var parts: [MPSGraphTensor] = []
+        parts.reserveCapacity(branches.count * 2)
+        for branch in branches {
+            let gateMean: MPSGraphTensor = branch.gate.map {
+                graph.reshape(graph.mean(of: $0, axes: [0, 1, 2, 3], name: nil), shape: [1], name: nil)
+            } ?? graph.constant(1, shape: [1], dataType: .float32)
+            let epsilon = graph.constant(Double(engramContributionRatioEpsilon), dataType: .float32)
+            let ratio = graph.division(
+                channelNorm(branch.contribution),
+                graph.addition(channelNorm(branch.trunk), epsilon, name: nil), name: nil)
+            let ratioMean = graph.reshape(graph.mean(of: ratio, axes: [0, 1, 2, 3], name: nil), shape: [1], name: nil)
+            parts.append(gateMean)
+            parts.append(ratioMean)
+        }
+        return graph.concatTensors(parts, dimension: 0, name: "engram_branch_statistics")
+    }
+
+    /// The fp32 arrays behind the Engram tables' two update inputs; nil when
+    /// the training graph has neither (no tables). Both placeholders or
+    /// neither: `buildTrainingOps` builds them together.
+    private static func makeEngramTableOptimizerFeeds(
+        lrMultiplier: MPSGraphTensor?, weightDecay: MPSGraphTensor?, device: MTLDevice
+    ) -> EngramTableOptimizerFeeds? {
+        guard let lrMultiplier, let weightDecay else {
+            precondition(lrMultiplier == nil && weightDecay == nil,
+                         "buildTrainingOps builds both Engram table inputs or neither")
+            return nil
+        }
+        let desc = MPSNDArrayDescriptor(dataType: .float32, shape: [1])
+        let lrND = MPSNDArray(device: device, descriptor: desc)
+        lrND.label = "trainer.scalar.engramTableLRMultiplier"
+        let decayND = MPSNDArray(device: device, descriptor: desc)
+        decayND.label = "trainer.scalar.engramTableWeightDecay"
+        return EngramTableOptimizerFeeds(
+            lrMultiplierPlaceholder: lrMultiplier, lrMultiplierNDArray: lrND,
+            lrMultiplierTensorData: MPSGraphTensorData(lrND),
+            weightDecayPlaceholder: weightDecay, weightDecayNDArray: decayND,
+            weightDecayTensorData: MPSGraphTensorData(decayND))
     }
 
     private static func buildTrainingOps(
@@ -2888,6 +3033,13 @@ final class ChessTrainer: @unchecked Sendable {
         /// Batch mean of the per-position mean value logit, before
         /// centering — the value head's shared offset. Scalar.
         valueLogitMean: MPSGraphTensor,
+        /// The Engram tables' learning-rate multiplier and decay-coefficient
+        /// placeholders; nil when the network has no Engram table.
+        engramTableLRMultiplier: MPSGraphTensor?,
+        engramTableWeightDecay: MPSGraphTensor?,
+        /// `[2 × branches]` fp32 per-branch statistics
+        /// (`buildEngramBranchStatistics`); nil without Engram.
+        engramBranchStatistics: MPSGraphTensor?,
         assignOps: [MPSGraphOperation]
     ) {
         // Stack-overflow backstop for pathologically deep towers — see
@@ -4129,6 +4281,21 @@ final class ChessTrainer: @unchecked Sendable {
             dataType: .float32,
             name: "momentum_coeff"
         )
+        // Engram tables' own update inputs, fp32 like the other optimizer
+        // scalars, built only when the network has a table (plan
+        // `ENGRAM_MEMORY_PLAN.md` Training): a network without tables gets
+        // no new input and its update graph is exactly what it was.
+        let engramTableFlags = Self.engramTableTrainableFlags(of: network)
+        let hasEngramTables = engramTableFlags.contains(true)
+        let engramTableLRMultiplierTensor: MPSGraphTensor? = hasEngramTables
+            ? graph.placeholder(shape: [1], dataType: .float32, name: "engram_table_lr_multiplier")
+            : nil
+        let engramTableWeightDecayTensor: MPSGraphTensor? = hasEngramTables
+            ? graph.placeholder(shape: [1], dataType: .float32, name: "engram_table_weight_decay_coeff")
+            : nil
+        let engramTableLearningRate: MPSGraphTensor? = engramTableLRMultiplierTensor.map {
+            graph.multiplication(lrTensor, $0, name: "engram_table_learning_rate")
+        }
         let weightedPolicy = graph.multiplication(
             policyLossWeightTensor,
             policyLoss,
@@ -4479,7 +4646,10 @@ final class ChessTrainer: @unchecked Sendable {
             // All optimizer math runs in fp32. Under bf16 the gradient is
             // bf16; cast it up. `clipScale` / `lrTensor` / `momentumTensor` /
             // `weightDecayTensor` are fp32 already (see above).
-            let gradF = useMaster ? graph.cast(grad, to: .float32, name: nil) : grad
+            // Keyed on the gradient's own dtype: identical to `useMaster` for
+            // every compute-dtype variable, and no cast for an Engram table
+            // stored fp32 inside a narrower model.
+            let gradF = grad.dataType == .float32 ? grad : graph.cast(grad, to: .float32, name: nil)
             // Apply the global L2 clip scale to this gradient.
             let clippedGrad = graph.multiplication(gradF, clipScale, name: nil)
             // Polyak momentum: v_new = μ · v_old + clippedGrad.
@@ -4506,9 +4676,23 @@ final class ChessTrainer: @unchecked Sendable {
             // is computed in fp32 and accumulated into it; under bf16 the
             // working weight is then re-synced as cast(master).
             let optWeight = useMaster ? masterVariables[i] : variable
-            let momentumStep = graph.multiplication(lrTensor, newVelocity, name: nil)
             let totalStep: MPSGraphTensor
-            if network.trainableShouldDecay[i] {
+            if engramTableFlags[i] {
+                // An Engram table: the whole step at `lr · multiplier`, its
+                // decay at the tables' own fed coefficient (`weightDecayC`
+                // when `engram_table_weight_decay` is on, exactly 0 when off,
+                // which leaves `momentumStep + 0` = `momentumStep`). The
+                // multiplier scales decay too, as a per-parameter-group LR
+                // does in decoupled SGD/AdamW.
+                guard let tableLR = engramTableLearningRate, let tableDecay = engramTableWeightDecayTensor else {
+                    preconditionFailure("Engram table update inputs are built whenever a table trainable exists")
+                }
+                let momentumStep = graph.multiplication(tableLR, newVelocity, name: nil)
+                let decayScaled = graph.multiplication(optWeight, tableDecay, name: nil)
+                let decayStep = graph.multiplication(tableLR, decayScaled, name: nil)
+                totalStep = graph.addition(momentumStep, decayStep, name: nil)
+            } else if network.trainableShouldDecay[i] {
+                let momentumStep = graph.multiplication(lrTensor, newVelocity, name: nil)
                 let decayScaled = graph.multiplication(
                     optWeight,
                     weightDecayTensor,
@@ -4517,7 +4701,7 @@ final class ChessTrainer: @unchecked Sendable {
                 let decayStep = graph.multiplication(lrTensor, decayScaled, name: nil)
                 totalStep = graph.addition(momentumStep, decayStep, name: nil)
             } else {
-                totalStep = momentumStep
+                totalStep = graph.multiplication(lrTensor, newVelocity, name: nil)
             }
             let updated = graph.subtraction(optWeight, totalStep, name: nil)
             ops.append(graph.assign(optWeight, tensor: updated, name: nil))
@@ -4537,7 +4721,9 @@ final class ChessTrainer: @unchecked Sendable {
                 // Skipped under the split experiment: the working sync runs as a
                 // separate pass (`workingSyncOps`) after the master update, so
                 // this fused dual-write executable isn't built.
-                ops.append(graph.assign(variable, tensor: graph.cast(updated, to: dtype, name: nil), name: nil))
+                // In the variable's own dtype: the compute dtype, or an Engram
+                // table's storage dtype (fp32 inside a narrower model).
+                ops.append(graph.assign(variable, tensor: graph.cast(updated, to: variable.dataType, name: nil), name: nil))
             }
         }
 
@@ -4599,6 +4785,7 @@ final class ChessTrainer: @unchecked Sendable {
             name: "velocity_global_norm"
         )
         let parameterDynamicsTensor = graph.concatTensors(dynamicsSums, dimension: 0, name: "parameter_dynamics")
+        let engramBranchStatisticsTensor = Self.buildEngramBranchStatistics(network.engramBranchTensors, graph: graph)
 
         return (
             movePlayed, z, vBaseline, legalMask,
@@ -4629,6 +4816,8 @@ final class ChessTrainer: @unchecked Sendable {
             velocityGlobalNormTensor,
             parameterDynamicsTensor,
             policyLogitMeanTensor, valueLogitMeanTensor,
+            engramTableLRMultiplierTensor, engramTableWeightDecayTensor,
+            engramBranchStatisticsTensor,
             ops
         )
     }
@@ -4705,7 +4894,7 @@ final class ChessTrainer: @unchecked Sendable {
         try await enqueue {
             try self.network.requireLoadedWeights("compileSyntheticTrainingExecutable")
             try self.network.convolutionWeightGradientSplit.requireCorrectWeightGradients(batchSize: batchSize)
-            let feeds = self.trainingStepFeeds(binding: self.stageSyntheticFeeds(batchSize: batchSize))
+            let feeds = self.trainingStepFeeds(binding: try self.stageSyntheticFeeds(batchSize: batchSize))
             let targets = self.trainingStepTargets()
             let alreadyCompiled = self.trainingExecutables[batchSize] != nil
             let compileStart = CFAbsoluteTimeGetCurrent()
@@ -4932,7 +5121,7 @@ final class ChessTrainer: @unchecked Sendable {
         // --- Data prep: synthesize random boards, moves, outcomes ---
 
         let prepStart = CFAbsoluteTimeGetCurrent()
-        let feeds = stageSyntheticFeeds(batchSize: batchSize)
+        let feeds = try stageSyntheticFeeds(batchSize: batchSize)
         let prepMs = (CFAbsoluteTimeGetCurrent() - prepStart) * 1000
         return try runPreparedStep(
             feeds: feeds,
@@ -4952,7 +5141,15 @@ final class ChessTrainer: @unchecked Sendable {
     /// `compileSyntheticTrainingExecutable` so a pre-compiled
     /// executable is built from exactly the feeds (and feed shapes) the step
     /// then runs with. Must run on `executionQueue`.
-    private func stageSyntheticFeeds(batchSize: Int) -> [MPSGraphTensor: MPSGraphTensorData] {
+    ///
+    /// Engram: the random planes are not boards the indexer accepts (it
+    /// refuses any plane value other than 0 or 1), so the synthetic step draws
+    /// each index uniformly from its own head's rows instead. That keeps what
+    /// the step measures — every head's gather, its gradient and the dense
+    /// table update at the batch's real shapes — with lookups spread over
+    /// the whole table, which is the random-data step's point; the rows a
+    /// real board would select matter only for real data.
+    private func stageSyntheticFeeds(batchSize: Int) throws -> [MPSGraphTensor: MPSGraphTensorData] {
         let floatsPerBoard = arch.inputPlanes * ChessNetwork.boardSize * ChessNetwork.boardSize
         let totalBoardFloats = batchSize * floatsPerBoard
         let totalMaskFloats = batchSize * ChessNetwork.policySize
@@ -4994,15 +5191,30 @@ final class ChessTrainer: @unchecked Sendable {
         for i in 0..<batchSize {
             syntheticZs[i] = Float(Int.random(in: 0..<3) - 1)
         }
+        if !engramIndexPlaneRowCounts.isEmpty {
+            let squares = ChessNetwork.boardSize * ChessNetwork.boardSize
+            let planes = engramIndexPlaneRowCounts.count
+            if syntheticEngramIndices.count != batchSize * planes * squares {
+                syntheticEngramIndices = [Int32](repeating: 0, count: batchSize * planes * squares)
+            }
+            for position in 0..<batchSize {
+                for (plane, rows) in engramIndexPlaneRowCounts.enumerated() {
+                    let base = (position * planes + plane) * squares
+                    for square in 0..<squares {
+                        syntheticEngramIndices[base + square] = Int32(Int.random(in: 0..<rows))
+                    }
+                }
+            }
+        }
 
         // Unbox the cached arrays into raw pointers and feed
         // them through the shared pointer-based `buildFeeds` /
         // `runPreparedStep` pipeline.
-        return syntheticBoards.withUnsafeBufferPointer { boardsBuf in
-            syntheticMoves.withUnsafeBufferPointer { movesBuf in
-                syntheticZs.withUnsafeBufferPointer { zsBuf in
-                    syntheticVBaselines.withUnsafeBufferPointer { vBaseBuf in
-                        syntheticLegalMasks.withUnsafeBufferPointer { legalMasksBuf in
+        return try syntheticBoards.withUnsafeBufferPointer { boardsBuf in
+            try syntheticMoves.withUnsafeBufferPointer { movesBuf in
+                try syntheticZs.withUnsafeBufferPointer { zsBuf in
+                    try syntheticVBaselines.withUnsafeBufferPointer { vBaseBuf in
+                        try syntheticLegalMasks.withUnsafeBufferPointer { legalMasksBuf in
                             // The arrays were allocated just above
                             // with positive batch size, so their
                             // `baseAddress`es are guaranteed non-nil.
@@ -5017,18 +5229,30 @@ final class ChessTrainer: @unchecked Sendable {
                                     "ChessTrainer.trainStep(batchSize:): non-empty inputs should have baseAddress"
                                 )
                             }
-                            return buildFeeds(BatchFeedsInput(
-                                batchSize: batchSize,
-                                boards: boardsBase,
-                                moves: movesBase,
-                                zs: zsBase,
-                                vBaselines: vBaseBase,
-                                legalMasks: legalMasksBase,
-                                // The synthetic path records nothing in the
-                                // gradient-norm history, so only the hard max
-                                // applies.
-                                gradientCapFeed: gradClipMaxNorm
-                            ))
+                            return try syntheticEngramIndices.withUnsafeBufferPointer { indicesBuf in
+                                let engramIndices: UnsafePointer<Int32>?
+                                if engramIndexPlaneRowCounts.isEmpty {
+                                    engramIndices = nil
+                                } else {
+                                    guard let base = indicesBuf.baseAddress else {
+                                        preconditionFailure("the synthetic Engram indices were sized above for a positive batch")
+                                    }
+                                    engramIndices = base
+                                }
+                                return try buildFeeds(BatchFeedsInput(
+                                    batchSize: batchSize,
+                                    boards: boardsBase,
+                                    moves: movesBase,
+                                    zs: zsBase,
+                                    vBaselines: vBaseBase,
+                                    legalMasks: legalMasksBase,
+                                    engramIndices: engramIndices,
+                                    // The synthetic path records nothing in the
+                                    // gradient-norm history, so only the hard max
+                                    // applies.
+                                    gradientCapFeed: gradClipMaxNorm
+                                ))
+                            }
                         }
                     }
                 }
@@ -5073,6 +5297,11 @@ final class ChessTrainer: @unchecked Sendable {
         // hop into the network's evaluate.
         struct Phase1: Sendable {
             let boardsCopy: [Float]
+            /// The batch's Engram row indices, computed once here from the
+            /// sampled boards and used by both the value baseline (phase 2)
+            /// and the training step (phase 3) — recheck R5. Nil without
+            /// Engram.
+            let engramIndices: [Int32]?
             let isStatsStep: Bool
             let includeDiagnostics: Bool
             /// Position-weighted mean game length and draw fraction of the
@@ -5180,9 +5409,22 @@ final class ChessTrainer: @unchecked Sendable {
             let floatsPerBoard = self.arch.inputPlanes * ChessNetwork.boardSize * ChessNetwork.boardSize
             let totalFloats = batchSize * floatsPerBoard
             let boardsCopy = Array(UnsafeBufferPointer(start: boards, count: totalFloats))
+            // On this queue, never inside a Task: the indexer's parallel
+            // chunks are ordinary dispatch work. A malformed board (a
+            // replay-buffer defect) throws the indexer's named error here,
+            // before any GPU work.
+            let engramIndices: [Int32]? = try self.network.engramIndexInput.map { input in
+                var indices = [Int32](repeating: 0, count: input.indexer.outputCount(positions: batchSize))
+                try indices.withUnsafeMutableBufferPointer { out in
+                    try input.indexer.computeIndices(
+                        positions: batchSize, planes: UnsafeBufferPointer(start: boards, count: totalFloats), into: out)
+                }
+                return indices
+            }
             self.phase1WallTimesMs.append((CFAbsoluteTimeGetCurrent() - phase1Start) * 1000)
             return Phase1(
                 boardsCopy: boardsCopy,
+                engramIndices: engramIndices,
                 isStatsStep: isStatsStep,
                 includeDiagnostics: includeDiagnostics,
                 sampledBatchMeanGameLength: sampledBatchMeanGameLength,
@@ -5208,7 +5450,8 @@ final class ChessTrainer: @unchecked Sendable {
         nonisolated(unsafe) var vBaselineResult: MPSGraphTensorData? = nil
         try await network.computeValueBaselineGPU(
             batchBoards: phase1.boardsCopy,
-            count: batchSize
+            count: batchSize,
+            engramIndices: phase1.engramIndices
         ) { td in
             vBaselineResult = td
         }
@@ -5229,7 +5472,8 @@ final class ChessTrainer: @unchecked Sendable {
         let sampledBatchMeanGameLength = phase1.sampledBatchMeanGameLength
         let sampledBatchDrawFraction = phase1.sampledBatchDrawFraction
         let boardsForHash = phase1.boardsCopy
-        return try await enqueue { [batchSize, vBaselineHandoff, freshBaselineMs, dispatchedAtPhase3, isStatsStep, includeDiagnostics, sampledBatchMeanGameLength, sampledBatchDrawFraction, boardsForHash] in
+        let engramIndices = phase1.engramIndices
+        return try await enqueue { [batchSize, vBaselineHandoff, freshBaselineMs, dispatchedAtPhase3, isStatsStep, includeDiagnostics, sampledBatchMeanGameLength, sampledBatchDrawFraction, boardsForHash, engramIndices] in
             let phase3Start = CFAbsoluteTimeGetCurrent()
             let phase3QueueWaitMs = (phase3Start - dispatchedAtPhase3) * 1000
             let totalStart = phase3Start
@@ -5379,15 +5623,20 @@ final class ChessTrainer: @unchecked Sendable {
                 history: self.gradNormHistory,
                 nextTrainerStep: self._completedTrainSteps.value + 1
             )
-            let feeds = self.buildFeeds(BatchFeedsInput(
-                batchSize: batchSize,
-                boards: UnsafePointer(boards),
-                moves: UnsafePointer(moves),
-                zs: UnsafePointer(zs),
-                vBaselines: nil,   // fed via GPU→GPU handoff; bound in runPreparedStep
-                legalMasks: UnsafePointer(masks),
-                gradientCapFeed: gradientCap.fedCap
-            ))
+            // The indices phase 1 computed from these boards — the ones the
+            // value baseline already ran on — not a second computation.
+            let feeds = try Self.withOptionalBuffer(engramIndices) { engramIndicesPointer in
+                try self.buildFeeds(BatchFeedsInput(
+                    batchSize: batchSize,
+                    boards: UnsafePointer(boards),
+                    moves: UnsafePointer(moves),
+                    zs: UnsafePointer(zs),
+                    vBaselines: nil,   // fed via GPU→GPU handoff; bound in runPreparedStep
+                    legalMasks: UnsafePointer(masks),
+                    engramIndices: engramIndicesPointer,
+                    gradientCapFeed: gradientCap.fedCap
+                ))
+            }
             let prepMs = (CFAbsoluteTimeGetCurrent() - prepStart) * 1000
 
             // Run the training step. The returned timing has nil
@@ -5575,7 +5824,8 @@ final class ChessTrainer: @unchecked Sendable {
                 hasDiagnostics: baseTiming.hasDiagnostics,
                 policyLogitMean: baseTiming.policyLogitMean,
                 valueLogitMean: baseTiming.valueLogitMean,
-                advantageMeanSquare: baseTiming.advantageMeanSquare
+                advantageMeanSquare: baseTiming.advantageMeanSquare,
+                engramBranchStatistics: baseTiming.engramBranchStatistics
             )
         }
     }
@@ -6088,7 +6338,7 @@ final class ChessTrainer: @unchecked Sendable {
             let results = try GPUSubmission.runGraph(
                 network.graph,
                 on: network.commandQueue,
-                feeds: [network.inputPlaceholder: network.dummyInferenceInputTensorData],
+                feeds: network.dummyInputFeeds,
                 targetTensors: velocityVariables,
                 targetOperations: nil,
                 stage: .velocityRead,
@@ -6134,10 +6384,8 @@ final class ChessTrainer: @unchecked Sendable {
             executionQueue.async { [self] in
                 do {
                     try autoreleasepool {
-                        var feeds: [MPSGraphTensor: MPSGraphTensorData] = [
-                            network.inputPlaceholder: network.dummyInferenceInputTensorData
-                        ]
-                        feeds.reserveCapacity(velocityVariables.count + 1)
+                        var feeds = network.dummyInputFeeds
+                        feeds.reserveCapacity(velocityVariables.count + network.dummyInputFeeds.count)
                         for i in 0..<velocityVariables.count {
                             // Velocity is fp32 (canonical mixed-precision path).
                             ChessNetwork.writeFloatsFP32(weights[i], into: velocityLoadNDArrays[i])
@@ -6196,7 +6444,7 @@ final class ChessTrainer: @unchecked Sendable {
             let results = try GPUSubmission.runGraph(
                 network.graph,
                 on: network.commandQueue,
-                feeds: [network.inputPlaceholder: network.dummyInferenceInputTensorData],
+                feeds: network.dummyInputFeeds,
                 targetTensors: masterVariables,
                 targetOperations: nil,
                 stage: .masterRead,
@@ -6239,10 +6487,8 @@ final class ChessTrainer: @unchecked Sendable {
             executionQueue.async { [self] in
                 do {
                     try autoreleasepool {
-                        var feeds: [MPSGraphTensor: MPSGraphTensorData] = [
-                            network.inputPlaceholder: network.dummyInferenceInputTensorData
-                        ]
-                        feeds.reserveCapacity(masterVariables.count + 1)
+                        var feeds = network.dummyInputFeeds
+                        feeds.reserveCapacity(masterVariables.count + network.dummyInputFeeds.count)
                         for i in 0..<masterVariables.count {
                             ChessNetwork.writeFloatsFP32(weights[i], into: masterLoadNDArrays[i])
                             feeds[masterLoadPlaceholders[i]] = masterLoadTensorData[i]
@@ -6337,7 +6583,7 @@ final class ChessTrainer: @unchecked Sendable {
                 let results = try GPUSubmission.runGraph(
                     network.graph,
                     on: network.commandQueue,
-                    feeds: [network.inputPlaceholder: network.dummyInferenceInputTensorData],
+                    feeds: network.dummyInputFeeds,
                     targetTensors: [variable],
                     targetOperations: nil,
                     stage: .trainableVelocityRead,
@@ -6385,7 +6631,7 @@ final class ChessTrainer: @unchecked Sendable {
         let results = try GPUSubmission.runGraph(
             network.graph,
             on: network.commandQueue,
-            feeds: [network.inputPlaceholder: network.dummyInferenceInputTensorData],
+            feeds: network.dummyInputFeeds,
             targetTensors: targets,
             targetOperations: nil,
             stage: .layerHealthRead,
@@ -6398,11 +6644,11 @@ final class ChessTrainer: @unchecked Sendable {
                 throw ChessTrainerError.layerHealthReadbackMissing(variable.operation.name)
             }
             let count = try ChessNetwork.elementCount(of: variable)
-            // Masters are fp32 regardless of the compute dtype; working
-            // variables live in the compute dtype.
+            // Masters are fp32 regardless of the compute dtype; a working
+            // variable is read in its own dtype.
             tensors[name] = readsMasters
                 ? ChessNetwork.readFloatsFP32(from: data, count: count)
-                : ChessNetwork.readFloats(from: data, count: count, dataType: ChessNetwork.mpsDataType(for: network.arch))
+                : ChessNetwork.readFloats(from: data, count: count, dataType: variable.dataType)
         }
         return LayerHealthLiveState(tensors: tensors, completedTrainSteps: _completedTrainSteps.value)
     }
@@ -6421,7 +6667,7 @@ final class ChessTrainer: @unchecked Sendable {
                         let results = try GPUSubmission.runGraph(
                             network.graph,
                             on: network.commandQueue,
-                            feeds: [network.inputPlaceholder: network.dummyInferenceInputTensorData],
+                            feeds: network.dummyInputFeeds,
                             targetTensors: [masterVariables[0]],
                             targetOperations: syncMastersOps,
                             stage: .syncMastersFromWorking,
@@ -6451,7 +6697,7 @@ final class ChessTrainer: @unchecked Sendable {
             _ = try GPUSubmission.runGraph(
                 network.graph,
                 on: network.commandQueue,
-                feeds: [network.inputPlaceholder: network.dummyInferenceInputTensorData],
+                feeds: network.dummyInputFeeds,
                 targetTensors: [first],
                 targetOperations: syncMastersOps,
                 stage: .syncMastersFromWorking,
@@ -6527,10 +6773,8 @@ final class ChessTrainer: @unchecked Sendable {
             _ = try GPUSubmission.runGraph(
                 network.graph,
                 on: network.commandQueue,
-                feeds: [
-                    network.inputPlaceholder: network.dummyInferenceInputTensorData,
-                    stateFeed: state.tensorData(device: network.metalDevice)
-                ],
+                feeds: network.dummyInputFeeds.merging(
+                    [stateFeed: state.tensorData(device: network.metalDevice)]) { _, stateData in stateData },
                 targetTensors: [stateVar],
                 targetOperations: [seedOp],
                 stage: .dropoutStateWrite,
@@ -6551,7 +6795,7 @@ final class ChessTrainer: @unchecked Sendable {
             try GPUSubmission.runGraph(
                 network.graph,
                 on: network.commandQueue,
-                feeds: [network.inputPlaceholder: network.dummyInferenceInputTensorData],
+                feeds: network.dummyInputFeeds,
                 targetTensors: [stateVar],
                 targetOperations: nil,
                 stage: .dropoutStateRead,
@@ -6706,6 +6950,12 @@ final class ChessTrainer: @unchecked Sendable {
         /// on the random-data sweep path, which has no baseline forward.
         let vBaselines: UnsafePointer<Float>?
         let legalMasks: UnsafePointer<Float>
+        /// The batch's Engram row indices (`EngramIndexer` layout,
+        /// `[batchSize, totalHeads, 8, 8]`): required on an Engram network,
+        /// nil on any other. Computed by the caller — once per batch, from
+        /// the sampled boards on the real-data path (the value baseline reads
+        /// the same indices), drawn at random on the synthetic path.
+        let engramIndices: UnsafePointer<Int32>?
         /// What the `gradClipMaxNorm` placeholder is fed this step: the
         /// relative cap decision's `fedCap` on the real-data path, the hard
         /// max on the synthetic one. One writer, one placeholder.
@@ -6721,8 +6971,37 @@ final class ChessTrainer: @unchecked Sendable {
         let tensorData: MPSGraphTensorData
     }
 
-    private func buildFeeds(_ input: BatchFeedsInput) -> [MPSGraphTensor: MPSGraphTensorData] {
+    /// `body` with a pointer to `values`' elements, or nil when `values` is
+    /// nil. Precondition: a non-nil array is non-empty (an index array always
+    /// holds at least one position's planes).
+    private static func withOptionalBuffer<Element, Result>(
+        _ values: [Element]?, _ body: (UnsafePointer<Element>?) throws -> Result
+    ) rethrows -> Result {
+        guard let values else { return try body(nil) }
+        return try values.withUnsafeBufferPointer { buffer in
+            guard let base = buffer.baseAddress, !buffer.isEmpty else {
+                preconditionFailure("an Engram index array holds at least one position's planes")
+            }
+            return try body(base)
+        }
+    }
+
+    private func buildFeeds(_ input: BatchFeedsInput) throws -> [MPSGraphTensor: MPSGraphTensorData] {
         let cached = feedsForBatch(input.batchSize)
+        // Engram indices: the network's index input takes exactly the batch's
+        // indices, and a network without Engram takes none.
+        switch (cached.engramIndicesND, input.engramIndices) {
+        case (let nd?, let indices?):
+            nd.writeBytes(UnsafeMutableRawPointer(mutating: indices), strideBytes: nil)
+        case (nil, nil):
+            break
+        case (.some, nil):
+            throw ChessTrainerError.engramIndexFeedMismatch(
+                "the network has Engram branches but the training step was given no indices")
+        case (nil, .some):
+            throw ChessTrainerError.engramIndexFeedMismatch(
+                "the training step was given Engram indices for a network without Engram")
+        }
 
         // The four real-valued feeds (board, z, vBaseline, legalMask)
         // each have a graph placeholder declared at
@@ -6803,6 +7082,13 @@ final class ChessTrainer: @unchecked Sendable {
         // exactly like the LR channel so the two stay in phase.
         writeScalarFeed(momentumNDArray, value: fed.momentum)
         writeScalarFeed(negativeAdvantagePolicyLossSelectorNDArray, value: negativeAdvantagePolicyLoss.graphSelectorValue)
+        // Engram tables' own update inputs: their LR multiplier, and their
+        // decay coefficient — the shared coefficient when table decay is on,
+        // exactly 0 when off (read once, so the pair comes from one setting).
+        if let tableFeeds = engramTableOptimizerFeeds {
+            writeScalarFeed(tableFeeds.lrMultiplierNDArray, value: engramTableLRMultiplier)
+            writeScalarFeed(tableFeeds.weightDecayNDArray, value: engramTableWeightDecay ? weightDecayC : 0)
+        }
 
         return cached.feedsDict
     }
@@ -6960,13 +7246,25 @@ final class ChessTrainer: @unchecked Sendable {
         legalMaskND.label = "trainer.feed.legalMask[\(batchSize)]"
         let legalMaskTD = MPSGraphTensorData(legalMaskND)
 
+        // Engram row indices: the training graph's second input on an Engram
+        // network, the same placeholder its inference entry points feed.
+        let engramIndicesND: MPSNDArray? = network.engramIndexInput.map { input in
+            let desc = MPSNDArrayDescriptor(
+                dataType: .int32,
+                shape: [NSNumber(value: batchSize), NSNumber(value: input.indexer.totalHeads),
+                        NSNumber(value: ChessNetwork.boardSize), NSNumber(value: ChessNetwork.boardSize)])
+            let nd = MPSNDArray(device: mtlDevice, descriptor: desc)
+            nd.label = "trainer.feed.engramIndices[\(batchSize)]"
+            return nd
+        }
+
         // Pre-build the feeds dictionary so `buildFeeds` can return it
         // unchanged on every subsequent call at this batch size. The
         // keys (graph placeholders) and values (tensor data wrappers)
         // are all stable for the lifetime of the trainer network;
         // `resetNetwork` clears `feedCache` so a new trainer network
         // rebuilds fresh entries against its own placeholders.
-        let feedsDict: [MPSGraphTensor: MPSGraphTensorData] = [
+        var feedsDict: [MPSGraphTensor: MPSGraphTensorData] = [
             network.inputPlaceholder: boardTD,
             movePlayedPlaceholder: moveTD,
             zPlaceholder: zTD,
@@ -6987,6 +7285,13 @@ final class ChessTrainer: @unchecked Sendable {
             momentumPlaceholder: momentumTensorData,
             negativeAdvantagePolicyLossSelectorPlaceholder: negativeAdvantagePolicyLossSelectorTensorData
         ]
+        if let input = network.engramIndexInput, let engramIndicesND {
+            feedsDict[input.placeholder] = MPSGraphTensorData(engramIndicesND)
+        }
+        if let tableFeeds = engramTableOptimizerFeeds {
+            feedsDict[tableFeeds.lrMultiplierPlaceholder] = tableFeeds.lrMultiplierTensorData
+            feedsDict[tableFeeds.weightDecayPlaceholder] = tableFeeds.weightDecayTensorData
+        }
 
         // All four real-valued feeds are fp32 and narrowed to the compute
         // dtype on the GPU by an in-graph `cast` (board via
@@ -7010,6 +7315,7 @@ final class ChessTrainer: @unchecked Sendable {
             vBaselineTD: vBaselineTD,
             legalMaskND: legalMaskND,
             legalMaskTD: legalMaskTD,
+            engramIndicesND: engramIndicesND,
             feedsDict: feedsDict,
             boardStaging: boardStaging,
             zStaging: zStaging,
@@ -7314,11 +7620,21 @@ final class ChessTrainer: @unchecked Sendable {
             // defect here, not a property of the data.
             preconditionFailure("ChessTrainer.advanceDropoutRNG: the step's feeds have no board input")
         }
+        // On an Engram network the step's indices too: a branch before a
+        // dropout block puts the gather on the path those mask shapes are
+        // read from, and they are this step's own indices, like the board.
+        var advanceFeeds: [MPSGraphTensor: MPSGraphTensorData] = [network.inputPlaceholder: inputData]
+        if let indexPlaceholder = network.engramIndexInput?.placeholder {
+            guard let indexData = feeds[indexPlaceholder] else {
+                preconditionFailure("ChessTrainer.advanceDropoutRNG: an Engram step's feeds have no index input")
+            }
+            advanceFeeds[indexPlaceholder] = indexData
+        }
         let advanceSubmission = try GPUSubmission(queue: network.commandQueue, stage: .dropoutAdvance, work: .positions(batchSize))
         network.weightAccessLock.wait()
         _ = network.graph.encode(
             to: advanceSubmission.commandBuffer,
-            feeds: [network.inputPlaceholder: inputData],
+            feeds: advanceFeeds,
             targetTensors: [stateVariable],
             targetOperations: [advance],
             executionDescriptor: advanceSubmission.graphExecutionDescriptor
@@ -7376,7 +7692,11 @@ final class ChessTrainer: @unchecked Sendable {
             velocityGlobalNormTensor,
             policyLogitMeanTensor, valueLogitMeanTensor
         ]
-        return leanTargets + diagnosticTargets
+        // The Engram branch statistics ride with the diagnostics: computed
+        // every step, read back on diagnostics steps (absent without Engram,
+        // so a plain network's targets are unchanged).
+        let engramTargets: [MPSGraphTensor] = engramBranchStatisticsTensor.map { [$0] } ?? []
+        return leanTargets + diagnosticTargets + engramTargets
     }
 
     /// Run the forward + backward + SGD update graph with the given feeds
@@ -7705,6 +8025,7 @@ final class ChessTrainer: @unchecked Sendable {
         // here under one guard; the per-field Buf values below are `.nan` on
         // the other steps.
         var advRawValues: [Float] = []
+        var engramBranchStatistics: [EngramBranchStepStatistics]?
         if includeDiagnostics {
             guard
                 let entropyData = results[policyEntropyTensor],
@@ -7770,6 +8091,19 @@ final class ChessTrainer: @unchecked Sendable {
                     if let base = buf.baseAddress {
                         ChessNetwork.readFloatsFP32(from: advRawData, into: base, count: advRawBatchSize)
                     }
+                }
+            }
+            if let statisticsTensor = engramBranchStatisticsTensor {
+                guard let statisticsData = results[statisticsTensor] else {
+                    try failAfterStepLanded(ChessTrainerError.lossOutputMissing)
+                }
+                let pairs = ChessNetwork.readFloatsFP32(
+                    from: statisticsData, count: engramBranchStatisticsNames.count * 2)
+                engramBranchStatistics = engramBranchStatisticsNames.enumerated().map { index, name in
+                    EngramBranchStepStatistics(
+                        branch: name,
+                        gateMean: Double(pairs[index * 2]),
+                        contributionRatioMean: Double(pairs[index * 2 + 1]))
                 }
             }
         }
@@ -8018,7 +8352,8 @@ final class ChessTrainer: @unchecked Sendable {
             hasDiagnostics: includeDiagnostics,
             policyLogitMean: policyLogitMeanBufValue,
             valueLogitMean: valueLogitMeanBufValue,
-            advantageMeanSquare: advantageMeanSquareBufValue
+            advantageMeanSquare: advantageMeanSquareBufValue,
+            engramBranchStatistics: engramBranchStatistics
         )
         }  // autoreleasepool
     }

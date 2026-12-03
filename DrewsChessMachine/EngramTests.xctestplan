@@ -36,7 +36,9 @@
         "EngramGatherGradientFeasibilityTests",
         "EngramConfigurationTests",
         "EngramIndexerTests",
-        "EngramGraphTests"
+        "EngramGraphTests",
+        "EngramTrainingTests",
+        "EngramTrainingParameterTests"
       ]
     }
   ],

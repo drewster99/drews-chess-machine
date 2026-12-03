@@ -7,8 +7,8 @@ import MetalPerformanceShadersGraph
 /// `documentation/plans-active/ENGRAM_MEMORY_PLAN.md`, phase 3): built at
 /// every insertion point, fed its row indices at every entry point, exact
 /// against CPU references, identical to its plain twin while its value
-/// projection is zero, and refused where it is not supported yet (trainer,
-/// recording, graph audit, Core ML).
+/// projection is zero, and refused where it is not supported yet (recording,
+/// graph audit, Core ML).
 final class EngramGraphTests: XCTestCase {
 
     // MARK: - Fixtures
@@ -323,8 +323,15 @@ final class EngramGraphTests: XCTestCase {
         }
         XCTAssertEqual(pointerValues.value, batched.value, "both batched forms read the same indices")
 
+        let indexer = try XCTUnwrap(network.engramIndexInput?.indexer)
+        var indices = [Int32](repeating: -1, count: indexer.outputCount(positions: count))
+        try boards.withUnsafeBufferPointer { planes in
+            try indices.withUnsafeMutableBufferPointer { try indexer.computeIndices(positions: count, planes: planes, into: $0) }
+        }
         let baseline = Box<MPSGraphTensorData?>(nil)
-        try await network.computeValueBaselineGPU(batchBoards: boards, count: count) { baseline.value = $0 }
+        try await network.computeValueBaselineGPU(batchBoards: boards, count: count, engramIndices: indices) {
+            baseline.value = $0
+        }
         try network.verifyPendingValueBaseline()
         let baselineValues = ChessNetwork.readFloatsFP32(from: try XCTUnwrap(baseline.value), count: count)
         XCTAssertTrue(baselineValues.allSatisfy(\.isFinite))
@@ -415,21 +422,6 @@ final class EngramGraphTests: XCTestCase {
     }
 
     // MARK: - Refusals
-
-    /// Protects: the trainer refuses an Engram architecture by name until it
-    /// feeds the indices (phase 4), instead of failing later on a missing feed.
-    /// Fails if: the refusal is removed or moved after the network build.
-    func testTheTrainerRefusesAnEngramArchitecture() throws {
-        try requireMetal()
-        let arch = try Self.tinyArchitecture([Self.branch(insertion: .afterStem)])
-        XCTAssertThrowsError(try ChessTrainer(dropoutStream: DCMRandom(seed: 1), arch: arch,
-                                              initialization: .overwrittenByLoad)) { error in
-            guard case ChessTrainerError.engramTrainingNotSupported(let branches) = error else {
-                return XCTFail("unexpected error \(error)")
-            }
-            XCTAssertEqual(branches, ["engram0"])
-        }
-    }
 
     /// Protects: recording (export and audit), the Core ML exporter and the
     /// graph-audit / benchmark / parity checks refuse an Engram architecture

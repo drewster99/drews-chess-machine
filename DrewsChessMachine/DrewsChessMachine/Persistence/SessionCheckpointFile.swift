@@ -423,6 +423,14 @@ struct SessionCheckpointState: Codable, Equatable {
     /// this one; a session with neither predates the complement CE and
     /// resolves to `off` (`resolvedNegativeAdvantagePolicyLoss`).
     var negativeAdvantagePolicyLoss: String?
+    /// Engram table treatment in effect at save time
+    /// (`engram_table_lr_multiplier`, `engram_table_weight_decay`). Optional:
+    /// a session written before these parameters trained no Engram table, and
+    /// resolves to their pre-feature values (multiplier 1, decay off).
+    /// Written by `withEngramTableSettings`, the one writer shared by the GUI
+    /// and train-vs-UCI saves.
+    var engramTableLRMultiplier: Double? = nil
+    var engramTableWeightDecay: Bool? = nil
     /// The Bool this setting replaced: whether the complement CE was on, in
     /// a session written before `negativeAdvantagePolicyLoss`. Read only:
     /// `decode` converts it (`convertLegacySignedAdvantageComplementCE`) and
@@ -936,6 +944,15 @@ struct SessionCheckpointState: Codable, Equatable {
     func withArchitecture(_ architecture: ArchitectureMetadata?) -> SessionCheckpointState {
         var copy = self
         copy.architecture = architecture
+        return copy
+    }
+
+    /// The Engram table treatment in effect at save time — the one writer of
+    /// those fields, shared by the GUI save and the train-vs-UCI save.
+    func withEngramTableSettings(lrMultiplier: Double, weightDecay: Bool) -> SessionCheckpointState {
+        var copy = self
+        copy.engramTableLRMultiplier = lrMultiplier
+        copy.engramTableWeightDecay = weightDecay
         return copy
     }
 

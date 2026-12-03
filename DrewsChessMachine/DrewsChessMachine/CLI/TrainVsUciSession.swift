@@ -233,6 +233,8 @@ enum TrainVsUciSession {
             checkIntervalSteps: p.trainingHealthCheckIntervalSteps,
             learningGraceSteps: p.trainingHealthLearningGraceSteps,
             actions: TrainingHealthActions { p.trainingHealthAction(for: $0) })
+        .withEngramTableSettings(
+            lrMultiplier: p.engramTableLRMultiplier, weightDecay: p.engramTableWeightDecay)
         .withArchitecture(ArchitectureMetadata(describing: arch))
     }
 

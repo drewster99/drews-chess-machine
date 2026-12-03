@@ -1018,6 +1018,13 @@ final class CliTrainingRecorder: @unchecked Sendable {
         /// construction site that predates it; every production call site
         /// passes it.
         var negativeAdvantagePolicyLoss: String? = nil
+        /// The Engram table treatment in effect this tick (learning-rate
+        /// multiplier, table weight decay on/off), recorded on every run so
+        /// arms of an Engram A/B are distinguishable in `results.json`; inert
+        /// on a model without Engram tables. Nil only on a construction site
+        /// that predates them; every production call site passes them.
+        var engramTableLRMultiplier: Double? = nil
+        var engramTableWeightDecay: Bool? = nil
         /// The trainer architecture's policy-head tail precision
         /// (`PolicyTailPrecisionSetting` raw value; format v12 — before it
         /// the process-wide launch flag's value). Nil only on a construction
@@ -1148,6 +1155,8 @@ final class CliTrainingRecorder: @unchecked Sendable {
             case policyLabelSmoothingPerMove = "policy_label_smoothing_per_move"
             case policyLabelSmoothingPerMoveCap = "policy_label_smoothing_per_move_cap"
             case negativeAdvantagePolicyLoss = "negative_advantage_policy_loss"
+            case engramTableLRMultiplier = "engram_table_lr_multiplier"
+            case engramTableWeightDecay = "engram_table_weight_decay"
             case policyTailPrecision = "policy_tail_precision"
             case cumTrainerStep = "cum_trainer_step"
             case cumTrainStepSec = "cum_train_step_sec"
@@ -1536,6 +1545,8 @@ extension CliTrainingRecorder.StatsLine {
         policyLabelSmoothingPerMove = Double(hyperparameters.policyLabelSmoothingPerMove)
         policyLabelSmoothingPerMoveCap = Double(hyperparameters.policyLabelSmoothingPerMoveCap)
         negativeAdvantagePolicyLoss = hyperparameters.negativeAdvantagePolicyLoss.logToken
+        engramTableLRMultiplier = Double(hyperparameters.engramTableLRMultiplier)
+        engramTableWeightDecay = hyperparameters.engramTableWeightDecay
         self.policyTailPrecision = policyTailPrecision.rawValue
     }
 }

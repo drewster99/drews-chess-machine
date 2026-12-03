@@ -215,7 +215,8 @@ final class DropoutGraphWiringTests: XCTestCase {
             nonisolated(unsafe) var out: [Float] = []
             try await trainer.network.computeValueBaselineGPU(
                 batchBoards: boards,
-                count: count
+                count: count,
+                engramIndices: nil
             ) { td in
                 out = ChessNetwork.readFloatsFP32(from: td, count: count)
             }

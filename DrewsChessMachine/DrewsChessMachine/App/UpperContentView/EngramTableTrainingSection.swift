@@ -1,0 +1,38 @@
+//
+//  EngramTableTrainingSection.swift
+//  DrewsChessMachine
+//
+//  How the optimizer treats Engram hash tables, on the settings popover's
+//  Optimizer tab under the Decay / Dropout rows: the tables' learning-rate
+//  multiplier and whether they take weight decay. Both are live (fed to the
+//  training graph every step) and inert on a model without Engram, so the
+//  rows are always shown: a value set now applies to the next Engram run.
+//  Values are transactional: the parent's Save validates and writes them.
+//
+
+import SwiftUI
+
+struct EngramTableTrainingSection: View {
+    @Binding var lrMultiplierText: String
+    @Binding var weightDecay: Bool
+    let lrMultiplierError: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            PopoverRow(label: "Engram table LR ×:", text: $lrMultiplierText, error: lrMultiplierError,
+                       placeholder: EngramTableLRMultiplier.declaredDefaultText(format: "%.2f"),
+                       hint: "tables only") {
+                Stepper("", value: PopoverBindings.doubleBinding(
+                    text: $lrMultiplierText, fallback: EngramTableLRMultiplier.declaredDefault, format: "%.2f"),
+                        in: EngramTableLRMultiplier.declaredClosedRange, step: 0.5)
+            }
+            HStack(spacing: 8) {
+                Text("")
+                    .frame(width: 160, alignment: .trailing)
+                Toggle("Engram table weight decay", isOn: $weightDecay)
+                    .toggleStyle(.checkbox)
+                Spacer()
+            }
+        }
+    }
+}

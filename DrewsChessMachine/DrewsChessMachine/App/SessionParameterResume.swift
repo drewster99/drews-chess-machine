@@ -250,6 +250,11 @@ extension SessionParameterResume {
         restore(DrawWatchStreakLength.self, saved: rs.drawWatchStreakLength, into: \.drawWatchStreakLength)
         restore(SqrtBatchScalingLR.self, saved: rs.sqrtBatchScalingForLR, into: \.sqrtBatchScalingLR)
         restoreNegativeAdvantagePolicyLoss(from: rs, acceptedReplacements: acceptedReplacements)
+        // Engram table treatment: a session written before these existed
+        // trained no Engram tables, so their pre-feature values (multiplier
+        // 1, decay off) are what it ran with.
+        restore(EngramTableLRMultiplier.self, saved: rs.engramTableLRMultiplier, into: \.engramTableLRMultiplier)
+        restore(EngramTableWeightDecay.self, saved: rs.engramTableWeightDecay, into: \.engramTableWeightDecay)
         restore(LRWarmupSteps.self, saved: rs.lrWarmupSteps, into: \.lrWarmupSteps)
         // Run-management knobs that once lived only in app settings.
         restore(ReplayBufferMinPositionsBeforeTraining.self, saved: rs.replayBufferMinPositionsBeforeTraining, into: \.replayBufferMinPositionsBeforeTraining)

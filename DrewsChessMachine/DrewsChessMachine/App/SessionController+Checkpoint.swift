@@ -1437,6 +1437,8 @@ extension SessionController {
             checkIntervalSteps: params.trainingHealthCheckIntervalSteps,
             learningGraceSteps: params.trainingHealthLearningGraceSteps,
             actions: TrainingHealthActions { params[keyPath: TrainingParameters.trainingHealthActionKeyPath(for: $0)] })
+        .withEngramTableSettings(
+            lrMultiplier: params.engramTableLRMultiplier, weightDecay: params.engramTableWeightDecay)
         .withTrainingSegments(segments)
         .withArchitecture(ArchitectureMetadata(describing: resolvedArch))
         .withProbeHistories(

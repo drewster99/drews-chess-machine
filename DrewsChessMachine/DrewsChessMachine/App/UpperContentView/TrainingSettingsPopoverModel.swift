@@ -57,6 +57,10 @@ final class TrainingSettingsPopoverModel {
     var relativeGradClipFloorText = "" { didSet { relativeGradClipFloorError = false } }
     var weightDecayText = "" { didSet { weightDecayError = false } }
     var dropoutRateText = "" { didSet { dropoutRateError = false } }
+    /// Engram table treatment: the tables' learning-rate multiplier (text,
+    /// validated on Save) and whether they take weight decay (a toggle).
+    var engramTableLRMultiplierText = "" { didSet { engramTableLRMultiplierError = false } }
+    var engramTableWeightDecayValue = false
     var policyLossWeightText = "" { didSet { policyLossWeightError = false } }
     var valueLossWeightText = "" { didSet { valueLossWeightError = false } }
     var valueLabelSmoothingText = "" { didSet { valueLabelSmoothingError = false } }
@@ -85,6 +89,7 @@ final class TrainingSettingsPopoverModel {
     private(set) var relativeGradClipFloorError = false
     private(set) var weightDecayError = false
     private(set) var dropoutRateError = false
+    private(set) var engramTableLRMultiplierError = false
     private(set) var policyLossWeightError = false
     private(set) var valueLossWeightError = false
     private(set) var valueLabelSmoothingError = false
@@ -400,7 +405,7 @@ final class TrainingSettingsPopoverModel {
         \.entropyText, \.illegalMassWeightText, \.gradClipText, \.weightDecayText,
         \.relativeGradClipMultipleText, \.relativeGradClipWindowStepsText,
         \.relativeGradClipMinHistoryStepsText, \.relativeGradClipFloorText,
-        \.dropoutRateText, \.policyLossWeightText, \.valueLossWeightText,
+        \.dropoutRateText, \.engramTableLRMultiplierText, \.policyLossWeightText, \.valueLossWeightText,
         \.valueLabelSmoothingText, \.drawPenaltyText,
         \.policyLabelSmoothingText, \.policyLabelSmoothingPerMoveText, \.policyLabelSmoothingPerMoveCapText,
         \.trainingBatchSizeText,
@@ -528,6 +533,8 @@ final class TrainingSettingsPopoverModel {
         relativeGradClipFloorText = String(format: "%.2f", p.relativeGradClipFloor)
         weightDecayText = String(format: "%.2e", p.weightDecay)
         dropoutRateText = String(format: "%.2f", p.dropoutRate)
+        engramTableLRMultiplierText = String(format: "%.2f", p.engramTableLRMultiplier)
+        engramTableWeightDecayValue = p.engramTableWeightDecay
         policyLossWeightText = String(format: "%.2f", p.policyLossWeight)
         valueLossWeightText = String(format: "%.2f", p.valueLossWeight)
         valueLabelSmoothingText = String(format: "%.3f", p.valueLabelSmoothingEpsilon)
@@ -632,6 +639,7 @@ final class TrainingSettingsPopoverModel {
         relativeGradClipFloorError = false
         weightDecayError = false
         dropoutRateError = false
+        engramTableLRMultiplierError = false
         policyLossWeightError = false
         valueLossWeightError = false
         valueLabelSmoothingError = false
@@ -1201,6 +1209,29 @@ final class TrainingSettingsPopoverModel {
         } else {
             dropoutRateError = true
             anyError = true
+        }
+
+        // Engram table LR multiplier — Double in the declared range; the
+        // table weight-decay toggle — Bool, cannot fail to parse. Both reach
+        // a running trainer through `TrainerHyperparameters.apply(to:)` below.
+        if let v = editedValue(EngramTableLRMultiplier.self, \.engramTableLRMultiplierText,
+                               current: p.engramTableLRMultiplier) {
+            engramTableLRMultiplierError = false
+            if abs(v - p.engramTableLRMultiplier) > Double.ulpOfOne {
+                SessionLogger.shared.log(
+                    String(format: "[PARAM] engramTableLRMultiplier: %.6g -> %.6g", p.engramTableLRMultiplier, v)
+                )
+                p.engramTableLRMultiplier = v
+            }
+        } else {
+            engramTableLRMultiplierError = true
+            anyError = true
+        }
+        if engramTableWeightDecayValue != p.engramTableWeightDecay {
+            SessionLogger.shared.log(
+                "[PARAM] engramTableWeightDecay: \(p.engramTableWeightDecay) -> \(engramTableWeightDecayValue)"
+            )
+            p.engramTableWeightDecay = engramTableWeightDecayValue
         }
 
         // Policy loss weight — Double in the declared range.

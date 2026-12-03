@@ -52,7 +52,7 @@ The terminal console has only SwiftUI chart warnings and bring-up noise. Telemet
 
 ## Training parameters
 
-All tunable training parameters (100; 81 `liveTunable`) live in the `@MainActor @Observable` singleton `TrainingParameters.shared` (`DrewsChessMachine/DrewsChessMachine/Training/TrainingParameters.swift`). Each is declared with the `@TrainingParameter` macro (local SwiftPM package `DrewsChessMachine/Packages/TrainingParametersMacro/`), which generates `id`, `definition` (range, category, liveTunable), `encode` / `decode` and `absentValue`. Persistence is hand-written per property.
+All tunable training parameters (102; 83 `liveTunable`) live in the `@MainActor @Observable` singleton `TrainingParameters.shared` (`DrewsChessMachine/DrewsChessMachine/Training/TrainingParameters.swift`). Each is declared with the `@TrainingParameter` macro (local SwiftPM package `DrewsChessMachine/Packages/TrainingParametersMacro/`), which generates `id`, `definition` (range, category, liveTunable), `encode` / `decode` and `absentValue`. Persistence is hand-written per property.
 
 ### Adding / removing / renaming a parameter — full checklist
 

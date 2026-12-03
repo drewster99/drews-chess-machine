@@ -53,6 +53,10 @@ struct TrainerHyperparameters: Sendable, Equatable {
     /// What negative-advantage samples train the policy with (live: fed
     /// to the graph each step).
     var negativeAdvantagePolicyLoss: NegativeAdvantagePolicyLoss
+    /// The Engram tables' learning-rate multiplier and whether they decay
+    /// (live: fed to the graph each step; inert without Engram tables).
+    var engramTableLRMultiplier: Float
+    var engramTableWeightDecay: Bool
     var sqrtBatchScalingForLR: Bool
     var lrWarmupSteps: Int
     var batchStatsInterval: Int
@@ -84,6 +88,8 @@ struct TrainerHyperparameters: Sendable, Equatable {
         valueLabelSmoothingEpsilon = Float(parameters.valueLabelSmoothingEpsilon)
         momentumCoeff = Float(parameters.momentumCoeff)
         negativeAdvantagePolicyLoss = parameters.negativeAdvantagePolicyLoss
+        engramTableLRMultiplier = Float(parameters.engramTableLRMultiplier)
+        engramTableWeightDecay = parameters.engramTableWeightDecay
         sqrtBatchScalingForLR = parameters.sqrtBatchScalingLR
         lrWarmupSteps = parameters.lrWarmupSteps
         batchStatsInterval = parameters.batchStatsInterval
@@ -120,6 +126,8 @@ struct TrainerHyperparameters: Sendable, Equatable {
         valueLabelSmoothingEpsilon = trainer.valueLabelSmoothingEpsilon
         momentumCoeff = trainer.momentumCoeff
         negativeAdvantagePolicyLoss = trainer.negativeAdvantagePolicyLoss
+        engramTableLRMultiplier = trainer.engramTableLRMultiplier
+        engramTableWeightDecay = trainer.engramTableWeightDecay
         sqrtBatchScalingForLR = trainer.sqrtBatchScalingForLR
         lrWarmupSteps = trainer.lrWarmupSteps
         batchStatsInterval = trainer.batchStatsInterval
@@ -149,6 +157,8 @@ struct TrainerHyperparameters: Sendable, Equatable {
         trainer.valueLabelSmoothingEpsilon = valueLabelSmoothingEpsilon
         trainer.momentumCoeff = momentumCoeff
         trainer.negativeAdvantagePolicyLoss = negativeAdvantagePolicyLoss
+        trainer.engramTableLRMultiplier = engramTableLRMultiplier
+        trainer.engramTableWeightDecay = engramTableWeightDecay
         trainer.sqrtBatchScalingForLR = sqrtBatchScalingForLR
         trainer.lrWarmupSteps = lrWarmupSteps
         trainer.batchStatsInterval = batchStatsInterval
@@ -199,6 +209,16 @@ extension ChessTrainer {
 }
 
 extension TrainerHyperparameters {
+    /// The Engram table treatment fields of the hyperparameter log lines
+    /// (`[REPLAY-HPARAMS]`, `[VS-UCI-HPARAMS]`, the GUI's `[STATS]`), so a
+    /// run's table learning rate and decay are visible in its log. Logged on
+    /// every model: inert without Engram tables, and stating the setting
+    /// keeps the lines comparable across runs.
+    var engramTableLogFields: String {
+        String(format: "engramTableLRx=%g", Double(engramTableLRMultiplier))
+            + " engramTableDecay=\(engramTableWeightDecay ? "on" : "off")"
+    }
+
     /// The policy-smoothing fields of the hyperparameter log lines; see
     /// `PolicyLabelSmoothingMode.logFields`.
     var policyLabelSmoothingLogFields: String {

@@ -691,6 +691,37 @@ public enum SqrtBatchScalingLR: TrainingParameterKey {}
 )
 public enum NegativeAdvantagePolicyLossParameter: TrainingParameterKey {}
 
+// MARK: Engram table training treatment
+//
+// How the optimizer treats Engram hash tables (`EngramConfiguration`,
+// `documentation/plans-active/ENGRAM_MEMORY_PLAN.md` Training). Both act only
+// on a model with Engram branches; every other trainable, and every model
+// without Engram, is untouched, so a run without tables is unaffected by
+// either: their pre-feature value is their default.
+
+@TrainingParameter(
+    name: "Engram Table LR Multiplier",
+    description: "Learning-rate multiplier for Engram hash tables only: each table's SGD step (momentum term and, when Engram Table Weight Decay is on, its decay term) uses learning rate × this value; every other trainable uses the learning rate unchanged. A table row moves only on the steps whose batch looks it up, so a multiplier above 1 lets rarely seen rows learn faster. 0 freezes the tables. No effect on a model without Engram. A change takes effect on the next training step.",
+    default: 1.0,
+    range: 0.0...100.0,
+    category: "Optimizer",
+    id: "engram_table_lr_multiplier",
+    liveTunable: true,
+    absentValue: .preFeature(1.0)
+)
+public enum EngramTableLRMultiplier: TrainingParameterKey {}
+
+@TrainingParameter(
+    name: "Engram Table Weight Decay",
+    description: "Whether Engram hash tables take the (decoupled) weight decay every other decayed weight takes, at the same Weight Decay coefficient. Off by default: the update is dense, so decay shrinks every row on every step, while a rarely seen row gets a gradient only on the few steps that look it up, and decay would erase what it learned. No effect on a model without Engram. A change takes effect on the next training step.",
+    default: false,
+    category: "Optimizer",
+    id: "engram_table_weight_decay",
+    liveTunable: true,
+    absentValue: .preFeature(false)
+)
+public enum EngramTableWeightDecay: TrainingParameterKey {}
+
 @TrainingParameter(
     name: "LR Warmup Steps",
     description: "Number of training steps over which the learning rate linearly ramps from zero to its target.",
@@ -1728,6 +1759,8 @@ public extension TrainingParametersSnapshot {
     var negativeAdvantagePolicyLoss: NegativeAdvantagePolicyLoss {
         NegativeAdvantagePolicyLoss(persistedRawValue: value(for: NegativeAdvantagePolicyLossParameter.self))
     }
+    var engramTableLRMultiplier: Double { value(for: EngramTableLRMultiplier.self) }
+    var engramTableWeightDecay: Bool { value(for: EngramTableWeightDecay.self) }
     var lrWarmupSteps: Int { value(for: LRWarmupSteps.self) }
     var drawPenalty: Double { value(for: DrawPenalty.self) }
     var selfPlayStartTau: Double { value(for: SelfPlayStartTau.self) }
@@ -1902,6 +1935,8 @@ public final class TrainingParameters {
             }
         }
     }
+    public var engramTableLRMultiplier: Double { didSet { if !Self.commitAssignment(EngramTableLRMultiplier.self, value: engramTableLRMultiplier, oldValue: oldValue) { engramTableLRMultiplier = oldValue } } }
+    public var engramTableWeightDecay: Bool { didSet { if !Self.commitAssignment(EngramTableWeightDecay.self, value: engramTableWeightDecay, oldValue: oldValue) { engramTableWeightDecay = oldValue } } }
     public var lrWarmupSteps: Int { didSet { if !Self.commitAssignment(LRWarmupSteps.self, value: lrWarmupSteps, oldValue: oldValue) { lrWarmupSteps = oldValue } } }
     public var drawPenalty: Double { didSet { if !Self.commitAssignment(DrawPenalty.self, value: drawPenalty, oldValue: oldValue) { drawPenalty = oldValue } } }
     public var selfPlayStartTau: Double { didSet { if !Self.commitAssignment(SelfPlayStartTau.self, value: selfPlayStartTau, oldValue: oldValue) { selfPlayStartTau = oldValue } } }
@@ -2037,6 +2072,8 @@ public final class TrainingParameters {
         self.negativeAdvantagePolicyLoss = NegativeAdvantagePolicyLoss(
             persistedRawValue: Self.read(NegativeAdvantagePolicyLossParameter.self)
         )
+        self.engramTableLRMultiplier = Self.read(EngramTableLRMultiplier.self)
+        self.engramTableWeightDecay = Self.read(EngramTableWeightDecay.self)
         self.lrWarmupSteps = Self.read(LRWarmupSteps.self)
         self.drawPenalty = Self.read(DrawPenalty.self)
         self.selfPlayStartTau = Self.read(SelfPlayStartTau.self)
@@ -2150,6 +2187,8 @@ public final class TrainingParameters {
         v[MomentumCoeff.id] = MomentumCoeff.encode(momentumCoeff)
         v[SqrtBatchScalingLR.id] = SqrtBatchScalingLR.encode(sqrtBatchScalingLR)
         v[NegativeAdvantagePolicyLossParameter.id] = NegativeAdvantagePolicyLossParameter.encode(negativeAdvantagePolicyLoss.rawValue)
+        v[EngramTableLRMultiplier.id] = EngramTableLRMultiplier.encode(engramTableLRMultiplier)
+        v[EngramTableWeightDecay.id] = EngramTableWeightDecay.encode(engramTableWeightDecay)
         v[LRWarmupSteps.id] = LRWarmupSteps.encode(lrWarmupSteps)
         v[DrawPenalty.id] = DrawPenalty.encode(drawPenalty)
         v[SelfPlayStartTau.id] = SelfPlayStartTau.encode(selfPlayStartTau)
@@ -2328,6 +2367,10 @@ public final class TrainingParameters {
             negativeAdvantagePolicyLoss = NegativeAdvantagePolicyLoss(
                 persistedRawValue: try NegativeAdvantagePolicyLossParameter.decode(raw)
             )
+        case EngramTableLRMultiplier.id:
+            try EngramTableLRMultiplier.definition.validate(raw); engramTableLRMultiplier = try EngramTableLRMultiplier.decode(raw)
+        case EngramTableWeightDecay.id:
+            try EngramTableWeightDecay.definition.validate(raw); engramTableWeightDecay = try EngramTableWeightDecay.decode(raw)
         case LRWarmupSteps.id:
             try LRWarmupSteps.definition.validate(raw); lrWarmupSteps = try LRWarmupSteps.decode(raw)
         case DrawPenalty.id:
@@ -3157,6 +3200,8 @@ public final class TrainingParameters {
         MomentumCoeff.self,
         SqrtBatchScalingLR.self,
         NegativeAdvantagePolicyLossParameter.self,
+        EngramTableLRMultiplier.self,
+        EngramTableWeightDecay.self,
         LRWarmupSteps.self,
         DrawPenalty.self,
         SelfPlayStartTau.self,

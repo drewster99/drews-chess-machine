@@ -122,6 +122,7 @@ struct TrainingSettingsPopover: View {
             || model.entropyError
             || model.gradClipError
             || model.weightDecayError
+            || model.engramTableLRMultiplierError
             || model.policyLossWeightError
             || model.valueLossWeightError
             || model.valueLabelSmoothingError
@@ -277,6 +278,8 @@ struct TrainingSettingsPopover: View {
                     relativeGradClipFloorText: $model.relativeGradClipFloorText,
                     weightDecayText: $model.weightDecayText,
                     dropoutRateText: $model.dropoutRateText,
+                    engramTableLRMultiplierText: $model.engramTableLRMultiplierText,
+                    engramTableWeightDecayValue: $model.engramTableWeightDecayValue,
                     policyLossWeightText: $model.policyLossWeightText,
                     valueLossWeightText: $model.valueLossWeightText,
                     valueLabelSmoothingText: $model.valueLabelSmoothingText,
@@ -298,6 +301,7 @@ struct TrainingSettingsPopover: View {
                     relativeGradClipFloorError: model.relativeGradClipFloorError,
                     weightDecayError: model.weightDecayError,
                     dropoutRateError: model.dropoutRateError,
+                    engramTableLRMultiplierError: model.engramTableLRMultiplierError,
                     policyLossWeightError: model.policyLossWeightError,
                     valueLossWeightError: model.valueLossWeightError,
                     valueLabelSmoothingError: model.valueLabelSmoothingError,
@@ -804,6 +808,8 @@ private struct OptimizerTab: View {
     @Binding var relativeGradClipFloorText: String
     @Binding var weightDecayText: String
     @Binding var dropoutRateText: String
+    @Binding var engramTableLRMultiplierText: String
+    @Binding var engramTableWeightDecayValue: Bool
     @Binding var policyLossWeightText: String
     @Binding var valueLossWeightText: String
     @Binding var valueLabelSmoothingText: String
@@ -826,6 +832,7 @@ private struct OptimizerTab: View {
     let relativeGradClipFloorError: Bool
     let weightDecayError: Bool
     let dropoutRateError: Bool
+    let engramTableLRMultiplierError: Bool
     let policyLossWeightError: Bool
     let valueLossWeightError: Bool
     let valueLabelSmoothingError: Bool
@@ -1016,6 +1023,11 @@ private struct OptimizerTab: View {
                             step: 0.05
                         )
                     }
+                    EngramTableTrainingSection(
+                        lrMultiplierText: $engramTableLRMultiplierText,
+                        weightDecay: $engramTableWeightDecayValue,
+                        lrMultiplierError: engramTableLRMultiplierError
+                    )
                     PopoverRow(
                         label: "Policy loss weight:",
                         text: $policyLossWeightText,
