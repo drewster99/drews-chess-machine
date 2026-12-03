@@ -1,6 +1,6 @@
 # Plan: Engram memory tables in the network
 
-Status: **draft for owner review (2026-12-02). Nothing here is built.** Implementation starts only on the owner's explicit go.
+Status: **draft for owner review (2026-12-02; decisions and recheck 2026-12-03). Nothing here is built.** Implementation starts only on the owner's explicit go.
 
 Background and sizing evidence: `documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md` (passes 1–6) and the write-up `documentation/artifacts/engram-table-sizing.html`. This plan is the "step 3" build that the frequency plan left for its own go, widened by the owner (2026-12-02) to full configurability.
 
@@ -87,7 +87,7 @@ Examples: 3 × 21 bits → one word (63 of 64 bits). 4 × 16 → one word (64 bi
 Seeds, all from the overall seed:
 
 - Fresh corpus-replay / train-vs-UCI runs already derive the model init seed from the run's master seed (`freshModelInitSeed = childSeed(master, "init")`). The hash seed is `childSeed(initSeed, "engram/<branch name>/hash")`, written into the architecture when the model is created.
-- `--new-model`, GUI Build Network and graft take or draw an init seed today; the hash seed derives from that seed the same way, so it is reproducible from the logged init seed. (Making `--new-model` / GUI init seeds come from the overall seed is a separate question noted for the owner; today they are explicit or drawn and logged.)
+- `--new-model`, GUI Build Network and graft derive their init seed from the run's overall seed too (owner decision E11; see R7 for the CLI shape); the hash seed derives from the init seed the same way.
 - Table initial values come from the existing per-tensor scheme, `childSeed(initSeed, "init/<tensor name>")`: adding tables cannot change any other tensor's initial values (verified: init is keyed by tensor name, not order).
 - An architecture file or preset can state a seed explicitly; `0` means the unseeded sixth-pass layout.
 
@@ -133,13 +133,13 @@ Gradient clipping: tables are part of the global norm (one rule for all trainabl
 
 Costs to measure before the 40,000-step run (`--train-variant-benchmark` with an Engram architecture): the dense table gradient (MPSGraph's gather gradient is a dense scatter-add), the dense momentum/decay update, fp32 master and velocity copies, and the six per-tensor `[DYNAMICS]` sums, each a full pass over 201M numbers per step. If the step time is unacceptable, options (each its own go): skip the per-step dynamics sums for tables (compute them on step lines only), or a row-sparse update (changes the optimiser's semantics: rows not looked up would stop drifting under momentum).
 
-Memory (3 × 2²¹ × 32 = 201,326,592 table numbers): per network copy 768 MiB fp32 / 384 MiB bf16 for the variable, plus today's full-size per-variable load buffer allocated at network init (another copy). The trainer adds fp32 master, velocity, gradient. The GUI keeps up to five network copies (champion, trainer, candidate, arena champion, probe/test-set networks). Work item: make the per-variable load buffers transient (allocate at load, release after) at least for tables. Size guidance gets a table term: tables count fully toward the physical-memory refusal (training state), but not toward the batch-scaled "recommended / trains at batch N" thresholds, which model activation memory.
+Memory (at the recommended 3 × 2²¹ × 32 = 201,326,592 table numbers; the E8 test size is half of every figure here): per network copy 768 MiB fp32 / 384 MiB bf16 for the variable, plus today's full-size per-variable load buffer allocated at network init (another copy). The trainer adds fp32 master, velocity, gradient. The GUI keeps up to five network copies (champion, trainer, candidate, arena champion, probe/test-set networks). Work item: make the per-variable load buffers transient (allocate at load, release after) at least for tables. Size guidance gets a table term: tables count fully toward the physical-memory refusal (training state), but not toward the batch-scaled "recommended / trains at batch N" thresholds, which model activation memory.
 
 ## Persistence
 
 - Safetensors: tables are ordinary F32 tensors named `<branch>.table<h>.weight`; trainer files carry `opt.<name>.velocity` for them automatically. File sizes: model file ≈ 768 MiB + base; trainer file ≈ 2×.
 - Whole-file in-memory read/write, SHA-256 over the data region, `verifyModelFile`'s re-read + scratch-network forward pass, and two test-set evaluations per session save (champion and trainer): all work as written, at real time and memory cost. Measure in the smoke run; log save timings.
-- Disk: enumerated checkpoints every 1,000 steps × 40 = 30–60 GiB for one test run. Decision needed: keep every 1,000, or an enumerate-every-N option.
+- Disk: enumerated checkpoints every 1,000 steps (E9): about 768 MiB per trainer checkpoint at E8's size, about 30 GiB for the 40,000-step test.
 - `--describe-model`: architecture JSON includes `engram` automatically; add the resolved hash layout and per-branch table bytes.
 - Graft (`--derive-model --graft-to <arch with engram>`) is the way to add Engram to an already trained model: matching tensors copy, new tables init fresh, projection zero-init ⇒ identical outputs at the start. Hash seed from the graft's `--init-seed`. `--derive-model` operations stay layout-preserving (no Engram derive ops in v1).
 - Resume: an architecture can't change across a resume; `BehaviorFingerprint` covers the Engram configuration (it is part of the architecture). No new resume gap: the seed lives in the architecture, the table velocity in the trainer file.
@@ -155,7 +155,7 @@ Memory (3 × 2²¹ × 32 = 201,326,592 table numbers): per network copy 768 MiB 
 - `[GPU-ALLOC]`, `[MEM]`: table memory appears automatically.
 - `[RUN]`: add `engram=off` or the short summary, so a run's provenance line says whether it had Engram.
 - `results.json`: an `engram` block (configuration, final row-usage fractions, gate statistics).
-- Run Engine Diagnostics: `[DIAG]` checks that indices for a known position match an independently computed reference, and that a zero-projection Engram network evaluates identically to its plain twin.
+- Run Engine Diagnostics: `[DIAG]` checks that indices for a known position match an independently computed reference, and that a zero-value-projection Engram network evaluates identically to its plain twin.
 
 ## Feature coverage (nothing may break)
 
@@ -187,12 +187,14 @@ Memory (3 × 2²¹ × 32 = 201,326,592 table numbers): per network copy 768 MiB 
 
 Each phase: implement → build (drews-xcode-mcp) → targeted tests for the classes touched → `/recheck` → commit → push. Full test suite only with the owner's go (standing rule), before the 40,000-step run.
 
+0. **Feasibility spike (R1).** Graph-level test: gather from bf16/fp32 variables, gradients vs CPU reference, bit-for-bit repeatability, timing at E8 size and batch 4096. Stop and report if it fails.
 1. **Data model and format v13.** `EngramConfiguration` types, Codable, `validate()`, parameter counting, size-guidance table term, summary / short label, `--describe-model` layout, presets untouched. Tests: round-trip, snake_case keys, v12 files read as no-Engram, v13 file without `engram` refused, every validation error, parameter count = plan element sum, golden summaries unchanged.
 2. **Keys, hash, indexer.** `EngramHashLayout` (multi-word bit packing), seeded `splitmix64_bit_slice`, fast `EngramIndexer` from planes. Tests: seed 0 reproduces `EngramRowHash` rows; layout packing (fits, spills to the next word, 31-bit heads); indexer equals the analysis code's keys on corpus positions and on hand-built boards (edges, corners, black to move); malformed planes throw; determinism.
-3. **Graph and inference.** `WeightKind.embeddingTable`, plan entries, `ForwardGraphOps.gather`, branch builder at every insertion point, index placeholder and feeds at every inference entry point, dummy feeds, recorder / Core ML / GraphAudit refusals. Tests: zero-projection Engram network equals its plain twin bit for bit (every insertion point, fp32 and bf16); gather picks the right rows; every evaluation entry point accepts an Engram model; plan/graph contract tests pass with Engram.
+3. **Graph and inference.** `WeightKind.embeddingTable`, plan entries, `ForwardGraphOps.gather`, branch builder at every insertion point, index placeholder and feeds at every inference entry point, dummy feeds, recorder / Core ML / GraphAudit refusals. Tests: zero-value-projection Engram network equals its plain twin bit for bit (every insertion point, fp32 and bf16); gather picks the right rows; every evaluation entry point accepts an Engram model; plan/graph contract tests pass with Engram.
 4. **Training.** Trainer feeds (real, synthetic, dummy), per-trainable LR scale, table decay flag, the two training parameters (full checklist), gate statistic target. Tests: finite-difference gradient check on a tiny table; LR multiplier and decay applied only to tables; one training step changes only looked-up rows' gradients (momentum aside); KL probe and dropout sequences unchanged for non-Engram models.
 5. **Persistence and memory.** Save / load / inspect / trainer velocity / sessions / verify / test-set evaluation / graft; transient load buffers. Tests: bit-exact round trips (model, trainer, session) with Engram; graft adds Engram with identical outputs; v12 files load unchanged.
-6. **Logging.** `[ENGRAM]` lines, `[ARCH]` clause, `[RUN]` field, results.json block, diagnostics checks.
+6. **Logging, analyzer, health rules.** `[ENGRAM]` config and step lines, `[ARCH]` clause, `[RUN]` field, results.json block, diagnostics checks; `--analyze-engram`; the five health rules with their parameters.
+6a. **Seeds (E11, R7).** `--new-model --seed`, GUI init seed from the configured run seed, `--init-seed` as a logged override; tests that the same seed gives the same model.
 7. **Tooling and docs.** Dashboard fixture, exporter refusal, `documentation/engram.md`, CLAUDE.md, frozen build for the test's probe loop.
 8. **Benchmark and smoke run.** `--train-variant-benchmark` with and without Engram (step time, memory); a 500-step corpus-replay smoke run with the recommended configuration (save, resume-exact, probe). Report numbers; the 40,000-step run waits for the owner's go.
 
@@ -200,9 +202,70 @@ Each phase: implement → build (drews-xcode-mcp) → targeted tests for the cla
 
 - Every phase's tests pass; the full suite passes before the 40,000-step run (owner go).
 - A non-Engram model built and trained on the new build matches the old build: identical weight plan, initial weights and `[BATCH-HASH]` chain, and identical losses for the first steps where MPSGraph is deterministic (quiet GPU, fp32) — proves nothing changed for existing models.
-- A zero-projection Engram model's outputs equal its plain twin's at step 0, at every entry point.
+- A zero-value-projection Engram model's outputs equal its plain twin's at step 0, at every entry point.
 - The smoke run saves, resumes exactly (`[RESUME] EXACT`), and probes; save timings and memory are logged and within the Mac's limits.
 - `--describe-model` shows the layout; logs show `[ENGRAM] config` and step lines.
+
+## Recheck findings (2026-12-03)
+
+Problems and gaps found on rechecking the plan against the code and the decisions. Each has a resolution folded into the phases.
+
+- **R1 MPSGraph gather gradient: support and determinism (highest risk).** The whole design assumes `graph.gradients` differentiates through a gather from a variable, in bf16 and fp32, and that the resulting scatter-add is affordable. A GPU scatter-add may also accumulate in a nondeterministic order, which would make two identical runs differ slightly (and weaken the "identical losses" validation and exact-resume weight equality). Resolution: a **phase 0 feasibility spike** before any app code: a standalone graph-level test that gathers from a bf16 and an fp32 variable, takes gradients, checks them against a CPU reference, runs the same step twice and compares bit for bit, and times it at the E8 size and batch 4096. If gradients are unsupported or nondeterministic, stop and bring options to the owner.
+- **R2 Insertion relative to the block's output LayerNorm.** R-mxrv's blocks end in `output_norm: layer_norm` (per-square LayerNorm after the residual add), so "after block 1" means after that LayerNorm: the memory is added to a normalised stream feeding block 2, unnormalised. That is what E1 says and is the default; the value projection's zero init keeps step 0 identical. The data model reserves a placement field (`after_output_norm` now; `before_output_norm` later) so the other placement needs no format change. The live contribution ratio (below) shows whether the memory swamps the normalised stream.
+- **R3 Gradient flow at step 0.** With v = 0, the gate's and the key's gradients are exactly 0 at step 0 (they scale with v), and so are the tables' (W_V = 0). Only W_V moves on the first step; tables, key and gate engage from step 1. Intended; a test pins it.
+- **R4 Gate numerics in bf16.** RMSNorm of 128 numbers and a 128-term dot product in bf16 are coarse. The gate's norms and dot product run in fp32 (cast in, α cast back), at negligible cost (B × 64 × 128). An epsilon in each RMSNorm (stated in the config log) keeps α finite.
+- **R5 Indices computed once per batch.** A training step evaluates the value baseline and then trains on the same boards; both need the indices. The trainer computes them once from the sampled planes and feeds both.
+- **R6 Store row counts, not row bits.** The paper uses prime table sizes with a multiplicative-XOR hash; bit slicing needs powers of two. The data model stores `rows` per head; `splitmix64_bit_slice` validates that each is a power of two. A modulo-prime algorithm later is then a new enum case, not a format change.
+- **R7 E11 on the CLI and GUI.** `--new-model` gains `--seed` (and the GUI uses the configured `random_seed` / `random_seed_mode`): init seed = `childSeed(master, "init")`, the master logged on `[RUN]`-style provenance and in the lineage record. `--init-seed` remains as an explicit, logged override (still reproducible); giving both `--seed` and `--init-seed` is refused. This changes how non-Engram models get their init seed in the GUI and `--new-model`, so it lands as its own small phase with its own tests.
+- **R8 Size guidance at E8.** 100,663,296 table numbers make the model ~102M parameters, which today's guidance would call "likely too large". The table term (phase 1) is required before the test run can be created.
+- **R9 Decision rule vs. probe noise.** Single checkpoints swing ±50–100 pElo, most at the LR peak. The comparison against R-mxrv (whose large and wide probes exist for every 1,000 steps from 1,000 to 40,000) uses per-cycle means over the 10 checkpoints of each LR cycle and the low-LR window (the trough checkpoint and the two either side); a win is ≥ +30 on those means, sustained over the four cycles.
+- **R10 Same data and same base weights as R-mxrv.** The test uses R-mxrv's parameters file and run seed. Because initial values are keyed by tensor name, every non-Engram tensor starts identical to R-mxrv's. Checked at start: the shared tensors' initial-weight checksums equal R-mxrv's step-0 values (rebuilt from the same seed), and the `[BATCH-HASH]` chain matches R-mxrv's for the steps it logged. R-mxrv's first 40,000 steps ran on an older build, so loss curves may differ in later digits from GPU arithmetic even with identical inputs; the batch hashes prove the data is identical.
+- **R11 Per-step cost of the dense table.** Momentum, master, decay and six `[DYNAMICS]` sums each touch all 100M table numbers every step. The phase 8 benchmark measures it; if needed, the dynamics sums for tables move to step lines only (an observability change, recorded as such).
+- **R12 Health rules add parameters.** Each new health rule (below) gets its action parameter in the `training_health_*` family, so the parameter count rises by one per rule plus the two training parameters; the count test changes with the approved design, per the standing rule.
+- **R13 Per-branch training treatment.** The LR multiplier and decay are global parameters now. The data model leaves room for optional per-branch overrides (absent = the global parameter) so several tables with different treatment need no format change.
+
+## Telemetry: live lines and a snapshot analyzer
+
+Two layers, both built: cheap live numbers that warn early, and a snapshot analyzer that costs training nothing and does the deep reading.
+
+Live, on the shared step-line cadence (`[ENGRAM] step`), per branch:
+
+- row usage: fraction of each head's rows looked up since the previous line and since the run began (CPU bitsets over indices already computed);
+- gate α: mean, standard deviation, and the fractions below 0.05 and above 0.95 (training-step reduction targets over α);
+- contribution ratio: mean over squares of ‖α·v‖ / ‖h‖ at the insertion point — how loud the memory is relative to the trunk;
+- row norms per head: p50, p99 and max, plus the fraction of rows looked up at least once whose norm moved by more than 1% from its initial norm (one GPU reduction to a per-row norm vector, read back at step-line cadence only: 4 MiB per 2²⁰-row head);
+- value and key projection weight norms;
+- the tables' share of the global gradient norm.
+
+Snapshot analyzer, a new app command `--analyze-engram <model files…> [--positions <n>] [--json-out <file>]` (logic in Swift like every other model tool; reads checkpoints the run already writes):
+
+- per head: row-norm distribution, drift from the initial values (rebuilt exactly from the stored seeds), rows never moved, the most-changed rows;
+- which patterns live in a row: for a sample of corpus positions, the patterns that map to each of the most-changed and most-shared rows, with their counts (collision picture);
+- value projection: singular values (how many directions the memory actually writes into the trunk);
+- gate on a fixed position set: α distribution by square, by centre-square piece, by game phase;
+- memory-off ablation: the bundled test sets scored normally and with α·v forced to 0 — the pElo / NLL the model owes to its memory;
+- across several checkpoints: one row per file, so the trend over a run is one command.
+
+## Warning signs (health rules)
+
+New `TrainingHealthEvaluator` rules, each with an action parameter defaulting to log, thresholds provisional until the smoke run measures normal values:
+
+- `engram_memory_ignored`: gate mean below 0.02, or value projection norm still near 0, after a grace period (the branch never engaged);
+- `engram_memory_dominant`: contribution ratio above 1.0 sustained (memory louder than the trunk);
+- `engram_table_runaway`: max row norm above 50× its initial scale, or any non-finite table value;
+- `engram_gradient_dominance`: tables above 50% of the global gradient norm for several lines (the clip throttling the trunk);
+- `engram_index_anomaly`: row usage far outside its expected range for the batch size (an indexing or hashing bug: for example all lookups landing on a few rows).
+
+## Configurability now and next
+
+Already data, stored with the model and checked by `validate()`: feature set, insertion point and placement, heads with rows and width each, hash algorithm and seed, table / key / value init, gate style, table storage precision, any number of branches. Training treatment: global parameters now, per-branch overrides reserved (R13).
+
+Extension points designed in so the next steps are additions, not rewrites:
+
+- feature sets behind one protocol (key function over planes 0–11), each sized by the frequency tooling first;
+- hash algorithms as enum cases with their own layout function (R6);
+- placement enum (R2), several branches per insertion point and shared tables (later work);
+- the GUI builder edits the same `EngramConfiguration` and calls the same `validate()`; no rule lives in the UI.
 
 ## Owner decisions (2026-12-03)
 
@@ -212,13 +275,14 @@ Each phase: implement → build (drews-xcode-mcp) → targeted tests for the cla
 - **E8 Test size:** half the recommended size: 3 tables × 2²⁰ rows × 32 (100,663,296 numbers; 192 MiB in bf16). Known from the counting tests: 2²⁰ misses the all-patterns bar at 64M positions (0.019 bits lost).
 - **E9 Checkpoints:** enumerated every 1,000 steps, as now (about 768 MiB per trainer checkpoint at E8's size, about 30 GiB for 40,000 steps; 457 GiB free on 2026-12-03).
 - **E10 Core ML:** Engram models refused with a clear error for now.
-- **E11 Seeds:** every seed derives from the run's overall seed, everywhere: `--new-model` and GUI Build Network change to derive their init seed from the configured run seed (`childSeed(master, "init")`, as corpus replay already does), so every model and run is reproducible. - **E2 Table init:** normal, std = 1/√width (each row starts at about unit length), seeded per tensor by name from the init seed like every other tensor.
+- **E11 Seeds:** every seed derives from the run's overall seed, everywhere: `--new-model` and GUI Build Network change to derive their init seed from the configured run seed (`childSeed(master, "init")`, as corpus replay already does), so every model and run is reproducible.
+- **E2 Table init:** normal, std = 1/√width (each row starts at about unit length), seeded per tensor by name from the init seed like every other tensor.
 - **E3/E4 Projection and gate: the paper's key/value form.** Per square, the joined rows e (Σwidth numbers) go through two 1×1 projections to the trunk's C channels: key k = W_K·e (He init, like other convolutions) and value v = W_V·e (zero init, so the network starts identical to the plain one). Gate α = sigmoid(RMSNorm(h)·RMSNorm(k) / √C), with h the trunk's C numbers at that square; output trunk += α·v. Gate styles in the data model: `key_value_dot` (default) and `none` (trunk += v). The paper's short depthwise convolution over the token sequence has no direct board analogue and is left out (a 3×3 depthwise conv on v is a later option).
 - **E6 Table weight decay:** owner indifferent; off (the paper's reported treatment of embedding parameters, and how biases are treated here). The `engram_table_weight_decay` parameter still allows it.
 
 Paper reference for E3/E4 (arXiv 2601.07372 v1, section 2): k_t = W_K e_t, v_t = W_V e_t (Eq. 3); α_t = σ(RMSNorm(h_t)ᵀ RMSNorm(k_t) / √d) (Eq. 4); Y = SiLU(Conv1D(RMSNorm(Ṽ))) + Ṽ, H ← H + Y (Eq. 5). Initialisation and optimiser treatment are not in section 2 (reported in section 4.1; not yet read verbatim).
 
-## Decisions needed from the owner (my picks in bold)
+## Decisions asked on 2026-12-02 (answered: see Owner decisions above; kept for the record)
 
 1. Insertion point for the first test: after the stem, or **after block 1 (index 0)**. (The frequency plan said after the stem; the sizing write-up says after block 1.)
 2. Table init: **normal, std = 1/√width**, or zero (zero tables get no gradient until the projection moves, and with a zero projection nothing moves).
