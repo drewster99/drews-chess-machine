@@ -211,7 +211,11 @@ Each phase: implement → build (drews-xcode-mcp) → targeted tests for the cla
 - **E8 Test size:** half the recommended size: 3 tables × 2²⁰ rows × 32 (100,663,296 numbers; 192 MiB in bf16). Known from the counting tests: 2²⁰ misses the all-patterns bar at 64M positions (0.019 bits lost).
 - **E9 Checkpoints:** enumerated every 1,000 steps, as now (about 768 MiB per trainer checkpoint at E8's size, about 30 GiB for 40,000 steps; 457 GiB free on 2026-12-03).
 - **E10 Core ML:** Engram models refused with a clear error for now.
-- **E11 Seeds:** every seed derives from the run's overall seed, everywhere: `--new-model` and GUI Build Network change to derive their init seed from the configured run seed (`childSeed(master, "init")`, as corpus replay already does), so every model and run is reproducible. Still open: E2 (table init), E3/E4 (projection and gate), E6 (table weight decay).
+- **E11 Seeds:** every seed derives from the run's overall seed, everywhere: `--new-model` and GUI Build Network change to derive their init seed from the configured run seed (`childSeed(master, "init")`, as corpus replay already does), so every model and run is reproducible. - **E2 Table init:** normal, std = 1/√width (each row starts at about unit length), seeded per tensor by name from the init seed like every other tensor.
+- **E3/E4 Projection and gate: the paper's key/value form.** Per square, the joined rows e (Σwidth numbers) go through two 1×1 projections to the trunk's C channels: key k = W_K·e (He init, like other convolutions) and value v = W_V·e (zero init, so the network starts identical to the plain one). Gate α = sigmoid(RMSNorm(h)·RMSNorm(k) / √C), with h the trunk's C numbers at that square; output trunk += α·v. Gate styles in the data model: `key_value_dot` (default) and `none` (trunk += v). The paper's short depthwise convolution over the token sequence has no direct board analogue and is left out (a 3×3 depthwise conv on v is a later option).
+- **E6 Table weight decay:** owner indifferent; off (the paper's reported treatment of embedding parameters, and how biases are treated here). The `engram_table_weight_decay` parameter still allows it.
+
+Paper reference for E3/E4 (arXiv 2601.07372 v1, section 2): k_t = W_K e_t, v_t = W_V e_t (Eq. 3); α_t = σ(RMSNorm(h_t)ᵀ RMSNorm(k_t) / √d) (Eq. 4); Y = SiLU(Conv1D(RMSNorm(Ṽ))) + Ṽ, H ← H + Y (Eq. 5). Initialisation and optimiser treatment are not in section 2 (reported in section 4.1; not yet read verbatim).
 
 ## Decisions needed from the owner (my picks in bold)
 
