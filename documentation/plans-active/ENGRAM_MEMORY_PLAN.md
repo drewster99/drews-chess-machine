@@ -44,10 +44,11 @@ EngramBranch {
   name: String                 // tensor-name prefix, e.g. "engram0"; unique; [a-z0-9_]
   feature_set: enum            // "patch3x3_square" only (others refused by validate)
   insertion: enum              // "after_stem" | "after_block" + block_index (0-based index into expandedBlocks)
+  placement: enum              // "after_output_norm" (only value at first; R2)
   hash: {
     algorithm: enum            // "splitmix64_bit_slice" (only value at first)
     seed: UInt64 (decimal string in JSON, like random_seed)
-    heads: [ { row_bits: Int (1...31), width: Int (≥1) }, ... ]   // 1 or more
+    heads: [ { rows: Int (power of two for bit slicing, ≤ 2³¹), width: Int (≥1) }, ... ]   // 1 or more (R6)
   }
   table_init: { style: "normal" | "zero", std: Float }          // std ignored for zero
   value_init: "zero" | "standard"                               // value projection W_V, 1×1 conv Σwidth → C
@@ -61,7 +62,7 @@ Rules enforced by `validate()` (each with its own error case naming the branch):
 
 - feature set supported; algorithm supported; names unique and well-formed;
 - insertion index in range of `expandedBlocks`; at most one branch per insertion point (two branches at one point would need an ordering rule — refused for now, noted as later work);
-- every head 1 ≤ row_bits ≤ 31 (indices are Int32 in MPSGraph, so 2³¹ − 1 is the ceiling) and width ≥ 1;
+- every head: rows a power of two from 2 to 2³¹ for `splitmix64_bit_slice` (indices are Int32 in MPSGraph), width ≥ 1;
 - the bit layout fits (see Hash layout; always true by construction, checked anyway);
 - parameter count with checked arithmetic, like the rest of the architecture.
 
