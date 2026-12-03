@@ -1,0 +1,184 @@
+<title>Engram Table Sizing</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; tables carry the numbers, prose stays short. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --fg: #1c2330;
+  --muted: #5b6678;
+  --rule: #d9dee6;
+  --accent: #2f5d8a;
+  --good: #2e7d4f;
+  --font-body: "Apple Garamond", "EB Garamond", Georgia, serif;
+  --font-data: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161d; --surface: #1a2029; --fg: #e6e9ef; --muted: #9aa5b6;
+    --rule: #2c3440; --accent: #8db4dc; --good: #7cc79a; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161d; --surface: #1a2029; --fg: #e6e9ef; --muted: #9aa5b6;
+  --rule: #2c3440; --accent: #8db4dc; --good: #7cc79a; color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--font-body); font-size: 19px; line-height: 1.55;
+}
+main {
+  max-width: 46rem; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 2.5rem 4rem;
+  display: flex; flex-direction: column; gap: 2.25rem;
+}
+header { display: flex; flex-direction: column; gap: .5rem; }
+.eyebrow {
+  font-family: var(--font-data); font-size: .72rem; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--muted);
+}
+h1 { font-size: 2.3rem; line-height: 1.15; margin: 0; font-weight: 600; text-wrap: balance; }
+h2 { font-size: 1.45rem; margin: 0; font-weight: 600; text-wrap: balance; }
+section { display: flex; flex-direction: column; gap: .8rem; }
+p { margin: 0; max-width: 65ch; }
+.lead { font-size: 1.12rem; }
+ul { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .35rem; max-width: 65ch; }
+.answer {
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 6px;
+  padding: 1rem 1.2rem; display: flex; flex-direction: column; gap: .4rem;
+}
+.answer strong { color: var(--accent); }
+.table-wrap { overflow-x: auto; }
+table {
+  border-collapse: collapse; font-family: var(--font-data); font-size: .82rem;
+  font-variant-numeric: tabular-nums; min-width: 100%;
+}
+caption { text-align: left; font-family: var(--font-body); font-size: .95rem; color: var(--muted); padding-bottom: .4rem; }
+th, td { padding: .38rem .7rem; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+thead th { font-weight: 500; color: var(--muted); border-bottom: 1.5px solid var(--fg); }
+tr.pick td { color: var(--good); font-weight: 500; }
+.note { font-size: .95rem; color: var(--muted); }
+code { font-family: var(--font-data); font-size: .85em; }
+footer { font-size: .9rem; color: var(--muted); border-top: 1px solid var(--rule); padding-top: 1rem; display: flex; flex-direction: column; gap: .3rem; }
+</style>
+
+<main>
+  <header>
+    <div class="eyebrow">Drew's Chess Machine · Engram · December 2026</div>
+    <h1>Sizing a 3×3 + square memory table</h1>
+    <p class="lead">Before we train a chess network with a memory table added to it, we need to know how big that table should be. These tests answer that from data alone, without training anything.</p>
+  </header>
+
+  <section>
+    <h2>What we wanted to know</h2>
+    <p>The table would have one entry per <em>pattern</em>: the 9 squares around a square (each empty, one of 12 piece types, or off the board), plus which square it is. Each of the 64 squares of a position looks up its own pattern. Earlier tests showed it is the strongest single key we tried for predicting the move played.</p>
+    <p>We had three questions:</p>
+    <ul>
+      <li><strong>Width.</strong> How many numbers does each row need?</li>
+      <li><strong>Rows.</strong> There are tens of millions of patterns, too many for one row each. If we hash patterns into fewer rows, so some share a row, how much do we lose? How many rows, and how many hash heads, do we need?</li>
+      <li><strong>Growth.</strong> Do the answers change when there is more data?</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>The data</h2>
+    <p>Positions come from the elite corpus: 14,619,153 Lichess games between December 2021 and November 2025, average rating about 2568. We drew positions exactly the way the R-mxrv training run draws them: same parameters, same seed, same replay buffer.</p>
+    <div class="table-wrap">
+      <table>
+        <caption>Two sample sizes, to see how the answers move with more data</caption>
+        <thead><tr><th></th><th>16M sample</th><th>64M sample</th></tr></thead>
+        <tbody>
+          <tr><td>positions drawn</td><td>16,000,000</td><td>64,000,000</td></tr>
+          <tr><td>games they came from</td><td>409,252</td><td>1,609,173</td></tr>
+          <tr><td>distinct patterns in the sample</td><td>12,496,211</td><td>25,793,683</td></tr>
+          <tr><td>patterns making up 90% of lookups</td><td>240,182</td><td>241,497</td></tr>
+          <tr><td>common patterns (seen 100+ times)</td><td>421,168</td><td>1,120,427</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The pattern counts are very lopsided. About 240,000 patterns make up 90% of all lookups, at both sample sizes. The rest is a long tail of patterns seen only a few times, and that tail keeps growing with more data.</p>
+    <p>Every result below is <em>held out</em>. We built the tables from half the positions (the even-numbered ones) and tested on the other half. A table can't score well just by memorizing the positions it was built from.</p>
+  </section>
+
+  <section>
+    <h2>How we scored a table</h2>
+    <p>For each lookup where the move played starts or ends inside the 3×3 window, we ask: given this pattern, how well does the table predict the move that was actually played? We compare against guessing at random among the legal moves that touch the window. The score is in bits per lookup. 0 means no better than a random guess; higher is better.</p>
+    <p>The yardstick is the <em>full table</em>, which gives every pattern its own row with its own move counts. It scored 0.473 bits per lookup on common patterns in the 16M sample and 0.483 in the 64M sample. Each test reports the <em>gap</em>: how many bits it loses against the full table on the same lookups. A gap near 0 means nothing was lost.</p>
+  </section>
+
+  <section>
+    <h2>Width: 32 numbers per row</h2>
+    <p>We gave each common pattern a row of W numbers and each kind of move its own W numbers, and fit them so that combining the two predicts the move. Then we measured the gap to the full table.</p>
+    <div class="table-wrap">
+      <table>
+        <caption>Bits lost against the full table, common patterns</caption>
+        <thead><tr><th>numbers per row</th><th>16M sample</th><th>64M sample</th></tr></thead>
+        <tbody>
+          <tr><td>4</td><td>0.505</td><td>0.523</td></tr>
+          <tr><td>8</td><td>0.243</td><td>0.273</td></tr>
+          <tr><td>16</td><td>0.036</td><td>0.047</td></tr>
+          <tr class="pick"><td>32</td><td>0.0015</td><td>0.0030</td></tr>
+          <tr><td>64</td><td>0.0000</td><td>0.0000</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>32 is the smallest width that loses almost nothing. 16 gives up about a tenth of what the table can offer. With more data the gaps grow a little, but 32 still holds.</p>
+    <p class="note">The fits for widths 4 to 16 were still improving when they stopped, so their gaps are slightly too large. A network that reads the row through several layers may need less than this simple model does.</p>
+  </section>
+
+  <section>
+    <h2>Rows: 2²¹ per head, 3 heads</h2>
+    <p>Each pattern goes through one 64-bit hash. Each head takes its own slice of those bits as a row number, so a pattern lands in one row per head. Patterns that land in the same row share its counts. To predict, we combine what the pattern's rows say by averaging their log-probabilities.</p>
+    <div class="table-wrap">
+      <table>
+        <caption>Bits lost against the full table with 3 heads: common patterns / all patterns</caption>
+        <thead><tr><th>rows per head</th><th>16M sample</th><th>64M sample</th></tr></thead>
+        <tbody>
+          <tr><td>2¹⁷ = 131,072</td><td>0.029 / 0.108</td><td>0.066 / 0.151</td></tr>
+          <tr><td>2¹⁸ = 262,144</td><td>0.009 / 0.054</td><td>0.030 / 0.089</td></tr>
+          <tr><td>2¹⁹ = 524,288</td><td>0.002 / 0.023</td><td>0.010 / 0.044</td></tr>
+          <tr><td>2²⁰ = 1,048,576</td><td>0.000 / 0.009</td><td>0.002 / 0.019</td></tr>
+          <tr class="pick"><td>2²¹ = 2,097,152</td><td>0.000 / 0.004</td><td>0.000 / 0.007</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>We set the bar at under 0.005 bits lost on common patterns and under 0.01 on all patterns. At 16M, 2²⁰ rows per head was enough. At 64M it took 2²¹. Four times the data needed twice the rows.</p>
+    <div class="table-wrap">
+      <table>
+        <caption>Heads at 2²¹ rows, 64M sample: common / all patterns</caption>
+        <thead><tr><th>heads</th><th>bits lost</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>0.010 / 0.032</td></tr>
+          <tr><td>2</td><td>0.002 / 0.013</td></tr>
+          <tr class="pick"><td>3</td><td>0.000 / 0.007</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Three heads beat two at every size, and each extra head is worth about as much as doubling the rows. A pattern only needs one of its rows to itself. At 2²¹ rows and 3 heads, 91% of lookups on common patterns hit a row where their pattern makes up at least 90% of the traffic.</p>
+    <p>Almost all the loss is on rare patterns. They have few counts of their own, so sharing a row with something else costs them more. Common patterns lose nothing at 2²¹.</p>
+  </section>
+
+  <section>
+    <h2>What we recommend</h2>
+    <div class="answer">
+      <p><strong>3 heads × 2²¹ rows × 32 numbers per row.</strong></p>
+      <p>That is 201,326,592 numbers: 768 MB in 32-bit floats, and as much again for the optimizer's momentum. The network trunk it would sit beside has about 1.7 million. Compute barely changes: each position reads 64 squares × 3 rows.</p>
+    </div>
+    <ul>
+      <li><strong>A cheaper option.</strong> 2²⁰ rows per head halves the size. It loses nothing on common patterns and 0.019 bits on all patterns.</li>
+      <li><strong>More data wants more rows.</strong> R-mxrv has now drawn about 950 million positions, about 15 times the 64M sample. If rows keep doubling for every fourfold increase in data, an exact match at that scale would want around 2²³ rows per head. One 64-bit hash can't give three heads that many bits (3 × 23 = 69), so going that big needs a second hash or fewer heads.</li>
+      <li><strong>These are counting tests.</strong> They show what a table of move counts can hold. A trained table learns its rows, and may handle shared rows and rare patterns differently. Only a training run settles that.</li>
+    </ul>
+    <p>The next step is that training run: R-mxrv's model with this table added, trained from scratch on R-mxrv's exact recipe to 40,000 steps, and compared against R-mxrv's own results.</p>
+  </section>
+
+  <footer>
+    <div>Runs: <code>experiments/20261201-engram-frequency/run-16m-capacity/</code> and <code>run-64m-capacity/</code>, build DCM-2738-49fa6fc9.</div>
+    <div>Built-in check: in both runs, the full-table score on common patterns matched the run's separate held-out scorer exactly.</div>
+    <div>Plan: <code>documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md</code>, "Sixth pass".</div>
+  </footer>
+</main>
