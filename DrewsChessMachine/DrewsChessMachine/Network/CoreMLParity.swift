@@ -253,6 +253,7 @@ enum CoreMLParity {
     static func compare(network: ChessNetwork, model: MLModel, states: [GameState],
                         computeUnits: ComputeUnits, batchSizes: [Int]) async throws -> [CoreMLParityReport] {
         let arch = network.arch
+        try InferenceGraphRecorder.refuseEngram(arch)
         let boards = await onWorkQueue {
             var boards: [Float] = []
             boards.reserveCapacity(states.count * BoardEncoder.tensorLength(for: arch.inputEncoding))

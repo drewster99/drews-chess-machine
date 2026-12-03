@@ -105,6 +105,7 @@ extension InferenceGraphExportCLI {
         for arm in config.arms where models[arm.model] == nil {
             progress("loading \(arm.model.lastPathComponent)")
             let (_, file) = try describeAndLoad(arm.model)
+            try InferenceGraphRecorder.refuseEngram(file.architecture)
             let encoding = file.architecture.inputEncoding
             var encoded: [Float] = []
             encoded.reserveCapacity(states.count * BoardEncoder.tensorLength(for: encoding))

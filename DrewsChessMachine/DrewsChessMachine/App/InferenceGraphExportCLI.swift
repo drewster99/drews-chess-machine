@@ -138,6 +138,7 @@ enum InferenceGraphExportCLI {
         let url = fileURL(paths[0])
         let folder = fileURL(out)
         let (description, file) = try describeAndLoad(url)
+        try InferenceGraphRecorder.refuseEngram(file.architecture)
         let graph = try InferenceGraphExport.record(architecture: file.architecture)
         try InferenceGraphExport.write(graph: graph, weights: file.networkWeights, description: description, to: folder)
         FileHandle.standardOutput.write(Data(
@@ -192,6 +193,7 @@ enum InferenceGraphExportCLI {
         // The file read and the graph build are long synchronous work: done
         // here, on the launching thread, never inside the task below.
         let (_, file) = try describeAndLoad(fileURL(paths[0]))
+        try InferenceGraphRecorder.refuseEngram(file.architecture)
         let network = try ChessNetwork(arch: file.architecture, bnMode: .inference,
                                        initialization: .overwrittenByLoad)
         let weights = file.networkWeights

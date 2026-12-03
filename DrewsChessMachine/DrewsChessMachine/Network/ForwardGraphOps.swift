@@ -232,6 +232,43 @@ struct ForwardGraphOps {
         }
         return t
     }
+
+    // MARK: Engram-only ops
+    //
+    // The ops only an Engram branch builds: its Int32 index input, the row
+    // gather from a hash-head table, and the transpose that turns gathered
+    // rows into NCHW. `InferenceGraph` has no operation form for any of them
+    // and the Core ML exporter no translation, so with a recorder attached
+    // each fails the recording (`engramNotSupported`) instead of recording.
+    // `ChessNetwork.init` refuses a recorder on an Engram architecture before
+    // anything is built (`InferenceGraphRecorder.refuseEngram`); the failures
+    // here keep the rule where the ops are, should any other builder reach
+    // them.
+
+    /// An Int32 placeholder (the Engram row indices, `engram_indices`).
+    func indexPlaceholder(shape: [NSNumber]?, name: String?) -> MPSGraphTensor {
+        let t = graph.placeholder(shape: shape, dataType: .int32, name: name)
+        recorder?.fail(.engramNotSupported(detail: "the Int32 input '\(name ?? "")'"))
+        return t
+    }
+
+    /// The rows `indices` (Int32, any shape) name of `table` (`[rows, width]`):
+    /// `indices.shape + [width]`. MPSGraph's `gather` along axis 0 with no
+    /// batch dimensions — the op whose gradient the phase-0 feasibility spike
+    /// checked (`EngramGatherGradientFeasibilityTests`).
+    func gatherRows(of table: MPSGraphTensor, indices: MPSGraphTensor, name: String?) -> MPSGraphTensor {
+        let t = graph.gather(withUpdatesTensor: table, indicesTensor: indices, axis: 0, batchDimensions: 0, name: name)
+        recorder?.fail(.engramNotSupported(detail: "the row gather '\(name ?? "")'"))
+        return t
+    }
+
+    /// `tensor` with dimensions `dimension` and `otherDimension` swapped.
+    func transposeTensor(_ tensor: MPSGraphTensor, dimension: Int, withDimension otherDimension: Int,
+                         name: String?) -> MPSGraphTensor {
+        let t = graph.transposeTensor(tensor, dimension: dimension, withDimension: otherDimension, name: name)
+        recorder?.fail(.engramNotSupported(detail: "the transpose '\(name ?? "")'"))
+        return t
+    }
 }
 
 /// Collects the operations `ForwardGraphOps` records while one `ChessNetwork`
@@ -262,6 +299,12 @@ final class InferenceGraphRecorder {
         /// A plan tensor the forward pass never reads.
         case weightUnused(name: String)
         case outputNotRecorded(InferenceGraphOutputName)
+        /// An Engram network (`NetworkArchitecture.engram`): the recording, the
+        /// graph audit and Core ML export / benchmark / parity have no form for
+        /// its row gather or its second, Int32 input yet (plan
+        /// `ENGRAM_MEMORY_PLAN.md`, owner decision E10). `detail` names what
+        /// was refused.
+        case engramNotSupported(detail: String)
 
         var errorDescription: String? {
             switch self {
@@ -283,8 +326,22 @@ final class InferenceGraphRecorder {
                 return "inference graph recording: plan tensor '\(name)' is never read by the forward pass"
             case .outputNotRecorded(let output):
                 return "inference graph recording: output '\(output.rawValue)' was not produced by a recorded operation"
+            case .engramNotSupported(let detail):
+                return "Engram models are not supported by the inference-graph recording, the graph audit or "
+                    + "Core ML export / benchmark / parity yet (no form for the row gather or the Int32 "
+                    + "engram_indices input): \(detail)"
             }
         }
+    }
+
+    /// Throws `engramNotSupported` naming the branches when `architecture` has
+    /// Engram. The one check every recording, graph-audit and Core ML path
+    /// runs before it builds or loads anything, so each refuses an Engram
+    /// model up front with the same message.
+    static func refuseEngram(_ architecture: NetworkArchitecture) throws {
+        guard let engram = architecture.engram else { return }
+        throw RecordingError.engramNotSupported(
+            detail: "the architecture has Engram branches " + engram.branches.map(\.name).joined(separator: ", "))
     }
 
     /// What a recording is for.

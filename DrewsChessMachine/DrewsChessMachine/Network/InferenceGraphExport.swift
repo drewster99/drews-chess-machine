@@ -285,6 +285,7 @@ enum InferenceGraphExport {
     /// The inference forward pass of `architecture`, recorded from a network
     /// built to it. Builds the MPSGraph (no GPU work, no weights drawn).
     static func record(architecture: NetworkArchitecture) throws -> InferenceGraph {
+        try InferenceGraphRecorder.refuseEngram(architecture)
         let recorder = InferenceGraphRecorder()
         let network = try ChessNetwork(arch: architecture, bnMode: .inference,
                                        initialization: .overwrittenByLoad, graphRecorder: recorder)

@@ -24,6 +24,11 @@ enum ChessTrainerError: LocalizedError {
     /// overflowing even the enlarged graph-build stack. Raised *before* the
     /// build runs so it surfaces as a catchable error instead of a SIGBUS.
     case towerTooDeepToBuild(numBlocks: Int, estimatedKB: Int, limitKB: Int)
+    /// The architecture has Engram branches, and the trainer does not feed
+    /// their row indices or train their tables yet (`ENGRAM_MEMORY_PLAN.md`
+    /// phase 4). Refused before any network is built, so an Engram trainer
+    /// never reaches a training step without its index feed.
+    case engramTrainingNotSupported(branches: [String])
 
     var errorDescription: String? {
         switch self {
@@ -45,6 +50,9 @@ enum ChessTrainerError: LocalizedError {
             return "Layer-health readback: tensor missing from graph.run results: \(name)"
         case .towerTooDeepToBuild(let numBlocks, let estimatedKB, let limitKB):
             return "Tower too deep to build gradients: \(numBlocks) residual blocks need ~\(estimatedKB) KB of build stack, over the \(limitKB) KB budget. Depth is the limit, not width or parameter count — reduce the block count."
+        case .engramTrainingNotSupported(let branches):
+            return "The architecture has Engram branches (\(branches.joined(separator: ", "))), but this build cannot "
+                + "train an Engram network yet: the trainer does not feed the Engram row indices"
         }
     }
 }
@@ -2323,6 +2331,12 @@ final class ChessTrainer: @unchecked Sendable {
         disableAutoLayoutConversion: Bool = false,
         reducedPrecisionFastMathRaw: UInt? = nil
     ) throws {
+        // First, before anything is built: every construction (fresh, resume,
+        // benchmark, sweep) passes through here, and `resetNetwork` rebuilds
+        // with this same architecture.
+        if let engram = arch.engram {
+            throw ChessTrainerError.engramTrainingNotSupported(branches: engram.branches.map(\.name))
+        }
         self.dropoutStream = dropoutStream
         self.learningRate = learningRate
         self.entropyRegularizationCoeff = entropyRegularizationCoeff

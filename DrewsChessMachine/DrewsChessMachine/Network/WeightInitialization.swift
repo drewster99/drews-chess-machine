@@ -435,6 +435,21 @@ final class TensorInitializer {
         }
     }
 
+    /// The initial data of an Engram value projection under the branch's
+    /// `valueInit`: exact zeros (the network then computes exactly what it
+    /// computes without the branch), or a He draw like every convolution.
+    func engramValueProjectionData(_ name: String, nativeShape: [Int], valueInit: EngramValueInit,
+                                   dataType: MPSDataType) throws -> Data {
+        switch valueInit {
+        case .standard:
+            return try weightData(name, nativeShape: nativeShape, distribution: .heNormal, dataType: dataType)
+        case .zero:
+            let spec = try claim(name, nativeShape: nativeShape)
+            randomTensorRoles[name] = .zero
+            return ChessNetwork.zerosData(count: spec.elementCount, dataType: dataType)
+        }
+    }
+
     /// Throws unless every conv and FC weight and every Engram table in the
     /// plan was initialized.
     func verifyEveryRandomTensorInitialized() throws {

@@ -645,23 +645,4 @@ final class EngramConfigurationTests: XCTestCase {
         XCTAssertEqual(try SharpnessParameterGroup.group(
             of: WeightTensorSpec(name: "engram0.table0.weight", shape: [4, 3], kind: .embeddingTable)), .engramTables)
     }
-
-    // MARK: - Network build
-
-    /// Protects: until the Engram graph builder exists, building a network
-    /// from an Engram architecture fails at once, naming the branches —
-    /// never a network without them.
-    /// Fails if: the build proceeds (in any BN mode or initialization).
-    func testBuildingAnEngramNetworkIsRefused() throws {
-        let arch = Self.architecture([Self.branch(name: "a", insertion: .afterStem), Self.branch(name: "b")])
-        let builds: [(BNMode, WeightInitialization)] = [(.inference, .overwrittenByLoad), (.training, .seeded(initSeed: 1))]
-        for (mode, initialization) in builds {
-            XCTAssertThrowsError(try ChessNetwork(arch: arch, bnMode: mode, initialization: initialization)) { error in
-                guard case ChessNetworkError.engramGraphNotBuilt(let branches) = error else {
-                    return XCTFail("unexpected error \(error)")
-                }
-                XCTAssertEqual(branches, ["a", "b"])
-            }
-        }
-    }
 }

@@ -135,6 +135,7 @@ enum GraphAudit {
             }
         }
         try arch.validate()
+        try InferenceGraphRecorder.refuseEngram(arch)
         return (arch, weights)
     }
 
