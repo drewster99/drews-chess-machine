@@ -203,6 +203,16 @@ Each phase: implement → build (drews-xcode-mcp) → targeted tests for the cla
 - The smoke run saves, resumes exactly (`[RESUME] EXACT`), and probes; save timings and memory are logged and within the Mac's limits.
 - `--describe-model` shows the layout; logs show `[ENGRAM] config` and step lines.
 
+## Owner decisions (2026-12-03)
+
+- **E1 Insertion point:** after block 1 (expanded block index 0).
+- **E5 Table storage:** bf16 (the model's compute dtype for R-mxrv), fp32 masters in the trainer like every other tensor.
+- **E7 Gradient clip:** tables are part of the global gradient norm and clip; their share is logged.
+- **E8 Test size:** half the recommended size: 3 tables × 2²⁰ rows × 32 (100,663,296 numbers; 192 MiB in bf16). Known from the counting tests: 2²⁰ misses the all-patterns bar at 64M positions (0.019 bits lost).
+- **E9 Checkpoints:** enumerated every 1,000 steps, as now (about 768 MiB per trainer checkpoint at E8's size, about 30 GiB for 40,000 steps; 457 GiB free on 2026-12-03).
+- **E10 Core ML:** Engram models refused with a clear error for now.
+- **E11 Seeds:** every seed derives from the run's overall seed, everywhere: `--new-model` and GUI Build Network change to derive their init seed from the configured run seed (`childSeed(master, "init")`, as corpus replay already does), so every model and run is reproducible. Still open: E2 (table init), E3/E4 (projection and gate), E6 (table weight decay).
+
 ## Decisions needed from the owner (my picks in bold)
 
 1. Insertion point for the first test: after the stem, or **after block 1 (index 0)**. (The frequency plan said after the stem; the sizing write-up says after block 1.)
