@@ -432,7 +432,7 @@ final class TrainingHealthMonitor: @unchecked Sendable {
             return nil
         }
         let observation = TrainingHealthObservation(
-            trainerStep: observationTrainerStep, window: window, layerHealth: digest, stamp: stamp,
+            trainerStep: observationTrainerStep, window: window, layerHealth: digest, engram: nil, stamp: stamp,
             effectiveLearningRate: learningRate, effectiveMomentum: momentum)
         var candidate = state.evaluator
         let result = candidate.evaluate(observation, config: config)
@@ -480,16 +480,42 @@ final class TrainingHealthMonitor: @unchecked Sendable {
         log: TrainingHealthLogSink
     ) -> TrainingHealthEvaluation? {
         evaluation.mutate { state in
-            self.performCheckpoint(
-                &state, stamp: stamp, digest: layerHealth, trainerStep: digestTrainerStep,
-                config: config, log: log)
+            self.performWithoutWindow(
+                &state, stamp: stamp, tier: .checkpoint, digest: layerHealth, engram: nil,
+                trainerStep: digestTrainerStep, config: config, log: log)
         }
     }
 
-    private func performCheckpoint(
+    // MARK: Engram evaluation
+
+    /// Evaluate one step line's Engram observation (rules 15–19). Like a
+    /// checkpoint-tier evaluation it never consumes the window, and it is
+    /// counted with them on the `[HEALTH] check` line (`checkpoint=`: every
+    /// evaluation that is not a live window). `stamp` is taken before the
+    /// step line's table read.
+    @discardableResult
+    func evaluateEngram(
+        stamp: TrainingHealthStamp,
+        observation: EngramStepObservation,
+        config: TrainingHealthConfig,
+        log: TrainingHealthLogSink
+    ) -> TrainingHealthEvaluation? {
+        evaluation.mutate { state in
+            self.performWithoutWindow(
+                &state, stamp: stamp, tier: .engram, digest: nil, engram: observation,
+                trainerStep: observation.trainerStep, config: config, log: log)
+        }
+    }
+
+    /// A checkpoint-tier (`digest`) or Engram (`engram`) evaluation: no
+    /// window, the stamp validated before and the generation re-checked
+    /// before the commit.
+    private func performWithoutWindow(
         _ state: inout EvaluationState,
         stamp: TrainingHealthStamp,
-        digest: LayerHealthDigest,
+        tier: LayerHealthDigest.Tier,
+        digest: LayerHealthDigest?,
+        engram: EngramStepObservation?,
         trainerStep: Int,
         config: TrainingHealthConfig,
         log: TrainingHealthLogSink
@@ -510,7 +536,7 @@ final class TrainingHealthMonitor: @unchecked Sendable {
             state.counters.stale += 1
             log(TrainingHealthLogLine(
                 text: TrainingHealthLog.staleObservationLine(
-                    tier: .checkpoint, trainerStep: trainerStep, generation: stamp.generation,
+                    tier: tier, trainerStep: trainerStep, generation: stamp.generation,
                     currentGeneration: validation.currentGeneration,
                     newestApplied: state.evaluator.newestAppliedTrainerStep,
                     reason: stamp.runID == runID ? nil : "stamp from another monitor"),
@@ -519,7 +545,7 @@ final class TrainingHealthMonitor: @unchecked Sendable {
             return nil
         }
         let observation = TrainingHealthObservation(
-            trainerStep: trainerStep, window: nil, layerHealth: digest, stamp: stamp,
+            trainerStep: trainerStep, window: nil, layerHealth: digest, engram: engram, stamp: stamp,
             effectiveLearningRate: nil, effectiveMomentum: nil)
         var candidate = state.evaluator
         let result = candidate.evaluate(observation, config: config)
@@ -531,7 +557,7 @@ final class TrainingHealthMonitor: @unchecked Sendable {
             state.counters.stale += 1
             log(TrainingHealthLogLine(
                 text: TrainingHealthLog.staleObservationLine(
-                    tier: .checkpoint, trainerStep: trainerStep, generation: stamp.generation,
+                    tier: tier, trainerStep: trainerStep, generation: stamp.generation,
                     currentGeneration: commitGeneration,
                     newestApplied: state.evaluator.newestAppliedTrainerStep,
                     reason: "trainer clock rewound during the evaluation"),

@@ -499,7 +499,7 @@ extension SessionParameterResume {
         }
     }
 
-    /// The nine training-health action settings. Saved as action names; a
+    /// The training-health action settings, one per rule. Saved as action names; a
     /// name that is not a known action is a load-time finding
     /// (`invalidSavedSettings`), so by the time this runs every saved name
     /// is valid unless the user accepted replacing the set with the current
@@ -539,6 +539,16 @@ extension SessionParameterResume {
             case .batchNormRunningVarianceJump:
                 restoreTrainingHealthAction(
                     TrainingHealthActionBatchNormRunningVarianceJump.self, rule: rule, from: rs, replacing: replacing)
+            case .engramMemoryIgnored:
+                restoreTrainingHealthAction(TrainingHealthActionEngramMemoryIgnored.self, rule: rule, from: rs, replacing: replacing)
+            case .engramMemoryDominant:
+                restoreTrainingHealthAction(TrainingHealthActionEngramMemoryDominant.self, rule: rule, from: rs, replacing: replacing)
+            case .engramTableRunaway:
+                restoreTrainingHealthAction(TrainingHealthActionEngramTableRunaway.self, rule: rule, from: rs, replacing: replacing)
+            case .engramGradientDominance:
+                restoreTrainingHealthAction(TrainingHealthActionEngramGradientDominance.self, rule: rule, from: rs, replacing: replacing)
+            case .engramIndexAnomaly:
+                restoreTrainingHealthAction(TrainingHealthActionEngramIndexAnomaly.self, rule: rule, from: rs, replacing: replacing)
             }
         }
     }

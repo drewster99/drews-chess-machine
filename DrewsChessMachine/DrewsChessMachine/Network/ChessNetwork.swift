@@ -1289,6 +1289,12 @@ final class ChessNetwork: @unchecked Sendable {
                 indexer: engramIndexer, placeholder: engramIndicesPlaceholder,
                 singlePositionNDArray: singleND, singlePositionTensorData: MPSGraphTensorData(singleND),
                 dummyTensorData: dummyIndexTD)
+            // One `[ENGRAM] config` line per branch at every build of an
+            // Engram network, so the log names the resolved layout of every
+            // network that ran (Engram plan, "Logging").
+            for line in try EngramLog.configLines(architecture: arch, event: .networkBuild(bnMode: bnMode == .inference ? "inference" : "training")) {
+                SessionLogger.shared.log(line)
+            }
         } else {
             engramIndexInput = nil
         }

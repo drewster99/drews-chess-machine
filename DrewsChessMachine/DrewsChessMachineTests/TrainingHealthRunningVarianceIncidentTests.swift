@@ -85,7 +85,7 @@ final class TrainingHealthRunningVarianceIncidentTests: XCTestCase {
         for checkpoint in run.checkpoints {
             let observation = TrainingHealthObservation(
                 trainerStep: checkpoint.cumTrainerStep, window: S.window([]), layerHealth: digest(checkpoint),
-                stamp: S.stamp(), effectiveLearningRate: nil, effectiveMomentum: nil)
+                engram: nil, stamp: S.stamp(), effectiveLearningRate: nil, effectiveMomentum: nil)
             let evaluation = evaluator.evaluate(observation, config: config)
             XCTAssertFalse(evaluation.noDataRules.contains(rule), "\(label) \(checkpoint.cumTrainerStep)")
             events += evaluation.events.filter { $0.rule == rule && $0.kind != .active }

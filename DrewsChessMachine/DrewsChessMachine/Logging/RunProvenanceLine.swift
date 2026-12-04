@@ -31,8 +31,11 @@ enum RunProvenanceLine {
     /// and `--train`, corpus replay, train-vs-UCI, `--derive-model`):
     /// `record` is the segment's record as it starts — its run, parent,
     /// build, device, parameters, totals and arguments — and `seed` the
-    /// run's master seed, or nil for a path that draws nothing.
-    static func line(record: LineageRecord, seed: RunRandomSeed?) -> String {
+    /// run's master seed, or nil for a path that draws nothing. `engram` is
+    /// the run's model's Engram configuration (nil: the model has none),
+    /// written as `engram=off` or its branches and heads
+    /// (`EngramLog.provenanceField`).
+    static func line(record: LineageRecord, seed: RunRandomSeed?, engram: EngramConfiguration?) -> String {
         var fields = ["path=\(record.invocation.pathKind.rawValue)",
                       "run=\(record.run.lineageRunID)",
                       "seg=\(record.run.segmentIndex)",
@@ -41,6 +44,7 @@ enum RunProvenanceLine {
         fields.append(seedFields(seed))
         fields.append("params_sha=\(record.parameters.map { short($0.sha256) } ?? Self.none)")
         fields.append("policy_tail=\(policyTail(record.configuration))")
+        fields.append(EngramLog.provenanceField(engram))
         fields.append("cum_step=\(total(record.steps.cumTrainerStep))")
         fields.append("cum_games=\(total(record.fed.cumGames))")
         fields.append("cum_train_sec=\(total(record.time.cumTrainStepSec))")
@@ -50,6 +54,9 @@ enum RunProvenanceLine {
 
     /// The line for a path with no lineage segment (`--uci`, which trains
     /// nothing and writes no model file).
+    /// No `engram=` field: `--uci` logs this line at launch, before any
+    /// model is loaded; each `[UCI] model loaded` line's architecture
+    /// summary carries the loaded model's Engram clause.
     static func line(pathLabel: String, build: LineageRecord.Build, device: LineageRecord.Device,
                      argv: [String]) -> String {
         var fields = ["path=\(pathLabel)", "run=\(Self.none)"]

@@ -4,7 +4,7 @@ import Foundation
 //
 // Every training path (GUI Play-and-Train, `--replay-corpus`,
 // `--train-vs-uci`) and the offline `--replay-health-log` judge a run's
-// health through the one evaluator in this file, so the fourteen rules and
+// health through the one evaluator in this file, so the nineteen rules and
 // their thresholds have exactly one home. Nothing here touches the GPU, the
 // trainer, the replay buffer, a file or the log: the inputs are values the
 // paths already compute (`TrainStepTiming`, `LayerHealthSummary`), the
@@ -44,6 +44,24 @@ enum TrainingHealthRule: String, CaseIterable, Codable, Sendable {
     /// counterpart of rule 8's level; BN_RUNNING_VARIANCE_CHANGE_ALARM_PLAN).
     /// Appended at the end so rules 9–13 keep their numbers (plan BVJ-16).
     case batchNormRunningVarianceJump = "bn_running_variance_jump"
+    // Rules 15–19: the Engram memory branches (Engram plan, "Warning
+    // signs"). Their input is the `[ENGRAM] step` observation each step line
+    // makes (`EngramStepObservation`), which only a model with Engram has, so
+    // none of them ever has data — or fires — on any other model.
+    /// The memory never engaged: gate mean or value projection still near 0
+    /// past the learning gate.
+    case engramMemoryIgnored = "engram_memory_ignored"
+    /// The memory is louder than the trunk it is added to, sustained.
+    case engramMemoryDominant = "engram_memory_dominant"
+    /// A table's largest row norm ran far past its starting scale, or a table
+    /// holds a non-finite value.
+    case engramTableRunaway = "engram_table_runaway"
+    /// The tables hold most of the global gradient norm, sustained (the clip
+    /// then throttles the trunk).
+    case engramGradientDominance = "engram_gradient_dominance"
+    /// A window touched far fewer distinct rows than the lookups make
+    /// possible: an indexing or hashing defect.
+    case engramIndexAnomaly = "engram_index_anomaly"
 
     /// Position in rule order (the declaration order of `allCases`).
     var ruleOrder: Int {
@@ -62,6 +80,11 @@ enum TrainingHealthRule: String, CaseIterable, Codable, Sendable {
         case .valueDrawSaturation: return 11
         case .legalMassStall: return 12
         case .batchNormRunningVarianceJump: return 13
+        case .engramMemoryIgnored: return 14
+        case .engramMemoryDominant: return 15
+        case .engramTableRunaway: return 16
+        case .engramGradientDominance: return 17
+        case .engramIndexAnomaly: return 18
         }
     }
 
@@ -71,9 +94,10 @@ enum TrainingHealthRule: String, CaseIterable, Codable, Sendable {
         switch self {
         case .nonFinite, .deadChannels, .valueFC1ZeroVelocity, .illegalMass, .gradientCollapse,
              .divergence, .valueSaturation, .valueDrawSaturation, .legalMassStall,
-             .batchNormRunningVarianceJump:
+             .batchNormRunningVarianceJump, .engramTableRunaway, .engramIndexAnomaly:
             return true
-        case .lossSpike, .policyOffsetDrift, .batchNormRunningVarianceRunaway, .gradientSpike:
+        case .lossSpike, .policyOffsetDrift, .batchNormRunningVarianceRunaway, .gradientSpike,
+             .engramMemoryIgnored, .engramMemoryDominant, .engramGradientDominance:
             return false
         }
     }
@@ -86,7 +110,9 @@ enum TrainingHealthRule: String, CaseIterable, Codable, Sendable {
             return false
         case .deadChannels, .valueFC1ZeroVelocity, .lossSpike, .policyOffsetDrift,
              .batchNormRunningVarianceRunaway, .gradientSpike,
-             .divergence, .valueSaturation, .valueDrawSaturation, .batchNormRunningVarianceJump:
+             .divergence, .valueSaturation, .valueDrawSaturation, .batchNormRunningVarianceJump,
+             .engramMemoryIgnored, .engramMemoryDominant, .engramTableRunaway, .engramGradientDominance,
+             .engramIndexAnomaly:
             return true
         }
     }
@@ -103,6 +129,14 @@ enum TrainingHealthRule: String, CaseIterable, Codable, Sendable {
         case .legalMassStall:
             // Its condition already spans `legalMassStallEvaluations`
             // consecutive evaluations (the probe's no-improvement window).
+            return .immediate
+        case .engramMemoryIgnored:
+            return TrainingHealthThresholds.windowRuleSustain
+        case .engramMemoryDominant, .engramGradientDominance:
+            return TrainingHealthThresholds.engramSustainedRaise
+        case .engramTableRunaway, .engramIndexAnomaly:
+            // A runaway row or a non-finite table value, and an index
+            // pattern no correct indexer produces, are facts, not trends.
             return .immediate
         }
     }
@@ -123,6 +157,13 @@ enum TrainingHealthRule: String, CaseIterable, Codable, Sendable {
             // about one lookback after the last jump (plan BVJ-10, Q-4).
             return TrainingHealthThresholds.layerHealthRuleClearSustain
         case .valueFC1ZeroVelocity, .lossSpike, .gradientSpike:
+            return .immediate
+        case .engramMemoryIgnored, .engramMemoryDominant, .engramGradientDominance:
+            return TrainingHealthThresholds.windowRuleSustain
+        case .engramTableRunaway, .engramIndexAnomaly:
+            // A runaway's clear needs every row back under the clear ratio
+            // and every value finite; non-finite values do not heal, so a
+            // critical runaway in practice never clears.
             return .immediate
         }
     }
@@ -221,6 +262,11 @@ struct TrainingHealthActions: Sendable, Equatable, Encodable {
     var valueDrawSaturation: TrainingHealthAction
     var legalMassStall: TrainingHealthAction
     var batchNormRunningVarianceJump: TrainingHealthAction
+    var engramMemoryIgnored: TrainingHealthAction
+    var engramMemoryDominant: TrainingHealthAction
+    var engramTableRunaway: TrainingHealthAction
+    var engramGradientDominance: TrainingHealthAction
+    var engramIndexAnomaly: TrainingHealthAction
 
     /// Build every rule's action from one function of the rule.
     init(_ actionForRule: (TrainingHealthRule) -> TrainingHealthAction) {
@@ -238,6 +284,11 @@ struct TrainingHealthActions: Sendable, Equatable, Encodable {
         valueDrawSaturation = actionForRule(.valueDrawSaturation)
         legalMassStall = actionForRule(.legalMassStall)
         batchNormRunningVarianceJump = actionForRule(.batchNormRunningVarianceJump)
+        engramMemoryIgnored = actionForRule(.engramMemoryIgnored)
+        engramMemoryDominant = actionForRule(.engramMemoryDominant)
+        engramTableRunaway = actionForRule(.engramTableRunaway)
+        engramGradientDominance = actionForRule(.engramGradientDominance)
+        engramIndexAnomaly = actionForRule(.engramIndexAnomaly)
     }
 
     subscript(rule: TrainingHealthRule) -> TrainingHealthAction {
@@ -257,6 +308,11 @@ struct TrainingHealthActions: Sendable, Equatable, Encodable {
             case .valueDrawSaturation: return valueDrawSaturation
             case .legalMassStall: return legalMassStall
             case .batchNormRunningVarianceJump: return batchNormRunningVarianceJump
+            case .engramMemoryIgnored: return engramMemoryIgnored
+            case .engramMemoryDominant: return engramMemoryDominant
+            case .engramTableRunaway: return engramTableRunaway
+            case .engramGradientDominance: return engramGradientDominance
+            case .engramIndexAnomaly: return engramIndexAnomaly
             }
         }
         set {
@@ -275,6 +331,11 @@ struct TrainingHealthActions: Sendable, Equatable, Encodable {
             case .valueDrawSaturation: valueDrawSaturation = newValue
             case .legalMassStall: legalMassStall = newValue
             case .batchNormRunningVarianceJump: batchNormRunningVarianceJump = newValue
+            case .engramMemoryIgnored: engramMemoryIgnored = newValue
+            case .engramMemoryDominant: engramMemoryDominant = newValue
+            case .engramTableRunaway: engramTableRunaway = newValue
+            case .engramGradientDominance: engramGradientDominance = newValue
+            case .engramIndexAnomaly: engramIndexAnomaly = newValue
             }
         }
     }
@@ -582,6 +643,50 @@ enum TrainingHealthThresholds {
     static let valueDrawSaturationWarning: Double = 0.92
     static let valueDrawSaturationCritical: Double = 0.97
 
+    // Rules 15–19 — the Engram branches. PROVISIONAL (Engram plan, "Warning
+    // signs"): set from the design's reasoning, not measured; the smoke run
+    // (plan phase 8) measures normal values before any is trusted or a
+    // stop action is set on them.
+    /// Rules 16 and 18 ("sustained"): three step-line evaluations spanning
+    /// at least 100 trainer steps.
+    static let engramSustainedRaise = TrainingHealthSustain(evaluations: 3, spanSteps: 100)
+    /// Rule 15: past the learning gate, a branch whose window gate mean is
+    /// below this never opened its gate …
+    static let engramMemoryIgnoredGateMean: Double = 0.02
+    /// … or whose value projection's Frobenius norm is still below this
+    /// never moved off its zero init (a 1×1 Σwidth → C projection of
+    /// thousands of weights is far above this after a few hundred steps).
+    static let engramMemoryIgnoredValueNorm: Double = 1e-4
+    /// Clear needs both at 2× their raise levels (hysteresis).
+    static let engramMemoryIgnoredClearGateMean: Double = 0.04
+    static let engramMemoryIgnoredClearValueNorm: Double = 2e-4
+    /// Rule 16: window mean ‖α·v‖ / ‖h‖ above this — the memory louder than
+    /// the trunk it joins.
+    static let engramMemoryDominantRaise: Double = 1.0
+    static let engramMemoryDominantClear: Double = 0.7
+    /// Rule 17: a table's largest row norm at or above this multiple of its
+    /// starting scale (std·√width for a normal init) is a warning; any
+    /// non-finite row norm is critical.
+    static let engramTableRunawayRatio: Double = 50
+    static let engramTableRunawayClearRatio: Double = 25
+    /// Rule 18: the tables' share of the squared global gradient norm
+    /// (window mean, all branches together) above this.
+    static let engramGradientDominanceRaise: Double = 0.5
+    static let engramGradientDominanceClear: Double = 0.35
+    /// Rule 19, warning arm: a head's distinct rows in a window below this
+    /// fraction of min(lookups, rows). Real chess positions repeat patterns,
+    /// so a window touches far fewer rows than it has lookups, but a working
+    /// hash spreads them: losing all but 1% points at indices confined to a
+    /// small part of the table (a mask, a shift, a constant word).
+    static let engramIndexAnomalyDistinctFraction: Double = 0.01
+    /// Rule 19, critical arm: distinct rows in a window below this fraction
+    /// of min(the feature set's distinct keys per position, rows). Every
+    /// position gives a head that many distinct keys, so a working hash maps
+    /// them to about that many rows (collisions take a few at most); half of
+    /// it is impossible without a defect. Any lookup outside the table is
+    /// critical too.
+    static let engramIndexAnomalyKeyFloorFraction: Double = 0.5
+
     /// Records the pending window holds before it drops the oldest (and
     /// counts them, `truncated=` on the `[HEALTH] check` line). Guards
     /// against evaluations that never come.
@@ -714,11 +819,16 @@ struct LayerHealthDigest: Sendable, Equatable {
         case checkpoint
         /// The dedicated value-FC1 velocity read (D6): rule 3 only.
         case valueFC1Read = "value-fc1"
+        /// The step line's Engram observation (`EngramStepObservation`):
+        /// rules 15–19 only. It never carries a digest; the tier names it in
+        /// the monitor's stale-observation line.
+        case engram
 
         /// Whether a digest from this read is meant to carry `rule`'s input.
         /// The window rules (4–7, 9) come from step records, never from a
         /// digest.
         func feeds(_ rule: TrainingHealthRule) -> Bool {
+            if self == .engram { return TrainingHealthEvaluator.isEngramRule(rule) }
             switch rule {
             case .nonFinite, .deadChannels, .batchNormRunningVarianceRunaway:
                 return self != .valueFC1Read
@@ -730,7 +840,9 @@ struct LayerHealthDigest: Sendable, Equatable {
                 // adds nothing, and a GUI checkpoint pass can arrive late.
                 return self == .live
             case .illegalMass, .gradientCollapse, .lossSpike, .policyOffsetDrift, .gradientSpike,
-                 .divergence, .valueSaturation, .valueDrawSaturation, .legalMassStall:
+                 .divergence, .valueSaturation, .valueDrawSaturation, .legalMassStall,
+                 .engramMemoryIgnored, .engramMemoryDominant, .engramTableRunaway, .engramGradientDominance,
+                 .engramIndexAnomaly:
                 return false
             }
         }
@@ -1148,6 +1260,9 @@ struct TrainingHealthObservation: Sendable {
     /// nil for a checkpoint-only evaluation.
     let window: TrainingHealthWindowStatistics?
     let layerHealth: LayerHealthDigest?
+    /// The step line's Engram observation (rules 15–19); nil on every other
+    /// observation, and always on a model without Engram.
+    let engram: EngramStepObservation?
     let stamp: TrainingHealthStamp
     /// Recorded on event lines, never a condition.
     let effectiveLearningRate: Double?
@@ -1339,7 +1454,7 @@ enum TrainingHealthStopPolicy {
 
 // MARK: - The evaluator
 
-/// The fourteen rules as a value type: per-rule sustain counters, hysteresis,
+/// The nineteen rules as a value type: per-rule sustain counters, hysteresis,
 /// the active set and the stop flag. The monitor runs every transition on a
 /// copy and commits it only if no trainer-clock rewind intervened (D2).
 struct TrainingHealthEvaluator: Sendable {
@@ -1597,6 +1712,10 @@ struct TrainingHealthEvaluator: Sendable {
     /// evaluation carries only its digest, whose tier says which rules it
     /// feeds.
     static func observation(_ observation: TrainingHealthObservation, feeds rule: TrainingHealthRule) -> Bool {
+        if observation.engram != nil {
+            return LayerHealthDigest.Tier.engram.feeds(rule)
+        }
+        if isEngramRule(rule) { return false }
         if observation.isLive {
             return LayerHealthDigest.Tier.live.feeds(rule) || isWindowRule(rule)
         }
@@ -1611,7 +1730,21 @@ struct TrainingHealthEvaluator: Sendable {
              .divergence, .valueSaturation, .valueDrawSaturation, .legalMassStall:
             return true
         case .nonFinite, .deadChannels, .valueFC1ZeroVelocity, .batchNormRunningVarianceRunaway,
-             .batchNormRunningVarianceJump:
+             .batchNormRunningVarianceJump, .engramMemoryIgnored, .engramMemoryDominant, .engramTableRunaway,
+             .engramGradientDominance, .engramIndexAnomaly:
+            return false
+        }
+    }
+
+    /// Rules 15–19, whose input is the step line's Engram observation.
+    static func isEngramRule(_ rule: TrainingHealthRule) -> Bool {
+        switch rule {
+        case .engramMemoryIgnored, .engramMemoryDominant, .engramTableRunaway, .engramGradientDominance,
+             .engramIndexAnomaly:
+            return true
+        case .nonFinite, .deadChannels, .valueFC1ZeroVelocity, .illegalMass, .gradientCollapse, .lossSpike,
+             .policyOffsetDrift, .batchNormRunningVarianceRunaway, .gradientSpike, .divergence,
+             .valueSaturation, .valueDrawSaturation, .legalMassStall, .batchNormRunningVarianceJump:
             return false
         }
     }
@@ -1651,6 +1784,11 @@ struct TrainingHealthEvaluator: Sendable {
         case .legalMassStall: return assessLegalMassStall(observation, config: config)
         case .batchNormRunningVarianceJump:
             return assessRunningVarianceJump(runningVarianceJumpInput(observation, config: config))
+        case .engramMemoryIgnored: return assessEngramMemoryIgnored(observation, config: config)
+        case .engramMemoryDominant: return assessEngramMemoryDominant(observation.engram)
+        case .engramTableRunaway: return assessEngramTableRunaway(observation.engram)
+        case .engramGradientDominance: return assessEngramGradientDominance(observation.engram)
+        case .engramIndexAnomaly: return assessEngramIndexAnomaly(observation.engram)
         }
     }
 

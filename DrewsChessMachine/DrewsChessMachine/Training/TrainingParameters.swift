@@ -1638,6 +1638,66 @@ public enum TrainingHealthActionLegalMassStall: TrainingParameterKey {}
 )
 public enum TrainingHealthActionBatchNormRunningVarianceJump: TrainingParameterKey {}
 
+@TrainingParameter(
+    name: "Health Action: Engram Memory Ignored",
+    description: "What the engram_memory_ignored alarm (Engram models only: past warmup plus the learning grace, a branch's step-line window gate mean below 0.02 or its value projection's norm below 1e-4 — the memory never engaged; warning only; thresholds provisional) does besides logging: 0 = log only (default), 1 = also stop the run while it is active at critical, 2 = also stop the run while it is active at any severity. A stop ends a command-line run through its final save (exit status 35) and suspends GUI training.",
+    default: 0,
+    range: 0...2,
+    category: "Health",
+    id: "training_health_action_engram_memory_ignored",
+    liveTunable: true,
+    absentValue: .currentSetting
+)
+public enum TrainingHealthActionEngramMemoryIgnored: TrainingParameterKey {}
+
+@TrainingParameter(
+    name: "Health Action: Engram Memory Dominant",
+    description: "What the engram_memory_dominant alarm (Engram models only: a branch's step-line window mean of the contribution ratio ‖α·v‖/‖h‖ above 1.0 on three step lines spanning at least 100 trainer steps — the memory louder than the trunk; warning only; thresholds provisional) does besides logging: 0 = log only (default), 1 = also stop the run while it is active at critical, 2 = also stop the run while it is active at any severity. A stop ends a command-line run through its final save (exit status 35) and suspends GUI training.",
+    default: 0,
+    range: 0...2,
+    category: "Health",
+    id: "training_health_action_engram_memory_dominant",
+    liveTunable: true,
+    absentValue: .currentSetting
+)
+public enum TrainingHealthActionEngramMemoryDominant: TrainingParameterKey {}
+
+@TrainingParameter(
+    name: "Health Action: Engram Table Runaway",
+    description: "What the engram_table_runaway alarm (Engram models only: a table's largest row norm at or above 50× its starting scale std·√width (warning), or any non-finite table value (critical), read on step lines; thresholds provisional) does besides logging: 0 = log only (default), 1 = also stop the run while it is active at critical, 2 = also stop the run while it is active at any severity. A stop ends a command-line run through its final save (exit status 35) and suspends GUI training.",
+    default: 0,
+    range: 0...2,
+    category: "Health",
+    id: "training_health_action_engram_table_runaway",
+    liveTunable: true,
+    absentValue: .currentSetting
+)
+public enum TrainingHealthActionEngramTableRunaway: TrainingParameterKey {}
+
+@TrainingParameter(
+    name: "Health Action: Engram Gradient Dominance",
+    description: "What the engram_gradient_dominance alarm (Engram models only: the tables' share of the squared global gradient norm above 0.5 on three step lines spanning at least 100 trainer steps — the global clip then throttles the trunk; warning only; thresholds provisional) does besides logging: 0 = log only (default), 1 = also stop the run while it is active at critical, 2 = also stop the run while it is active at any severity. A stop ends a command-line run through its final save (exit status 35) and suspends GUI training.",
+    default: 0,
+    range: 0...2,
+    category: "Health",
+    id: "training_health_action_engram_gradient_dominance",
+    liveTunable: true,
+    absentValue: .currentSetting
+)
+public enum TrainingHealthActionEngramGradientDominance: TrainingParameterKey {}
+
+@TrainingParameter(
+    name: "Health Action: Engram Index Anomaly",
+    description: "What the engram_index_anomaly alarm (Engram models only: in a step-line window, a head's distinct rows looked up below 1% of min(lookups, rows) (warning), or below half of min(64, rows) — fewer rows than one position's 64 distinct keys — or any index outside the table (critical): an indexing or hashing defect; thresholds provisional) does besides logging: 0 = log only (default), 1 = also stop the run while it is active at critical, 2 = also stop the run while it is active at any severity. A stop ends a command-line run through its final save (exit status 35) and suspends GUI training.",
+    default: 0,
+    range: 0...2,
+    category: "Health",
+    id: "training_health_action_engram_index_anomaly",
+    liveTunable: true,
+    absentValue: .currentSetting
+)
+public enum TrainingHealthActionEngramIndexAnomaly: TrainingParameterKey {}
+
 // MARK: Reproducibility (determinism plan, Part A3.2)
 //
 // One master seed per run; every random stream (replay-buffer draws, each
@@ -1859,6 +1919,11 @@ extension TrainingParametersSnapshot {
         case .valueDrawSaturation: raw = value(for: TrainingHealthActionValueDrawSaturation.self)
         case .legalMassStall: raw = value(for: TrainingHealthActionLegalMassStall.self)
         case .batchNormRunningVarianceJump: raw = value(for: TrainingHealthActionBatchNormRunningVarianceJump.self)
+        case .engramMemoryIgnored: raw = value(for: TrainingHealthActionEngramMemoryIgnored.self)
+        case .engramMemoryDominant: raw = value(for: TrainingHealthActionEngramMemoryDominant.self)
+        case .engramTableRunaway: raw = value(for: TrainingHealthActionEngramTableRunaway.self)
+        case .engramGradientDominance: raw = value(for: TrainingHealthActionEngramGradientDominance.self)
+        case .engramIndexAnomaly: raw = value(for: TrainingHealthActionEngramIndexAnomaly.self)
         }
         return TrainingHealthAction(persistedRawValue: raw)
     }
@@ -2025,6 +2090,11 @@ public final class TrainingParameters {
     public var trainingHealthActionValueDrawSaturation: TrainingHealthAction { didSet { if !Self.commitAssignment(TrainingHealthActionValueDrawSaturation.self, value: trainingHealthActionValueDrawSaturation.rawValue, oldValue: oldValue.rawValue) { trainingHealthActionValueDrawSaturation = oldValue } } }
     public var trainingHealthActionLegalMassStall: TrainingHealthAction { didSet { if !Self.commitAssignment(TrainingHealthActionLegalMassStall.self, value: trainingHealthActionLegalMassStall.rawValue, oldValue: oldValue.rawValue) { trainingHealthActionLegalMassStall = oldValue } } }
     public var trainingHealthActionBatchNormRunningVarianceJump: TrainingHealthAction { didSet { if !Self.commitAssignment(TrainingHealthActionBatchNormRunningVarianceJump.self, value: trainingHealthActionBatchNormRunningVarianceJump.rawValue, oldValue: oldValue.rawValue) { trainingHealthActionBatchNormRunningVarianceJump = oldValue } } }
+    public var trainingHealthActionEngramMemoryIgnored: TrainingHealthAction { didSet { if !Self.commitAssignment(TrainingHealthActionEngramMemoryIgnored.self, value: trainingHealthActionEngramMemoryIgnored.rawValue, oldValue: oldValue.rawValue) { trainingHealthActionEngramMemoryIgnored = oldValue } } }
+    public var trainingHealthActionEngramMemoryDominant: TrainingHealthAction { didSet { if !Self.commitAssignment(TrainingHealthActionEngramMemoryDominant.self, value: trainingHealthActionEngramMemoryDominant.rawValue, oldValue: oldValue.rawValue) { trainingHealthActionEngramMemoryDominant = oldValue } } }
+    public var trainingHealthActionEngramTableRunaway: TrainingHealthAction { didSet { if !Self.commitAssignment(TrainingHealthActionEngramTableRunaway.self, value: trainingHealthActionEngramTableRunaway.rawValue, oldValue: oldValue.rawValue) { trainingHealthActionEngramTableRunaway = oldValue } } }
+    public var trainingHealthActionEngramGradientDominance: TrainingHealthAction { didSet { if !Self.commitAssignment(TrainingHealthActionEngramGradientDominance.self, value: trainingHealthActionEngramGradientDominance.rawValue, oldValue: oldValue.rawValue) { trainingHealthActionEngramGradientDominance = oldValue } } }
+    public var trainingHealthActionEngramIndexAnomaly: TrainingHealthAction { didSet { if !Self.commitAssignment(TrainingHealthActionEngramIndexAnomaly.self, value: trainingHealthActionEngramIndexAnomaly.rawValue, oldValue: oldValue.rawValue) { trainingHealthActionEngramIndexAnomaly = oldValue } } }
     /// Stored as the enum; the raw value appears only at the persistence
     /// boundary (see `RandomSeedMode`).
     public var randomSeedMode: RandomSeedMode {
@@ -2153,6 +2223,11 @@ public final class TrainingParameters {
         self.trainingHealthActionValueDrawSaturation = TrainingHealthAction(persistedRawValue: Self.read(TrainingHealthActionValueDrawSaturation.self))
         self.trainingHealthActionLegalMassStall = TrainingHealthAction(persistedRawValue: Self.read(TrainingHealthActionLegalMassStall.self))
         self.trainingHealthActionBatchNormRunningVarianceJump = TrainingHealthAction(persistedRawValue: Self.read(TrainingHealthActionBatchNormRunningVarianceJump.self))
+        self.trainingHealthActionEngramMemoryIgnored = TrainingHealthAction(persistedRawValue: Self.read(TrainingHealthActionEngramMemoryIgnored.self))
+        self.trainingHealthActionEngramMemoryDominant = TrainingHealthAction(persistedRawValue: Self.read(TrainingHealthActionEngramMemoryDominant.self))
+        self.trainingHealthActionEngramTableRunaway = TrainingHealthAction(persistedRawValue: Self.read(TrainingHealthActionEngramTableRunaway.self))
+        self.trainingHealthActionEngramGradientDominance = TrainingHealthAction(persistedRawValue: Self.read(TrainingHealthActionEngramGradientDominance.self))
+        self.trainingHealthActionEngramIndexAnomaly = TrainingHealthAction(persistedRawValue: Self.read(TrainingHealthActionEngramIndexAnomaly.self))
         self.randomSeedMode = RandomSeedMode(persistedRawValue: Self.read(RandomSeedModeParameter.self))
         self.randomSeed = Self.read(RandomSeed.self)
         self.invalidStoredSettings = Self.invalidStoredValuesFound.value.values.sorted { $0.id < $1.id }
@@ -2266,6 +2341,11 @@ public final class TrainingParameters {
         v[TrainingHealthActionValueDrawSaturation.id] = TrainingHealthActionValueDrawSaturation.encode(trainingHealthActionValueDrawSaturation.rawValue)
         v[TrainingHealthActionLegalMassStall.id] = TrainingHealthActionLegalMassStall.encode(trainingHealthActionLegalMassStall.rawValue)
         v[TrainingHealthActionBatchNormRunningVarianceJump.id] = TrainingHealthActionBatchNormRunningVarianceJump.encode(trainingHealthActionBatchNormRunningVarianceJump.rawValue)
+        v[TrainingHealthActionEngramMemoryIgnored.id] = TrainingHealthActionEngramMemoryIgnored.encode(trainingHealthActionEngramMemoryIgnored.rawValue)
+        v[TrainingHealthActionEngramMemoryDominant.id] = TrainingHealthActionEngramMemoryDominant.encode(trainingHealthActionEngramMemoryDominant.rawValue)
+        v[TrainingHealthActionEngramTableRunaway.id] = TrainingHealthActionEngramTableRunaway.encode(trainingHealthActionEngramTableRunaway.rawValue)
+        v[TrainingHealthActionEngramGradientDominance.id] = TrainingHealthActionEngramGradientDominance.encode(trainingHealthActionEngramGradientDominance.rawValue)
+        v[TrainingHealthActionEngramIndexAnomaly.id] = TrainingHealthActionEngramIndexAnomaly.encode(trainingHealthActionEngramIndexAnomaly.rawValue)
         v[RandomSeedModeParameter.id] = RandomSeedModeParameter.encode(randomSeedMode.rawValue)
         v[RandomSeed.id] = RandomSeed.encode(randomSeed)
         return v
@@ -2542,6 +2622,21 @@ public final class TrainingParameters {
         case TrainingHealthActionBatchNormRunningVarianceJump.id:
             try TrainingHealthActionBatchNormRunningVarianceJump.definition.validate(raw)
             trainingHealthActionBatchNormRunningVarianceJump = TrainingHealthAction(persistedRawValue: try TrainingHealthActionBatchNormRunningVarianceJump.decode(raw))
+        case TrainingHealthActionEngramMemoryIgnored.id:
+            try TrainingHealthActionEngramMemoryIgnored.definition.validate(raw)
+            trainingHealthActionEngramMemoryIgnored = TrainingHealthAction(persistedRawValue: try TrainingHealthActionEngramMemoryIgnored.decode(raw))
+        case TrainingHealthActionEngramMemoryDominant.id:
+            try TrainingHealthActionEngramMemoryDominant.definition.validate(raw)
+            trainingHealthActionEngramMemoryDominant = TrainingHealthAction(persistedRawValue: try TrainingHealthActionEngramMemoryDominant.decode(raw))
+        case TrainingHealthActionEngramTableRunaway.id:
+            try TrainingHealthActionEngramTableRunaway.definition.validate(raw)
+            trainingHealthActionEngramTableRunaway = TrainingHealthAction(persistedRawValue: try TrainingHealthActionEngramTableRunaway.decode(raw))
+        case TrainingHealthActionEngramGradientDominance.id:
+            try TrainingHealthActionEngramGradientDominance.definition.validate(raw)
+            trainingHealthActionEngramGradientDominance = TrainingHealthAction(persistedRawValue: try TrainingHealthActionEngramGradientDominance.decode(raw))
+        case TrainingHealthActionEngramIndexAnomaly.id:
+            try TrainingHealthActionEngramIndexAnomaly.definition.validate(raw)
+            trainingHealthActionEngramIndexAnomaly = TrainingHealthAction(persistedRawValue: try TrainingHealthActionEngramIndexAnomaly.decode(raw))
         case RandomSeedModeParameter.id:
             try RandomSeedModeParameter.definition.validate(raw)
             randomSeedMode = RandomSeedMode(persistedRawValue: try RandomSeedModeParameter.decode(raw))
@@ -3279,6 +3374,11 @@ public final class TrainingParameters {
         TrainingHealthActionValueDrawSaturation.self,
         TrainingHealthActionLegalMassStall.self,
         TrainingHealthActionBatchNormRunningVarianceJump.self,
+        TrainingHealthActionEngramMemoryIgnored.self,
+        TrainingHealthActionEngramMemoryDominant.self,
+        TrainingHealthActionEngramTableRunaway.self,
+        TrainingHealthActionEngramGradientDominance.self,
+        TrainingHealthActionEngramIndexAnomaly.self,
         RandomSeedModeParameter.self,
         RandomSeed.self
     ]
@@ -3447,6 +3547,11 @@ extension TrainingParameters {
         case .valueDrawSaturation: return \.trainingHealthActionValueDrawSaturation
         case .legalMassStall: return \.trainingHealthActionLegalMassStall
         case .batchNormRunningVarianceJump: return \.trainingHealthActionBatchNormRunningVarianceJump
+        case .engramMemoryIgnored: return \.trainingHealthActionEngramMemoryIgnored
+        case .engramMemoryDominant: return \.trainingHealthActionEngramMemoryDominant
+        case .engramTableRunaway: return \.trainingHealthActionEngramTableRunaway
+        case .engramGradientDominance: return \.trainingHealthActionEngramGradientDominance
+        case .engramIndexAnomaly: return \.trainingHealthActionEngramIndexAnomaly
         }
     }
 }

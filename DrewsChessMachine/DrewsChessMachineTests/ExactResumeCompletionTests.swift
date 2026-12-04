@@ -404,7 +404,7 @@ final class ExactResumeCompletionTests: XCTestCase {
                                          segmentStartTrainerStep: 10)
         let record = try tracker.startRecord(at: Date(timeIntervalSince1970: 1_790_000_000), trainerCompletedSteps: 10,
                                              parameters: nil, inputs: tracker.testInputs)
-        let runLine = RunProvenanceLine.line(record: record, seed: nil)
+        let runLine = RunProvenanceLine.line(record: record, seed: nil, engram: nil)
         XCTAssertEqual(exactness.logLine, "[RESUME] NOT EXACT: rng_sampler, buffer, os")
         XCTAssertTrue(runLine.contains("not exact: rng_sampler, buffer, os"), runLine)
 

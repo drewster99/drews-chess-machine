@@ -29,6 +29,9 @@ enum ChessTrainerError: LocalizedError {
     /// without Engram — a caller defect that would otherwise train on
     /// another batch's rows or fail inside MPSGraph.
     case engramIndexFeedMismatch(String)
+    /// The step-line Engram table read's `graph.run` returned no value for a
+    /// tensor.
+    case engramTableStateReadbackMissing(String)
 
     var errorDescription: String? {
         switch self {
@@ -52,6 +55,8 @@ enum ChessTrainerError: LocalizedError {
             return "Tower too deep to build gradients: \(numBlocks) residual blocks need ~\(estimatedKB) KB of build stack, over the \(limitKB) KB budget. Depth is the limit, not width or parameter count — reduce the block count."
         case .engramIndexFeedMismatch(let detail):
             return "Engram index feed: \(detail)"
+        case .engramTableStateReadbackMissing(let name):
+            return "Engram table read: tensor missing from graph.run results: \(name)"
         }
     }
 }
@@ -343,9 +348,10 @@ struct TrainStepTiming: Sendable {
     /// "not measured") only keeps memberwise construction that predates it
     /// compiling; the trainer always sets it.
     var advantageMeanSquare: Float = .nan
-    /// Per Engram branch, in configuration order: the batch mean of the gate
-    /// α and of the contribution ratio ‖α·v‖ / ‖h‖ over squares
-    /// (`EngramBranchStepStatistics`). Read back on diagnostics steps only,
+    /// Per Engram branch, in configuration order: the gate α's batch mean,
+    /// spread and closed / open fractions, and the contribution ratio
+    /// ‖α·v‖ / ‖h‖ over squares (`EngramBranchStepStatistics`). Read back on
+    /// diagnostics steps only,
     /// like the diagnostic block; nil on other steps and on a model without
     /// Engram.
     var engramBranchStatistics: [EngramBranchStepStatistics]? = nil
@@ -1945,14 +1951,37 @@ final class ChessTrainer: @unchecked Sendable {
     }
     private var engramTableOptimizerFeeds: EngramTableOptimizerFeeds?
 
-    /// Per Engram branch, in configuration order, two fp32 numbers — the
-    /// batch mean of the gate α and the batch mean over squares of
-    /// ‖α·v‖ / ‖h‖ (`buildEngramBranchStatistics`) — computed by every step
+    /// Per Engram branch, in configuration order, the gate and contribution
+    /// statistics (`buildEngramBranchStatistics`) — computed by every step
     /// like the other diagnostic reductions and read back on diagnostics
     /// steps (`TrainStepTiming.engramBranchStatistics`). Nil without Engram.
     private var engramBranchStatisticsTensor: MPSGraphTensor?
-    /// Branch names parallel to `engramBranchStatisticsTensor`'s pairs.
+    /// Branch names parallel to `engramBranchStatisticsTensor`'s per-branch
+    /// groups.
     private var engramBranchStatisticsNames: [String] = []
+
+    /// What every step adds to the `[ENGRAM] step` line between two step
+    /// lines — rows looked up, the tables' gradient share, the gate
+    /// statistics — drained by each path's step-line code
+    /// (`TrainingHealthReads.engramStepLine`). Nil without Engram. Built from
+    /// `arch`, which a reset keeps, so its layout never changes for this
+    /// trainer.
+    let engramTelemetry: EngramTelemetryLog?
+
+    /// One Engram branch's step-line reductions over the trainer network's
+    /// own tables and projections (`buildEngramTableStateTensors`).
+    struct EngramTableStateTensors {
+        let branch: String
+        /// `[rows]` fp32 row norms, one per head.
+        let rowNorms: [MPSGraphTensor]
+        /// `[1]` fp32 Frobenius norms.
+        let valueNorm: MPSGraphTensor
+        let keyNorm: MPSGraphTensor?
+    }
+    /// Graph nodes no training executable targets, so they cost nothing
+    /// until a step line runs them (`readEngramTableState`). Empty without
+    /// Engram; rebuilt with the network on a reset.
+    private var engramTableStateTensors: [EngramTableStateTensors] = []
 
     /// The row count of each Engram index plane, in plane order (branch then
     /// head): the ranges the synthetic step draws its random indices from.
@@ -2431,6 +2460,10 @@ final class ChessTrainer: @unchecked Sendable {
         // covered — groups, SE styles, head styles alike.
         let trainableTensorNames = arch.weightTensorPlan().prefix(net.trainableVariables.count).map(\.name)
         self.dynamicsLog = TrainingDynamicsLog(layout: TrainingDynamicsLayout(tensorNames: Array(trainableTensorNames)))
+        self.engramTelemetry = try arch.engram.map { configuration in
+            EngramTelemetryLog(window: try EngramTelemetryWindow(
+                configuration: configuration, trainableTensorNames: Array(trainableTensorNames)))
+        }
         let built = try withLargeBuildStack {
             try Self.buildTrainingOps(network: net, splitTrainableWorkingSync: splitWorkingWeightSync)
         }
@@ -2462,6 +2495,8 @@ final class ChessTrainer: @unchecked Sendable {
         self.velocityLoadAssignOps = built.velocityLoadAssignOps
         self.velocityLoadStaging = built.velocityLoadStaging
         self.masterVariables = built.masterVariables
+        self.engramTableStateTensors = try Self.buildEngramTableStateTensors(
+            network: net, masterVariables: built.masterVariables)
         self.masterLoadPlaceholders = built.masterLoadPlaceholders
         self.masterLoadAssignOps = built.masterLoadAssignOps
         self.masterLoadStaging = built.masterLoadStaging
@@ -2696,6 +2731,8 @@ final class ChessTrainer: @unchecked Sendable {
         self.velocityLoadAssignOps = built.velocityLoadAssignOps
         self.velocityLoadStaging = built.velocityLoadStaging
         self.masterVariables = built.masterVariables
+        self.engramTableStateTensors = try Self.buildEngramTableStateTensors(
+            network: net, masterVariables: built.masterVariables)
         self.masterLoadPlaceholders = built.masterLoadPlaceholders
         self.masterLoadAssignOps = built.masterLoadAssignOps
         self.masterLoadStaging = built.masterLoadStaging
@@ -2888,18 +2925,76 @@ final class ChessTrainer: @unchecked Sendable {
             .map { $0.kind == .embeddingTable }
     }
 
+    /// Per Engram branch, the step line's reductions over the trainer
+    /// network's own tables and projections: each head's per-row L2 norms
+    /// (`[rows]`, from `[rows, width]`), and the value and key projections'
+    /// Frobenius norms. In fp32 whatever the storage dtype. Read from the fp32
+    /// masters under the mixed-precision path (the authoritative values a save
+    /// persists, as `readLayerHealthLiveState` does), else the working
+    /// variables. Built once with the training graph and targeted only by
+    /// `readEngramTableState`, so a training step never computes them (the
+    /// plan's "read back on step-line steps only"). Empty without Engram.
+    static func buildEngramTableStateTensors(
+        network: ChessNetwork, masterVariables: [MPSGraphTensor]
+    ) throws -> [EngramTableStateTensors] {
+        guard let engram = network.arch.engram else { return [] }
+        let plan = network.arch.weightTensorPlan()
+        let persistent = network.trainableVariables + network.bnRunningStatsVariables
+        guard persistent.count == plan.count else {
+            throw ChessTrainerError.trainerWeightCountMismatch(
+                expected: "\(plan.count) persistent variables (weightTensorPlan)", got: persistent.count)
+        }
+        let sources = masterVariables.isEmpty ? persistent : masterVariables
+        guard sources.count == plan.count else {
+            throw ChessTrainerError.trainerWeightCountMismatch(
+                expected: "\(plan.count) fp32 masters (weightTensorPlan)", got: sources.count)
+        }
+        var planIndexByName: [String: Int] = [:]
+        for (index, spec) in plan.enumerated() { planIndexByName[spec.name] = index }
+        let graph = network.graph
+        func wideSource(_ name: String) throws -> MPSGraphTensor {
+            guard let index = planIndexByName[name] else { throw ChessTrainerError.layerHealthTensorNotInPlan(name) }
+            let t = sources[index]
+            return t.dataType == .float32 ? t : graph.cast(t, to: .float32, name: nil)
+        }
+        func frobeniusNorm(_ name: String) throws -> MPSGraphTensor {
+            let flat = graph.reshape(try wideSource(name), shape: [-1], name: nil)
+            return graph.reshape(
+                graph.squareRoot(with: graph.reductionSum(
+                    with: graph.multiplication(flat, flat, name: nil), axis: 0, name: nil), name: nil),
+                shape: [1], name: nil)
+        }
+        return try engram.branches.map { branch in
+            let rowNorms = try branch.hash.heads.indices.map { head -> MPSGraphTensor in
+                let table = try wideSource(branch.tableTensorName(head: head))
+                let squares = graph.reductionSum(with: graph.multiplication(table, table, name: nil), axis: 1, name: nil)
+                return graph.reshape(graph.squareRoot(with: squares, name: nil),
+                                     shape: [NSNumber(value: branch.hash.heads[head].rows)],
+                                     name: "\(branch.name)_table\(head)_row_norms")
+            }
+            return EngramTableStateTensors(
+                branch: branch.name,
+                rowNorms: rowNorms,
+                valueNorm: try frobeniusNorm(branch.valueTensorName),
+                keyNorm: branch.gate.hasKeyProjection ? try frobeniusNorm(branch.keyTensorName) : nil)
+        }
+    }
+
     /// The epsilon under ‖h‖ in the contribution ratio ‖α·v‖ / (‖h‖ + ε):
     /// keeps the ratio finite on an all-zero trunk square, and is far below
     /// any non-degenerate trunk norm (a normalised trunk has ‖h‖ ≈ √C).
     static let engramContributionRatioEpsilon: Float = 1e-6
 
-    /// Per Engram branch, in `branches` order, two fp32 scalars concatenated
-    /// into one `[2 × branches]` tensor: the batch mean of the gate α (1 for
-    /// gate `none`, where α is 1 by definition), and the mean over positions
-    /// and squares of ‖α·v‖ / (‖h‖ + ε) — how loud the memory is relative to
-    /// the trunk it is added to, the norms over the C channels at each
-    /// square. One small reduction each over `[B, C, 8, 8]`, in fp32 whatever
-    /// the compute dtype. Nil without branches. Feeds nothing back.
+    /// Per Engram branch, in `branches` order,
+    /// `EngramBranchStepStatistics.graphComponentCount` fp32 scalars
+    /// concatenated into one tensor: the batch means of the gate α, of α², of
+    /// α below `gateClosedBelow` and of α above `gateOpenAbove` (1, 1, 0, 1
+    /// for gate `none`, where α is 1 by definition), and the mean over
+    /// positions and squares of ‖α·v‖ / (‖h‖ + ε) — how loud the memory is
+    /// relative to the trunk it is added to, the norms over the C channels at
+    /// each square. The four gate numbers are one small reduction each over
+    /// the `[B, 1, 8, 8]` gate; the ratio one over `[B, C, 8, 8]`; all in fp32
+    /// whatever the compute dtype. Nil without branches. Feeds nothing back.
     private static func buildEngramBranchStatistics(
         _ branches: [ChessNetwork.EngramBranchTensors], graph: MPSGraph
     ) -> MPSGraphTensor? {
@@ -2912,19 +3007,36 @@ final class ChessTrainer: @unchecked Sendable {
             return graph.squareRoot(
                 with: graph.reductionSum(with: graph.multiplication(w, w, name: nil), axis: 1, name: nil), name: nil)
         }
+        func batchMean(_ t: MPSGraphTensor) -> MPSGraphTensor {
+            graph.reshape(graph.mean(of: t, axes: [0, 1, 2, 3], name: nil), shape: [1], name: nil)
+        }
+        func fraction(_ condition: MPSGraphTensor) -> MPSGraphTensor {
+            batchMean(graph.cast(condition, to: .float32, name: nil))
+        }
         var parts: [MPSGraphTensor] = []
-        parts.reserveCapacity(branches.count * 2)
+        parts.reserveCapacity(branches.count * EngramBranchStepStatistics.graphComponentCount)
         for branch in branches {
-            let gateMean: MPSGraphTensor = branch.gate.map {
-                graph.reshape(graph.mean(of: $0, axes: [0, 1, 2, 3], name: nil), shape: [1], name: nil)
-            } ?? graph.constant(1, shape: [1], dataType: .float32)
+            if let gate = branch.gate {
+                let alpha = wide(gate)
+                parts.append(batchMean(alpha))
+                parts.append(batchMean(graph.multiplication(alpha, alpha, name: nil)))
+                parts.append(fraction(graph.lessThan(
+                    alpha, graph.constant(Double(EngramBranchStepStatistics.gateClosedBelow), dataType: .float32),
+                    name: nil)))
+                parts.append(fraction(graph.greaterThan(
+                    alpha, graph.constant(Double(EngramBranchStepStatistics.gateOpenAbove), dataType: .float32),
+                    name: nil)))
+            } else {
+                // Gate `none`: α is 1 at every square.
+                for value in [1.0, 1.0, 0.0, 1.0] {
+                    parts.append(graph.constant(value, shape: [1], dataType: .float32))
+                }
+            }
             let epsilon = graph.constant(Double(engramContributionRatioEpsilon), dataType: .float32)
             let ratio = graph.division(
                 channelNorm(branch.contribution),
                 graph.addition(channelNorm(branch.trunk), epsilon, name: nil), name: nil)
-            let ratioMean = graph.reshape(graph.mean(of: ratio, axes: [0, 1, 2, 3], name: nil), shape: [1], name: nil)
-            parts.append(gateMean)
-            parts.append(ratioMean)
+            parts.append(batchMean(ratio))
         }
         return graph.concatTensors(parts, dimension: 0, name: "engram_branch_statistics")
     }
@@ -5415,6 +5527,13 @@ final class ChessTrainer: @unchecked Sendable {
                 }
                 return indices
             }
+            // Which rows this batch looks up, for the `[ENGRAM] step` line's
+            // row usage (an observer: bits in the telemetry window only).
+            if let engramIndices, let telemetry = self.engramTelemetry {
+                try engramIndices.withUnsafeBufferPointer { indices in
+                    try telemetry.recordLookups(indices: indices, positions: batchSize)
+                }
+            }
             self.phase1WallTimesMs.append((CFAbsoluteTimeGetCurrent() - phase1Start) * 1000)
             return Phase1(
                 boardsCopy: boardsCopy,
@@ -6540,6 +6659,66 @@ final class ChessTrainer: @unchecked Sendable {
                 try internalReadLayerHealthLiveState(names: names)
             }
         }
+    }
+
+    /// The step line's read of the Engram tables and projections
+    /// (`buildEngramTableStateTensors`) with the trainer's completed-step
+    /// clock read in the same queue turn: each head's row-norm distribution
+    /// and the projections' norms, per branch. Empty without Engram.
+    ///
+    /// Same pattern as `readTrainableVelocity`: enqueued on `executionQueue`
+    /// between SGD steps, one `graph.run` fed the dummy inference input whose
+    /// targets are only the reductions — no operation is targeted, so nothing
+    /// is assigned, no dropout op is encoded and no trainer, optimizer, buffer
+    /// or RNG state changes (probe isolation). The row norms come back as one
+    /// fp32 vector per head (4 MiB at 2²⁰ rows) and are summarized here, on
+    /// the queue (one vDSP sort per head), never inside a task.
+    func readEngramTableState() async throws -> (states: [EngramBranchTableState], completedTrainSteps: Int) {
+        try await enqueue { [self] in
+            try autoreleasepool {
+                try internalReadEngramTableState()
+            }
+        }
+    }
+
+    private func internalReadEngramTableState() throws -> (states: [EngramBranchTableState], completedTrainSteps: Int) {
+        let groups = engramTableStateTensors
+        guard !groups.isEmpty else { return ([], _completedTrainSteps.value) }
+        // A trainer built for loaded weights holds zeros until its load,
+        // which would read as tables that never started.
+        try network.requireLoadedWeights("readEngramTableState")
+        let targets = groups.flatMap { group in
+            group.rowNorms + [group.valueNorm] + (group.keyNorm.map { [$0] } ?? [])
+        }
+        let results = try GPUSubmission.runGraph(
+            network.graph,
+            on: network.commandQueue,
+            feeds: network.dummyInputFeeds,
+            targetTensors: targets,
+            targetOperations: nil,
+            stage: .engramTableStateRead,
+            work: .notPerPosition
+        )
+        func read(_ tensor: MPSGraphTensor) throws -> [Float] {
+            guard let data = results[tensor] else {
+                throw ChessTrainerError.engramTableStateReadbackMissing(tensor.operation.name)
+            }
+            return ChessNetwork.readFloatsFP32(from: data, count: try ChessNetwork.elementCount(of: tensor))
+        }
+        func scalar(_ tensor: MPSGraphTensor) throws -> Double {
+            guard let value = try read(tensor).first else {
+                throw ChessTrainerError.engramTableStateReadbackMissing(tensor.operation.name)
+            }
+            return Double(value)
+        }
+        let states = try groups.map { group in
+            EngramBranchTableState(
+                branch: group.branch,
+                heads: try group.rowNorms.map { EngramRowNormSummary.summarize(try read($0)) },
+                valueWeightNorm: try scalar(group.valueNorm),
+                keyWeightNorm: try group.keyNorm.map(scalar))
+        }
+        return (states, _completedTrainSteps.value)
     }
 
     /// Read one trainable tensor's optimizer velocity, with the trainer's
@@ -7980,6 +8159,9 @@ final class ChessTrainer: @unchecked Sendable {
         }
         do {
             try dynamicsLog.record(stepSums: dynamicsSums)
+            // The Engram tables' share of this step's squared gradient norm,
+            // from the same per-tensor sums (no GPU work of its own).
+            try engramTelemetry?.recordGradientSums(dynamicsSums)
         } catch {
             try failAfterStepLanded(error)
         }
@@ -8093,13 +8275,21 @@ final class ChessTrainer: @unchecked Sendable {
                 guard let statisticsData = results[statisticsTensor] else {
                     try failAfterStepLanded(ChessTrainerError.lossOutputMissing)
                 }
-                let pairs = ChessNetwork.readFloatsFP32(
-                    from: statisticsData, count: engramBranchStatisticsNames.count * 2)
-                engramBranchStatistics = engramBranchStatisticsNames.enumerated().map { index, name in
+                let perBranch = EngramBranchStepStatistics.graphComponentCount
+                let components = ChessNetwork.readFloatsFP32(
+                    from: statisticsData, count: engramBranchStatisticsNames.count * perBranch)
+                let statistics = engramBranchStatisticsNames.enumerated().map { index, name in
                     EngramBranchStepStatistics(
                         branch: name,
-                        gateMean: Double(pairs[index * 2]),
-                        contributionRatioMean: Double(pairs[index * 2 + 1]))
+                        graphComponents: components[(index * perBranch)..<((index + 1) * perBranch)])
+                }
+                engramBranchStatistics = statistics
+                if let engramTelemetry {
+                    do {
+                        try engramTelemetry.recordGateStatistics(statistics)
+                    } catch {
+                        try failAfterStepLanded(error)
+                    }
                 }
             }
         }

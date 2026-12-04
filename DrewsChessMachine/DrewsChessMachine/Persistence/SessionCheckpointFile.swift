@@ -606,6 +606,11 @@ struct SessionCheckpointState: Codable, Equatable {
     var trainingHealthActionValueDrawSaturation: String?
     var trainingHealthActionLegalMassStall: String?
     var trainingHealthActionBatchNormRunningVarianceJump: String?
+    var trainingHealthActionEngramMemoryIgnored: String?
+    var trainingHealthActionEngramMemoryDominant: String?
+    var trainingHealthActionEngramTableRunaway: String?
+    var trainingHealthActionEngramGradientDominance: String?
+    var trainingHealthActionEngramIndexAnomaly: String?
     // --- Arena promotion criterion ---
     //
     // All Optional for back-compat; absent → the loader falls through to the
@@ -993,6 +998,11 @@ struct SessionCheckpointState: Codable, Equatable {
             case .valueDrawSaturation: return trainingHealthActionValueDrawSaturation
             case .legalMassStall: return trainingHealthActionLegalMassStall
             case .batchNormRunningVarianceJump: return trainingHealthActionBatchNormRunningVarianceJump
+            case .engramMemoryIgnored: return trainingHealthActionEngramMemoryIgnored
+            case .engramMemoryDominant: return trainingHealthActionEngramMemoryDominant
+            case .engramTableRunaway: return trainingHealthActionEngramTableRunaway
+            case .engramGradientDominance: return trainingHealthActionEngramGradientDominance
+            case .engramIndexAnomaly: return trainingHealthActionEngramIndexAnomaly
             }
         }
         set {
@@ -1011,6 +1021,11 @@ struct SessionCheckpointState: Codable, Equatable {
             case .valueDrawSaturation: trainingHealthActionValueDrawSaturation = newValue
             case .legalMassStall: trainingHealthActionLegalMassStall = newValue
             case .batchNormRunningVarianceJump: trainingHealthActionBatchNormRunningVarianceJump = newValue
+            case .engramMemoryIgnored: trainingHealthActionEngramMemoryIgnored = newValue
+            case .engramMemoryDominant: trainingHealthActionEngramMemoryDominant = newValue
+            case .engramTableRunaway: trainingHealthActionEngramTableRunaway = newValue
+            case .engramGradientDominance: trainingHealthActionEngramGradientDominance = newValue
+            case .engramIndexAnomaly: trainingHealthActionEngramIndexAnomaly = newValue
             }
         }
     }

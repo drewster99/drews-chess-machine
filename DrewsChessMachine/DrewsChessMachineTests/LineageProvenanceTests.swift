@@ -167,7 +167,7 @@ final class LineageProvenanceTests: XCTestCase {
     func testRunLineCarriesEveryProvenanceField() throws {
         let (record, parentSHA) = try resumedRecord()
         let seed = RunRandomSeed.resolve(mode: .unseeded, configuredSeed: 0, commandLineSeed: 42, drawSeed: { 7 })
-        let line = RunProvenanceLine.line(record: record, seed: seed)
+        let line = RunProvenanceLine.line(record: record, seed: seed, engram: nil)
 
         XCTAssertTrue(line.hasPrefix("[RUN] "), line)
         XCTAssertEqual(line.components(separatedBy: "[RUN]").count, 2, "one [RUN] line: \(line)")
@@ -203,7 +203,7 @@ final class LineageProvenanceTests: XCTestCase {
                                          pathKind: .vsuci, argv: ["dcm"], startedAt: start, segmentStartTrainerStep: 41_000)
         let record = try tracker.startRecord(at: start, trainerCompletedSteps: 41_000, parameters: nil,
                                              inputs: tracker.testInputs)
-        let line = RunProvenanceLine.line(record: record, seed: nil)
+        let line = RunProvenanceLine.line(record: record, seed: nil, engram: nil)
         for fragment in ["path=vsuci", "resume of 20260901-1-OLDP sha=unrecorded", "not exact: lineage",
                          "seed=none", "params_sha=none", "policy_tail=none", "cum_step=41000", "cum_games=unrecorded", "cum_train_sec=unrecorded"] {
             XCTAssertTrue(line.contains(fragment), "missing \(fragment) in \(line)")

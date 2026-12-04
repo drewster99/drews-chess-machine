@@ -344,7 +344,7 @@ extension SessionController {
             let runRecord = try lineageRecordForSave(at: Date(), cut: try takeConfigurationCut(trainer: trainer),
                                                      trainerCompletedSteps: trainer.completedTrainSteps,
                                                      dropoutPhiloxState: nil, dropoutStreamState: nil)
-            let provenance = RunProvenanceLine.line(record: runRecord, seed: seed)
+            let provenance = RunProvenanceLine.line(record: runRecord, seed: seed, engram: trainer.arch.engram)
             crashDumpRunProvenance = provenance
             SessionLogger.shared.log(provenance)
         } catch {

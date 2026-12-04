@@ -57,6 +57,9 @@ final class CliTrainingRecorder: @unchecked Sendable {
         /// report changes after it starts (`setGPUFaultReportProvider`);
         /// wins over `gpuFaults` when set.
         var gpuFaultReportProvider: (@Sendable () -> GPUFaultReport)?
+        /// The run's Engram block (`setEngram`, `recordEngramStep`); nil for
+        /// a path that set none.
+        var engram: EngramResults?
     }
     private let lock = OSAllocatedUnfairLock<State>(initialState: State())
 
@@ -152,6 +155,29 @@ final class CliTrainingRecorder: @unchecked Sendable {
         lock.withLock { $0.alarmConfig = config }
     }
 
+    /// Record whether the run's model has Engram, and how its tables train
+    /// (`EngramResults.off` or `.configured`). Call once at run start,
+    /// beside the `[RUN]` line; a later step line adds its reading.
+    func setEngram(_ results: EngramResults) {
+        lock.withLock { $0.engram = results }
+    }
+
+    /// Record a step line's Engram reading as the block's latest — the last
+    /// one set is the run's final row usage and gate statistics. A reading
+    /// before `setEngram` is a wiring defect, logged, never invented into a
+    /// configuration.
+    func recordEngramStep(_ observation: EngramStepObservation) {
+        let recorded = lock.withLock { state -> Bool in
+            guard let engram = state.engram else { return false }
+            state.engram = engram.withLatest(observation)
+            return true
+        }
+        if !recorded {
+            SessionLogger.shared.log("[RESULTS] Engram step reading at trainerStep=\(observation.trainerStep) "
+                + "arrived before the run's Engram configuration was recorded; results.json omits it")
+        }
+    }
+
     /// Record the run's GPU faults (`GPUFaultWatch.report`); set before the
     /// results are written. The last one set is written.
     func setGPUFaultReport(_ report: GPUFaultReport) {
@@ -202,7 +228,8 @@ final class CliTrainingRecorder: @unchecked Sendable {
                 rngStreamDerivation: state.runRandomSeed.map { _ in DCMRandomStreams.derivationVersion },
                 samplingConstraints: state.samplingConstraints,
                 lineage: state.finalLineage,
-                gpuFaults: providedGPUFaults ?? state.gpuFaults
+                gpuFaults: providedGPUFaults ?? state.gpuFaults,
+                engram: state.engram
             )
         }
 
@@ -461,6 +488,10 @@ final class CliTrainingRecorder: @unchecked Sendable {
         /// GPU faults and the fault monitor's availability
         /// (`setGPUFaultReport`); nil, and left out, for a path that set none.
         let gpuFaults: GPUFaultReport?
+        /// Whether the run's model has Engram, its configuration, table
+        /// training and the latest step line's reading; nil, and left out,
+        /// for a path that set none.
+        let engram: EngramResults?
 
         enum CodingKeys: String, CodingKey {
             case runKind = "run_kind"
@@ -483,6 +514,7 @@ final class CliTrainingRecorder: @unchecked Sendable {
             case samplingConstraints = "sampling_constraints"
             case lineage
             case gpuFaults = "gpu_faults"
+            case engram
         }
     }
 

@@ -47,6 +47,11 @@ final class TrainingHealthParameterTests: XCTestCase {
         .valueDrawSaturation: "training_health_action_value_draw_saturation",
         .legalMassStall: "training_health_action_legal_mass_stall",
         .batchNormRunningVarianceJump: "training_health_action_bn_running_variance_jump",
+        .engramMemoryIgnored: "training_health_action_engram_memory_ignored",
+        .engramMemoryDominant: "training_health_action_engram_memory_dominant",
+        .engramTableRunaway: "training_health_action_engram_table_runaway",
+        .engramGradientDominance: "training_health_action_engram_gradient_dominance",
+        .engramIndexAnomaly: "training_health_action_engram_index_anomaly",
     ]
 
     private func definition(_ id: String) throws -> TrainingParameterDefinition {
@@ -80,7 +85,7 @@ final class TrainingHealthParameterTests: XCTestCase {
             XCTAssertTrue(action.liveTunable, id)
         }
         let healthIDs = TrainingParameters.allDefinitions.filter { $0.category == "Health" }.map(\.id)
-        XCTAssertEqual(healthIDs.count, 17)
+        XCTAssertEqual(healthIDs.count, 22)
     }
 
     func testEveryHealthKeyKeepsTheCurrentSettingWhenAbsent() {

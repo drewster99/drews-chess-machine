@@ -88,7 +88,8 @@ final class TrainingHealthGuiValidationTests: XCTestCase {
         // picker disables that choice).
         XCTAssertEqual(
             TrainingHealthRule.allCases.filter { !$0.hasCriticalLevel },
-            [.lossSpike, .policyOffsetDrift, .batchNormRunningVarianceRunaway, .gradientSpike])
+            [.lossSpike, .policyOffsetDrift, .batchNormRunningVarianceRunaway, .gradientSpike,
+             .engramMemoryIgnored, .engramMemoryDominant, .engramGradientDominance])
     }
 
     func testHealthTabSaveCommitsTheSettings() {

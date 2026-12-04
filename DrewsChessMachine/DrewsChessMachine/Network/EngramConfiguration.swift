@@ -77,6 +77,17 @@ enum EngramBranchFeatureSet: String, CaseIterable, Sendable, Hashable {
     /// The 3×3 patch around the square plus the square itself: the 41-bit key
     /// `patch | square << 35` (`EngramFeatureVariant.patch3x3Square`).
     case patch3x3Square = "patch3x3_square"
+
+    /// The fewest distinct keys any one position gives a head: for
+    /// `patch3x3_square` the square number is part of every key, so the 64
+    /// squares' keys always differ. The `engram_index_anomaly` health rule's
+    /// floor: a window that touched far fewer distinct rows than this can
+    /// only come from an indexing or hashing defect.
+    var distinctKeysPerPosition: Int {
+        switch self {
+        case .patch3x3Square: return 64
+        }
+    }
 }
 
 /// Where in the block a branch's output is added (plan R2). Only the

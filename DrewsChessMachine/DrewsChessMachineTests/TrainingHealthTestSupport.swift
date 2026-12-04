@@ -69,12 +69,12 @@ enum TrainingHealthTestSupport {
     ) -> TrainingHealthObservation {
         TrainingHealthObservation(
             trainerStep: step, window: window(records ?? [record(step)], history: history), layerHealth: digest,
-            stamp: stamp(stepsTrained: stepsTrained), effectiveLearningRate: 0.1, effectiveMomentum: 0.85)
+            engram: nil, stamp: stamp(stepsTrained: stepsTrained), effectiveLearningRate: 0.1, effectiveMomentum: 0.85)
     }
 
     static func checkpointObservation(step: Int, digest: LayerHealthDigest, stepsTrained: Int = 10_000) -> TrainingHealthObservation {
         TrainingHealthObservation(
-            trainerStep: step, window: nil, layerHealth: digest, stamp: stamp(stepsTrained: stepsTrained),
+            trainerStep: step, window: nil, layerHealth: digest, engram: nil, stamp: stamp(stepsTrained: stepsTrained),
             effectiveLearningRate: nil, effectiveMomentum: nil)
     }
 

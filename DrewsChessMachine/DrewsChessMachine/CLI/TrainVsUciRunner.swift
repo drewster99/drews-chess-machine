@@ -566,7 +566,7 @@ enum TrainVsUciRunner {
                     scheduleAtSave: LRMomentumCycleReadout.scheduleAtSave(
                         inForce: p.parameters, completedTrainSteps: trainer.completedTrainSteps),
                     replayRatioAtSave: nil, healthAlarms: nil)),
-            seed: runSeed)
+            seed: runSeed, engram: trainer.arch.engram)
         emit(runProvenanceLine)
         // session.json's positions trained: this run's steps at its batch,
         // on top of what a record says about the steps before it.
@@ -579,6 +579,13 @@ enum TrainVsUciRunner {
         let trainingHealth = try CliTrainingHealth(
             parameters: p.parameters, arch: arch, path: "vsuci", pathTag: "[VS-UCI]",
             recorder: recorder, emit: { Self.emit($0) })
+        // Engram: the row-usage run starts, results.json's `engram` block
+        // is recorded, and each branch's `[ENGRAM] config` line is logged
+        // beside the `[RUN]` line (nothing but `engram.enabled=false` for a
+        // model without Engram).
+        for line in try EngramRunTelemetry.beginRun(trainer: trainer, path: "vsuci", recorder: recorder) {
+            emit(line)
+        }
 
         // Build the opponent pool: one UCIArbiter per instance.
         var opponents: [TrainVsUciDriver.Opponent] = []
@@ -1040,6 +1047,9 @@ enum TrainVsUciRunner {
                     if let dynamicsLine = trainer.dynamicsLog.drainLine(trainerStep: observedSteps) {
                         SessionLogger.shared.log(dynamicsLine)
                     }
+                    // Engram row usage, gate, table norms and gradient share over
+                    // the same steps, and rules 15–19 (Engram models only).
+                    await trainingHealth.engramStepLine(trainer: trainer)
                     // This step's own batch statistics ride the step line — to the session
                     // log only, as the trainer wrote them before (a 72 KB JSON line
                     // does not belong on the console).

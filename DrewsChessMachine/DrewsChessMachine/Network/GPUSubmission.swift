@@ -365,6 +365,7 @@ enum GPUStage: String, Sendable, CaseIterable {
     case masterWrite = "fp32 master write"
     case trainableVelocityRead = "trainable velocity read"
     case layerHealthRead = "layer-health read"
+    case engramTableStateRead = "Engram table read"
     case syncMastersFromWorking = "master sync from working weights"
     case dropoutStateWrite = "dropout state write"
     case dropoutStateRead = "dropout state read"

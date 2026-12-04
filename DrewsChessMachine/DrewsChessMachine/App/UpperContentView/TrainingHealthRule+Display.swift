@@ -22,6 +22,11 @@ extension TrainingHealthRule {
         case .valueDrawSaturation: return "Value draw saturation"
         case .legalMassStall: return "Legal-mass stall"
         case .batchNormRunningVarianceJump: return "BN running-variance jump"
+        case .engramMemoryIgnored: return "Engram memory ignored"
+        case .engramMemoryDominant: return "Engram memory dominant"
+        case .engramTableRunaway: return "Engram table runaway"
+        case .engramGradientDominance: return "Engram gradient dominance"
+        case .engramIndexAnomaly: return "Engram index anomaly"
         }
     }
 
@@ -44,6 +49,16 @@ extension TrainingHealthRule {
         case .legalMassStall: return "Illegal mass above the legal-mass threshold, not improving, for the probe count"
         case .batchNormRunningVarianceJump:
             return "A BN channel's running variance rose 10× within 1,000 steps to ≥ 10× its site median (critical ≥ 100×), or the count of such channels doubled (+5)"
+        case .engramMemoryIgnored:
+            return "Engram only: past the grace, gate mean < 0.02 or value projection norm < 1e-4 (provisional)"
+        case .engramMemoryDominant:
+            return "Engram only: memory contribution ‖α·v‖/‖h‖ > 1.0 on 3 step lines (provisional)"
+        case .engramTableRunaway:
+            return "Engram only: a table row norm ≥ 50× its starting scale (warning) or a non-finite value (critical)"
+        case .engramGradientDominance:
+            return "Engram only: tables > 50% of the squared gradient norm on 3 step lines (provisional)"
+        case .engramIndexAnomaly:
+            return "Engram only: a window touched < 1% of the rows its lookups could (warning) or < half of min(64, rows), or an out-of-table index (critical)"
         }
     }
 }

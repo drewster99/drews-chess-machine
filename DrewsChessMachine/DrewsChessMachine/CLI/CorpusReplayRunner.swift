@@ -1718,7 +1718,7 @@ enum CorpusReplayRunner {
                     scheduleAtSave: LRMomentumCycleReadout.scheduleAtSave(
                         inForce: p.parameters, completedTrainSteps: trainer.completedTrainSteps),
                     replayRatioAtSave: nil, healthAlarms: nil)),
-            seed: runSeed)
+            seed: runSeed, engram: trainer.arch.engram)
         emit(runProvenanceLine)
         // Training-health alarms: one monitor for the run, its settings read
         // once from the run-start snapshot; logs `[HEALTH] config` beside
@@ -1726,6 +1726,13 @@ enum CorpusReplayRunner {
         let trainingHealth = try CliTrainingHealth(
             parameters: p.parameters, arch: arch, path: "replay", pathTag: "[REPLAY]",
             recorder: recorder, emit: { Self.emit($0) })
+        // Engram: the row-usage run starts, results.json's `engram` block
+        // is recorded, and each branch's `[ENGRAM] config` line is logged
+        // beside the `[RUN]` line (nothing but `engram.enabled=false` for a
+        // model without Engram).
+        for line in try EngramRunTelemetry.beginRun(trainer: trainer, path: "replay", recorder: recorder) {
+            emit(line)
+        }
 
         // Export the trainer's complete state and overwrite the rolling
         // output file. Failure handling splits on cause (see reportSaveFailure):
@@ -2299,6 +2306,9 @@ enum CorpusReplayRunner {
                 if let dynamicsLine = trainer.dynamicsLog.drainLine(trainerStep: observedSteps) {
                     SessionLogger.shared.log(dynamicsLine)
                 }
+                // Engram row usage, gate, table norms and gradient share over
+                // the same steps, and rules 15–19 (Engram models only).
+                await trainingHealth.engramStepLine(trainer: trainer)
                 // This step's own batch statistics ride the step line — to the session
                 // log only, as the trainer wrote them before (a 72 KB JSON line
                 // does not belong on the console).

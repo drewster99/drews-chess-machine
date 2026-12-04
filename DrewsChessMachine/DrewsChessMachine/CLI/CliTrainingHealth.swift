@@ -21,6 +21,8 @@ import Foundation
 /// - inside every save, right after the trainer export: `observationStamp`,
 ///   and after the save's checkpoint pass `evaluateCheckpoint`;
 /// - after the save block: `valueFC1ReadIfDue` (D6);
+/// - in the step-line block, after `[DYNAMICS]`: `engramStepLine` (Engram
+///   models only; rules 15–19);
 /// - at the loop top: `requestedStop`, the stop the run honours.
 ///
 /// The settings are read once from the run-start snapshot, as every other
@@ -156,6 +158,18 @@ final class CliTrainingHealth {
             stamp: stamp, sharedRead: nil, trainer: trainer, trainerStep: trainerStep,
             learningRate: trainer.effectiveLearningRate(forBatchSize: batchSize, completedSteps: trainerStep),
             momentum: trainer.effectiveMomentum(completedSteps: trainerStep))
+    }
+
+    /// The step line's Engram read and rules 15–19
+    /// (`EngramRunTelemetry.stepLine`); nothing on a model without Engram.
+    /// Call in the step-line block, after `[DYNAMICS]`. The `[ENGRAM] step`
+    /// lines go to the session log only, like `[DYNAMICS]`; alarm lines take
+    /// the monitor's sink as every other evaluation's do.
+    func engramStepLine(trainer: ChessTrainer) async {
+        let evaluation = await EngramRunTelemetry.stepLine(
+            trainer: trainer, health: (monitor, config), recorder: recorder,
+            log: { SessionLogger.shared.log($0) }, healthLog: logSink)
+        deliver(evaluation)
     }
 
     // MARK: Saves

@@ -242,7 +242,8 @@ enum DeriveModelCLI {
             fail("\(error)", 97)
         }
         result.sourceArchitectureFormat.logLegacyResolutions()
-        SessionLogger.shared.log(RunProvenanceLine.line(record: result.lineage, seed: nil))
+        SessionLogger.shared.log(RunProvenanceLine.line(
+            record: result.lineage, seed: nil, engram: result.targetArchitecture.engram))
         // An output whose fp32 training graph could not avoid MPSGraph's wrong
         // fp32 weight gradient is refused before it is written.
         let workaroundPlan: ConvolutionWeightGradientWorkaround.Plan
@@ -419,7 +420,8 @@ enum DeriveModelCLI {
             fail("\(error)", 97)
         }
         result.sourceArchitectureFormat.logLegacyResolutions()
-        SessionLogger.shared.log(RunProvenanceLine.line(record: result.lineage, seed: nil))
+        SessionLogger.shared.log(RunProvenanceLine.line(
+            record: result.lineage, seed: nil, engram: result.targetArchitecture.engram))
 
         do {
             try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)

@@ -12,9 +12,10 @@ Design, evidence and decisions: `documentation/plans-active/TRAINING_HEALTH_ALAR
 | Live evaluation: a live `[LAYER-HEALTH]` read (BN state, ReZero α) plus rules 1, 2, 4–14 | every 50 trainer steps, on overall trainer-step multiples, independent of the step lines. On the CLI, one read serves both when a step line falls on the same step |
 | Checkpoint evaluation: the save's full-tensor `[LAYER-HEALTH]` pass plus rules 1, 2, 3, 8 | every save (CLI rolling and final saves, train-vs-UCI session folders and enumerated checkpoints, every GUI session save) |
 | Rule 3's value-FC1 velocity | at most 1,000 trainer steps apart. A save's pass covers it where there is one (corpus replay's 1,000-step saves; train-vs-UCI with `--enumerate-checkpoints`); otherwise one dedicated read of `value.fc1.weight`'s velocity on the trainer queue, logged as `[LAYER-HEALTH] value-fc1 …` |
+| Engram evaluation (Engram models only): the step line's `[ENGRAM] step` observation plus rules 15–19 | every step line (the shared step-line cadence; `Training/TrainingStepLineSchedule.swift`) |
 | `[HEALTH] check` line and `active` reminders | at each multiple of `training_health_check_interval_steps` (default 1,000) |
 
-The monitor only observes. It makes no random draws and changes no trainer, optimizer or replay-buffer state. Its one GPU read beyond the paths' own is the value-FC1 velocity read: one variable, no operation, between SGD steps. Its whole cost is reported on every `[HEALTH] check` line (`cost_ms=` against `train_ms=`).
+The monitor only observes. It makes no random draws and changes no trainer, optimizer or replay-buffer state. Its GPU reads beyond the paths' own are the value-FC1 velocity read (one variable, no operation, between SGD steps) and, on an Engram model's step lines, the Engram table read (each table's per-row norms and the projections' norms; reductions no training step targets, between SGD steps). Its whole cost is reported on every `[HEALTH] check` line (`cost_ms=` against `train_ms=`).
 
 ## The rules
 
@@ -36,6 +37,18 @@ The monitor only observes. It makes no random draws and changes no trainer, opti
 | 12 | `value_draw_saturation` | window median of the value head's mean p_draw: warning ≥ 0.92, critical ≥ 0.97 (a fresh head starts at 0.75) | below 0.92 on 2 evaluations |
 | 13 | `legal_mass_stall` | critical: window median illegal mass above `legal_mass_collapse_threshold` (0.99) on `legal_mass_collapse_no_improvement_probes` (8) consecutive evaluations with no improvement, past warmup + learning grace | at or below the threshold on 2 evaluations |
 | 14 | `bn_running_variance_jump` | a BN channel's ratio (running variance ÷ its site's median) against the live reads of the previous 1,000 trainer steps. Jump: a channel at ≥ 10× that is also ≥ 10× its own lowest ratio in that lookback — warning, **critical when the channel is at ≥ 100×**. Outlier count: the channels at ≥ 10× over every site reached ≥ max(2 × their lowest count in the lookback, that count + 5) — warning. Immediate; judged from `lr_warmup_steps + training_health_learning_grace_steps` on, once the process has trained 100 steps; live reads only | neither arm on 2 evaluations ≥ 1 step apart — about one lookback after the last jump, once the pre-jump reads have left the lookback |
+
+### Rules 15–19: Engram branches (provisional)
+
+These apply only to a model with Engram memory branches (`documentation/plans-active/ENGRAM_MEMORY_PLAN.md`, "Warning signs"). Their one input is the step line's Engram observation — the trainer's accumulation since the previous step line (rows each table's lookups touched, gate statistics on diagnostics steps, the tables' share of each step's squared gradient norm) and the step line's read of the tables (per-head row-norm p50 / p99 / max and non-finite rows; the value and key projections' norms). A model without Engram never produces one, so these rules never have data, are never counted under `nodata=`, and never fire there. **Every threshold is provisional**: set from the design's reasoning, not measured; the Engram smoke run (plan phase 8) measures normal values before any is trusted or given a stop action. Engram evaluations are counted under `checkpoint=` on the check line (every evaluation that is not a live window).
+
+| # | Rule | Raise | Clear |
+|---|---|---|---|
+| 15 | `engram_memory_ignored` | warning: past `lr_warmup_steps + training_health_learning_grace_steps`, a branch's window gate mean < 0.02, or its value projection's Frobenius norm < 1e-4 (the memory never engaged; 2 evaluations ≥ 50 steps) | every branch at gate ≥ 0.04 and value norm ≥ 2e-4 on 2 evaluations |
+| 16 | `engram_memory_dominant` | warning: a branch's window mean of ‖α·v‖ / ‖h‖ > 1.0 (the memory louder than the trunk) on 3 evaluations spanning ≥ 100 steps | < 0.7 on 2 evaluations |
+| 17 | `engram_table_runaway` | warning: a table's largest row norm ≥ 50× its starting scale (std·√width of a `normal` table init; a `zero` init has none, so only the next arm judges it). Critical: any non-finite row norm (a table value that is NaN or Inf, or whose squares overflow). Immediate | every value finite and every ratio < 25× |
+| 18 | `engram_gradient_dominance` | warning: the tables' share of the squared global gradient norm (Σ over table tensors of ‖g‖² ÷ Σ over every trainable, window mean, all branches together) > 0.5 on 3 evaluations spanning ≥ 100 steps — the global clip then throttles the trunk | < 0.35 on 2 evaluations |
+| 19 | `engram_index_anomaly` | per head, over the window's lookups. Critical: any index outside the table, or distinct rows touched < ½ × min(64, rows) — every position gives a head 64 distinct keys (the square is part of every `patch3x3_square` key), so a working hash cannot land a window on fewer rows. Warning: distinct rows < 1% of min(lookups, rows) — indices confined to a small part of the table (a mask, a shift, a constant word). Immediate | neither, on the next evaluation |
 
 Rules 10–13 are the conditions of the GUI's training-alarm banner detectors and its legal-mass probe (owner decision OD-9). One set of functions, `TrainingHealthDetectorConditions`, decides their levels for both: the banner applies them to its heartbeat's rolling means with its own streaks (unchanged), the evaluator to the step window's medians, so the command-line paths judge them too. In the app both report: the banner as before, the alarm list as a rule. Their inputs are diagnostic-step fields; `[VS-UCI]` rows carry no `vAbs` / `pD`, so offline rules 11–12 have no data for train-vs-UCI logs.
 
@@ -73,7 +86,7 @@ A GPU fault (a failed GPU submission, or macOS reporting a GPU hang / discarded 
 | `training_health_alarms_enabled` | `true` | — |
 | `training_health_check_interval_steps` | 1000 | 50…100000 |
 | `training_health_learning_grace_steps` | 1000 | 0…100000 |
-| `training_health_action_<rule>` × 14 | 0 | 0…2 |
+| `training_health_action_<rule>` × 19 | 0 | 0…2 |
 
 - **Command-line paths:** read once from the run-start snapshot.
 - **GUI:** the config is resolved at every live evaluation, and the stop decision reads the actions when the result arrives.
@@ -87,6 +100,7 @@ A GPU fault (a failed GPU submission, or macOS reporting a GPU hang / discarded 
 [HEALTH] check trainerStep=2000 generation=0 evaluations=21 live=20 checkpoint=1 stale=0 truncated=0 cost_ms=3.1 train_ms=651400.0 liveReadFailed=0 lossMaxRatio=1.14 lossMedianRatio=1.02 gradMaxRatio=1.10 rvRiseMax=1.30 rvOutliers=3/3 nodata=none active=dead_channels:critical dead_channels_sites=value.bn(6/16)
 [ALARM] health raise rule=dead_channels severity=critical trainerStep=300 value=dead=5/1040 sites=value.bn(5/16) threshold=site>=0.2 action=log lr=0.3 mom=0.85
 [ALARM] health raise rule=bn_running_variance_jump severity=critical trainerStep=19800 value=jumped=1 outliers=6/5 channels=blocks.2.bn1[76]:0.02->154.0 threshold=jump>=10xmin&ratio>=100 action=log lr=0.384 mom=0.85
+[ALARM] health raise rule=engram_index_anomaly severity=critical trainerStep=1000 value=distinct=12 lookups=13107200 rows=1048576 oob=0 table=engram0.table1 threshold=oob>0|distinct<0.5xmin(keysPerPosition,rows) action=log lr=0.002 mom=0.9
 [ALARM] health clear rule=loss_spike severity=warning since=300 trainerStep=500 value=median/ref=1.14 max/ref=1.14 ref=7.5471
 [ALARM] health stop rule=illegal_mass severity=critical trainerStep=350 action=stop_on_critical
 [LAYER-HEALTH] value-fc1 trainerStep=3000 trained=2500 valueFC1ZeroVel=2/128 lowVel=9 readMs=1.23 summaryMs=0.50
@@ -106,7 +120,7 @@ A GPU fault (a failed GPU submission, or macOS reporting a GPU hang / discarded 
 - **Alarm list:** active health alarms show in a list under the training-alarm banner. Each row shows the severity symbol, the rule, the measured value, the step it was raised at, and whether its current action stops the run.
 - **Suspension header:** when a health stop has suspended training, a header row names the rule.
 - **Sound:** a critical health alarm beeps even when the banner shows nothing; warnings never beep. The list has its own Silence button.
-- **Health tab:** the training settings popover's Health tab holds the 17 settings (14 rule rows). Each edit is logged as a `[PARAM]` line.
+- **Health tab:** the training settings popover's Health tab holds the 22 settings (19 rule rows). Each edit is logged as a `[PARAM]` line.
 
 ## Offline replay
 
@@ -129,6 +143,7 @@ This runs the real monitor and evaluator over saved session logs. It reads only:
 - Rule 3's gate uses the row's `step=` (segment steps) and the value-fc1 lines' `trained=`.
 - `[VS-UCI]` rows carry no `pIllM`, so rule 4 has no data for train-vs-UCI logs.
 - GUI logs (no step rows) get the layer-health rules only.
+- Rules 15–19 have no data offline: the replay does not parse `[ENGRAM] step` lines (yet).
 - Rule 14's 100-step settle window counts a row's `step=`; a log without step rows counts from its first live line, taken as 50 steps after the start.
 - Rule 14 sees only each live line's largest channel (`rvMaxOverMedian=…@site[channel]`), each past line bounding every other channel by its largest ratio, so its jump arm is a lower bound on the app's: it never raises where the app would not, and may raise later or not at all (B-silu: 19,900 offline, 19,800 in the app; clip1, clip2, clip5, B-leaky, B-leakyall: nothing offline). Its outlier-count arm reads `rvOver10xMedian=` and has no data on lines written before that field. The header says so.
 - Logs passed together are one continuing evaluator; each later `[RUN]` within a log starts a fresh one.

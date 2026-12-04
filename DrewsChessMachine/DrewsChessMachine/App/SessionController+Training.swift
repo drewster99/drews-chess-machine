@@ -677,6 +677,18 @@ extension SessionController {
             autoTrainStop: isAutoTrainRun
                 ? autoTrainTermination.map { TrainingHealthAutoTrainStop(termination: $0, runStart: runStart) }
                 : nil)
+        // Engram: this start's row-usage run, results.json's `engram` block,
+        // and each branch's `[ENGRAM] config` line (nothing but
+        // `engram.enabled=false` for a model without Engram). The config
+        // lines throw only for an architecture `validate()` would refuse;
+        // that is logged, and the telemetry runs regardless.
+        do {
+            for line in try EngramRunTelemetry.beginRun(trainer: trainer, path: "gui", recorder: recorder) {
+                SessionLogger.shared.log(line)
+            }
+        } catch {
+            SessionLogger.shared.log("\(EngramLog.tag) config lines unavailable: \(error.localizedDescription)")
+        }
         // GPU faults from this start on stop training (GPU fault forensics
         // plan, A5). A `--train` run records the monitor's availability now,
         // so a run with no fault still says whether faults were watched for.
@@ -1612,7 +1624,7 @@ extension SessionController {
                 // streak alarms do not ride `[STATS]`.
                 group.addTask(priority: .utility) {
                     [trainer, network, box, pStatsBox, buffer, spDiversityTracker, ratioController, countBox, scheduleBox, recorder, drawWatch,
-                     sessionTrainingBatchSize, probeInferenceForProbes] in
+                     sessionTrainingBatchSize, probeInferenceForProbes, healthMonitor, healthResolveConfig, healthDeliver] in
                     let sessionStart = Date()
                     let legalMassSampleSize = 128
 
@@ -2367,6 +2379,21 @@ extension SessionController {
                                 }
                                 for line in await LayerHealthLog.live(trainer: trainer).lines {
                                     SessionLogger.shared.log(line)
+                                }
+                                // Engram row usage, gate, table norms and
+                                // gradient share since the previous line, and
+                                // rules 15–19 (Engram models only), under the
+                                // health settings in force now.
+                                if trainer.arch.engram != nil {
+                                    let config = await healthResolveConfig()
+                                    let evaluation = await EngramRunTelemetry.stepLine(
+                                        trainer: trainer, health: config.map { (healthMonitor, $0) },
+                                        recorder: recorder, log: { SessionLogger.shared.log($0) },
+                                        healthLog: GuiTrainingHealthWorker.logSink)
+                                    if let evaluation {
+                                        recorder?.appendAlarmEvents(evaluation.events)
+                                        healthDeliver(healthMonitor)
+                                    }
                                 }
                             }
                         }
