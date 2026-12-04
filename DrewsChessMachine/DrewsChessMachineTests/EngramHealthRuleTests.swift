@@ -42,7 +42,7 @@ final class EngramHealthRuleTests: XCTestCase {
                     steps: 5, mean: $0, standardDeviation: 0.1, fractionBelow: 0, fractionAbove: 0,
                     contributionRatio: contribution)
             },
-            gradientShare: gradientShare.map { EngramBranchWindowReading.GradientShare(steps: 50, mean: $0, max: $0) })
+            gradientShare: gradientShare.map { EngramBranchWindowReading.GradientShare(share: $0, trainerStep: step) })
         let tables = EngramBranchTableState(
             branch: "engram0",
             heads: [EngramRowNormSummary(rows: rows, nonFiniteRows: nonFiniteRows, p50: 1.0, p99: 1.5, max: rowNormMax)],

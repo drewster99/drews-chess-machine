@@ -142,6 +142,63 @@ struct TrainingStepLineSchedule: Sendable, Equatable {
         return reason
     }
 
+    /// What `lineDue` would answer for these arguments, without observing
+    /// anything.
+    func peekLineDue(trainerStep: Int, elapsedSec: Double, carriesDiagnostics: Bool,
+                     intervalSec: Double) -> Reason? {
+        precondition(intervalSec > 0, "step_line_interval_sec must be positive (got \(intervalSec))")
+        return reasonForLine(trainerStep: trainerStep, elapsedSec: elapsedSec,
+                             carriesDiagnostics: carriesDiagnostics, intervalSec: intervalSec)
+    }
+
+    /// Whether the step about to run as `trainerStep`, starting
+    /// `startElapsedSec` into the run, should compute the `[DYNAMICS]` sums
+    /// (`ChessTrainer.requestDynamicsSample`) because it may write the next
+    /// line. The command-line runners ask it before each step and then
+    /// decide the line after the step with `lineDue` at the step's end, as
+    /// before sampling existed, so lines and `results.json` rows fall on the
+    /// same steps. A step samples when, judged at its start:
+    ///
+    /// - a line is already due (`peekLineDue`: the first step, a fixed line
+    ///   step, or a diagnostics step past the interval's deadline); or
+    /// - it carries diagnostics and the deadline falls within `leadSec` of
+    ///   its start, so it may cross the deadline while it runs — the runners
+    ///   pass a few of their recent step durations.
+    ///
+    /// A time-based line on a step that ran longer than `leadSec` across the
+    /// deadline is still written there, without a sample (its `[DYNAMICS]`
+    /// says `noSample`); a step that sampled and wrote no line costs one
+    /// unused sample.
+    func shouldSampleStep(trainerStep: Int, startElapsedSec: Double, carriesDiagnostics: Bool,
+                          intervalSec: Double, leadSec: Double) -> Bool {
+        if peekLineDue(trainerStep: trainerStep, elapsedSec: startElapsedSec,
+                       carriesDiagnostics: carriesDiagnostics, intervalSec: intervalSec) != nil {
+            return true
+        }
+        guard carriesDiagnostics,
+              let remaining = secondsUntilIntervalLine(elapsedSec: startElapsedSec, intervalSec: intervalSec) else {
+            return false
+        }
+        return remaining <= leadSec
+    }
+
+    /// The command-line runners' `leadSec` for `shouldSampleStep`: three of
+    /// the previous step's wall durations (0 before the first step, when
+    /// only a line already due samples) — wide enough that a step crossing
+    /// the deadline almost always sampled, narrow enough that it adds at
+    /// most a diagnostics step or two of unused samples per interval.
+    static func dynamicsSampleLeadSec(previousStepSec: Double?) -> Double {
+        3 * (previousStepSec ?? 0)
+    }
+
+    /// Seconds until the time rule would allow a line (≤ 0: it already
+    /// does), or nil before the first line. The GUI ticker, which polls and
+    /// cannot know the step a time-based line will fall on, asks the trainer
+    /// for a `[DYNAMICS]` sample shortly before this reaches 0.
+    func secondsUntilIntervalLine(elapsedSec: Double, intervalSec: Double) -> Double? {
+        lastLineElapsedSec.map { $0 + intervalSec - elapsedSec }
+    }
+
     private func reasonForLine(trainerStep: Int, elapsedSec: Double, carriesDiagnostics: Bool,
                                intervalSec: Double) -> Reason? {
         guard let lastObserved = lastObservedTrainerStep, let lastLine = lastLineElapsedSec else {

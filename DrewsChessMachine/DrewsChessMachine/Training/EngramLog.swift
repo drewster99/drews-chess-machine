@@ -134,7 +134,7 @@ enum EngramLog {
     ///
     /// Every number a rule reads is printed so `--replay-health-log` reads
     /// back exactly what the live rules judged: counts as integers (distinct
-    /// rows in the window and the run, lookups, out-of-table lookups,
+    /// rows in the window and since the run started in this process, lookups, out-of-table lookups,
     /// distinct positions), measured values at round-trip precision
     /// (`number`). The `used:` fractions are for the reader only (derived from
     /// the counts beside them, four decimals).
@@ -154,7 +154,7 @@ enum EngramLog {
             for (head, usage) in window.heads.enumerated() {
                 let norms = branch.tables.map { normField($0.heads[head]) } ?? notMeasured
                 fields.append("head\(head)=used:\(fraction(usage.windowFraction))/\(fraction(usage.runFraction))"
-                    + ",distinct:\(usage.windowDistinctRows),run:\(usage.runDistinctRows),rows:\(usage.rows)"
+                    + ",distinct:\(usage.windowDistinctRows),\(sinceStartKey):\(usage.runDistinctRows),rows:\(usage.rows)"
                     + ",oob:\(usage.windowOutOfRangeLookups),norm:\(norms)")
             }
             return fields.joined(separator: " ")
@@ -182,10 +182,22 @@ enum EngramLog {
     static var gateClosedKey: String { "lt\(String(format: "%g", Double(EngramBranchStepStatistics.gateClosedBelow)))" }
     static var gateOpenKey: String { "gt\(String(format: "%g", Double(EngramBranchStepStatistics.gateOpenAbove)))" }
 
+    /// `share:<x>,step:<trainer step>`: one sampled step's share and the
+    /// step it was measured at (owner decision 2026-12-04). Logs written
+    /// before it carry `mean:…,max:…,steps:…` over the window, which
+    /// `parseStepLine` still reads.
     private static func shareField(_ share: EngramBranchWindowReading.GradientShare?) -> String {
         guard let share else { return notMeasured }
-        return "mean:\(number(share.mean)),max:\(number(share.max)),steps:\(share.steps)"
+        // A live share always names its step; only a share read back from a
+        // pre-sampling log has none (`--`).
+        return "share:\(number(share.share)),step:\(share.trainerStep.map(String.init) ?? notMeasured)"
     }
+
+    /// The head field's key for the distinct rows since this process's run
+    /// started. Logs written before 2026-12-04 call it `run:`, with the same
+    /// meaning (it never survived a resume); `parseStepLine` reads both.
+    static let sinceStartKey = "since_start"
+    static let legacySinceStartKey = "run"
 
     private static func normField(_ summary: EngramRowNormSummary) -> String {
         "p50:\(summary.p50.map(number) ?? notMeasured)/p99:\(summary.p99.map(number) ?? notMeasured)"
@@ -253,7 +265,10 @@ struct EngramResults: Encodable, Sendable, Equatable {
         let gateFractionBelow: Double?
         let gateFractionAbove: Double?
         let contributionRatioMean: Double?
-        let tableGradientShareMean: Double?
+        /// The newest sampled step's share (`EngramBranchWindowReading.GradientShare`).
+        let tableGradientShare: Double?
+        /// The trainer step that share was measured at.
+        let tableGradientShareTrainerStep: Int?
         let valueWeightNorm: Double?
         let keyWeightNorm: Double?
         let heads: [Head]
@@ -265,7 +280,8 @@ struct EngramResults: Encodable, Sendable, Equatable {
             case gateFractionBelow = "gate_fraction_below_0_05"
             case gateFractionAbove = "gate_fraction_above_0_95"
             case contributionRatioMean = "contribution_ratio_mean"
-            case tableGradientShareMean = "table_gradient_share_mean"
+            case tableGradientShare = "table_gradient_share"
+            case tableGradientShareTrainerStep = "table_gradient_share_trainer_step"
             case valueWeightNorm = "value_weight_norm"
             case keyWeightNorm = "key_weight_norm"
             case heads
@@ -285,10 +301,11 @@ struct EngramResults: Encodable, Sendable, Equatable {
             for (value, key) in [(gateMean, CodingKeys.gateMean), (gateStandardDeviation, .gateStandardDeviation),
                                  (gateFractionBelow, .gateFractionBelow), (gateFractionAbove, .gateFractionAbove),
                                  (contributionRatioMean, .contributionRatioMean),
-                                 (tableGradientShareMean, .tableGradientShareMean),
+                                 (tableGradientShare, .tableGradientShare),
                                  (valueWeightNorm, .valueWeightNorm), (keyWeightNorm, .keyWeightNorm)] {
                 try EngramResults.encodeFinite(value, forKey: key, in: &c, nonFinite: &nonFinite)
             }
+            try c.encode(tableGradientShareTrainerStep, forKey: .tableGradientShareTrainerStep)
             try c.encode(heads, forKey: .heads)
             try c.encode(nonFinite, forKey: .nonFinite)
         }
@@ -297,7 +314,8 @@ struct EngramResults: Encodable, Sendable, Equatable {
     struct Head: Encodable, Sendable, Equatable {
         let rows: Int
         let windowRowsUsedFraction: Double
-        let runRowsUsedFraction: Double
+        /// Since this process's run started (`since_start` on the log line).
+        let sinceStartRowsUsedFraction: Double
         let rowNormP50: Double?
         let rowNormP99: Double?
         let rowNormMax: Double?
@@ -306,7 +324,7 @@ struct EngramResults: Encodable, Sendable, Equatable {
         enum CodingKeys: String, CodingKey {
             case rows
             case windowRowsUsedFraction = "window_rows_used_fraction"
-            case runRowsUsedFraction = "run_rows_used_fraction"
+            case sinceStartRowsUsedFraction = "since_start_rows_used_fraction"
             case rowNormP50 = "row_norm_p50"
             case rowNormP99 = "row_norm_p99"
             case rowNormMax = "row_norm_max"
@@ -321,7 +339,7 @@ struct EngramResults: Encodable, Sendable, Equatable {
             var nonFinite: [String] = []
             try c.encode(rows, forKey: .rows)
             for (value, key) in [(windowRowsUsedFraction as Double?, CodingKeys.windowRowsUsedFraction),
-                                 (runRowsUsedFraction, .runRowsUsedFraction), (rowNormP50, .rowNormP50),
+                                 (sinceStartRowsUsedFraction, .sinceStartRowsUsedFraction), (rowNormP50, .rowNormP50),
                                  (rowNormP99, .rowNormP99), (rowNormMax, .rowNormMax)] {
                 try EngramResults.encodeFinite(value, forKey: key, in: &c, nonFinite: &nonFinite)
             }
@@ -376,7 +394,8 @@ struct EngramResults: Encodable, Sendable, Equatable {
                     gateFractionBelow: gate?.fractionBelow,
                     gateFractionAbove: gate?.fractionAbove,
                     contributionRatioMean: gate?.contributionRatio,
-                    tableGradientShareMean: branch.window.gradientShare?.mean,
+                    tableGradientShare: branch.window.gradientShare?.share,
+                    tableGradientShareTrainerStep: branch.window.gradientShare?.trainerStep,
                     valueWeightNorm: branch.tables?.valueWeightNorm,
                     keyWeightNorm: branch.tables?.keyWeightNorm,
                     heads: branch.window.heads.enumerated().map { index, usage in
@@ -384,7 +403,7 @@ struct EngramResults: Encodable, Sendable, Equatable {
                         return Head(
                             rows: usage.rows,
                             windowRowsUsedFraction: usage.windowFraction,
-                            runRowsUsedFraction: usage.runFraction,
+                            sinceStartRowsUsedFraction: usage.runFraction,
                             rowNormP50: norms?.p50, rowNormP99: norms?.p99, rowNormMax: norms?.max,
                             nonFiniteRows: norms?.nonFiniteRows)
                     })

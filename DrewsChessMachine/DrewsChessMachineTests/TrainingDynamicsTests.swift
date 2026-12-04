@@ -31,113 +31,147 @@ final class TrainingDynamicsTests: XCTestCase {
         XCTAssertEqual(TrainingDynamicsLayout.layerName(ofTensor: "a.weights"), "a.weights")
     }
 
-    // MARK: - Recording
+    // MARK: - Sample
+
+    private func sample(_ sums: [Float], names: [String] = ["a.weight"], step: Int = 1000) throws -> TrainingDynamicsSample {
+        try TrainingDynamicsSample(trainerStep: step, layout: TrainingDynamicsLayout(tensorNames: names), stepSums: sums)
+    }
 
     /// Protects: a step vector of the wrong length is a layout bug and is refused.
     /// Fails if: a short or long vector is silently accepted.
-    func testRecordRefusesAWrongLengthVector() {
-        var window = TrainingDynamicsWindow(layout: TrainingDynamicsLayout(tensorNames: ["a.weight"]))
-        XCTAssertThrowsError(try window.record(stepSums: [1, 2, 3])) { error in
-            XCTAssertEqual(error as? TrainingDynamicsWindow.RecordError, .wrongLength(expected: 6, got: 3))
+    func testSampleRefusesAWrongLengthVector() {
+        XCTAssertThrowsError(try sample([1, 2, 3])) { error in
+            XCTAssertEqual(error as? TrainingDynamicsSample.RecordError, .wrongLength(expected: 6, got: 3))
         }
-        XCTAssertEqual(window.steps, 0)
     }
 
-    /// Protects: a step with any non-finite sum adds nothing and is counted.
-    /// Fails if: a NaN reaches the means, or the step is dropped without a count.
-    func testNonFiniteStepIsCountedAndNotAccumulated() throws {
-        var window = TrainingDynamicsWindow(layout: TrainingDynamicsLayout(tensorNames: ["a.weight"]))
-        try window.record(stepSums: sums(g2: .nan, gv: 0, vOld2: 1, vNew2: 1, dw2: 1, w2: 1))
-        XCTAssertEqual(window.steps, 0)
-        XCTAssertEqual(window.nonFiniteSteps, 1)
-        XCTAssertEqual(window.line(trainerStep: 7),
-                       "[DYNAMICS] trainerStep=7 steps=0 nonFinite=1 all=g:-,v:-,dww:-,cos:- a=g:-,v:-,dww:-,cos:-")
+    /// Protects: a layer with any non-finite sum prints `nonfinite` (never a
+    /// number made from it), `all` too, the count of such sums is on the
+    /// line, and a finite layer beside it still reads normally.
+    /// Fails if: a NaN reaches a printed value, or the non-finite sum goes uncounted.
+    func testNonFiniteSumMarksItsLayerAndTheWholeNetwork() throws {
+        let reading = try sample(
+            sums(g2: .nan, gv: 0, vOld2: 1, vNew2: 1, dw2: 1, w2: 1)
+                + sums(g2: 4, gv: 0, vOld2: 0, vNew2: 9, dw2: 1, w2: 4),
+            names: ["a.weight", "b.weight"], step: 7)
+        XCTAssertEqual(reading.nonFiniteSums, 1)
+        XCTAssertNil(reading.layers[0])
+        XCTAssertNil(reading.network)
+        XCTAssertEqual(reading.line,
+                       "[DYNAMICS] trainerStep=7 nonFinite=1 all=nonfinite a=nonfinite b=g:2,v:3,dww:0.5,cos:-")
     }
 
-    /// Protects: mean and max of ‖g‖, mean ‖v‖, mean and max ‖Δw‖/‖w‖ over the window.
-    /// Fails if: a mean is taken over squares, or the max is not the per-step max.
-    func testMeansAndMaxesOverSteps() throws {
-        var window = TrainingDynamicsWindow(layout: TrainingDynamicsLayout(tensorNames: ["a.weight"]))
-        // ‖g‖ 1 then 3; ‖v‖ 2 then 4; ‖Δw‖/‖w‖ 0.5 then 0.25.
-        try window.record(stepSums: sums(g2: 1, gv: 0, vOld2: 0, vNew2: 4, dw2: 4, w2: 16))
-        try window.record(stepSums: sums(g2: 9, gv: 0, vOld2: 0, vNew2: 16, dw2: 1, w2: 16))
-        let layer = window.layers[0]
-        XCTAssertEqual(layer.steps, 2)
-        XCTAssertEqual(layer.gradientNormSum / 2, 2, accuracy: 1e-12)
-        XCTAssertEqual(layer.gradientNormMax, 3, accuracy: 1e-12)
-        XCTAssertEqual(layer.velocityNormSum / 2, 3, accuracy: 1e-12)
-        XCTAssertEqual(layer.relativeUpdateSum / 2, 0.375, accuracy: 1e-12)
-        XCTAssertEqual(layer.relativeUpdateMax, 0.5, accuracy: 1e-12)
+    /// Protects: ‖g‖, ‖v_new‖ and ‖Δw‖/‖w‖ of the one sampled step.
+    /// Fails if: a norm is printed squared, or v_old is reported for v.
+    func testNormsAndRelativeUpdateOfTheSampledStep() throws {
+        let layer = try XCTUnwrap(try sample(sums(g2: 9, gv: 0, vOld2: 1, vNew2: 16, dw2: 1, w2: 16)).layers[0])
+        XCTAssertEqual(layer.gradientNorm, 3, accuracy: 1e-12)
+        XCTAssertEqual(layer.velocityNorm, 4, accuracy: 1e-12)
+        XCTAssertEqual(try XCTUnwrap(layer.relativeUpdate), 0.25, accuracy: 1e-12)
     }
 
-    /// Protects: cos(g, v_old) — parallel 1, opposed −1, undefined when either norm is 0.
+    /// Protects: cos(g, v_old) — parallel 1, opposed −1, undefined when either norm is 0, clamped.
     /// Fails if: the cosine uses v_new, is not normalized, or a zero momentum counts as 0.
     func testCosineEdgeCases() throws {
-        let layout = TrainingDynamicsLayout(tensorNames: ["a.weight"])
         // Parallel: g = v_old = (1, 0): Σg·v = 1, norms 1.
-        var parallel = TrainingDynamicsWindow(layout: layout)
-        try parallel.record(stepSums: sums(g2: 1, gv: 1, vOld2: 1, vNew2: 1, dw2: 0, w2: 1))
-        XCTAssertEqual(parallel.layers[0].cosineSum, 1, accuracy: 1e-12)
+        XCTAssertEqual(try XCTUnwrap(try sample(sums(g2: 1, gv: 1, vOld2: 1, vNew2: 1, dw2: 0, w2: 1)).layers[0]?.cosine),
+                       1, accuracy: 1e-12)
         // Opposed, with magnitudes: g = (2, 0), v_old = (−3, 0): Σg·v = −6.
-        var opposed = TrainingDynamicsWindow(layout: layout)
-        try opposed.record(stepSums: sums(g2: 4, gv: -6, vOld2: 9, vNew2: 1, dw2: 0, w2: 1))
-        XCTAssertEqual(opposed.layers[0].cosineSum, -1, accuracy: 1e-12)
+        XCTAssertEqual(try XCTUnwrap(try sample(sums(g2: 4, gv: -6, vOld2: 9, vNew2: 1, dw2: 0, w2: 1)).layers[0]?.cosine),
+                       -1, accuracy: 1e-12)
         // Zero incoming momentum (first step after a reset): undefined.
-        var fresh = TrainingDynamicsWindow(layout: layout)
-        try fresh.record(stepSums: sums(g2: 1, gv: 0, vOld2: 0, vNew2: 1, dw2: 0, w2: 1))
-        XCTAssertEqual(fresh.layers[0].cosineSteps, 0)
-        XCTAssertTrue(TrainingDynamicsWindow.fields(fresh.layers[0]).hasSuffix("cos:-"))
+        let fresh = try sample(sums(g2: 1, gv: 0, vOld2: 0, vNew2: 1, dw2: 0, w2: 1))
+        XCTAssertNil(fresh.layers[0]?.cosine)
+        XCTAssertTrue(TrainingDynamicsSample.fields(fresh.layers[0]).hasSuffix("cos:-"))
         // Rounding past ±1 is clamped.
-        var rounded = TrainingDynamicsWindow(layout: layout)
-        try rounded.record(stepSums: sums(g2: 1, gv: 1.000001, vOld2: 1, vNew2: 1, dw2: 0, w2: 1))
-        XCTAssertEqual(rounded.layers[0].cosineSum, 1, accuracy: 0)
+        XCTAssertEqual(try XCTUnwrap(try sample(sums(g2: 1, gv: 1.000001, vOld2: 1, vNew2: 1, dw2: 0, w2: 1)).layers[0]?.cosine),
+                       1, accuracy: 0)
     }
 
     /// Protects: zero weights leave the relative update undefined rather than infinite.
     /// Fails if: ‖Δw‖/0 reaches the line.
     func testZeroWeightNormLeavesRelativeUpdateUndefined() throws {
-        var window = TrainingDynamicsWindow(layout: TrainingDynamicsLayout(tensorNames: ["a.weight"]))
-        try window.record(stepSums: sums(g2: 1, gv: 0, vOld2: 0, vNew2: 1, dw2: 1, w2: 0))
-        XCTAssertEqual(window.layers[0].relativeUpdateSteps, 0)
-        XCTAssertTrue(TrainingDynamicsWindow.fields(window.layers[0]).contains("dww:-"))
+        let reading = try sample(sums(g2: 1, gv: 0, vOld2: 0, vNew2: 1, dw2: 1, w2: 0))
+        XCTAssertNil(reading.layers[0]?.relativeUpdate)
+        XCTAssertTrue(TrainingDynamicsSample.fields(reading.layers[0]).contains("dww:-"))
     }
 
     /// Protects: a layer's sums are the sums over its tensors (norms of the
     /// concatenation, not sums of norms), and `all` covers every tensor.
     /// Fails if: per-tensor norms are added, or `all` misses a layer.
     func testLayerAndWholeNetworkCombineSumsBeforeTakingNorms() throws {
-        let layout = TrainingDynamicsLayout(tensorNames: ["a.weight", "a.bias", "b.weight"])
-        var window = TrainingDynamicsWindow(layout: layout)
-        try window.record(stepSums:
+        let reading = try sample(
             sums(g2: 9, gv: 0, vOld2: 0, vNew2: 0, dw2: 0, w2: 1)
-            + sums(g2: 16, gv: 0, vOld2: 0, vNew2: 0, dw2: 0, w2: 1)
-            + sums(g2: 144, gv: 0, vOld2: 0, vNew2: 0, dw2: 0, w2: 1))
-        XCTAssertEqual(window.layers[0].gradientNormSum, 5, accuracy: 1e-12)   // √(9 + 16)
-        XCTAssertEqual(window.layers[1].gradientNormSum, 12, accuracy: 1e-12)
-        XCTAssertEqual(window.network.gradientNormSum, 13, accuracy: 1e-12)    // √169
+                + sums(g2: 16, gv: 0, vOld2: 0, vNew2: 0, dw2: 0, w2: 1)
+                + sums(g2: 144, gv: 0, vOld2: 0, vNew2: 0, dw2: 0, w2: 1),
+            names: ["a.weight", "a.bias", "b.weight"])
+        XCTAssertEqual(try XCTUnwrap(reading.layers[0]).gradientNorm, 5, accuracy: 1e-12)   // √(9 + 16)
+        XCTAssertEqual(try XCTUnwrap(reading.layers[1]).gradientNorm, 12, accuracy: 1e-12)
+        XCTAssertEqual(try XCTUnwrap(reading.network).gradientNorm, 13, accuracy: 1e-12)    // √169
     }
 
     // MARK: - Line and drain
 
-    /// Protects: the line's exact shape (dashboards parse it) and nil for an empty window.
-    /// Fails if: a field is renamed, reordered or a layer is omitted.
+    /// Protects: the line's exact shape — the sampled step's own values, no
+    /// window count, no mean/max pair.
+    /// Fails if: a field is renamed, reordered, a layer is omitted, or the
+    /// window form (`steps=`, `g:<mean>/<max>`) comes back.
     func testLineFormat() throws {
-        var window = TrainingDynamicsWindow(layout: TrainingDynamicsLayout(tensorNames: ["a.weight"]))
-        XCTAssertNil(window.line(trainerStep: 1))
-        try window.record(stepSums: sums(g2: 4, gv: 2, vOld2: 1, vNew2: 9, dw2: 0.01, w2: 100))
-        XCTAssertEqual(window.line(trainerStep: 1000),
-                       "[DYNAMICS] trainerStep=1000 steps=1 nonFinite=0 all=g:2/2,v:3,dww:0.01/0.01,cos:1 a=g:2/2,v:3,dww:0.01/0.01,cos:1")
+        XCTAssertEqual(try sample(sums(g2: 4, gv: 2, vOld2: 1, vNew2: 9, dw2: 0.01, w2: 100)).line,
+                       "[DYNAMICS] trainerStep=1000 nonFinite=0 all=g:2,v:3,dww:0.01,cos:1 a=g:2,v:3,dww:0.01,cos:1")
     }
 
-    /// Protects: draining returns everything since the previous drain and starts a fresh window.
-    /// Fails if: a drain repeats old steps or loses the ones recorded after it.
-    func testDrainResetsTheWindow() throws {
+    /// Protects: a step line's one drain returns the newest sample once,
+    /// named by its own trainer step, with how many undrained samples it
+    /// displaced; with none it says `noSample` (and hands no sample on, so
+    /// the Engram share is `--` too); a command-line line discards a sample
+    /// of another step instead of reporting it as its own.
+    /// Fails if: a drain repeats a sample, reports an older one, drops one
+    /// silently, or a line reports a sample of another step as its own.
+    func testTheStepLineDrainReportsOneSampleOrNone() throws {
         let log = TrainingDynamicsLog(layout: TrainingDynamicsLayout(tensorNames: ["a.weight"]))
-        try log.record(stepSums: sums(g2: 1, gv: 0, vOld2: 0, vNew2: 1, dw2: 0, w2: 1))
-        try log.record(stepSums: sums(g2: 1, gv: 0, vOld2: 0, vNew2: 1, dw2: 0, w2: 1))
-        XCTAssertTrue(log.drainLine(trainerStep: 2)?.contains("steps=2") == true)
-        XCTAssertNil(log.drainLine(trainerStep: 2))
-        try log.record(stepSums: sums(g2: 1, gv: 0, vOld2: 0, vNew2: 1, dw2: 0, w2: 1))
-        XCTAssertTrue(log.drainLine(trainerStep: 3)?.contains("steps=1") == true)
+        let none = log.takeStepLineSample(lineTrainerStep: 7, requiringStep: nil)
+        XCTAssertEqual(none.line, "[DYNAMICS] noSample lineTrainerStep=7")
+        XCTAssertNil(none.sample)
+        try log.record(trainerStep: 50, stepSums: sums(g2: 1, gv: 0, vOld2: 0, vNew2: 1, dw2: 0, w2: 1))
+        let fifty = log.takeStepLineSample(lineTrainerStep: 52, requiringStep: nil)
+        XCTAssertTrue(fifty.line.hasPrefix("[DYNAMICS] trainerStep=50 "), fifty.line)
+        XCTAssertEqual(fifty.sample?.trainerStep, 50)
+        XCTAssertNil(log.drain())
+        try log.record(trainerStep: 990, stepSums: sums(g2: 1, gv: 0, vOld2: 0, vNew2: 1, dw2: 0, w2: 1))
+        try log.record(trainerStep: 1000, stepSums: sums(g2: 4, gv: 0, vOld2: 0, vNew2: 1, dw2: 0, w2: 1))
+        let thousand = log.takeStepLineSample(lineTrainerStep: 1000, requiringStep: 1000)
+        XCTAssertTrue(thousand.line.hasPrefix("[DYNAMICS] trainerStep=1000 "), thousand.line)
+        XCTAssertTrue(thousand.line.hasSuffix(" replacedUndrained=1"), thousand.line)
+        try log.record(trainerStep: 1210, stepSums: sums(g2: 1, gv: 0, vOld2: 0, vNew2: 1, dw2: 0, w2: 1))
+        let other = log.takeStepLineSample(lineTrainerStep: 1220, requiringStep: 1220)
+        XCTAssertEqual(other.line, "[DYNAMICS] noSample lineTrainerStep=1220 discardedSampleStep=1210")
+        XCTAssertNil(other.sample)
+        XCTAssertNil(log.drain())
+    }
+
+    /// Protects: a wrong-length vector reaching the log throws and leaves the
+    /// previous sample in place.
+    /// Fails if: a layout mismatch is logged as garbage or erases a good sample.
+    func testLogRefusesAWrongLengthVector() throws {
+        let log = TrainingDynamicsLog(layout: TrainingDynamicsLayout(tensorNames: ["a.weight"]))
+        try log.record(trainerStep: 50, stepSums: sums(g2: 1, gv: 0, vOld2: 0, vNew2: 1, dw2: 0, w2: 1))
+        XCTAssertThrowsError(try log.record(trainerStep: 51, stepSums: [1]))
+        XCTAssertEqual(log.drain()?.sample.trainerStep, 50)
+    }
+
+    // MARK: - Which steps sample
+
+    /// Protects: the trainer samples on its own exactly on the fixed
+    /// step-line steps — the lines every path writes at a known step.
+    /// Fails if: a fixed line step goes unsampled, or other steps sample (the
+    /// cost the change removed).
+    func testTheTrainerSamplesExactlyTheFixedLineSteps() {
+        for step in [1, 49, 50, 51, 999, 1000, 1001, 1050, 1999, 2000, 123_000] {
+            XCTAssertEqual(ChessTrainer.isDynamicsSampleStep(trainerStep: step),
+                           TrainingStepLineSchedule.isFixedLineStep(trainerStep: step), "step \(step)")
+        }
+        XCTAssertTrue(ChessTrainer.isDynamicsSampleStep(trainerStep: 50))
+        XCTAssertFalse(ChessTrainer.isDynamicsSampleStep(trainerStep: 1050))
     }
 }

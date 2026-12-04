@@ -208,4 +208,69 @@ final class TrainingStepLineScheduleTests: XCTestCase {
         }
         XCTAssertEqual(ChessTrainer.diagnosticsFallbackInterval, 10)
     }
+
+    /// Protects: the command-line runners' sampling keeps the lines where
+    /// they were — `lineDue` judged at each step's end, as before sampling —
+    /// and every line falls on a step that sampled, including a diagnostics
+    /// step that starts before the time deadline and ends after it (the
+    /// 1210 case: a line judged at the step's start would move to 1220, and
+    /// a run ending at 1215 would lose that results.json row).
+    /// Fails if: the line moves to a step's start time, or a line falls on a
+    /// step `shouldSampleStep` did not sample while the lead covered it.
+    func testEveryLineFallsOnASampledStepWithoutMovingTheLines() {
+        var schedule = TrainingStepLineSchedule()
+        var reference = TrainingStepLineSchedule()
+        let interval = 30.0
+        var elapsed = 0.0
+        var previousStepSec: Double?
+        var crossings = 0
+        for step in 1...2_300 {
+            let duration = step % 7 == 0 ? 9.0 : 0.25
+            let start = elapsed
+            elapsed += duration
+            let diagnostics = ChessTrainer.isDiagnosticsStep(trainerStep: step, batchStatsInterval: 10)
+            let before = schedule
+            // The lead the runners pass, but at least this step's duration,
+            // so the property under test is exact.
+            let lead = max(TrainingStepLineSchedule.dynamicsSampleLeadSec(previousStepSec: previousStepSec), duration)
+            let sampled = schedule.shouldSampleStep(trainerStep: step, startElapsedSec: start, carriesDiagnostics: diagnostics,
+                                                    intervalSec: interval, leadSec: lead)
+            XCTAssertEqual(schedule, before, "asking at step \(step) changed the schedule")
+            let due = schedule.lineDue(trainerStep: step, elapsedSec: elapsed, carriesDiagnostics: diagnostics,
+                                       intervalSec: interval)
+            XCTAssertEqual(due, reference.lineDue(trainerStep: step, elapsedSec: elapsed, carriesDiagnostics: diagnostics,
+                                                  intervalSec: interval), "step \(step) moved")
+            if due != nil {
+                XCTAssertTrue(sampled, "line at step \(step) did not sample")
+                if due == .interval && (schedule.lastLineElapsedSec ?? 0) - duration < (before.lastLineElapsedSec ?? 0) + interval {
+                    crossings += 1
+                }
+            }
+            previousStepSec = duration
+        }
+        XCTAssertGreaterThan(crossings, 0, "the sequence has a step that crossed the deadline while it ran")
+
+        // The reviewed case: a line at 0 s, diagnostics every 10 steps, step
+        // 1210 starts 0.5 s before the 180 s deadline and ends after it.
+        var crossing = TrainingStepLineSchedule()
+        XCTAssertNotNil(crossing.lineDue(trainerStep: 1201, elapsedSec: 0, carriesDiagnostics: false, intervalSec: 180))
+        XCTAssertFalse(crossing.shouldSampleStep(trainerStep: 1200 + 1, startElapsedSec: 170, carriesDiagnostics: false,
+                                                 intervalSec: 180, leadSec: 3.3), "not a diagnostics step")
+        XCTAssertTrue(crossing.shouldSampleStep(trainerStep: 1210, startElapsedSec: 179.5, carriesDiagnostics: true,
+                                                intervalSec: 180, leadSec: 3.3))
+        XCTAssertEqual(crossing.lineDue(trainerStep: 1210, elapsedSec: 180.6, carriesDiagnostics: true, intervalSec: 180),
+                       .interval, "the line stays on 1210")
+    }
+
+    /// Protects: the GUI ticker's lead for its `[DYNAMICS]` request: no
+    /// reading before the first line, then the seconds left until the time
+    /// rule allows the next line.
+    /// Fails if: the countdown starts from the wrong line or ignores the interval.
+    func testSecondsUntilIntervalLineCountsFromTheLastLine() {
+        var schedule = TrainingStepLineSchedule()
+        XCTAssertNil(schedule.secondsUntilIntervalLine(elapsedSec: 5, intervalSec: 180))
+        XCTAssertNotNil(schedule.lineDue(trainerStep: 7, elapsedSec: 20, carriesDiagnostics: false, intervalSec: 180))
+        XCTAssertEqual(schedule.secondsUntilIntervalLine(elapsedSec: 190, intervalSec: 180), 10)
+        XCTAssertEqual(schedule.secondsUntilIntervalLine(elapsedSec: 210, intervalSec: 180), -10)
+    }
 }

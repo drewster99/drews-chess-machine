@@ -10,11 +10,13 @@ import Foundation
 /// / `EngramSnapshotAnalysis.swift`.
 ///
 /// Per file, per branch, per head:
-/// - row norms (mean, p50 / p90 / p99 / max) and, when the file records its
-///   init seed (`EngramInitialValues`), drift from the exactly rebuilt
-///   initial rows: rows never moved (bit-identical), rows whose norm moved
-///   more than 1%, the distance distribution and the 20 farthest-moved rows;
-///   otherwise "initial values unrecorded" with the reason, and no drift;
+/// - row norms (mean, p50 / p90 / p99 / max) and, when the table's initial
+///   values are known (`EngramInitialValues`: the lineage's init seed for a
+///   minted run, or for a grafted lineage the graft's init seed for each
+///   table the graft drew), drift from the exactly rebuilt initial rows:
+///   rows never moved (bit-identical), rows whose norm moved more than 1%,
+///   the distance distribution and the 20 farthest-moved rows; otherwise
+///   "initial values unrecorded" with the reason, and no drift;
 /// - the collision picture of the position sample: rows touched, distinct
 ///   patterns, rows shared by two or more patterns, and for the farthest-moved
 ///   and the 20 most-shared rows their top 5 patterns (centre square in the
@@ -43,9 +45,13 @@ import Foundation
 ///     "positions": {source "test_sets"|"corpus", requested, used, note|null,
 ///                   test_sets | corpus_id, corpus_path, sample_seed, sample_stream,
 ///                   rng_stream_derivation, positions_per_game},
-///     "initial_values": {recorded: true, init_seed (string), scheme} | {recorded: false, reason},
+///     "initial_values": {recorded: true, source "lineage_init_seed", init_seed (string), scheme}
+///                     | {recorded: "per_table", source "graft", graft_model_id, source_model_id,
+///                        init_seed (string|null), scheme|null}
+///                     | {recorded: false, reason},
 ///     "branches": [ { name, insertion, gate_style,
 ///        "heads": [ { head, rows, width,
+///            initial_values: {recorded: true, init_seed (string)} | {recorded: false, reason},
 ///            row_norm: {count, non_finite, mean, p10, p50, p90, p99, max},
 ///            drift: null | {never_moved_rows, never_moved_fraction,
 ///                           moved_norm_over_1pct_rows, moved_norm_over_1pct_fraction,

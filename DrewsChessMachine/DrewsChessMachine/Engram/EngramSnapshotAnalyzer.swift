@@ -144,6 +144,9 @@ struct EngramAnalysisPositions: Sendable {
 struct EngramFileReport: Sendable {
     struct Head: Sendable {
         let head: Int
+        /// Where this table's initial values come from (drift is measured
+        /// only when they were drawn under a known seed).
+        let initialOrigin: EngramTableInitialOrigin
         let table: EngramTableAnalysis
         let collisions: EngramCollisionPicture
     }
@@ -241,9 +244,10 @@ enum EngramSnapshotAnalyzer {
                     let firstHead = sample.branchFirstHeads[branchIndex]
                     let heads = try branch.hash.heads.enumerated().map { head, spec -> EngramFileReport.Head in
                         let tableIndex = try index(branch.tableTensorName(head: head))
+                        let origin = initialValues.origin(ofTable: branch.tableTensorName(head: head), storage: branch.storage)
                         let initial: [Float]?
-                        switch initialValues {
-                        case .rebuildable(let initSeed):
+                        switch origin {
+                        case .drawn(let initSeed):
                             initial = try EngramInitialValues.tableValues(
                                 initSeed: initSeed, spec: plan[tableIndex], branch: branch,
                                 modelComputeDataType: arch.computeDataType)
@@ -264,7 +268,7 @@ enum EngramSnapshotAnalyzer {
                         let collisions = EngramCollisionPicture.build(
                             rows: headRows, keys: sample.keys, topRows: topRows, patternsPerRow: patternsPerRow,
                             rowsOfInterest: table.drift?.mostChanged.map(\.row) ?? [])
-                        return EngramFileReport.Head(head: head, table: table, collisions: collisions)
+                        return EngramFileReport.Head(head: head, initialOrigin: origin, table: table, collisions: collisions)
                     }
                     let joinedWidth = branch.hash.heads.reduce(0) { $0 + $1.width }
                     let channels = plan[try index(branch.valueTensorName)].shape[0]
@@ -427,7 +431,15 @@ extension EngramFileReport {
         ]
         switch initialValues {
         case .rebuildable(let seed):
-            object["initial_values"] = ["recorded": true, "init_seed": String(seed), "scheme": WeightInitScheme.current]
+            object["initial_values"] = ["recorded": true, "source": "lineage_init_seed", "init_seed": String(seed),
+                                        "scheme": WeightInitScheme.current]
+        case .graft(let grafted):
+            // Per table: each head's `initial_values` says whether it was
+            // rebuilt.
+            object["initial_values"] = ["recorded": "per_table", "source": "graft", "graft_model_id": grafted.graftModelID,
+                                        "source_model_id": grafted.sourceModelID,
+                                        "init_seed": json(grafted.initSeed.map(String.init)),
+                                        "scheme": json(grafted.initRuleVersion)]
         case .unrecorded(let reason):
             object["initial_values"] = ["recorded": false, "reason": reason]
         }
@@ -495,6 +507,10 @@ extension EngramFileReport {
             + (positions.shortfallNote.map { " (\($0))" } ?? ""))
         switch initialValues {
         case .rebuildable(let seed): lines.append("   initial values: rebuilt from init seed \(seed) (\(WeightInitScheme.current))")
+        case .graft(let grafted):
+            lines.append("   initial values: grafted lineage (graft \(grafted.graftModelID) from \(grafted.sourceModelID), "
+                + "init seed \(grafted.initSeed.map(String.init) ?? "unrecorded")): tables the graft drew are rebuilt, "
+                + "per table below")
         case .unrecorded(let reason): lines.append("   initial values unrecorded: \(reason); drift not measured")
         }
         for branch in branches {
@@ -533,6 +549,14 @@ extension EngramFileReport {
         lines.append("     head rows x width       norm mean / p50 / p90 / p99 / max        never moved  moved>1%   "
             + "drift p50 / max     sample rows  patterns  colliding rows  lookups in colliding rows")
         lines += branch.heads.map(headRow)
+        for head in branch.heads {
+            switch head.initialOrigin {
+            case .drawn(let seed):
+                lines.append("     head \(head.head) initial values: rebuilt from init seed \(seed)")
+            case .unrecorded(let reason):
+                lines.append("     head \(head.head) initial values unrecorded: \(reason); drift not measured")
+            }
+        }
         let shown = 3
         for head in branch.heads {
             if let drift = head.table.drift {
@@ -643,6 +667,12 @@ extension EngramFileReport.Head {
     var jsonObject: [String: Any] {
         let t = table
         var object: [String: Any] = ["head": head, "rows": t.rows, "width": t.width, "row_norm": t.norms.jsonObject]
+        switch initialOrigin {
+        case .drawn(let seed):
+            object["initial_values"] = ["recorded": true, "init_seed": String(seed)]
+        case .unrecorded(let reason):
+            object["initial_values"] = ["recorded": false, "reason": reason]
+        }
         if let drift = t.drift {
             object["drift"] = [
                 "never_moved_rows": drift.neverMovedRows,

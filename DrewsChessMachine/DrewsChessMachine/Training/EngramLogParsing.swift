@@ -190,10 +190,20 @@ extension EngramLog {
         let share: EngramBranchWindowReading.GradientShare?
         if measured(shareText) {
             let s = try subfields(shareText, "grad_share")
-            share = EngramBranchWindowReading.GradientShare(
-                steps: try integer(try subfield(s, "steps", "grad_share"), "grad_share steps"),
-                mean: try real(try subfield(s, "mean", "grad_share"), "grad_share mean"),
-                max: try real(try subfield(s, "max", "grad_share"), "grad_share max"))
+            if s["share"] != nil {
+                // `share:<x>,step:<N>`: one sampled step (2026-12-04 on).
+                let stepText = try subfield(s, "step", "grad_share")
+                share = EngramBranchWindowReading.GradientShare(
+                    share: try real(try subfield(s, "share", "grad_share"), "grad_share share"),
+                    trainerStep: measured(stepText) ? try integer(stepText, "grad_share step") : nil)
+            } else {
+                // `mean:…,max:…,steps:…`: a log written before sampling. The
+                // rule judged the window mean, so the mean is the share it
+                // read; the steps it covered are not named.
+                share = EngramBranchWindowReading.GradientShare(
+                    share: try real(try subfield(s, "mean", "grad_share"), "grad_share mean"),
+                    trainerStep: nil)
+            }
         } else {
             share = nil
         }
@@ -221,13 +231,15 @@ extension EngramLog {
             let rows = try count(try subfield(h, "rows", what), "\(what) rows")
             guard rows > 0 else { throw malformed("[ENGRAM] step \(what) rows:\(rows)") }
             let windowDistinct = try count(try subfield(h, "distinct", what), "\(what) distinct")
-            let runDistinct = try count(try subfield(h, "run", what), "\(what) run")
+            // `since_start:` from 2026-12-04, `run:` before (same meaning).
+            let sinceStartKey = h[EngramLog.sinceStartKey] != nil ? EngramLog.sinceStartKey : EngramLog.legacySinceStartKey
+            let runDistinct = try count(try subfield(h, sinceStartKey, what), "\(what) \(sinceStartKey)")
             guard windowDistinct <= rows, runDistinct <= rows, windowDistinct <= runDistinct else {
-                throw malformed("[ENGRAM] step \(what) distinct:\(windowDistinct) run:\(runDistinct) rows:\(rows) "
-                    + "is not distinct ≤ run ≤ rows")
+                throw malformed("[ENGRAM] step \(what) distinct:\(windowDistinct) \(sinceStartKey):\(runDistinct) rows:\(rows) "
+                    + "is not distinct ≤ \(sinceStartKey) ≤ rows")
             }
             try displayFraction(used[0], of: windowDistinct, over: rows, "\(what) used window")
-            try displayFraction(used[1], of: runDistinct, over: rows, "\(what) used run")
+            try displayFraction(used[1], of: runDistinct, over: rows, "\(what) used \(sinceStartKey)")
             // A head touches at most one row per lookup, and only lookups
             // can fall outside its table.
             guard windowDistinct <= lookups else {

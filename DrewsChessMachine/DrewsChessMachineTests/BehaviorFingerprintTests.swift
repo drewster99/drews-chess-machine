@@ -51,6 +51,26 @@ final class BehaviorFingerprintTests: XCTestCase {
         XCTAssertEqual(cached, first)
     }
 
+    /// Protects: the recipe trainer's dropout line names that trainer. The
+    /// recipe trains at dropout 0.1 whatever the run's rate is, and the line
+    /// it logs at a resume or a first save used to read "[PARAM] dropoutRate
+    /// applied to training graph: 0.1000" beside a run trained at 0 (seen in
+    /// R-mxrv's logs), as if the run's graph had briefly held 0.1.
+    /// Fails if: the line loses its owner, or the recipe trainer's queue its
+    /// label.
+    func testTheRecipeTrainersDropoutLineNamesTheRecipeTrainer() async throws {
+        _ = try await BehaviorFingerprint.computeUncached(for: fp32, streamDerivation: DCMRandomStreams.self)
+        // `activeLogPath` waits behind every line already queued; the push's
+        // line was queued before the recipe's training step ran.
+        let path = try XCTUnwrap(SessionLogger.shared.activeLogPath, "the test host's session log is open")
+        let log = try String(contentsOfFile: path, encoding: .utf8)
+        let expected = ChessTrainer.dropoutRateAppliedLogLine(rate: 0.1, owner: BehaviorFingerprint.recipeTrainerQueueLabel)
+        XCTAssertEqual(expected, "[PARAM] dropoutRate applied to training graph of BehaviorFingerprint.recipeTrainer: 0.1000")
+        XCTAssertTrue(log.contains(expected), "the session log holds: \(expected)")
+        XCTAssertFalse(log.contains("[PARAM] dropoutRate applied to training graph: "),
+                       "no dropout line without its trainer")
+    }
+
     func testAnotherStreamDerivationChangesTheFingerprint() async throws {
         let base = try await BehaviorFingerprint.computeUncached(for: fp32, streamDerivation: DCMRandomStreams.self)
         let shifted = try await BehaviorFingerprint.computeUncached(for: fp32, streamDerivation: ShiftedStreams.self)

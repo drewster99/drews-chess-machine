@@ -156,7 +156,7 @@ The derivation record lists `rewritten_tensors` and `per_tensor_init` (`engram_t
 
 **Analyze a snapshot.** `--analyze-engram <files…> [--positions <n>] [--corpus <id or folder>] [--json-out <new file>]` (read only; `App/EngramAnalyzerCLI.swift`, JSON schema in its doc comment) reports, per branch and head:
 
-- row-norm distribution, and drift from the initial rows. Drift needs the initial rows rebuilt exactly: the file's lineage record must carry an init seed under an init scheme this build draws (`dcm-init-1`). Otherwise drift is "unrecorded" with the reason (a legacy file, no lineage record, no init seed — a graft, derive, branch or copy — or another scheme). When rebuilt: rows bit-identical to their initial values at this snapshot ("never moved", which says nothing about earlier snapshots), rows whose norm moved > 1%, and the farthest-moved rows;
+- row-norm distribution, and drift from the initial rows. Drift needs the initial rows rebuilt exactly, under an init scheme this build draws (`dcm-init-1`): from the lineage record's init seed for a minted run, or, for a grafted lineage (its record has no init seed), from the newest graft operation's `init_seed` in `derivation_history` for each table that graft drew (`per_tensor_init`), table by table. A table the graft copied from its source, one a later derive rewrote, or every table after a later derive that changed the compute dtype or the branch is "unrecorded" with the reason, as is a file with neither record (a legacy file, no lineage record, a branch, derive or copy without a graft, or another scheme). When rebuilt: rows bit-identical to their initial values at this snapshot ("never moved", which says nothing about earlier snapshots), rows whose norm moved > 1%, and the farthest-moved rows;
 - the collision picture of a position sample: rows touched, distinct patterns, rows shared by several patterns, and the top patterns of the most-moved and most-shared rows, decoded as a 3×3 window. The sample is the bundled test sets' 4,635 positions, or one seeded position per game from `--corpus`; `--positions` caps it (default 20,000);
 - singular values and effective rank of the value and key projections;
 - the gate α distribution (mean, percentiles, closed / open fractions) by centre-square content and by material phase, and its mean per square;
@@ -194,7 +194,7 @@ All in the session log (`~/Library/Logs/DrewsChessMachine/dcm_log_*.txt`); forma
 **`[ENGRAM] step`** — one line per branch on every step line (the shared step-line cadence), after `[DYNAMICS]`, on every training path:
 
 ```
-[ENGRAM] step trainerStep=1000 branch=engram0 lookups=4096 positions=64 gate=mean:0.5,std:0.125,lt0.05:0.01,gt0.95:0.02,steps:5 contrib=0.0625 value_norm=0.25 key_norm=3.0 grad_share=mean:0.1,max:0.25,steps:50 head0=used:0.2500/0.5000,distinct:256,run:512,rows:1024,oob:0,norm:p50:1.0/p99:1.5/max:2.0,nonfinite:0
+[ENGRAM] step trainerStep=1000 branch=engram0 lookups=4096 positions=64 gate=mean:0.5,std:0.125,lt0.05:0.01,gt0.95:0.02,steps:5 contrib=0.0625 value_norm=0.25 key_norm=3.0 grad_share=share:0.1,step:1000 head0=used:0.2500/0.5000,distinct:256,since_start:512,rows:1024,oob:0,norm:p50:1.0/p99:1.5/max:2.0,nonfinite:0
 ```
 
 | Field | Meaning |
@@ -204,12 +204,12 @@ All in the session log (`~/Library/Logs/DrewsChessMachine/dcm_log_*.txt`); forma
 | `gate` | α over the window's diagnostics steps, each statistic taken per step and averaged over the steps: mean, standard deviation, fraction below 0.05, fraction above 0.95, steps averaged. |
 | `contrib` | Mean over squares of ‖α·v‖ / (‖h‖ + 10⁻⁶): how loud the memory is relative to the trunk. |
 | `value_norm`, `key_norm` | Frobenius norms of W_V and W_K (`none` without a key projection). |
-| `grad_share` | The tables' share of the squared global gradient norm: window mean, max, steps. |
-| `head<h>` | `used:` fraction of rows touched in the window / since the run began; `distinct:` / `run:` those row counts; `rows:` table rows; `oob:` out-of-table lookups (always 0 unless something is broken); `norm:` row-norm p50 / p99 / max and non-finite rows. |
+| `grad_share` | The tables' share of the squared global gradient norm at one sampled step: `share:` and the trainer `step:` it was measured at — the newest step since the previous line that computed the `[DYNAMICS]` sums (the line's own step on `--replay-corpus` / `--train-vs-uci`; in the GUI a step or a few before a time-based line). `--` when no step since the previous line sampled. Logs written before 2026-12-04 carry `mean:…,max:…,steps:…` over the window; `--replay-health-log` reads them as the mean. |
+| `head<h>` | `used:` fraction of rows touched in the window / since this process's training run started; `distinct:` / `since_start:` those row counts. The start count is not saved, so it restarts at every run start, an exact resume included (logs before 2026-12-04 call it `run:`); `rows:` table rows; `oob:` out-of-table lookups (always 0 unless something is broken); `norm:` row-norm p50 / p99 / max and non-finite rows. |
 
 `--` means not measured in that window (for example no diagnostics step yet).
 
-**Elsewhere.** `[RUN]` carries `engram=off` or `engram=<branch count>[<name>:<heads>]`, for example `engram=1[engram0:3x1048576x32]`. `results.json` (CLI runs and `--train`) has an `engram` block: `enabled`, `configuration`, `table_training`, and `latest` (the last step line's per-head usage and norms and the gate statistics). Tables also appear in `[DYNAMICS]`, `[GPU-ALLOC]` and `[MEM]` like any other weight.
+**Elsewhere.** `[RUN]` carries `engram=off` or `engram=<branch count>[<name>:<heads>]`, for example `engram=1[engram0:3x1048576x32]`. `results.json` (CLI runs and `--train`) has an `engram` block: `enabled`, `configuration`, `table_training`, and `latest` (the last step line's per-head usage and norms, the gate statistics, and `table_gradient_share` with `table_gradient_share_trainer_step`; per head `window_rows_used_fraction` and `since_start_rows_used_fraction`). Tables also appear in `[DYNAMICS]`, `[GPU-ALLOC]` and `[MEM]` like any other weight.
 
 ## Health rules
 
@@ -220,7 +220,7 @@ Five rules of the shared training-health monitor apply only to Engram models (ru
 | 15 | `engram_memory_ignored` | past warmup + the learning grace, a branch's gate mean < 0.02 or value norm < 10⁻⁴, sustained (the memory never engaged) |
 | 16 | `engram_memory_dominant` | contribution ratio > 1.0, sustained (the memory louder than the trunk) |
 | 17 | `engram_table_runaway` | a table's largest row norm ≥ 50 × its starting scale std·√width (warning); any non-finite row norm — a NaN or Inf value, or squares that overflow (critical) |
-| 18 | `engram_gradient_dominance` | tables' squared-gradient share > 0.5, sustained (the tables dominate the norm the global clip acts on; whether a clip happened is on the step line's `clips=`) |
+| 18 | `engram_gradient_dominance` | tables' squared-gradient share (at the line's sampled step, `grad_share`) > 0.5, sustained over step lines (the tables dominate the norm the global clip acts on; whether a clip happened is on the step line's `clips=`); a line with no sample has no data |
 | 19 | `engram_index_anomaly` | any out-of-table index, or too few distinct rows for the keys the window offered (a hashing or indexing defect) |
 
 Exact raise and clear conditions: `documentation/training-health-alarms.md`, "Rules 15–19".
@@ -239,7 +239,7 @@ Exact raise and clear conditions: `documentation/training-health-alarms.md`, "Ru
 - **fp32 tables are not bit-repeatable.** MPSGraph's fp32 gather gradient adds duplicate rows in no fixed order: in plan recheck R1 (macOS 27.2, M5 Max) bf16 tables repeated 20 of 20 runs, fp32 tables differed in 19 of 19. A branch whose tables train in fp32 (`storage: fp32`, or any fp32 model) says so on its config line (`table_gradients=not_bit_repeatable`), and its weights after an exact resume can differ from an uninterrupted run's (R1 measured the repeated gather gradient, not a whole run). fp16 tables were not measured.
 - **Core ML export and the graph audit** refuse Engram models (above).
 - **One feature set, one placement, one hash algorithm**; one branch per insertion point; no tables shared between branches; no per-branch training treatment yet.
-- **Dense updates.** Every table number is touched by every optimizer step (momentum, masters, `[DYNAMICS]` sums), whether or not its row was looked up.
+- **Dense updates.** Every table number is touched by every optimizer step (momentum, masters), whether or not its row was looked up; the `[DYNAMICS]` sums touch them only on the sampled step-line steps (since 2026-12-04).
 
 ## Measured cost
 
@@ -253,7 +253,7 @@ Plan phase 8 (2026-12-04, build 2813 `git=93572ef0`, M5 Max, 64 GiB, GPU shared 
 | model / trainer file | 6.8 / 13.9 MiB | 390.9 / 781.9 MiB |
 | corpus-replay final save (verification and test sets included) | — | 9.8 s |
 
-Most of the added time is the dense per-step work over all 100,663,296 table numbers, not the gather. Early in training the tables barely move: their gradient scales with the value projection, which starts at zero, so after 500 steps of warmup only about 4% of rows had changed at all. Full numbers: the plan's phase 8 entry.
+Most of the added time is the dense per-step work over all 100,663,296 table numbers (momentum, masters, update), not the gather. It is not the `[DYNAMICS]` sums: computed only on step-line steps since 2026-12-04, a step without them measured 999.8 ms against 1024.7 ms with them (build 2824, same contention, plain bracket 854–860 ms), inside the spread of the phase-8 runs. The conditional reads the update's operands, which MPSGraph then keeps in memory every step: the Engram training executable's first-run allocation rose from +7,979 to +9,263 MiB (plain: +6,852, unchanged). Early in training the tables barely move: their gradient scales with the value projection, which starts at zero, so after 500 steps of warmup only about 4% of rows had changed at all. Full numbers: the plan's phase 8 entry.
 
 ## Running the experiment
 

@@ -165,10 +165,11 @@ final class CliTrainingHealth {
     /// (`EngramRunTelemetry.stepLine`); nothing on a model without Engram.
     /// Call in the step-line block, after `[DYNAMICS]`. The `[ENGRAM] step`
     /// lines go to the session log only, like `[DYNAMICS]`; alarm lines take
-    /// the monitor's sink as every other evaluation's do.
-    func engramStepLine(trainer: ChessTrainer) async {
+    /// the monitor's sink as every other evaluation's do. `dynamicsSample`
+    /// is the one the line's `[DYNAMICS]` reported (nil: none).
+    func engramStepLine(trainer: ChessTrainer, dynamicsSample: TrainingDynamicsSample?) async {
         let evaluation = await EngramRunTelemetry.stepLine(
-            trainer: trainer, health: (monitor, config), recorder: recorder,
+            trainer: trainer, dynamicsSample: dynamicsSample, health: (monitor, config), recorder: recorder,
             log: { SessionLogger.shared.log($0) }, healthLog: logSink)
         deliver(evaluation)
     }
@@ -178,10 +179,12 @@ final class CliTrainingHealth {
     /// reading and rules 15–19, unless no step landed since the previous
     /// step line (`EngramRunTelemetry.StepLineKind.finalFlush`). Without it a
     /// run that stops between step lines would leave results.json on an
-    /// earlier line's reading (as early as trainer step 1's).
+    /// earlier line's reading (as early as trainer step 1's). It has no
+    /// gradient share: the steps since the last line wrote no line, so none
+    /// sampled the `[DYNAMICS]` sums for it.
     func engramFinalStepLine(trainer: ChessTrainer) async {
         let evaluation = await EngramRunTelemetry.stepLine(
-            trainer: trainer, kind: .finalFlush, health: (monitor, config), recorder: recorder,
+            trainer: trainer, kind: .finalFlush, dynamicsSample: nil, health: (monitor, config), recorder: recorder,
             log: { SessionLogger.shared.log($0) }, healthLog: logSink)
         deliver(evaluation)
     }

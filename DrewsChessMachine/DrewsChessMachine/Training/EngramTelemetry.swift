@@ -19,8 +19,9 @@ import os
 // heads), done when the step's update lands; a piece-placement fingerprint
 // per position (12 bitboards, one mix each) only until the window has seen
 // enough distinct positions (`EngramTelemetryWindow.distinctPositionCap`,
-// usually its first few steps); and one pass over the per-tensor gradient
-// sums (a few hundred floats). Everything else waits for the step line.
+// usually its first few steps). The tables' gradient share is read at the
+// step line from the `[DYNAMICS]` sample that line drains (no per-step
+// work). Everything else waits for the step line.
 //
 // One step line is one consistent cut: a batch's lookups are staged in its
 // phase 1 and committed together with its gradient sums when its update
@@ -33,9 +34,17 @@ import os
 // MARK: Row usage
 
 /// Which rows of each Engram hash head the training batches looked up: one
-/// bit per row, a window bitset (since the previous step line) and a run
-/// bitset (since the run began), with their population counts kept as bits
-/// are set. 2²⁰ rows are 128 KiB per bitset.
+/// bit per row, a window bitset (since the previous step line) and a start
+/// bitset (since this process's training run started, `beginRun`: every
+/// path's run start, an exact resume included — the bits are not saved),
+/// with their population counts kept as bits are set. 2²⁰ rows are 128 KiB
+/// per bitset.
+///
+/// Why "since the start" rather than since the lineage began: carrying the
+/// bits across a resume would put one bitset per head (128 KiB at 2²⁰ rows)
+/// into every trainer file, a format change for a reading the window and the
+/// snapshot analyzer already give; the log names the field `since_start`
+/// so a resumed run's restart at 0 reads as what it is.
 ///
 /// Why bitsets: the question is "which rows", not "how often", and the
 /// tables are too big for counters (a 4-byte counter per row would be 4 MiB
@@ -61,7 +70,8 @@ struct EngramRowUsage: Sendable, Equatable {
         fileprivate(set) var runBits: [UInt64]
         /// Distinct rows looked up since the previous step line.
         fileprivate(set) var windowDistinctRows = 0
-        /// Distinct rows looked up since the run began.
+        /// Distinct rows looked up since this process's run started
+        /// (`beginRun`; logged as `since_start`).
         fileprivate(set) var runDistinctRows = 0
         /// Lookups (positions × 64) since the previous step line.
         fileprivate(set) var windowLookups = 0
@@ -172,7 +182,9 @@ struct EngramBranchWindowReading: Sendable, Equatable {
 
         /// Fraction of the head's rows looked up in the window.
         var windowFraction: Double { Double(windowDistinctRows) / Double(rows) }
-        /// Fraction of the head's rows looked up since the run began.
+        /// Fraction of the head's rows looked up since this process's run
+        /// started (`since_start`; restarts with every run start, an exact
+        /// resume included).
         var runFraction: Double { Double(runDistinctRows) / Double(rows) }
     }
 
@@ -187,12 +199,15 @@ struct EngramBranchWindowReading: Sendable, Equatable {
     }
 
     /// The branch's tables' share of the squared global gradient norm
-    /// (Σ over its tables of ‖g‖² ÷ Σ over every trainable of ‖g‖²) over the
-    /// window's optimizer steps: mean and largest.
+    /// (Σ over its tables of ‖g‖² ÷ Σ over every trainable of ‖g‖²) at one
+    /// sampled step — the newest step since the previous line that computed
+    /// the `[DYNAMICS]` sums (the line's own step on the command-line paths).
     struct GradientShare: Sendable, Equatable {
-        let steps: Int
-        let mean: Double
-        let max: Double
+        let share: Double
+        /// The trainer step it was measured at; nil only when read back from
+        /// a log written before sampling (owner decision 2026-12-04), whose
+        /// `grad_share=` was a window mean over unnamed steps.
+        let trainerStep: Int?
     }
 
     let branch: String
@@ -201,7 +216,8 @@ struct EngramBranchWindowReading: Sendable, Equatable {
     let distinctPositions: EngramDistinctPositions
     /// nil when the window held no diagnostics step.
     let gate: Gate?
-    /// nil when the window held no step with a finite, non-zero gradient.
+    /// nil when no step since the previous line sampled the sums, or the
+    /// newest sample's squared norms were not finite or summed to 0.
     let gradientShare: GradientShare?
 }
 
@@ -241,8 +257,6 @@ struct EngramDistinctPositions: Sendable, Equatable {
 struct EngramTelemetryWindow: Sendable {
 
     enum RecordError: Error, Equatable, CustomStringConvertible {
-        /// The per-tensor gradient sums are not `tensorCount × components`.
-        case wrongGradientSumCount(expected: Int, got: Int)
         /// The step's gate statistics do not name the configured branches in
         /// order.
         case gateStatisticsBranchMismatch(expected: [String], got: [String])
@@ -255,8 +269,6 @@ struct EngramTelemetryWindow: Sendable {
 
         var description: String {
             switch self {
-            case .wrongGradientSumCount(let expected, let got):
-                return "Engram telemetry: expected \(expected) gradient sums, got \(got)"
             case .gateStatisticsBranchMismatch(let expected, let got):
                 return "Engram telemetry: gate statistics for \(got), expected \(expected)"
             case .tableTensorNotTrainable(let name):
@@ -288,11 +300,6 @@ struct EngramTelemetryWindow: Sendable {
         var contributionRatio = 0.0
     }
 
-    private struct ShareTotals: Sendable {
-        var steps = 0
-        var sum = 0.0
-        var max = 0.0
-    }
 
     /// One batch's lookups between its phase 1 and the landing of its
     /// update: committed by `recordLandedStep`, replaced (never counted) by
@@ -321,7 +328,6 @@ struct EngramTelemetryWindow: Sendable {
     let distinctPositionCap: Int
     private(set) var usage: EngramRowUsage
     private var gates: [GateTotals]
-    private var shares: [ShareTotals]
     private var staged: StagedLookups?
     private var windowPlacements: Set<UInt64> = []
     /// Training steps whose update landed since the previous drain.
@@ -351,7 +357,6 @@ struct EngramTelemetryWindow: Sendable {
         distinctPositionCap = Swift.max(1, (largestRows + EngramIndexer.squareCount - 1) / EngramIndexer.squareCount)
         usage = EngramRowUsage(rowCounts: rowCounts)
         gates = Array(repeating: GateTotals(), count: layouts.count)
-        shares = Array(repeating: ShareTotals(), count: layouts.count)
     }
 
     /// Stages one batch's lookups (`[positions, heads, 64]`, the indexer's
@@ -377,9 +382,8 @@ struct EngramTelemetryWindow: Sendable {
         staged = nil
     }
 
-    /// One step's update landed: its staged lookups (if any) count, then its
-    /// per-tensor gradient sums (`recordGradientSums`).
-    mutating func recordLandedStep(gradientSums: [Float]) throws {
+    /// One step's update landed: its staged lookups (if any) count.
+    mutating func recordLandedStep() throws {
         if let batch = staged {
             staged = nil
             try batch.indices.withUnsafeBufferPointer { try usage.record(indices: $0, positions: batch.positions) }
@@ -387,34 +391,27 @@ struct EngramTelemetryWindow: Sendable {
                 windowPlacements.insert(fingerprint)
             }
         }
-        try recordGradientSums(gradientSums)
         landedSteps += 1
     }
 
-    /// One optimizer step's per-tensor sums (`TrainingDynamicsSums` order).
-    /// A step whose squared norms are not finite, or whose total is 0, adds
-    /// nothing (the share is undefined); `[DYNAMICS]` reports such steps.
-    mutating func recordGradientSums(_ sums: [Float]) throws {
-        let components = TrainingDynamicsSums.componentCount
-        let expected = trainableCount * components
-        guard sums.count == expected else {
-            throw RecordError.wrongGradientSumCount(expected: expected, got: sums.count)
+    /// Each branch's share of the squared global gradient norm at `sample`'s
+    /// step — the `[DYNAMICS]` sample the same step line drained, so the two
+    /// lines never describe different steps (owner decision 2026-12-04). nil
+    /// per branch without a sample, when the sample's squared norms are not
+    /// finite or sum to 0 (undefined; `[DYNAMICS]` reports such steps), or
+    /// when the sample's tensors are not this layout's (a code bug).
+    func gradientShares(_ sample: TrainingDynamicsSample?) -> [EngramBranchWindowReading.GradientShare?] {
+        guard let sample, sample.tensorGradientSquared.count == trainableCount else {
+            return Array(repeating: nil, count: branches.count)
         }
-        var total = 0.0
-        for tensor in 0..<trainableCount {
-            total += Double(sums[tensor * components + TrainingDynamicsSums.gradientSquared])
-        }
-        guard total.isFinite, total > 0 else { return }
-        for (branch, layout) in branches.enumerated() {
-            var tables = 0.0
-            for tensor in layout.tableTrainableIndices {
-                tables += Double(sums[tensor * components + TrainingDynamicsSums.gradientSquared])
-            }
-            guard tables.isFinite else { continue }
-            let share = tables / total
-            shares[branch].steps += 1
-            shares[branch].sum += share
-            shares[branch].max = Swift.max(shares[branch].max, share)
+        let squared = sample.tensorGradientSquared
+        let total = squared.reduce(0.0) { $0 + Double($1) }
+        guard total.isFinite, total > 0 else { return Array(repeating: nil, count: branches.count) }
+        return branches.map { layout in
+            let tables = layout.tableTrainableIndices.reduce(0.0) { $0 + Double(squared[$1]) }
+            return tables.isFinite
+                ? EngramBranchWindowReading.GradientShare(share: tables / total, trainerStep: sample.trainerStep)
+                : nil
         }
     }
 
@@ -434,14 +431,15 @@ struct EngramTelemetryWindow: Sendable {
         }
     }
 
-    /// The window's reading per branch; the window is then empty (the run's
-    /// row bits stay).
-    mutating func drain() -> [EngramBranchWindowReading] {
+    /// The window's reading per branch, with the tables' gradient share from
+    /// `gradientSample` (the step line's drained `[DYNAMICS]` sample); the
+    /// window is then empty (the run's row bits stay).
+    mutating func drain(gradientSample: TrainingDynamicsSample?) -> [EngramBranchWindowReading] {
+        let shares = gradientShares(gradientSample)
         let distinctPositions = EngramDistinctPositions(
             count: windowPlacements.count, reachedCap: windowPlacements.count >= distinctPositionCap)
         let readings = branches.enumerated().map { branch, layout -> EngramBranchWindowReading in
             let g = gates[branch]
-            let s = shares[branch]
             let count = Double(g.steps)
             return EngramBranchWindowReading(
                 branch: layout.name,
@@ -459,13 +457,10 @@ struct EngramTelemetryWindow: Sendable {
                         fractionBelow: g.fractionBelow / count, fractionAbove: g.fractionAbove / count,
                         contributionRatio: g.contributionRatio / count)
                     : nil,
-                gradientShare: s.steps > 0
-                    ? EngramBranchWindowReading.GradientShare(steps: s.steps, mean: s.sum / Double(s.steps), max: s.max)
-                    : nil)
+                gradientShare: shares[branch])
         }
         usage.resetWindow()
         gates = Array(repeating: GateTotals(), count: branches.count)
-        shares = Array(repeating: ShareTotals(), count: branches.count)
         windowPlacements.removeAll(keepingCapacity: true)
         landedSteps = 0
         return readings
@@ -475,7 +470,6 @@ struct EngramTelemetryWindow: Sendable {
     mutating func beginRun() {
         usage.resetRun()
         gates = Array(repeating: GateTotals(), count: branches.count)
-        shares = Array(repeating: ShareTotals(), count: branches.count)
         staged = nil
         windowPlacements.removeAll(keepingCapacity: true)
         landedSteps = 0
@@ -506,16 +500,16 @@ final class EngramTelemetryLog: @unchecked Sendable {
         lock.withLock { $0.discardStagedLookups() }
     }
 
-    func recordLandedStep(gradientSums: [Float]) throws {
-        try lock.withLock { try $0.recordLandedStep(gradientSums: gradientSums) }
+    func recordLandedStep() throws {
+        try lock.withLock { try $0.recordLandedStep() }
     }
 
     func recordGateStatistics(_ statistics: [EngramBranchStepStatistics]) throws {
         try lock.withLock { try $0.recordGateStatistics(statistics) }
     }
 
-    func drain() -> [EngramBranchWindowReading] {
-        lock.withLock { $0.drain() }
+    func drain(gradientSample: TrainingDynamicsSample?) -> [EngramBranchWindowReading] {
+        lock.withLock { $0.drain(gradientSample: gradientSample) }
     }
 
     /// Steps landed since the previous drain.
@@ -543,16 +537,21 @@ struct EngramRowNormSummary: Sendable, Equatable {
     let max: Double?
 
     /// One sort of the finite norms (vDSP; ≈ 20 ms for 2²⁰ rows, on the
-    /// trainer's queue at step lines only).
-    static func summarize(_ norms: [Float]) -> EngramRowNormSummary {
-        var finite = norms.filter(\.isFinite)
-        let nonFinite = norms.count - finite.count
+    /// trainer's queue at step lines only), in the caller's array: the
+    /// readback hands its array over (`consuming`), so a table's 4 MiB of
+    /// norms is sorted where it was read instead of being copied first, and
+    /// the non-finite norms (normally none) are removed in place.
+    static func summarize(_ norms: consuming [Float]) -> EngramRowNormSummary {
+        let rows = norms.count
+        var finite = consume norms
+        finite.removeAll { !$0.isFinite }
+        let nonFinite = rows - finite.count
         guard !finite.isEmpty else {
-            return EngramRowNormSummary(rows: norms.count, nonFiniteRows: nonFinite, p50: nil, p99: nil, max: nil)
+            return EngramRowNormSummary(rows: rows, nonFiniteRows: nonFinite, p50: nil, p99: nil, max: nil)
         }
         vDSP.sort(&finite, sortOrder: .ascending)
         return EngramRowNormSummary(
-            rows: norms.count, nonFiniteRows: nonFinite,
+            rows: rows, nonFiniteRows: nonFinite,
             p50: nearestRank(sorted: finite, quantile: 0.5),
             p99: nearestRank(sorted: finite, quantile: 0.99),
             max: finite.last.map(Double.init))

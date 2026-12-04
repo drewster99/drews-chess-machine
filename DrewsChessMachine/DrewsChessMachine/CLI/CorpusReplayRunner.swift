@@ -2103,6 +2103,8 @@ enum CorpusReplayRunner {
         // monotonic clock started here.
         var step = 0
         var stepLines = TrainingStepLineSchedule()
+        // The previous step's wall time, for the `[DYNAMICS]` sampling lead.
+        var previousStepSec: Double? = nil
         // Each step line's `gNormMax=` / `clips=` cover the steps since the
         // previous line, starting from the clock the run resumed at.
         var gradientCapWindow = GradientCapStepLineWindow(startTrainerStep: trainer.completedTrainSteps)
@@ -2176,6 +2178,19 @@ enum CorpusReplayRunner {
                     break
                 }
             }
+            // A step that may write the next line computes its `[DYNAMICS]`
+            // sums (`shouldSampleStep`, judged at its start); the line itself
+            // is decided after the step by `lineDue` at its end, as always.
+            let stepStartElapsedSec = TrainingStepLineSchedule.seconds(lineClock.now - lineClockStart)
+            let nextTrainerStep = trainer.completedTrainSteps + 1
+            let nextStepCarriesDiagnostics = ChessTrainer.isDiagnosticsStep(
+                trainerStep: nextTrainerStep, batchStatsInterval: trainer.batchStatsInterval)
+            if stepLines.shouldSampleStep(trainerStep: nextTrainerStep, startElapsedSec: stepStartElapsedSec,
+                                          carriesDiagnostics: nextStepCarriesDiagnostics,
+                                          intervalSec: p.parameters.stepLineIntervalSec,
+                                          leadSec: TrainingStepLineSchedule.dynamicsSampleLeadSec(previousStepSec: previousStepSec)) {
+                trainer.requestDynamicsSample()
+            }
             let stepTiming: TrainStepTiming?
             do {
                 stepTiming = try await trainer.trainStep(replayBuffer: buffer, batchSize: batchSize)
@@ -2230,6 +2245,7 @@ enum CorpusReplayRunner {
                 break
             }
             lineageTracker.recordTrainingStep(totalMs: timing.totalMs)
+            previousStepSec = TrainingStepLineSchedule.seconds(lineClock.now - lineClockStart) - stepStartElapsedSec
             step += 1
             // A fault anywhere in this process since the run began (macOS's
             // messages arrive up to one poll late): this step and everything
@@ -2308,15 +2324,16 @@ enum CorpusReplayRunner {
                     + " trainerStep=\(observedSteps)"
                     + advantagePowerReading.logFields
                 emit(line)
-                // Per-layer optimizer dynamics over every step since the previous
-                // line (`TrainingDynamics.swift`) — session log only, like the
+                // Per-layer optimizer dynamics of this step, which sampled them
+                // (`TrainingDynamics.swift`) — session log only, like the
                 // batch statistics (one long line per step line).
-                if let dynamicsLine = trainer.dynamicsLog.drainLine(trainerStep: observedSteps) {
-                    SessionLogger.shared.log(dynamicsLine)
-                }
-                // Engram row usage, gate, table norms and gradient share over
-                // the same steps, and rules 15–19 (Engram models only).
-                await trainingHealth.engramStepLine(trainer: trainer)
+                let dynamics = trainer.dynamicsLog.takeStepLineSample(lineTrainerStep: observedSteps,
+                                                                      requiringStep: observedSteps)
+                SessionLogger.shared.log(dynamics.line)
+                // Engram row usage, gate, table norms over the same steps, the
+                // gradient share of the same sample, and rules 15–19 (Engram
+                // models only).
+                await trainingHealth.engramStepLine(trainer: trainer, dynamicsSample: dynamics.sample)
                 // This step's own batch statistics ride the step line — to the session
                 // log only, as the trainer wrote them before (a 72 KB JSON line
                 // does not belong on the console).

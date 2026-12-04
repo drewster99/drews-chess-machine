@@ -443,7 +443,7 @@ final class EngramAnalyzerTests: XCTestCase {
             distinctPositions: EngramDistinctPositions(count: 32, reachedCap: false),
             gate: EngramBranchWindowReading.Gate(steps: 4, mean: 0.5, standardDeviation: 0.125, fractionBelow: 0.0625,
                                                  fractionAbove: 0.25, contributionRatio: contribution),
-            gradientShare: EngramBranchWindowReading.GradientShare(steps: 50, mean: 0.125, max: 0.5))
+            gradientShare: EngramBranchWindowReading.GradientShare(share: 0.125, trainerStep: 1000))
         let tables = EngramBranchTableState(
             branch: "engram0",
             heads: [EngramRowNormSummary(rows: 1024, nonFiniteRows: 0, p50: 1.5, p99: 2.25, max: 3),
@@ -537,7 +537,7 @@ final class EngramAnalyzerTests: XCTestCase {
                 branch: name, heads: usage, distinctPositions: EngramDistinctPositions(count: positions, reachedCap: false),
                 gate: EngramBranchWindowReading.Gate(steps: 4, mean: 0.5, standardDeviation: 0.125, fractionBelow: 0.0625,
                                                      fractionAbove: 0.25, contributionRatio: contribution),
-                gradientShare: EngramBranchWindowReading.GradientShare(steps: 50, mean: gradientShare, max: gradientShare)),
+                gradientShare: EngramBranchWindowReading.GradientShare(share: gradientShare, trainerStep: 1000)),
             tables: EngramBranchTableState(
                 branch: name,
                 heads: usage.map { EngramRowNormSummary(rows: $0.rows, nonFiniteRows: 0, p50: 1.5, p99: 2.25, max: 3) },
@@ -573,7 +573,7 @@ final class EngramAnalyzerTests: XCTestCase {
         XCTAssertEqual(parsed.window, branch.window, line)
         XCTAssertEqual(parsed.tables, branch.tables, line)
         XCTAssertTrue(line.contains("contrib=1.00004 "), line)
-        XCTAssertTrue(line.contains("head0=used:0.0000/0.0000,distinct:1,run:1,rows:1048576,"), line)
+        XCTAssertTrue(line.contains("head0=used:0.0000/0.0000,distinct:1,since_start:1,rows:1048576,"), line)
 
         // Live and offline agree on the sustained raise just above 1.0.
         var arch = try Self.plainArchitecture(dataType: .float32)
@@ -826,8 +826,8 @@ final class EngramAnalyzerTests: XCTestCase {
             ("positions above lookups/64", " positions=32 ", " positions=33 "),
             // Consistent with its own rows and fractions; only the lookups
             // make it impossible.
-            ("distinct above lookups", "used:0.2930/0.5000,distinct:300,run:512,rows:1024",
-             "used:0.5002/0.5002,distinct:2049,run:2049,rows:4096"),
+            ("distinct above lookups", "used:0.2930/0.5000,distinct:300,since_start:512,rows:1024",
+             "used:0.5002/0.5002,distinct:2049,since_start:2049,rows:4096"),
         ]
         for (label, old, new) in cases {
             XCTAssertTrue(line.contains(old), "\(label): \(line)")
@@ -865,5 +865,229 @@ final class EngramAnalyzerTests: XCTestCase {
         XCTAssertThrowsError(try EngramLog.parseStepLine(Substring(aboveLookups), malformed: malformed), "oob > lookups")
         // The live bound saturates instead of trapping.
         XCTAssertEqual(EngramDistinctPositions(count: Int.max, reachedCap: false).keyBound, Int.max)
+    }
+
+    /// Protects: `--replay-health-log` still reads step lines written before
+    /// 2026-12-04 — `grad_share=mean:…,max:…,steps:…` (a window mean; read
+    /// as the share the rule judged, with no step) and the head's `run:`
+    /// count (now `since_start:`, same meaning) — and reads the new
+    /// `share:…,step:…` form, including a share with no step (`step:--`).
+    /// Fails if: older logs stop replaying, or the new field's step is lost.
+    func testTheReaderReadsTheOldAndNewShareAndStartCountForms() throws {
+        let malformed: (String) -> TrainingHealthLogReplayError = { .malformedLine(file: "test", line: 1, reason: $0) }
+        let line = try XCTUnwrap(EngramLog.stepLines(EngramStepObservation(
+            trainerStep: 1000, branches: [Self.branchObservation(name: "engram0", gradientShare: 0.125)])).first)
+        XCTAssertTrue(line.contains(" grad_share=share:0.125,step:1000 "), line)
+        XCTAssertEqual(try EngramLog.parseStepLine(Substring(line), malformed: malformed).window.gradientShare,
+                       EngramBranchWindowReading.GradientShare(share: 0.125, trainerStep: 1000))
+
+        let legacy = line
+            .replacingOccurrences(of: " grad_share=share:0.125,step:1000 ", with: " grad_share=mean:0.25,max:0.5,steps:50 ")
+            .replacingOccurrences(of: ",since_start:", with: ",run:")
+        XCTAssertFalse(legacy.contains("since_start"), legacy)
+        let parsed = try EngramLog.parseStepLine(Substring(legacy), malformed: malformed)
+        XCTAssertEqual(parsed.window.gradientShare, EngramBranchWindowReading.GradientShare(share: 0.25, trainerStep: nil))
+        XCTAssertEqual(parsed.window.heads.map(\.runDistinctRows), [512, 384])
+
+        let noStep = line.replacingOccurrences(of: "step:1000 ", with: "step:-- ")
+        XCTAssertEqual(try EngramLog.parseStepLine(Substring(noStep), malformed: malformed).window.gradientShare,
+                       EngramBranchWindowReading.GradientShare(share: 0.125, trainerStep: nil))
+    }
+
+    // MARK: - Grafted lineages
+
+    /// A plain bf16 model file with seeded weights, as a graft's source.
+    private static func plainSourceFile(directory: URL) async throws -> URL {
+        let arch = try plainArchitecture(dataType: .bFloat16)
+        let network = try await runOffTheCooperativePool { try ChessNetwork(arch: arch, initialization: .seeded(initSeed: 13)) }
+        let data = try SafetensorsModelIO.encode(
+            modelID: "20261204-6-PLAN", createdAtUnix: 1_790_000_000,
+            metadata: ModelCheckpointMetadata(creator: "test", trainingStep: nil, parentModelID: "", notes: "graft source"),
+            weights: try await network.exportWeights(), architecture: arch, includesVelocity: false,
+            lineage: try LineageRecord.forTests(trainerCompletedSteps: nil, corpus: nil))
+        let url = directory.appendingPathComponent("plain-source.safetensors")
+        try data.write(to: url, options: .withoutOverwriting)
+        return url
+    }
+
+    /// `source` grafted onto `target` under `initSeed` (the production graft
+    /// engine, `--derive-model --graft-to`), written next to it.
+    private static func graftFile(source: URL, onto target: NetworkArchitecture, initSeed: UInt64,
+                                  modelID: String, directory: URL) async throws -> URL {
+        let sourceData = try Data(contentsOf: source)
+        let result = try await runOffTheCooperativePool {
+            let fresh = try GraftFreshTarget.build(architecture: target, initSeed: initSeed)
+            return try ModelDerivation.graft(
+                sourceData: sourceData, sourceName: source.lastPathComponent, fresh: fresh, targetLabel: "target",
+                targetPreset: nil, map: .empty, initSeedOrigin: .entered, newModelID: modelID,
+                createdAtUnix: 1_790_000_100, build: "test", invocationArguments: ["test"], renamedTo: nil)
+        }
+        let url = directory.appendingPathComponent("\(modelID).safetensors")
+        try result.data.write(to: url, options: .withoutOverwriting)
+        return url
+    }
+
+    private static func analyze(_ url: URL) async throws -> EngramFileReport {
+        let file = try await runOffTheCooperativePool { try CheckpointManager.loadModelFile(at: url) }
+        return try await EngramSnapshotAnalyzer.analyze(
+            file: file, path: url.path, positions: positions, testSets: smallTestSets)
+    }
+
+    /// Protects: a graft's tables are rebuilt from the graft operation's init
+    /// seed (its lineage has no `rng.init_seed`): the graft itself shows no
+    /// drift, and a checkpoint trained from it by the real corpus-replay
+    /// runner — whose record carries the graft in `derivation_history` —
+    /// shows the rows its batches moved and only those.
+    /// Fails if: a grafted lineage is reported unrecorded again, the rebuild
+    /// uses another seed or draw than the graft's, or the descendant loses
+    /// the graft record.
+    @MainActor
+    func testAGraftAndItsTrainedDescendantMeasureDriftFromTheGraftsSeed() async throws {
+        try requireMetal()
+        let directory = try temporaryDirectory()
+        let target = try Self.architecture(dataType: .bFloat16, Self.branch())
+        let grafted = try await Self.graftFile(
+            source: try await Self.plainSourceFile(directory: directory), onto: target, initSeed: 21,
+            modelID: "20261204-7-GRFT", directory: directory)
+
+        let graftReport = try await Self.analyze(grafted)
+        guard case .graft(let tables) = graftReport.initialValues else {
+            return XCTFail("a graft's lineage resolves through its graft record, got \(graftReport.initialValues)")
+        }
+        XCTAssertEqual(tables.initSeed, 21)
+        XCTAssertEqual(tables.graftModelID, "20261204-7-GRFT")
+        for head in try XCTUnwrap(graftReport.branches.first).heads {
+            XCTAssertEqual(head.initialOrigin, .drawn(initSeed: 21), "head \(head.head)")
+            let drift = try XCTUnwrap(head.table.drift, "head \(head.head)")
+            XCTAssertEqual(drift.neverMovedRows, head.table.rows, "an untrained graft: head \(head.head)")
+            XCTAssertEqual(drift.distance.max, 0, "head \(head.head)")
+        }
+
+        // Two real corpus-replay steps from the graft (no warmup, a large LR,
+        // so the bf16 tables visibly move).
+        let corpus = try ResumeEquivalenceTests.writeCorpus(in: directory)
+        let trained = directory.appendingPathComponent("trained.safetensors")
+        _ = try await CorpusReplayRunner.runReplay(
+            config: CorpusReplayConfig(
+                corpusDirectories: [corpus], stepLimit: 2, epochs: nil, startModelPath: grafted.path,
+                presetName: nil, startShard: nil, startGameIndex: nil, resumeExact: false, acceptInexact: [],
+                outModelPath: trained.path, overwriteOutModel: false, runModelID: "20261204-8-TRND", output: nil,
+                runRandomSeed: RunRandomSeed.resolve(
+                    mode: .seeded, configuredSeed: 0x6A, commandLineSeed: nil,
+                    drawSeed: { preconditionFailure("a seeded run never draws its seed") })),
+            params: try ReplayParams(TrainingParametersSnapshot.declaredDefaults(overriding: [
+                TrainingBatchSize.id: .int(32),
+                ReplayBufferCapacity.id: .int(2000),
+                ReplayBufferMinPositionsBeforeTraining.id: .int(500),
+                KLProbeInterval.id: .int(0),
+                BatchStatsInterval.id: .int(0),
+                LRCycleEnabled.id: .bool(false),
+                LRWarmupSteps.id: .int(0),
+                LearningRate.id: .double(0.1),
+            ])),
+            abort: ReplayAbortFlag())
+        let trainedReport = try await Self.analyze(trained)
+        guard case .graft(let carried) = trainedReport.initialValues else {
+            return XCTFail("the trained descendant carries the graft record, got \(trainedReport.initialValues)")
+        }
+        XCTAssertEqual(carried.initSeed, 21)
+        for head in try XCTUnwrap(trainedReport.branches.first).heads {
+            XCTAssertEqual(head.initialOrigin, .drawn(initSeed: 21), "head \(head.head)")
+            let drift = try XCTUnwrap(head.table.drift, "head \(head.head)")
+            XCTAssertLessThan(drift.neverMovedRows, head.table.rows, "two steps moved rows: head \(head.head)")
+            XCTAssertGreaterThan(drift.neverMovedRows, 0, "rows no batch looked up stayed: head \(head.head)")
+        }
+    }
+
+    /// Protects: a table the graft copied from its source is not rebuilt from
+    /// the graft's seed — it started as the source lineage's — and says so.
+    /// Fails if: a copied table is compared with rows the graft never drew.
+    func testAGraftsCopiedTableIsUnrecordedWithTheReason() async throws {
+        try requireMetal()
+        let directory = try temporaryDirectory()
+        let arch = try Self.architecture(dataType: .bFloat16, Self.branch())
+        let network = try await runOffTheCooperativePool { try ChessNetwork(arch: arch, initialization: .seeded(initSeed: 5)) }
+        let source = directory.appendingPathComponent("engram-source.safetensors")
+        try SafetensorsModelIO.encode(
+            modelID: "20261204-9-ESRC", createdAtUnix: 1_790_000_000,
+            metadata: ModelCheckpointMetadata(creator: "test", trainingStep: nil, parentModelID: "", notes: "graft source"),
+            weights: try await network.exportWeights(), architecture: arch, includesVelocity: false,
+            lineage: try LineageRecord.forTests(trainerCompletedSteps: nil, corpus: nil))
+            .write(to: source, options: .withoutOverwriting)
+        let grafted = try await Self.graftFile(source: source, onto: arch, initSeed: 22,
+                                               modelID: "20261204-10-GRFT", directory: directory)
+        let report = try await Self.analyze(grafted)
+        for head in try XCTUnwrap(report.branches.first).heads {
+            guard case .unrecorded(let reason) = head.initialOrigin else {
+                return XCTFail("a copied table is not rebuilt from the graft's seed: head \(head.head)")
+            }
+            XCTAssertTrue(reason.contains("copied") && reason.contains("20261204-9-ESRC"), reason)
+            XCTAssertNil(head.table.drift)
+        }
+    }
+
+    /// Protects: after the graft, a derive that rewrote a table or changed
+    /// what its stored values are (the compute dtype for a table stored at
+    /// the model's dtype, the branch, every field) leaves that table
+    /// unrecorded; one that changed an unrelated field does not, and a
+    /// compute-dtype change does not touch an `fp32`-stored table (its bytes
+    /// and draw precision are unchanged). The newest graft is the one that
+    /// counts.
+    /// Fails if: a later precision change or rewrite is ignored and drift is
+    /// measured against rows the table no longer started from.
+    func testLaterDerivesAfterTheGraftDecidePerTable() {
+        func operation(_ name: String, fields: [String] = [], rewritten: [String] = []) -> ModelDerivation.OperationRecord {
+            ModelDerivation.OperationRecord(operation: name, arguments: [:], changedArchitectureFields: fields,
+                                            rewrittenTensors: rewritten)
+        }
+        func record(_ modelID: String, _ operations: [ModelDerivation.OperationRecord]) -> ModelDerivation.DerivationRecord {
+            ModelDerivation.DerivationRecord(modelID: modelID, parentModelID: "parent-of-\(modelID)", sourceFile: "s",
+                                             sourceSHA256: "0", sourceFormatVersion: 13, createdAtUnix: 0, build: "test",
+                                             operations: operations)
+        }
+        func graft(seed: String) -> ModelDerivation.OperationRecord {
+            var op = operation(ModelDerivation.graftOperationName, fields: ["*"], rewritten: ["t0", "t1"])
+            op.initSeed = seed
+            op.initRuleVersion = WeightInitScheme.current
+            op.perTensorInit = ["t0": "drawn", "t1": "drawn"]
+            op.copiedTensors = ["old -> t2"]
+            return op
+        }
+        func origins(_ history: [ModelDerivation.DerivationRecord],
+                     storage: EngramStorage = .modelComputeDtype) -> [EngramTableInitialOrigin] {
+            let resolved = EngramGraftedTables.resolve(history: history)
+            return ["t0", "t1", "t2"].map { resolved.origin(ofTable: $0, storage: storage) }
+        }
+        let unrelated = origins([record("g1", [graft(seed: "1")]),
+                                 record("d1", [operation("set-value-head-draw-prior", fields: ["value_head_draw_prior"])]),
+                                 record("g2", [graft(seed: "2")])])
+        XCTAssertEqual(unrelated[0], .drawn(initSeed: 2), "the newest graft's seed")
+        XCTAssertEqual(unrelated[1], .drawn(initSeed: 2))
+        guard case .unrecorded(let copied) = unrelated[2] else { return XCTFail("a copied table") }
+        XCTAssertTrue(copied.contains("old") && copied.contains("parent-of-g2"), copied)
+
+        let precisionHistory = [record("g1", [graft(seed: "1")]),
+                                record("d1", [operation("set-compute-dtype",
+                                                        fields: [NetworkArchitecture.CodingKeys.computeDataType.rawValue,
+                                                                 NetworkArchitecture.CodingKeys.policyTailPrecision.rawValue])])]
+        let precision = origins(precisionHistory)
+        guard case .unrecorded(let reason) = precision[0] else { return XCTFail("a later precision change") }
+        XCTAssertTrue(reason.contains("set-compute-dtype"), reason)
+        XCTAssertEqual(origins(precisionHistory, storage: .fp32)[0], .drawn(initSeed: 1),
+                       "an fp32-stored table keeps its draw precision across a tower dtype change")
+        let branchChanged = origins([record("g1", [graft(seed: "1")]),
+                                     record("d1", [operation("x", fields: [NetworkArchitecture.CodingKeys.engram.rawValue])])],
+                                    storage: .fp32)
+        guard case .unrecorded = branchChanged[0] else { return XCTFail("a later branch change, whatever the storage") }
+
+        let rewrite = origins([record("g1", [graft(seed: "1"), operation("rewrite", rewritten: ["t1"])])])
+        XCTAssertEqual(rewrite[0], .drawn(initSeed: 1), "a rewrite of another tensor in the same record")
+        guard case .unrecorded(let rewritten) = rewrite[1] else { return XCTFail("a rewritten table") }
+        XCTAssertTrue(rewritten.contains("rewrote"), rewritten)
+
+        guard case .unrecorded(let none) = EngramGraftedTables.resolve(history: [record("d1", [operation("x")])]) else {
+            return XCTFail("no graft and no init seed is unrecorded")
+        }
+        XCTAssertTrue(none.contains("no graft"), none)
     }
 }

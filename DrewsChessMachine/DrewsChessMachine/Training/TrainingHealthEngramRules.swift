@@ -134,13 +134,17 @@ extension TrainingHealthEvaluator {
     }
 
     /// Rule 18 (`engram_gradient_dominance`): the tables' share of the
-    /// squared global gradient norm (window means, every branch's tables
-    /// together) above the raise level, sustained (`engramSustainedRaise`):
-    /// the global clip, which the tables are part of (owner decision E7),
-    /// then scales the trunk's gradient down for them. Warning only.
+    /// squared global gradient norm (every branch's tables together, at the
+    /// newest step since the previous line that computed the `[DYNAMICS]`
+    /// sums — the line's own step on the command-line paths; owner decision
+    /// 2026-12-04) above the raise level, sustained (`engramSustainedRaise`,
+    /// which counts step lines): the global clip, which the tables are part
+    /// of (owner decision E7), then scales the trunk's gradient down for
+    /// them. A line with no sample since the previous one has no data.
+    /// Warning only.
     func assessEngramGradientDominance(_ engram: EngramStepObservation?) -> Assessment {
         guard let engram else { return .noData }
-        let shares = engram.branches.compactMap { $0.window.gradientShare?.mean }
+        let shares = engram.branches.compactMap { $0.window.gradientShare?.share }
         guard !shares.isEmpty else { return .noData }
         let total = shares.reduce(0, +)
         let value = "tableGradSqShare=\(Self.fixed(total, 4))"

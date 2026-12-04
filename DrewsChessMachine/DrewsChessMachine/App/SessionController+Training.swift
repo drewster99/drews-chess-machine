@@ -1654,8 +1654,12 @@ extension SessionController {
                     var gradientCapWindow: GradientCapStepLineWindow? = nil
                     var gradientCapRestoreGeneration = trainer.gradNormHistoryRestorePoint.generation
 
+                    /// Writes the line's `[STATS]` / `[DYNAMICS]` / `[DRAW-WATCH]`
+                    /// lines and returns the `[DYNAMICS]` sample it reported
+                    /// (nil: none), which the line's Engram step line then reads
+                    /// its gradient share from — one drain, one step.
                     func logOne(elapsedTarget: TimeInterval, legalMassOverride: ChessTrainer.LegalMassSnapshot?,
-                                stepLineIntervalSec: Double) async {
+                                stepLineIntervalSec: Double) async -> TrainingDynamicsSample? {
                         let trainingSnap = await box.snapshot()
                         let parallelSnap = pStatsBox.snapshot()
                         let bufCount = buffer.count
@@ -2112,11 +2116,12 @@ extension SessionController {
                         let line = "[STATS] elapsed=\(elapsedStr) steps=\(trainingSnap.stats.steps) spGames=\(parallelSnap.selfPlayGames) spMoves=\(parallelSnap.selfPlayPositions) spGamesEm=\(parallelSnap.emittedGames) spMovesEm=\(parallelSnap.emittedPositions) \(gameLenStr) buffer=\(bufCount)/\(bufCap) pLoss=\(policyStr) pLossWin=\(pLossWinStr) pLossLoss=\(pLossLossStr) vLoss=\(valueStr) pEnt=\(entropyStr) pIllM=\(illegalPenaltyStr) gNorm=\(gradNormStr)\(gradientCapFields) vNorm=\(vNormStr) μ=\(muStr)\(klStr) pwNorm=\(pwNormStr) pLogitAbsMax=\(pLogitMaxStr) pLogitMean=\(pLogitMeanStr) vLogitMean=\(vLogitMeanStr) playedMoveProb=\(playedProbStr) playedMoveProbPosAdv=\(playedProbPosStr) playedMoveProbNegAdv=\(playedProbNegStr) legalMass=\(legalMassStr) top1Legal=\(top1LegalStr) pEntLegal=\(pEntLegalStr) vMean=\(vMeanStr) vAbs=\(vAbsStr) pW=\(pWStr) pD=\(pDStr) pL=\(pLStr) adv=(\(advStr)) sp.tau=\(spTau) ar.tau=\(arTau) diversity=\(divStr) ratio=(\(ratioStr)) outcomes=(\(outcomeStr)) bufUniq=\(bufUniqStr) comp=(\(compStr)) sampBatch=(\(sampBatchStr)) \(cfgStr) reg=(\(regStr)) timing=(\(timingStr)) mem=(\(memStr)) vm=(\(vmStr)) shapes=(\(shapesStr)) build=\(BuildInfo.buildNumber) trainer=\(trainerID) champion=\(championID)"
                             + advantagePowerReading.logFields
                         SessionLogger.shared.log(line)
-                        // Per-layer optimizer dynamics over every step since
-                        // the previous [STATS] line (`TrainingDynamics.swift`).
-                        if let dynamicsLine = trainer.dynamicsLog.drainLine(trainerStep: trainer.completedTrainSteps) {
-                            SessionLogger.shared.log(dynamicsLine)
-                        }
+                        // Per-layer optimizer dynamics of the newest sampled
+                        // step since the previous [STATS] line
+                        // (`TrainingDynamics.swift`); the line names that step.
+                        let dynamics = trainer.dynamicsLog.takeStepLineSample(
+                            lineTrainerStep: trainer.completedTrainSteps, requiringStep: nil)
+                        SessionLogger.shared.log(dynamics.line)
 
                         // [DRAW-WATCH] summary — piggyback on the same
                         // periodic cadence. Rolling 30-min window
@@ -2316,6 +2321,7 @@ extension SessionController {
                                 "[ALARM] policy entropy \(String(format: "%.4f", entropy)) < \(String(format: "%.2f", TrainingHealthThresholds.policyEntropyAlarm)) — policy may be collapsing (steps=\(trainingSnap.stats.steps))"
                             )
                         }
+                        return dynamics.sample
                     }
 
                     // The latest legal-mass probe, refreshed on every line.
@@ -2327,6 +2333,18 @@ extension SessionController {
                     // (`BatchStatsLogLine`'s GUI rule: log the latest summary
                     // when its step differs from this one).
                     var lastLoggedBatchStatsStep: Int? = nil
+                    // `[DYNAMICS]` samples (`TrainingDynamics.swift`): the
+                    // trainer computes the sums on every fixed line step by
+                    // itself; this ticker cannot know the step its first line
+                    // or a time-based line will fall on, so it asks for one
+                    // sample at the session's first step and one
+                    // `dynamicsSampleLeadSec` before each time-based line is
+                    // allowed (once per interval). The line then reports that
+                    // sample, a step or a few before the line, named by its
+                    // own trainer step.
+                    trainer.requestDynamicsSample()
+                    var dynamicsRequestedForInterval = false
+                    let dynamicsSampleLeadSec = 10.0
 
                     while !Task.isCancelled {
                         let trainingSnap = await box.snapshot()
@@ -2339,12 +2357,23 @@ extension SessionController {
                         // keyed on the trainer's clock.
                         if steps > 0 {
                             let intervalSec = await MainActor.run { TrainingParameters.shared.stepLineIntervalSec }
+                            let pollElapsedSec = TrainingStepLineSchedule.seconds(lineClock.now - lineClockStart)
+                            if !dynamicsRequestedForInterval,
+                               let remaining = stepLines.secondsUntilIntervalLine(elapsedSec: pollElapsedSec, intervalSec: intervalSec),
+                               remaining <= dynamicsSampleLeadSec {
+                                trainer.requestDynamicsSample()
+                                dynamicsRequestedForInterval = true
+                            }
                             let due = stepLines.guiPollLineDue(
                                 sessionSteps: steps,
                                 trainerStep: trainer.completedTrainSteps,
-                                elapsedSec: TrainingStepLineSchedule.seconds(lineClock.now - lineClockStart),
+                                elapsedSec: pollElapsedSec,
                                 carriesDiagnostics: trainingSnap.rollingPolicyEntropy != nil,
                                 intervalSec: intervalSec)
+                            if due != nil {
+                                // Any line restarts the interval.
+                                dynamicsRequestedForInterval = false
+                            }
                             if due != nil {
                                 if buffer.count >= legalMassSampleSize, let probeNet = probeInferenceForProbes {
                                     do {
@@ -2368,8 +2397,8 @@ extension SessionController {
                                     }
                                 }
                                 let elapsed = Date().timeIntervalSince(sessionStart)
-                                await logOne(elapsedTarget: elapsed, legalMassOverride: lastLegalMass,
-                                             stepLineIntervalSec: intervalSec)
+                                let dynamicsSample = await logOne(elapsedTarget: elapsed, legalMassOverride: lastLegalMass,
+                                                                  stepLineIntervalSec: intervalSec)
                                 let summary = trainer.lastBatchStatsSummary
                                 if let batchStatsLine = BatchStatsLogLine.line(summary: summary,
                                                                                lastLoggedStep: lastLoggedBatchStatsStep) {
@@ -2386,7 +2415,7 @@ extension SessionController {
                                 if trainer.arch.engram != nil {
                                     let config = await healthResolveConfig()
                                     let evaluation = await EngramRunTelemetry.stepLine(
-                                        trainer: trainer, health: config.map { (healthMonitor, $0) },
+                                        trainer: trainer, dynamicsSample: dynamicsSample, health: config.map { (healthMonitor, $0) },
                                         recorder: recorder, log: { SessionLogger.shared.log($0) },
                                         healthLog: GuiTrainingHealthWorker.logSink)
                                     if let evaluation {

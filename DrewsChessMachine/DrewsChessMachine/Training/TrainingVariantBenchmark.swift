@@ -1,36 +1,50 @@
 import Foundation
 
-/// One of the three kinds of training step, all run by the one compiled
+/// One of the four kinds of training step, all run by the one compiled
 /// training executable `ChessTrainer` keeps per batch size
 /// (`ChessTrainer.trainingExecutables`), which always computes the diagnostic
-/// reductions and writes the KL probe's stash.
+/// reductions and writes the KL probe's stash, and computes the `[DYNAMICS]`
+/// sums only when the step feeds its switch on.
 ///
 /// What differs is the work around the executable: a diagnostics step reads
 /// the diagnostic values back (chosen by the step-line schedule,
-/// `ChessTrainer.isDiagnosticsStep`), and a probe step also runs the KL
-/// probe's forward pass before the dropout-RNG advance (the probe schedule,
-/// `ChessTrainer.isKLProbeStep`; a production probe step is usually also a
-/// diagnostics step). A training log mixes them and cannot say what each
-/// costs; `--train-variant-benchmark` (`TrainVariantBenchmarkCLI`) runs each
-/// one alone to measure that.
+/// `ChessTrainer.isDiagnosticsStep`), a step-line step also computes and
+/// reads the `[DYNAMICS]` sums (what a real step that writes a step line
+/// does: `ChessTrainer.isDynamicsSampleStep` and line writers' requests;
+/// before 2026-12-04 every step type computed them), and a probe step also
+/// runs the KL probe's forward pass before the dropout-RNG advance (the
+/// probe schedule, `ChessTrainer.isKLProbeStep`; a production probe step is
+/// usually also a diagnostics step). A training log mixes them and cannot
+/// say what each costs; `--train-variant-benchmark`
+/// (`TrainVariantBenchmarkCLI`) runs each one alone to measure that.
 enum TrainingStepType: CaseIterable, Sendable, Hashable {
-    /// No diagnostic readback, no probe.
+    /// No diagnostic readback, no dynamics sums, no probe.
     case plain
     /// The diagnostic readback the step lines use.
     case diagnostics
+    /// Diagnostic readback plus the `[DYNAMICS]` sums: a step that writes a
+    /// step line.
+    case stepLine
     /// Diagnostic readback plus the KL probe's forward pass.
     case probe
 
     var includeDiagnostics: Bool {
         switch self {
         case .plain: return false
-        case .diagnostics, .probe: return true
+        case .diagnostics, .stepLine, .probe: return true
+        }
+    }
+
+    var includeDynamics: Bool {
+        switch self {
+        case .plain, .diagnostics, .probe: return false
+        case .stepLine: return true
         }
     }
 
     var runsKLProbe: Bool {
         switch self {
-        case .plain, .diagnostics: return false
+        case .plain, .diagnostics, .stepLine: return false
         case .probe: return true
         }
     }
@@ -40,6 +54,7 @@ enum TrainingStepType: CaseIterable, Sendable, Hashable {
         switch self {
         case .plain: return "plain"
         case .diagnostics: return "diagnostics"
+        case .stepLine: return "step_line"
         case .probe: return "probe"
         }
     }

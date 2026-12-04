@@ -183,11 +183,14 @@ final class EngramLoggingTests: XCTestCase {
     // MARK: - Gradient share and gate statistics
 
     /// Protects: a branch's share is Σ over its tables of ‖g‖² over Σ of
-    /// every trainable's ‖g‖², averaged (and maximized) over the window's
-    /// steps; steps with a zero or non-finite total add nothing; the gate
+    /// every trainable's ‖g‖² of the `[DYNAMICS]` sample the step line
+    /// drained (owner decision 2026-12-04), named by that sample's step, so
+    /// the two lines describe one step; no sample, a zero or a non-finite
+    /// total, or a sample of another layout leaves no share; the gate
     /// statistics average over diagnostics steps; a drain empties the window.
-    /// Fails if: another component is read, the tables are mislocated, or an
-    /// undefined step pollutes the mean.
+    /// Fails if: another component is read, the tables are mislocated, the
+    /// share comes from anything but the given sample, or an undefined
+    /// sample shows a share.
     func testGradientShareAndGateWindowMath() throws {
         let arch = try Self.architecture()
         let engram = try XCTUnwrap(arch.engram)
@@ -195,18 +198,14 @@ final class EngramLoggingTests: XCTestCase {
         var window = try EngramTelemetryWindow(configuration: engram, trainableTensorNames: names)
         XCTAssertEqual(window.branches.first?.tableTrainableIndices, [1, 2])
 
-        func sums(_ gradientSquared: [Float]) -> [Float] {
-            gradientSquared.flatMap { g -> [Float] in
+        func sample(_ step: Int, _ gradientSquared: [Float], names: [String] = names) throws -> TrainingDynamicsSample {
+            let sums = gradientSquared.flatMap { g -> [Float] in
                 var row = [Float](repeating: 7, count: TrainingDynamicsSums.componentCount)
                 row[TrainingDynamicsSums.gradientSquared] = g
                 return row
             }
+            return try TrainingDynamicsSample(trainerStep: step, layout: TrainingDynamicsLayout(tensorNames: names), stepSums: sums)
         }
-        try window.recordGradientSums(sums([1, 2, 1, 0]))          // 3 / 4
-        try window.recordGradientSums(sums([3, 0.5, 0.5, 0]))      // 1 / 4
-        try window.recordGradientSums(sums([0, 0, 0, 0]))          // undefined
-        try window.recordGradientSums(sums([.nan, 1, 1, 1]))       // undefined
-        XCTAssertThrowsError(try window.recordGradientSums([1, 2, 3]))
 
         try window.recordGateStatistics([EngramBranchStepStatistics(
             branch: "engram0", graphComponents: [0.5, 0.26, 0.1, 0.0, 0.2][...])])
@@ -214,11 +213,8 @@ final class EngramLoggingTests: XCTestCase {
             branch: "engram0", graphComponents: [0.7, 0.53, 0.0, 0.3, 0.4][...])])
         XCTAssertThrowsError(try window.recordGateStatistics([]))
 
-        let reading = try XCTUnwrap(window.drain().first)
-        let share = try XCTUnwrap(reading.gradientShare)
-        XCTAssertEqual(share.steps, 2)
-        XCTAssertEqual(share.mean, 0.5, accuracy: 1e-12)
-        XCTAssertEqual(share.max, 0.75, accuracy: 1e-12)
+        let reading = try XCTUnwrap(window.drain(gradientSample: try sample(100, [3, 0.5, 0.5, 0])).first)
+        XCTAssertEqual(reading.gradientShare, EngramBranchWindowReading.GradientShare(share: 0.25, trainerStep: 100))
         let gate = try XCTUnwrap(reading.gate)
         XCTAssertEqual(gate.steps, 2)
         XCTAssertEqual(gate.mean, 0.6, accuracy: 1e-6)
@@ -228,9 +224,17 @@ final class EngramLoggingTests: XCTestCase {
         XCTAssertEqual(gate.fractionAbove, 0.15, accuracy: 1e-6)
         XCTAssertEqual(gate.contributionRatio, 0.3, accuracy: 1e-6)
 
-        let empty = try XCTUnwrap(window.drain().first)
+        let empty = try XCTUnwrap(window.drain(gradientSample: nil).first)
         XCTAssertNil(empty.gate)
         XCTAssertNil(empty.gradientShare)
+
+        // Undefined: a zero or non-finite total, or another layout's sample.
+        XCTAssertNil(try XCTUnwrap(window.drain(gradientSample: try sample(200, [0, 0, 0, 0])).first).gradientShare)
+        XCTAssertNil(try XCTUnwrap(window.drain(gradientSample: try sample(300, [.nan, 1, 1, 1])).first).gradientShare)
+        XCTAssertNil(try XCTUnwrap(window.drain(gradientSample: try sample(400, [1, 2], names: ["a.weight", "b.weight"]))
+            .first).gradientShare)
+        XCTAssertEqual(try XCTUnwrap(window.drain(gradientSample: try sample(350, [1, 2, 1, 0])).first).gradientShare,
+                       EngramBranchWindowReading.GradientShare(share: 0.75, trainerStep: 350))
 
         XCTAssertThrowsError(try EngramTelemetryWindow(configuration: engram, trainableTensorNames: ["stem.conv.weight"]))
     }
@@ -249,7 +253,7 @@ final class EngramLoggingTests: XCTestCase {
             distinctPositions: EngramDistinctPositions(count: 64, reachedCap: false),
             gate: EngramBranchWindowReading.Gate(steps: 5, mean: 0.5, standardDeviation: 0.125, fractionBelow: 0.01,
                                                  fractionAbove: 0.02, contributionRatio: 0.0625),
-            gradientShare: EngramBranchWindowReading.GradientShare(steps: 50, mean: 0.1, max: 0.25))
+            gradientShare: EngramBranchWindowReading.GradientShare(share: 0.1, trainerStep: 1000))
         let tables = EngramBranchTableState(
             branch: "engram0",
             heads: [EngramRowNormSummary(rows: 1024, nonFiniteRows: 0, p50: 1, p99: 1.5, max: 2)],
@@ -259,8 +263,8 @@ final class EngramLoggingTests: XCTestCase {
         XCTAssertEqual(EngramLog.stepLines(observed), [
             "[ENGRAM] step trainerStep=1000 branch=engram0 lookups=4096 positions=64"
                 + " gate=mean:0.5,std:0.125,lt0.05:0.01,gt0.95:0.02,steps:5 contrib=0.0625"
-                + " value_norm=0.25 key_norm=3.0 grad_share=mean:0.1,max:0.25,steps:50"
-                + " head0=used:0.2500/0.5000,distinct:256,run:512,rows:1024,oob:0,norm:p50:1.0/p99:1.5/max:2.0,nonfinite:0",
+                + " value_norm=0.25 key_norm=3.0 grad_share=share:0.1,step:1000"
+                + " head0=used:0.2500/0.5000,distinct:256,since_start:512,rows:1024,oob:0,norm:p50:1.0/p99:1.5/max:2.0,nonfinite:0",
         ])
         let unread = EngramStepObservation(trainerStep: 1000, branches: [EngramStepObservation.Branch(
             window: EngramBranchWindowReading(branch: "engram0", heads: window.heads,
@@ -269,7 +273,7 @@ final class EngramLoggingTests: XCTestCase {
             tables: nil, initialRowNormScales: [1], distinctKeysPerPosition: 64)])
         XCTAssertEqual(EngramLog.stepLines(unread), [
             "[ENGRAM] step trainerStep=1000 branch=engram0 lookups=4096 positions=16384+ gate=-- contrib=-- value_norm=--"
-                + " key_norm=-- grad_share=-- head0=used:0.2500/0.5000,distinct:256,run:512,rows:1024,oob:0,norm:--",
+                + " key_norm=-- grad_share=-- head0=used:0.2500/0.5000,distinct:256,since_start:512,rows:1024,oob:0,norm:--",
         ])
     }
 
@@ -328,13 +332,14 @@ final class EngramLoggingTests: XCTestCase {
         let branch = try XCTUnwrap((latest["branches"] as? [[String: Any]])?.first)
         XCTAssertEqual(Set(branch.keys), ["branch", "gate_mean", "gate_std", "gate_fraction_below_0_05",
                                           "gate_fraction_above_0_95", "contribution_ratio_mean",
-                                          "table_gradient_share_mean", "value_weight_norm", "key_weight_norm", "heads",
-                                          "non_finite"])
+                                          "table_gradient_share", "table_gradient_share_trainer_step",
+                                          "value_weight_norm", "key_weight_norm", "heads", "non_finite"])
         XCTAssertEqual(branch["gate_mean"] as? Double, 0.5)
-        XCTAssertTrue(branch["table_gradient_share_mean"] is NSNull)
+        XCTAssertTrue(branch["table_gradient_share"] is NSNull)
+        XCTAssertTrue(branch["table_gradient_share_trainer_step"] is NSNull)
         let head = try XCTUnwrap((branch["heads"] as? [[String: Any]])?.first)
         XCTAssertEqual(head["window_rows_used_fraction"] as? Double, 0.25)
-        XCTAssertEqual(head["run_rows_used_fraction"] as? Double, 0.5)
+        XCTAssertEqual(head["since_start_rows_used_fraction"] as? Double, 0.5)
         XCTAssertTrue(head["row_norm_max"] is NSNull)
 
         let plain = CliTrainingRecorder()
@@ -383,7 +388,10 @@ final class EngramLoggingTests: XCTestCase {
         try await trainer.loadBaseWeightsResetVelocity(start)
 
         let buffer = RelativeGradientCapFixture.makeReplayBuffer(arch: arch)
-        for _ in 0..<3 {
+        for step in 1...3 {
+            // The step line falls on step 3: its writer asks that step for
+            // the `[DYNAMICS]` sums the gradient share is read from.
+            if step == 3 { trainer.requestDynamicsSample() }
             let timing = try await trainer.trainStep(replayBuffer: buffer, batchSize: 32)
             XCTAssertNotNil(timing)
         }
@@ -391,7 +399,7 @@ final class EngramLoggingTests: XCTestCase {
         let config = try TrainingHealthTestSupport.config(learningGraceSteps: 0, lrWarmupSteps: 0)
         var lines: [String] = []
         let evaluation = await EngramRunTelemetry.stepLine(
-            trainer: trainer, health: (monitor, config), recorder: recorder,
+            trainer: trainer, dynamicsSample: trainer.dynamicsLog.drain()?.sample, health: (monitor, config), recorder: recorder,
             log: { lines.append($0) }, healthLog: { _ in })
         XCTAssertEqual(lines.count, 1)
         XCTAssertTrue(lines[0].hasPrefix("[ENGRAM] step trainerStep=3 branch=engram0 lookups=6144 "), lines[0])
@@ -406,8 +414,9 @@ final class EngramLoggingTests: XCTestCase {
         XCTAssertLessThan(gateMean, 1)
         let gateStd = try XCTUnwrap(branch["gate_std"] as? Double)
         XCTAssertTrue(gateStd.isFinite && gateStd >= 0)
-        let share = try XCTUnwrap(branch["table_gradient_share_mean"] as? Double)
+        let share = try XCTUnwrap(branch["table_gradient_share"] as? Double)
         XCTAssertTrue(share >= 0 && share <= 1, "\(share)")
+        XCTAssertEqual(branch["table_gradient_share_trainer_step"] as? Int, 3)
         // The logged norms are the named tensors' Frobenius norms (CPU, over
         // the weights the step line read: no step ran since).
         let trained = try await trainer.network.exportWeights()
@@ -452,7 +461,7 @@ final class EngramLoggingTests: XCTestCase {
         XCTAssertEqual(heads.count, 2)
         for head in heads {
             let window = try XCTUnwrap(head["window_rows_used_fraction"] as? Double)
-            let run = try XCTUnwrap(head["run_rows_used_fraction"] as? Double)
+            let run = try XCTUnwrap(head["since_start_rows_used_fraction"] as? Double)
             XCTAssertTrue(window > 0 && window <= 1, "\(window)")
             XCTAssertGreaterThanOrEqual(run, window)
             XCTAssertLessThanOrEqual(run, 1)
@@ -466,7 +475,7 @@ final class EngramLoggingTests: XCTestCase {
         // The window was drained: an immediate second line has no gate steps
         // and no lookups, while the run's usage stays.
         var second: [String] = []
-        _ = await EngramRunTelemetry.stepLine(trainer: trainer, health: nil, recorder: nil,
+        _ = await EngramRunTelemetry.stepLine(trainer: trainer, dynamicsSample: nil, health: nil, recorder: nil,
                                               log: { second.append($0) }, healthLog: { _ in })
         XCTAssertTrue(second.first?.contains(" lookups=0 positions=0 gate=-- ") ?? false, "\(second)")
 
@@ -480,7 +489,7 @@ final class EngramLoggingTests: XCTestCase {
         let plainStates = try await plain.readEngramTableState().states
         XCTAssertEqual(plainStates, [])
         XCTAssertEqual(try EngramRunTelemetry.beginRun(trainer: plain, path: "test", recorder: nil), [])
-        let none = await EngramRunTelemetry.stepLine(trainer: plain, health: (monitor, config), recorder: nil,
+        let none = await EngramRunTelemetry.stepLine(trainer: plain, dynamicsSample: nil, health: (monitor, config), recorder: nil,
                                                      log: { _ in XCTFail("no Engram line for a plain model") },
                                                      healthLog: { _ in })
         XCTAssertNil(none)
@@ -566,10 +575,8 @@ final class EngramLoggingTests: XCTestCase {
         let names = arch.trainableTensorPlan().map(\.name)
         let log = EngramTelemetryLog(window: try EngramTelemetryWindow(configuration: engram, trainableTensorNames: names))
         try log.stageLookups(indices: indices, positions: positions, placements: placements)
-        var sums = [Float](repeating: 0, count: names.count * TrainingDynamicsSums.componentCount)
-        sums[TrainingDynamicsSums.gradientSquared] = 1
-        try log.recordLandedStep(gradientSums: sums)
-        let window = try XCTUnwrap(log.drain().first)
+        try log.recordLandedStep()
+        let window = try XCTUnwrap(log.drain(gradientSample: nil).first)
         XCTAssertEqual(window.distinctPositions, EngramDistinctPositions(count: 1, reachedCap: false))
         XCTAssertEqual(window.heads.map(\.windowLookups), [positions * 64, positions * 64])
         for head in window.heads { XCTAssertLessThanOrEqual(head.windowDistinctRows, 64) }
@@ -597,19 +604,17 @@ final class EngramLoggingTests: XCTestCase {
         let names = arch.trainableTensorPlan().map(\.name)
         var window = try EngramTelemetryWindow(configuration: engram, trainableTensorNames: names)
         XCTAssertEqual(window.distinctPositionCap, 1024, "2^16 rows / 64 keys per position")
-        var sums = [Float](repeating: 0, count: names.count * TrainingDynamicsSums.componentCount)
-        sums[TrainingDynamicsSums.gradientSquared] = 1
         let first = Self.indices(positions: 2, heads: 2) { _, _, square in Int32(square) }
         let second = Self.indices(positions: 1, heads: 2) { _, _, square in Int32(square % 8) }
 
         try window.stageLookups(indices: first, positions: 2, placements: [1, 2])
-        let beforeLanding = try XCTUnwrap(window.drain().first)
+        let beforeLanding = try XCTUnwrap(window.drain(gradientSample: nil).first)
         XCTAssertEqual(beforeLanding.heads.map(\.windowLookups), [0, 0])
         XCTAssertEqual(beforeLanding.distinctPositions.count, 0)
 
-        try window.recordLandedStep(gradientSums: sums)
+        try window.recordLandedStep()
         XCTAssertEqual(window.landedSteps, 1)
-        let landed = try XCTUnwrap(window.drain().first)
+        let landed = try XCTUnwrap(window.drain(gradientSample: nil).first)
         XCTAssertEqual(landed.heads.map(\.windowLookups), [128, 128])
         XCTAssertEqual(landed.heads.map(\.windowDistinctRows), [64, 64])
         XCTAssertEqual(landed.distinctPositions, EngramDistinctPositions(count: 2, reachedCap: false))
@@ -618,8 +623,8 @@ final class EngramLoggingTests: XCTestCase {
         // A stage whose step never lands is replaced, not counted.
         try window.stageLookups(indices: first, positions: 2, placements: [3, 4])
         try window.stageLookups(indices: second, positions: 1, placements: [5])
-        try window.recordLandedStep(gradientSums: sums)
-        let replaced = try XCTUnwrap(window.drain().first)
+        try window.recordLandedStep()
+        let replaced = try XCTUnwrap(window.drain(gradientSample: nil).first)
         XCTAssertEqual(replaced.heads.map(\.windowLookups), [64, 64])
         XCTAssertEqual(replaced.heads.map(\.windowDistinctRows), [8, 8])
         XCTAssertEqual(replaced.distinctPositions.count, 1)
@@ -627,15 +632,15 @@ final class EngramLoggingTests: XCTestCase {
         // A discarded stage never counts; a landing without one counts no lookups.
         try window.stageLookups(indices: first, positions: 2, placements: [6, 7])
         window.discardStagedLookups()
-        try window.recordLandedStep(gradientSums: sums)
-        XCTAssertEqual(try XCTUnwrap(window.drain().first).heads.map(\.windowLookups), [0, 0])
+        try window.recordLandedStep()
+        XCTAssertEqual(try XCTUnwrap(window.drain(gradientSample: nil).first).heads.map(\.windowLookups), [0, 0])
 
         // The cap.
         let many = (0..<1100).map { UInt64($0) }
         try window.stageLookups(indices: Self.indices(positions: 1100, heads: 2) { _, _, _ in 0 }, positions: 1100,
                                 placements: many)
-        try window.recordLandedStep(gradientSums: sums)
-        XCTAssertEqual(try XCTUnwrap(window.drain().first).distinctPositions,
+        try window.recordLandedStep()
+        XCTAssertEqual(try XCTUnwrap(window.drain(gradientSample: nil).first).distinctPositions,
                        EngramDistinctPositions(count: 1024, reachedCap: true))
 
         XCTAssertThrowsError(try window.stageLookups(indices: first, positions: 2, placements: [1]))
@@ -653,21 +658,19 @@ final class EngramLoggingTests: XCTestCase {
         let arch = try Self.architecture()
         let names = arch.trainableTensorPlan().map(\.name)
         var window = try EngramTelemetryWindow(configuration: try XCTUnwrap(arch.engram), trainableTensorNames: names)
-        var sums = [Float](repeating: 0, count: names.count * TrainingDynamicsSums.componentCount)
-        sums[TrainingDynamicsSums.gradientSquared] = 1
         let cap = window.distinctPositionCap
         try window.stageLookups(indices: Self.indices(positions: cap, heads: 2) { _, _, _ in 0 }, positions: cap,
                                 placements: (0..<cap).map { UInt64($0) })
-        try window.recordLandedStep(gradientSums: sums)
+        try window.recordLandedStep()
         // The window is at its cap; the next batch is staged now ...
         try window.stageLookups(indices: Self.indices(positions: 3, heads: 2) { p, _, s in Int32(p * 64 + s) },
                                 positions: 3, placements: [70_001, 70_002, 70_003])
         // ... a step line drains the capped window before that batch lands ...
-        XCTAssertEqual(try XCTUnwrap(window.drain().first).distinctPositions,
+        XCTAssertEqual(try XCTUnwrap(window.drain(gradientSample: nil).first).distinctPositions,
                        EngramDistinctPositions(count: cap, reachedCap: true))
         // ... and the batch lands in the fresh window with its positions.
-        try window.recordLandedStep(gradientSums: sums)
-        let fresh = try XCTUnwrap(window.drain().first)
+        try window.recordLandedStep()
+        let fresh = try XCTUnwrap(window.drain(gradientSample: nil).first)
         XCTAssertEqual(fresh.heads.map(\.windowLookups), [3 * 64, 3 * 64])
         XCTAssertEqual(fresh.distinctPositions, EngramDistinctPositions(count: 3, reachedCap: false))
     }
@@ -750,12 +753,12 @@ final class EngramLoggingTests: XCTestCase {
         let buffer = RelativeGradientCapFixture.makeReplayBuffer(arch: arch)
         _ = try await trainer.trainStep(replayBuffer: buffer, batchSize: 32)
         var lines: [String] = []
-        _ = await EngramRunTelemetry.stepLine(trainer: trainer, health: nil, recorder: recorder,
+        _ = await EngramRunTelemetry.stepLine(trainer: trainer, dynamicsSample: nil, health: nil, recorder: recorder,
                                               log: { lines.append($0) }, healthLog: { _ in })
         for _ in 0..<2 {
             _ = try await trainer.trainStep(replayBuffer: buffer, batchSize: 32)
         }
-        _ = await EngramRunTelemetry.stepLine(trainer: trainer, kind: .finalFlush, health: nil, recorder: recorder,
+        _ = await EngramRunTelemetry.stepLine(trainer: trainer, kind: .finalFlush, dynamicsSample: nil, health: nil, recorder: recorder,
                                               log: { lines.append($0) }, healthLog: { _ in })
         XCTAssertEqual(lines.count, 2, "\(lines)")
         XCTAssertTrue(lines[1].hasPrefix("[ENGRAM] step trainerStep=3 branch=engram0 lookups=4096 "), lines[1])
@@ -763,7 +766,7 @@ final class EngramLoggingTests: XCTestCase {
             with: try recorder.encodedJSONData(totalTrainingSeconds: 1)) as? [String: Any])?["engram"] as? [String: Any])
         XCTAssertEqual((latest["latest"] as? [String: Any])?["trainer_step"] as? Int, 3)
 
-        _ = await EngramRunTelemetry.stepLine(trainer: trainer, kind: .finalFlush, health: nil, recorder: recorder,
+        _ = await EngramRunTelemetry.stepLine(trainer: trainer, kind: .finalFlush, dynamicsSample: nil, health: nil, recorder: recorder,
                                               log: { lines.append($0) }, healthLog: { _ in })
         XCTAssertEqual(lines.count, 2, "nothing landed since the last line: \(lines)")
     }

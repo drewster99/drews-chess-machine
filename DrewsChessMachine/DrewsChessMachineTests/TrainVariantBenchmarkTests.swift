@@ -8,16 +8,17 @@ final class TrainVariantBenchmarkTests: XCTestCase {
 
     // MARK: - Step types
 
-    /// Protects: the three step types are the three distinct kinds of step
+    /// Protects: the four step types are the four distinct kinds of step
     /// the one training executable serves: no readback, diagnostics readback,
-    /// and diagnostics readback plus the KL probe (a production probe step is
-    /// also a diagnostics step).
+    /// diagnostics readback plus the `[DYNAMICS]` sums (a step that writes a
+    /// step line), and diagnostics readback plus the KL probe (a production
+    /// probe step is also a diagnostics step).
     /// Fails if: two types map to the same flags (two rows would time the same
-    /// step and one kind would go unmeasured), or the probe type stops reading
-    /// diagnostics back.
-    func testStepTypesCoverPlainDiagnosticsAndProbeOnce() {
-        let combinations = TrainingStepType.allCases.map { [$0.includeDiagnostics, $0.runsKLProbe] }
-        XCTAssertEqual(combinations, [[false, false], [true, false], [true, true]])
+    /// step and one kind would go unmeasured), the step-line type stops
+    /// computing the sums, or another type starts computing them.
+    func testStepTypesCoverPlainDiagnosticsStepLineAndProbeOnce() {
+        let combinations = TrainingStepType.allCases.map { [$0.includeDiagnostics, $0.includeDynamics, $0.runsKLProbe] }
+        XCTAssertEqual(combinations, [[false, false, false], [true, false, false], [true, true, false], [true, false, true]])
     }
 
     /// Protects: the KL-probe interval the benchmark sets makes every step of

@@ -125,6 +125,8 @@ enum BehaviorFingerprint {
     /// down-weight.
     private static let recipeGamePlies = [19, 11, 15, 7]
     private static let batchSize = 16
+    /// The recipe trainer's command-queue label (its log lines' owner name).
+    static let recipeTrainerQueueLabel = "BehaviorFingerprint.recipeTrainer"
     private static let drawsPerConstraint = 3
     private static let movesSampled = 64
 
@@ -269,6 +271,10 @@ enum BehaviorFingerprint {
             splitWorkingWeightSync: true,
             disableAutoLayoutConversion: false,
             reducedPrecisionFastMathRaw: nil)
+        // Its own queue label, so its log lines ([PARAM] dropoutRate,
+        // [GPU-ALLOC], [GPU-ERR]) are not read as the run trainer's: the
+        // recipe trains at dropout 0.1 whatever the run's rate is.
+        trainer.network.commandQueue.label = recipeTrainerQueueLabel
         trainer.dropoutRate = 0.1
         trainer.batchStatsInterval = 0
         trainer.klProbeInterval = 0

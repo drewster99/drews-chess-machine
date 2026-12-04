@@ -51,9 +51,14 @@ enum EngramRunTelemetry {
     ///
     /// A failed table read never stops training: it is logged, the line
     /// prints `--` for the norms, and the rules that need them have no data.
+    ///
+    /// `dynamicsSample` is the `[DYNAMICS]` sample this step line drained and
+    /// logged (nil: none); the tables' gradient share comes from it, never
+    /// from a second drain, so both lines describe the same step.
     static func stepLine(
         trainer: ChessTrainer,
         kind: StepLineKind = .cadence,
+        dynamicsSample: TrainingDynamicsSample?,
         health: (monitor: TrainingHealthMonitor, config: TrainingHealthConfig)?,
         recorder: CliTrainingRecorder?,
         log: (String) -> Void,
@@ -61,7 +66,8 @@ enum EngramRunTelemetry {
     ) async -> TrainingHealthEvaluation? {
         guard let engram = trainer.arch.engram else { return nil }
         let stamp = health?.monitor.observationStamp()
-        guard let cut = await trainer.readEngramStepLineCut(onlyIfStepsLanded: kind == .finalFlush) else { return nil }
+        guard let cut = await trainer.readEngramStepLineCut(onlyIfStepsLanded: kind == .finalFlush,
+                                                                dynamicsSample: dynamicsSample) else { return nil }
         let tables: [EngramBranchTableState]?
         switch cut.tables {
         case .success(let states):

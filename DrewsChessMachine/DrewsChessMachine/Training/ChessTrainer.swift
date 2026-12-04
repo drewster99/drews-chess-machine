@@ -32,6 +32,9 @@ enum ChessTrainerError: LocalizedError {
     /// The step-line Engram table read's `graph.run` returned no value for a
     /// tensor.
     case engramTableStateReadbackMissing(String)
+    /// The `[DYNAMICS]` conditional did not build as one output tensor — a
+    /// graph-construction defect.
+    case dynamicsGraphMalformed(String)
 
     var errorDescription: String? {
         switch self {
@@ -57,6 +60,8 @@ enum ChessTrainerError: LocalizedError {
             return "Engram index feed: \(detail)"
         case .engramTableStateReadbackMissing(let name):
             return "Engram table read: tensor missing from graph.run results: \(name)"
+        case .dynamicsGraphMalformed(let detail):
+            return "Training dynamics graph malformed: \(detail)"
         }
     }
 }
@@ -1351,6 +1356,15 @@ final class ChessTrainer: @unchecked Sendable {
                 || TrainingStepLineSchedule.isFixedLineStep(trainerStep: trainerStep))
     }
 
+    /// Whether trainer step `trainerStep` computes the `[DYNAMICS]` sums on
+    /// its own: every fixed step-line step (`TrainingStepLineSchedule`), the
+    /// lines every path writes whatever its clock does. The segment's first
+    /// line and the time-based lines are sampled on a line writer's request
+    /// (`requestDynamicsSample`).
+    static func isDynamicsSampleStep(trainerStep: Int) -> Bool {
+        TrainingStepLineSchedule.isFixedLineStep(trainerStep: trainerStep)
+    }
+
     /// Default per-head loss coefficients in `total_loss =
     /// valueLossWeight · valueLoss + policyLossWeight · policyLoss
     /// − entropyCoeff · policyEntropy
@@ -2086,13 +2100,18 @@ final class ChessTrainer: @unchecked Sendable {
     /// observable when raising μ.
     private var velocityGlobalNormTensor: MPSGraphTensor
     /// Per-tensor optimizer sums, `TrainingDynamicsSums.componentCount` per
-    /// trainable tensor in graph order (`TrainingDynamics.swift`). A lean
-    /// target: read back every step and recorded into `dynamicsLog`.
-    private var parameterDynamicsTensor: MPSGraphTensor
-    /// Every step's per-layer optimizer dynamics, drained by each path's
-    /// step-line code as one `[DYNAMICS]` line. Built from `arch`, which a
-    /// reset keeps, so its layout never changes for this trainer.
+    /// trainable tensor in graph order (`TrainingDynamics.swift`), computed
+    /// inside a conditional only on a step that feeds it "on"
+    /// (`isDynamicsSampleStep`); a lean target, read back only then.
+    private var parameterDynamics: TrainingDynamicsGraph
+    /// The sampled steps' per-layer optimizer dynamics, drained by each
+    /// path's step-line code as one `[DYNAMICS]` line. Built from `arch`,
+    /// which a reset keeps, so its layout never changes for this trainer.
     let dynamicsLog: TrainingDynamicsLog
+    /// A line writer's request that the next real-data step compute the
+    /// dynamics sums (`requestDynamicsSample`). Taken (reset) by the step
+    /// that honours it, on `executionQueue`.
+    private let dynamicsSampleRequested = SyncBox(false)
     /// Every real-data step's pre-floor advantage mean square since the
     /// previous step line, taken by each path's step-line code as
     /// `advRMS=` / `advFloored=` (`AdvantagePowerStepLine.swift`). Rewound
@@ -2549,7 +2568,7 @@ final class ChessTrainer: @unchecked Sendable {
         self.policyLossWinTensor = built.policyLossWin
         self.policyLossLossTensor = built.policyLossLoss
         self.velocityGlobalNormTensor = built.velocityGlobalNorm
-        self.parameterDynamicsTensor = built.parameterDynamics
+        self.parameterDynamics = built.parameterDynamics
         self.policyLogitMeanTensor = built.policyLogitMean
         self.valueLogitMeanTensor = built.valueLogitMean
         self.trainingStepAssignOps = built.assignOps
@@ -2785,7 +2804,7 @@ final class ChessTrainer: @unchecked Sendable {
         self.policyLossWinTensor = built.policyLossWin
         self.policyLossLossTensor = built.policyLossLoss
         self.velocityGlobalNormTensor = built.velocityGlobalNorm
-        self.parameterDynamicsTensor = built.parameterDynamics
+        self.parameterDynamics = built.parameterDynamics
         self.policyLogitMeanTensor = built.policyLogitMean
         self.valueLogitMeanTensor = built.valueLogitMean
         self.trainingStepAssignOps = built.assignOps
@@ -3003,6 +3022,76 @@ final class ChessTrainer: @unchecked Sendable {
     /// any non-degenerate trunk norm (a normalised trunk has ‖h‖ ≈ √C).
     static let engramContributionRatioEpsilon: Float = 1e-6
 
+    /// The `[DYNAMICS]` sums behind one conditional (owner decision
+    /// 2026-12-04: computed only on the steps that write a step line).
+    ///
+    /// Why a conditional inside the one training executable rather than a
+    /// second executable without the sums: every compiled executable keeps
+    /// its own heap for its intermediates (several GB at batch 4096; see
+    /// `trainingExecutables`), and an `if` whose predicate is fed per step
+    /// costs little on the steps that take the empty branch.
+    ///
+    /// What the region reads, and why (measured, macOS 27.2, M5 Max): a
+    /// variable read inside an `if` region sees the value this run's assigns
+    /// wrote — the region runs after them, and neither an identity nor a
+    /// control dependency taken outside it changed that in the full training
+    /// graph. So the region reads the update's own operands, computed outside
+    /// it before the assigns: the gradient, μ·v_old, the update Δw and the
+    /// tensor's ‖v_new‖², and the weight variable only for w_new. The sums
+    /// are then exact pre-update quantities, never a reconstruction:
+    ///
+    /// - Σg·(μ·v_old) and Σ(μ·v_old)²: their cosine is cos(g, v_old) for
+    ///   μ > 0; at μ = 0 the incoming momentum does not enter the step and
+    ///   the cosine is undefined;
+    /// - Σ(Δw)² from the update itself, and Σw_old² from w_new + Δw (one
+    ///   fp32 rounding of w_old, ulp-level in a norm).
+    ///
+    /// Cost: μ·v_old and Δw are written to memory on every step, sampled or
+    /// not, so the region can read them (two passes over the parameters).
+    /// `TrainingDynamicsSampleTests` checks every value against the masters
+    /// and momentum read before and after a step, at the decay boundary
+    /// lr·d = 1 and at a momentum too small to survive v_new's rounding, and
+    /// that a step computes the same weights whether it samples or not.
+    private static func buildTrainingDynamics(
+        graph: MPSGraph,
+        device: MTLDevice,
+        inputs: [TrainingDynamicsGraph.TensorInputs]
+    ) throws -> TrainingDynamicsGraph {
+        let flag = graph.placeholder(shape: [1], dataType: .float32, name: "dynamics_sample_flag")
+        let predicate = graph.greaterThan(flag, graph.constant(0.5, dataType: .float32), name: "dynamics_sample")
+        let count = inputs.count * TrainingDynamicsSums.componentCount
+        func flatSum(_ tensor: MPSGraphTensor) -> MPSGraphTensor {
+            graph.reductionSum(with: graph.reshape(tensor, shape: [-1], name: nil), axis: 0, name: nil)
+        }
+        let sampled = graph.if(
+            predicate,
+            then: {
+                var sums: [MPSGraphTensor] = []
+                sums.reserveCapacity(count)
+                for input in inputs {
+                    let gradF = input.gradient.dataType == .float32
+                        ? input.gradient : graph.cast(input.gradient, to: .float32, name: nil)
+                    let oldWeight = graph.addition(input.optWeightAfterStep, input.update, name: nil)
+                    // `TrainingDynamicsSums` order.
+                    sums.append(flatSum(graph.square(with: gradF, name: nil)))
+                    sums.append(flatSum(graph.multiplication(gradF, input.scaledOldVelocity, name: nil)))
+                    sums.append(flatSum(graph.square(with: input.scaledOldVelocity, name: nil)))
+                    sums.append(input.newVelocitySquaredSum)
+                    sums.append(flatSum(graph.square(with: input.update, name: nil)))
+                    sums.append(flatSum(graph.square(with: oldWeight, name: nil)))
+                }
+                return [graph.concatTensors(sums, dimension: 0, name: "parameter_dynamics")]
+            },
+            else: {
+                [graph.constant(0, shape: [NSNumber(value: count)], dataType: .float32)]
+            },
+            name: "parameter_dynamics_if")
+        guard sampled.count == 1 else {
+            throw ChessTrainerError.dynamicsGraphMalformed("the conditional returned \(sampled.count) tensors, expected 1")
+        }
+        return TrainingDynamicsGraph(sums: sampled[0], flagPlaceholder: flag, device: device)
+    }
+
     /// Per Engram branch, in `branches` order,
     /// `EngramBranchStepStatistics.graphComponentCount` fp32 scalars
     /// concatenated into one tensor: the batch means of the gate α, of α², of
@@ -3149,8 +3238,9 @@ final class ChessTrainer: @unchecked Sendable {
         policyLossWin: MPSGraphTensor,
         policyLossLoss: MPSGraphTensor,
         velocityGlobalNorm: MPSGraphTensor,
-        /// Per-tensor optimizer sums (`TrainingDynamicsSums` order), `[6 × N]`.
-        parameterDynamics: MPSGraphTensor,
+        /// Per-tensor optimizer sums (`TrainingDynamicsSums` order), `[6 × N]`,
+        /// behind the conditional that computes them only on sampled steps.
+        parameterDynamics: TrainingDynamicsGraph,
         /// Batch mean of the per-position mean policy logit, BEFORE the
         /// loss's centering — the policy head's shared offset. Scalar.
         policyLogitMean: MPSGraphTensor,
@@ -4749,13 +4839,26 @@ final class ChessTrainer: @unchecked Sendable {
         var velSumOfSquares: MPSGraphTensor?
         // Per-layer dynamics (`TrainingDynamics.swift`): per tensor, in
         // `TrainingDynamicsSums` order, Σg² (raw, pre-clip), Σg·v_old,
-        // Σv_old², Σv_new², Σ(Δw)², Σw². Separate reductions read the same
-        // tensors the update uses and feed nothing back, so the update is
-        // unchanged; ~5 extra fp32 passes over the parameters per step.
-        var dynamicsSums: [MPSGraphTensor] = []
-        dynamicsSums.reserveCapacity(network.trainableVariables.count * TrainingDynamicsSums.componentCount)
-        func flatSum(_ tensor: MPSGraphTensor) -> MPSGraphTensor {
-            graph.reductionSum(with: graph.reshape(tensor, shape: [-1], name: nil), axis: 0, name: nil)
+        // Σv_old², Σv_new², Σ(Δw)², Σw². Built after this loop inside one
+        // conditional (`buildTrainingDynamics`), from the tensors recorded
+        // here, so a step that does not ask for them skips their passes.
+        var dynamicsInputs: [TrainingDynamicsGraph.TensorInputs] = []
+        dynamicsInputs.reserveCapacity(network.trainableVariables.count)
+        // The one definition of a tensor's step coefficients: its learning
+        // rate and its decoupled decay coefficient (nil: no decay term).
+        // An Engram table steps at `lr · multiplier` with the tables' own fed
+        // decay coefficient (`weightDecayC` when `engram_table_weight_decay`
+        // is on, exactly 0 when off, which leaves `momentumStep + 0` =
+        // `momentumStep`); the multiplier scales decay too, as a
+        // per-parameter-group LR does in decoupled SGD/AdamW.
+        func stepCoefficients(index i: Int) -> (learningRate: MPSGraphTensor, decay: MPSGraphTensor?) {
+            if engramTableFlags[i] {
+                guard let tableLR = engramTableLearningRate, let tableDecay = engramTableWeightDecayTensor else {
+                    preconditionFailure("Engram table update inputs are built whenever a table trainable exists")
+                }
+                return (tableLR, tableDecay)
+            }
+            return (lrTensor, network.trainableShouldDecay[i] ? weightDecayTensor : nil)
         }
         for (i, variable) in network.trainableVariables.enumerated() {
             guard let grad = grads[variable] else {
@@ -4774,12 +4877,27 @@ final class ChessTrainer: @unchecked Sendable {
             // every compute-dtype variable, and no cast for an Engram table
             // stored fp32 inside a narrower model.
             let gradF = grad.dataType == .float32 ? grad : graph.cast(grad, to: .float32, name: nil)
+            // Update target: the fp32 master under bf16, else the (fp32)
+            // weight variable itself. The step (lr · v_new + decoupled decay)
+            // is computed in fp32 and accumulated into it; under bf16 the
+            // working weight is then re-synced as cast(master).
+            let optWeight = useMaster ? masterVariables[i] : variable
             // Apply the global L2 clip scale to this gradient.
             let clippedGrad = graph.multiplication(gradF, clipScale, name: nil)
             // Polyak momentum: v_new = μ · v_old + clippedGrad.
             // Weight decay does NOT enter the velocity (decoupled form).
             let scaledOldVelocity = graph.multiplication(velocity, momentumTensor, name: nil)
             let newVelocity = graph.addition(scaledOldVelocity, clippedGrad, name: nil)
+            let coefficients = stepCoefficients(index: i)
+            let momentumStep = graph.multiplication(coefficients.learningRate, newVelocity, name: nil)
+            let totalStep: MPSGraphTensor
+            if let decay = coefficients.decay {
+                let decayScaled = graph.multiplication(optWeight, decay, name: nil)
+                let decayStep = graph.multiplication(coefficients.learningRate, decayScaled, name: nil)
+                totalStep = graph.addition(momentumStep, decayStep, name: nil)
+            } else {
+                totalStep = momentumStep
+            }
             let velocityAssign = graph.assign(velocity, tensor: newVelocity, name: nil)
             ops.append(velocityAssign)
             // Accumulate ‖v_new‖² for the global velocity-norm diagnostic.
@@ -4795,51 +4913,19 @@ final class ChessTrainer: @unchecked Sendable {
             } else {
                 velSumOfSquares = velScalar
             }
-            // Update target: the fp32 master under bf16, else the (fp32)
-            // weight variable itself. The step (lr · v_new + decoupled decay)
-            // is computed in fp32 and accumulated into it; under bf16 the
-            // working weight is then re-synced as cast(master).
-            let optWeight = useMaster ? masterVariables[i] : variable
-            let totalStep: MPSGraphTensor
-            if engramTableFlags[i] {
-                // An Engram table: the whole step at `lr · multiplier`, its
-                // decay at the tables' own fed coefficient (`weightDecayC`
-                // when `engram_table_weight_decay` is on, exactly 0 when off,
-                // which leaves `momentumStep + 0` = `momentumStep`). The
-                // multiplier scales decay too, as a per-parameter-group LR
-                // does in decoupled SGD/AdamW.
-                guard let tableLR = engramTableLearningRate, let tableDecay = engramTableWeightDecayTensor else {
-                    preconditionFailure("Engram table update inputs are built whenever a table trainable exists")
-                }
-                let momentumStep = graph.multiplication(tableLR, newVelocity, name: nil)
-                let decayScaled = graph.multiplication(optWeight, tableDecay, name: nil)
-                let decayStep = graph.multiplication(tableLR, decayScaled, name: nil)
-                totalStep = graph.addition(momentumStep, decayStep, name: nil)
-            } else if network.trainableShouldDecay[i] {
-                let momentumStep = graph.multiplication(lrTensor, newVelocity, name: nil)
-                let decayScaled = graph.multiplication(
-                    optWeight,
-                    weightDecayTensor,
-                    name: nil
-                )
-                let decayStep = graph.multiplication(lrTensor, decayScaled, name: nil)
-                totalStep = graph.addition(momentumStep, decayStep, name: nil)
-            } else {
-                totalStep = graph.multiplication(lrTensor, newVelocity, name: nil)
-            }
             let updated = graph.subtraction(optWeight, totalStep, name: nil)
             ops.append(graph.assign(optWeight, tensor: updated, name: nil))
-            // Dynamics sums. `velocity` and `optWeight` here are the values
-            // the step started from (an assign does not change a tensor read
-            // in the same run — the decay term above relies on the same).
-            // `gradF`, `velocity`, `newVelocity`, `totalStep`, `optWeight`
-            // are all fp32 (masters under reduced precision), so no widen.
-            dynamicsSums.append(flatSum(graph.square(with: gradF, name: nil)))
-            dynamicsSums.append(flatSum(graph.multiplication(gradF, velocity, name: nil)))
-            dynamicsSums.append(flatSum(graph.square(with: velocity, name: nil)))
-            dynamicsSums.append(velScalar)
-            dynamicsSums.append(flatSum(graph.square(with: totalStep, name: nil)))
-            dynamicsSums.append(flatSum(graph.square(with: optWeight, name: nil)))
+            // The dynamics conditional reads the update's own operands, as
+            // the step computed them before its assigns: the gradient, μ·v_old
+            // (`scaledOldVelocity`), the update `totalStep`, and the new
+            // weight (the variable, which inside the region already holds
+            // it), plus this tensor's ‖v_new‖² scalar. Never the momentum or
+            // weight variable for an old value: read inside an MPSGraph `if`
+            // region a variable holds this step's assigned value (see
+            // `buildTrainingDynamics`).
+            dynamicsInputs.append(TrainingDynamicsGraph.TensorInputs(
+                gradient: grad, scaledOldVelocity: scaledOldVelocity, update: totalStep,
+                optWeightAfterStep: optWeight, newVelocitySquaredSum: velScalar))
             if useMaster && !splitTrainableWorkingSync {
                 // Re-derive the bf16 working weight the forward graph reads.
                 // Skipped under the split experiment: the working sync runs as a
@@ -4908,7 +4994,8 @@ final class ChessTrainer: @unchecked Sendable {
             with: velSumOfSquaresTensor,
             name: "velocity_global_norm"
         )
-        let parameterDynamicsTensor = graph.concatTensors(dynamicsSums, dimension: 0, name: "parameter_dynamics")
+        let parameterDynamics = try Self.buildTrainingDynamics(
+            graph: graph, device: network.metalDevice, inputs: dynamicsInputs)
         let engramBranchStatisticsTensor = Self.buildEngramBranchStatistics(network.engramBranchTensors, graph: graph)
 
         return (
@@ -4938,7 +5025,7 @@ final class ChessTrainer: @unchecked Sendable {
             advantageMS,
             policyLossWin, policyLossLoss,
             velocityGlobalNormTensor,
-            parameterDynamicsTensor,
+            parameterDynamics,
             policyLogitMeanTensor, valueLogitMeanTensor,
             engramTableLRMultiplierTensor, engramTableWeightDecayTensor,
             engramBranchStatisticsTensor,
@@ -4956,29 +5043,33 @@ final class ChessTrainer: @unchecked Sendable {
     /// internal network is **not** the inference network, so these updates
     /// don't affect Play Game or Forward Pass.
     ///
-    /// Runs with the full diagnostic readback (`includeDiagnostics: true`), so
-    /// its measured step matches historical sweeps.
+    /// Runs with the full diagnostic readback and the `[DYNAMICS]` sums
+    /// (`includeDiagnostics: true, includeDynamics: true`: a step-line step),
+    /// so its measured step matches historical sweeps, which computed the
+    /// sums on every step.
     func trainStep(batchSize: Int) async throws -> TrainStepTiming {
-        try await trainStep(batchSize: batchSize, includeDiagnostics: true)
+        try await trainStep(batchSize: batchSize, includeDiagnostics: true, includeDynamics: true)
     }
 
-    /// `trainStep(batchSize:)` with the diagnostic readback chosen by the
-    /// caller instead of always done.
+    /// `trainStep(batchSize:)` with the diagnostic readback and the
+    /// `[DYNAMICS]` sums chosen by the caller instead of always done.
     ///
     /// Exists for `--train-variant-benchmark`, which times each step type: the
     /// real-data step picks diagnostics from the step-line schedule
-    /// (`isDiagnosticsStep`), which a benchmark cannot pin to one value, and
-    /// this random-data step otherwise always reads them. Whether the step
-    /// runs the KL probe needs no parameter: it follows `klProbeInterval`
-    /// exactly as in training (1 = every step, 0 = never). Everything else is
-    /// the production step (`runPreparedStep`).
-    func trainStep(batchSize: Int, includeDiagnostics: Bool) async throws -> TrainStepTiming {
+    /// (`isDiagnosticsStep`) and the dynamics sums from the step-line steps
+    /// (`isDynamicsSampleStep` and line writers' requests), which a benchmark
+    /// cannot pin to one value, and this random-data step otherwise always
+    /// does both. Whether the step runs the KL probe needs no parameter: it
+    /// follows `klProbeInterval` exactly as in training (1 = every step, 0 =
+    /// never). Everything else is the production step (`runPreparedStep`).
+    func trainStep(batchSize: Int, includeDiagnostics: Bool, includeDynamics: Bool) async throws -> TrainStepTiming {
         let dispatchedAt = CFAbsoluteTimeGetCurrent()
         return try await enqueue {
             let queueWaitMs = (CFAbsoluteTimeGetCurrent() - dispatchedAt) * 1000
             return try self.internalTrainStep(
                 batchSize: batchSize,
                 includeDiagnostics: includeDiagnostics,
+                includeDynamics: includeDynamics,
                 queueWaitMs: queueWaitMs
             )
         }
@@ -5018,8 +5109,11 @@ final class ChessTrainer: @unchecked Sendable {
         try await enqueue {
             try self.network.requireLoadedWeights("compileSyntheticTrainingExecutable")
             try self.network.convolutionWeightGradientSplit.requireCorrectWeightGradients(batchSize: batchSize)
+            // The dynamics switch's value does not change the compiled
+            // executable (it is fed per step), so either value compiles the
+            // executable every step type then finds.
             let feeds = self.trainingStepFeeds(binding: try self.stageSyntheticFeeds(
-                batchSize: batchSize, gradientCapFeed: self.gradClipMaxNorm))
+                batchSize: batchSize, gradientCapFeed: self.gradClipMaxNorm), sampleDynamics: false)
             let targets = self.trainingStepTargets()
             let alreadyCompiled = self.trainingExecutables[batchSize] != nil
             let compileStart = CFAbsoluteTimeGetCurrent()
@@ -5034,6 +5128,26 @@ final class ChessTrainer: @unchecked Sendable {
                 gpuAllocatedBytesAfterCompile: allocation.bytesAfter
             )
         }
+    }
+
+    /// Asks the next real-data training step to compute the `[DYNAMICS]`
+    /// sums (and with them the Engram tables' gradient share), for a step
+    /// line the caller is about to write. Idempotent until a step takes it;
+    /// the random-data step (`trainStep(batchSize:…)`) neither takes nor
+    /// needs it.
+    func requestDynamicsSample() {
+        dynamicsSampleRequested.value = true
+    }
+
+    /// Whether the step becoming `trainerStep` samples the dynamics, taking
+    /// any pending request. On `executionQueue`, in the step's own turn.
+    private func takeDynamicsSampleDecision(trainerStep: Int) -> Bool {
+        let requested = dynamicsSampleRequested.mutate { pending -> Bool in
+            let was = pending
+            pending = false
+            return was
+        }
+        return requested || Self.isDynamicsSampleStep(trainerStep: trainerStep)
     }
 
     /// Observed / seeded completed-step count. Getter and setter
@@ -5236,6 +5350,7 @@ final class ChessTrainer: @unchecked Sendable {
     private func internalTrainStep(
         batchSize: Int,
         includeDiagnostics: Bool,
+        includeDynamics: Bool,
         queueWaitMs: Double = 0
     ) throws -> TrainStepTiming {
         try network.requireLoadedWeights("trainStep")
@@ -5260,6 +5375,7 @@ final class ChessTrainer: @unchecked Sendable {
             totalStart: totalStart,
             batchSize: batchSize,
             includeDiagnostics: includeDiagnostics,
+            sampleDynamics: includeDynamics,
             klProbeStepIndex: stepIndex,
             gradientCap: .hardMaxOnly(hardMax: hardMax)
         )
@@ -5809,6 +5925,10 @@ final class ChessTrainer: @unchecked Sendable {
                 // (== stats steps when batchStatsInterval > 0; a fixed
                 // fallback when it's 0) — see GPU_UTILIZATION_PLAN.md (Phase 1).
                 includeDiagnostics: includeDiagnostics,
+                // The `[DYNAMICS]` sums on a fixed step-line step or when a
+                // line writer asked for them; decided here, on this queue,
+                // so the request is taken by the step that runs.
+                sampleDynamics: self.takeDynamicsSampleDecision(trainerStep: self._completedTrainSteps.value + 1),
                 // The step's position in the run, read on this queue before
                 // the increment below: the same index on resume as in the
                 // uninterrupted run.
@@ -6742,7 +6862,11 @@ final class ChessTrainer: @unchecked Sendable {
     /// nil without Engram, and nil when `onlyIfStepsLanded` and no step
     /// landed since the previous drain (a final flush after a step line
     /// that already covered the last step reads nothing).
-    func readEngramStepLineCut(onlyIfStepsLanded: Bool) async -> EngramStepLineCut? {
+    ///
+    /// `dynamicsSample` is the `[DYNAMICS]` sample the same step line drained
+    /// (nil when it had none): the tables' gradient share is read from it, so
+    /// the line's two readings describe one step.
+    func readEngramStepLineCut(onlyIfStepsLanded: Bool, dynamicsSample: TrainingDynamicsSample?) async -> EngramStepLineCut? {
         guard let telemetry = engramTelemetry else { return nil }
         return await withCheckedContinuation { (continuation: CheckedContinuation<EngramStepLineCut?, Never>) in
             executionQueue.async { [self] in
@@ -6750,7 +6874,7 @@ final class ChessTrainer: @unchecked Sendable {
                     continuation.resume(returning: nil)
                     return
                 }
-                let windows = telemetry.drain()
+                let windows = telemetry.drain(gradientSample: dynamicsSample)
                 let tables = Result { try autoreleasepool { try internalReadEngramTableState().states } }
                 continuation.resume(returning: EngramStepLineCut(
                     completedTrainSteps: _completedTrainSteps.value, windows: windows, tables: tables))
@@ -6990,8 +7114,18 @@ final class ChessTrainer: @unchecked Sendable {
             guard let nda = self.network.dropoutRateLiveNDArray else { return }
             var v = clamped
             nda.writeBytes(&v, strideBytes: nil)
-            SessionLogger.shared.log(String(format: "[PARAM] dropoutRate applied to training graph: %.4f", clamped))
+            // Names the trainer (its network's command-queue label): a process
+            // can hold more than one, and a line from the behavior
+            // fingerprint's recipe trainer (which trains at 0.1 by design) must
+            // not read as the run's own rate.
+            SessionLogger.shared.log(Self.dropoutRateAppliedLogLine(rate: clamped, owner: self.network.gpuOwnerName))
         }
+    }
+
+    /// The `[PARAM]` line a dropout-rate push logs once the training graph's
+    /// buffer holds the rate.
+    static func dropoutRateAppliedLogLine(rate: Float, owner: String) -> String {
+        "[PARAM] dropoutRate applied to training graph of \(owner): " + String(format: "%.4f", rate)
     }
 
     /// Seed the graph's dropout Philox state from the next draw of the run's
@@ -7901,13 +8035,16 @@ final class ChessTrainer: @unchecked Sendable {
 
     /// The training step's feeds: the caller's, with the live dropout rate
     /// bound over the zero `ChessNetwork` bakes into its own feed dicts (see
-    /// `runPreparedStep` for why the binding lives at this chokepoint). Shared
-    /// by `runPreparedStep` and the benchmark's compile-only path so the
-    /// executable's feed shapes are the same either way.
+    /// `runPreparedStep` for why the binding lives at this chokepoint) and
+    /// the `[DYNAMICS]` switch for this step. Shared by `runPreparedStep` and
+    /// the benchmark's compile-only path so the executable's feed shapes are
+    /// the same either way (the switch's value never changes its shape).
     private func trainingStepFeeds(
-        binding incomingFeeds: [MPSGraphTensor: MPSGraphTensorData]
+        binding incomingFeeds: [MPSGraphTensor: MPSGraphTensorData],
+        sampleDynamics: Bool
     ) -> [MPSGraphTensor: MPSGraphTensorData] {
         var feeds = incomingFeeds
+        feeds[parameterDynamics.flagPlaceholder] = parameterDynamics.flag(sample: sampleDynamics)
         if let ratePlaceholder = network.dropoutRateFeedPlaceholder,
            let liveRate = network.dropoutRateLiveTensorData {
             feeds[ratePlaceholder] = liveRate
@@ -7930,7 +8067,7 @@ final class ChessTrainer: @unchecked Sendable {
         let leanTargets: [MPSGraphTensor] = [
             totalLoss, policyLossTensor, valueLossTensor,
             illegalMassPenaltyTensor, gradGlobalNormTensor,
-            parameterDynamicsTensor, advantageMeanSquareTensor
+            parameterDynamics.sums, advantageMeanSquareTensor
         ]
         let diagnosticTargets: [MPSGraphTensor] = [
             policyEntropyTensor, policyNonNegCountTensor, policyNonNegIllegalCountTensor,
@@ -7964,6 +8101,7 @@ final class ChessTrainer: @unchecked Sendable {
         batchSize: Int,
         vBaselineOverride: MPSGraphTensorData? = nil,
         includeDiagnostics: Bool,
+        sampleDynamics: Bool,
         klProbeStepIndex: Int,
         gradientCap: GradientCapDecision
     ) throws -> TrainStepTiming {
@@ -7992,7 +8130,7 @@ final class ChessTrainer: @unchecked Sendable {
         // Attaching it at this chokepoint also means both `runPreparedStep`
         // entry points get it, and the feed shapes derived below carry it into
         // the compiled executable automatically.
-        let feeds = trainingStepFeeds(binding: incomingFeeds)
+        let feeds = trainingStepFeeds(binding: incomingFeeds, sampleDynamics: sampleDynamics)
         if let ratePlaceholder = network.dropoutRateFeedPlaceholder,
            let liveRate = network.dropoutRateLiveTensorData {
             // Record that this step bound the LIVE rate rather than the zero.
@@ -8221,27 +8359,39 @@ final class ChessTrainer: @unchecked Sendable {
             let valueData = results[valueLossTensor],
             let illegalPenaltyData = results[illegalMassPenaltyTensor],
             let gradNormData = results[gradGlobalNormTensor],
-            let dynamicsData = results[parameterDynamicsTensor],
             let advantageMeanSquareData = results[advantageMeanSquareTensor]
         else {
             try failAfterStepLanded(ChessTrainerError.lossOutputMissing)
         }
-        // Per-tensor dynamics sums (fp32, a few hundred floats) into this
-        // trainer's window. A wrong length is a build/layout mismatch — a
-        // bug — so it fails the step rather than logging garbage.
-        let dynamicsCount = dynamicsData.shape.reduce(1) { $0 * Int(truncating: $1) }
-        var dynamicsSums = [Float](repeating: 0, count: dynamicsCount)
-        dynamicsSums.withUnsafeMutableBufferPointer { buf in
-            if let base = buf.baseAddress, dynamicsCount > 0 {
-                ChessNetwork.readFloatsFP32(from: dynamicsData, into: base, count: dynamicsCount)
+        // The trainer step this update becomes: the clock is incremented by
+        // the caller after this returns (real data), so it is the next one.
+        let landedTrainerStep = _completedTrainSteps.value + 1
+        // Per-tensor dynamics sums (fp32, a few hundred floats), only on a
+        // sampled step: on any other the conditional returned zeros, which
+        // are never read. A wrong length is a build/layout mismatch — a bug
+        // — so it fails the step rather than logging garbage.
+        var dynamicsSums: [Float]?
+        if sampleDynamics {
+            guard let dynamicsData = results[parameterDynamics.sums] else {
+                try failAfterStepLanded(ChessTrainerError.lossOutputMissing)
             }
+            let dynamicsCount = dynamicsData.shape.reduce(1) { $0 * Int(truncating: $1) }
+            var sums = [Float](repeating: 0, count: dynamicsCount)
+            sums.withUnsafeMutableBufferPointer { buf in
+                if let base = buf.baseAddress, dynamicsCount > 0 {
+                    ChessNetwork.readFloatsFP32(from: dynamicsData, into: base, count: dynamicsCount)
+                }
+            }
+            dynamicsSums = sums
         }
         do {
-            try dynamicsLog.record(stepSums: dynamicsSums)
-            // The update landed: the batch's staged Engram lookups count now,
-            // with the tables' share of this step's squared gradient norm
-            // from the same per-tensor sums (no GPU work of its own).
-            try engramTelemetry?.recordLandedStep(gradientSums: dynamicsSums)
+            if let dynamicsSums {
+                try dynamicsLog.record(trainerStep: landedTrainerStep, stepSums: dynamicsSums)
+            }
+            // The update landed: the batch's staged Engram lookups count now.
+            // (The tables' gradient share is read at the step line from the
+            // `[DYNAMICS]` sample that line drains.)
+            try engramTelemetry?.recordLandedStep()
         } catch {
             try failAfterStepLanded(error)
         }

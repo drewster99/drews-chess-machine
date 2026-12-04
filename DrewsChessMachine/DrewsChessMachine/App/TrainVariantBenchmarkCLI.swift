@@ -4,7 +4,7 @@ import Foundation
 /// `--train-variant-benchmark [--architecture <preset|file> | --start-model <file>]
 /// [--batch <n>] [--seconds-per-variant <s>] [--warmup <n>] [--json-out <new file>]`:
 /// what each kind of training step (`TrainingStepType`: plain, diagnostics,
-/// probe) costs in step time, and what the one compiled training executable
+/// step line, probe) costs in step time, and what the one compiled training executable
 /// costs in device memory, then exit (no GUI).
 ///
 /// Why it exists (owner request 2026-11-22): a training run mixes the step
@@ -23,15 +23,16 @@ import Foundation
 /// process (never a live trainer; no saved state, setting or file is read for
 /// training or written, apart from the optional `--json-out` file, which must
 /// be new) runs the random-data step `--sweep` uses
-/// (`trainStep(batchSize:includeDiagnostics:)` → `runPreparedStep`, the step
-/// every path runs). The step type is selected through the step's own inputs:
-/// `includeDiagnostics` (the one parameter added for this benchmark; the
-/// random-data step otherwise always reads diagnostics back) and
+/// (`trainStep(batchSize:includeDiagnostics:includeDynamics:)` →
+/// `runPreparedStep`, the step every path runs). The step type is selected
+/// through the step's own inputs: `includeDiagnostics` and `includeDynamics`
+/// (the parameters added for this benchmark; the random-data step otherwise
+/// always reads diagnostics back and computes the `[DYNAMICS]` sums) and
 /// `klProbeInterval` (1 = every step probes, 0 = never), the knob training
 /// itself uses. Hyperparameters are the declared defaults, as in `--sweep`;
 /// none of them change the compiled graph's shape.
 ///
-/// **Per step type, one after another** (plain, diagnostics, probe; owner spec
+/// **Per step type, one after another** (plain, diagnostics, step line, probe; owner spec
 /// 2026-11-22: solo and continuous, not interleaved):
 ///   1. reload the starting weights with zero velocity, so every type starts
 ///      from the same weights (random-data SGD drifts them);
@@ -329,12 +330,14 @@ enum TrainVariantBenchmarkCLI {
                 try await trainer.compileSyntheticTrainingExecutable(batchSize: batchSize)
             }
             let firstStep = try runBlocking {
-                try await trainer.trainStep(batchSize: batchSize, includeDiagnostics: variant.includeDiagnostics)
+                try await trainer.trainStep(batchSize: batchSize, includeDiagnostics: variant.includeDiagnostics,
+                                            includeDynamics: variant.includeDynamics)
             }
             let allocatedAfterFirstStep = UInt64(device.currentAllocatedSize)
             for _ in 1..<options.warmupSteps {
                 _ = try runBlocking {
-                    try await trainer.trainStep(batchSize: batchSize, includeDiagnostics: variant.includeDiagnostics)
+                    try await trainer.trainStep(batchSize: batchSize, includeDiagnostics: variant.includeDiagnostics,
+                                            includeDynamics: variant.includeDynamics)
                 }
             }
 
@@ -344,7 +347,8 @@ enum TrainVariantBenchmarkCLI {
             let windowStart = CFAbsoluteTimeGetCurrent()
             while CFAbsoluteTimeGetCurrent() - windowStart < options.secondsPerVariant {
                 timings.append(try runBlocking {
-                    try await trainer.trainStep(batchSize: batchSize, includeDiagnostics: variant.includeDiagnostics)
+                    try await trainer.trainStep(batchSize: batchSize, includeDiagnostics: variant.includeDiagnostics,
+                                            includeDynamics: variant.includeDynamics)
                 })
             }
             let windowSeconds = CFAbsoluteTimeGetCurrent() - windowStart
@@ -490,6 +494,7 @@ enum TrainVariantBenchmarkCLI {
             var record: [String: Any] = [
                 "variant": r.variant.label,
                 "include_diagnostics": r.variant.includeDiagnostics,
+                "include_dynamics": r.variant.includeDynamics,
                 "runs_kl_probe": r.variant.runsKLProbe,
                 "steps": r.steps,
                 "window_sec": r.windowSeconds,

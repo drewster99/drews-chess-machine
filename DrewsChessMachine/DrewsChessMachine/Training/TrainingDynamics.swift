@@ -1,8 +1,10 @@
 import Foundation
+import MetalPerformanceShadersGraph
 import os
 
-/// Per-layer optimizer dynamics, accumulated over every SGD step and logged
-/// as one `[DYNAMICS]` line per step line (owner request 2026-11-08).
+/// Per-layer optimizer dynamics, measured on the step-line steps and logged
+/// as one `[DYNAMICS]` line per step line (owner request 2026-11-08; sampled
+/// rather than accumulated since owner decision 2026-12-04).
 ///
 /// Why it exists: the step line's `gNorm=` is one global number, dominated by
 /// whichever few large tensors are noisiest. It cannot say *where* a change
@@ -13,18 +15,19 @@ import os
 /// §4). This makes the same reading live, with the gradient itself (which a
 /// checkpoint does not hold) and the update actually applied.
 ///
-/// What the training graph reports per trainable tensor, every step
+/// What the training graph reports per trainable tensor, on a sampled step
 /// (`ChessTrainer`'s optimizer loop, one fp32 vector of
 /// `TrainingDynamicsSums.componentCount` sums per tensor):
 ///
 /// - Σg² — the raw (pre-clip) gradient, the same gradient `gNorm` sums;
-/// - Σg·v_old — gradient against the momentum buffer the step starts from;
-/// - Σv_old², Σv_new² — the momentum buffer before and after the step;
+/// - Σg·(μ·v_old) — gradient against the momentum the step carries over;
+/// - Σ(μ·v_old)², Σv_new² — that carried momentum, and the buffer after the
+///   step;
 /// - Σ(Δw)² — the update actually subtracted (lr·v_new plus decoupled decay);
 /// - Σw² — the weights the update applies to, before it.
 ///
 /// Per layer (a tensor's name without its trailing `.weight` / `.bias`, so a
-/// BN's γ and β or an FC's weight and bias are one layer) each step yields:
+/// BN's γ and β or an FC's weight and bias are one layer) the sample yields:
 ///
 /// - `g` = ‖g‖ and `v` = ‖v_new‖;
 /// - `dww` = ‖Δw‖ / ‖w‖, the relative update — the layer's real learning
@@ -34,17 +37,29 @@ import os
 /// - `cos` = cos(g, v_old): near 1 when successive gradients keep pushing
 ///   the same way (a streak, drift-chasing), near 0 when the gradient is
 ///   noise against the momentum, negative when it reverses it (oscillation).
-///   Undefined (left out) on a step whose gradient or incoming momentum is 0.
+///   Undefined (`-`) when the gradient or the incoming momentum is 0, or μ
+///   is 0 (the sums carry μ·v_old; see `TrainingDynamicsSums`).
 ///
-/// Why accumulated over the interval rather than a snapshot at the line:
-/// a snapshot is one batch's gradient, noisy and blind to everything between
-/// lines. Each line covers every step since the previous one: mean and max
-/// of `g` and `dww`, mean of `v` and `cos`, and the step count — so any
-/// longer window (per 1,000 steps, per LR cycle) is the steps-weighted mean
-/// and the max of maxes of the lines inside it, exactly. What it gives up:
-/// the timing of a burst inside the interval (the max shows that one
-/// happened, not when). Snapshots at saves stay available from the model
-/// files (weights + momentum buffer) as before.
+/// Why one step instead of every step (owner decision 2026-12-04): the six
+/// sums are five extra passes over every parameter, 10⁸ table numbers on
+/// the Engram experiment's model. Measured afterwards (2026-12-04, GPU
+/// shared with another run): a sampled step costs about 20 ms more than an
+/// unsampled one there, within the run-to-run spread — the sums were not
+/// what made Engram steps slower. The training graph now computes them inside
+/// a conditional (`ChessTrainer`'s `TrainingDynamicsGraph`) only on a step
+/// that asks for them: every fixed step-line step
+/// (`TrainingStepLineSchedule.isFixedLineStep`), and any step a line writer
+/// requests (`ChessTrainer.requestDynamicsSample`) — the command-line runners
+/// for every step that may write the next line
+/// (`TrainingStepLineSchedule.shouldSampleStep`; the line itself is still
+/// decided at the step's end, so lines and results.json rows do not move),
+/// the GUI shortly before its time-based line is due (its ticker polls
+/// asynchronously, so that sample is a step or a few before the line; the
+/// line names the step the
+/// values come from). What it gives up: the window's mean and max — a burst
+/// between two lines no longer shows. The gradient clip, the global norms
+/// and the update itself are computed every step, as before; none of them
+/// reads these sums.
 struct TrainingDynamicsLayout: Sendable, Equatable {
     /// One per logged layer, in first-appearance order of the tensor names.
     let layerNames: [String]
@@ -81,6 +96,9 @@ struct TrainingDynamicsLayout: Sendable, Equatable {
 }
 
 /// The per-tensor sums one step reports, in the order the graph writes them.
+/// The two old-velocity sums are of μ·v_old, the operand the update uses
+/// (`ChessTrainer.buildTrainingDynamics`): only their cosine is reported,
+/// which is cos(g, v_old) for μ > 0 and undefined at μ = 0.
 enum TrainingDynamicsSums {
     static let gradientSquared = 0
     static let gradientDotOldVelocity = 1
@@ -91,105 +109,102 @@ enum TrainingDynamicsSums {
     static let componentCount = 6
 }
 
-/// The accumulator: pure, no locking (`TrainingDynamicsLog` owns one under a
-/// lock). Every rule is pinned by `TrainingDynamicsTests`.
-struct TrainingDynamicsWindow: Sendable {
+/// One sampled step's per-layer reading: pure (`TrainingDynamicsLog` keeps
+/// the latest one under a lock). Every rule is pinned by
+/// `TrainingDynamicsTests`.
+struct TrainingDynamicsSample: Sendable, Equatable {
     enum RecordError: Error, Equatable {
         /// The step's vector is not `tensorCount × componentCount` long.
         case wrongLength(expected: Int, got: Int)
     }
 
-    /// One layer's running totals over the window.
-    struct LayerTotals: Sendable, Equatable {
-        var steps = 0
-        var gradientNormSum = 0.0
-        var gradientNormMax = 0.0
-        var velocityNormSum = 0.0
-        /// Steps whose ‖w‖ was > 0 (the relative update is defined).
-        var relativeUpdateSteps = 0
-        var relativeUpdateSum = 0.0
-        var relativeUpdateMax = 0.0
-        /// Steps whose ‖g‖ and ‖v_old‖ were both > 0 (the cosine is defined).
-        var cosineSteps = 0
-        var cosineSum = 0.0
+    /// One layer's reading at the sampled step. nil fields are undefined
+    /// there (see `TrainingDynamicsLayout`'s doc).
+    struct LayerReading: Sendable, Equatable {
+        let gradientNorm: Double
+        let velocityNorm: Double
+        /// ‖Δw‖ / ‖w‖; nil when ‖w‖ = 0.
+        let relativeUpdate: Double?
+        /// cos(g, v_old), clamped to [−1, 1]; nil when ‖g‖ or ‖v_old‖ is 0.
+        let cosine: Double?
     }
 
+    /// The trainer step whose update these sums describe.
+    let trainerStep: Int
     let layout: TrainingDynamicsLayout
-    private(set) var steps = 0
-    /// Steps rejected because some sum was not finite. They add nothing to
-    /// the totals; the line reports how many.
-    private(set) var nonFiniteSteps = 0
-    private(set) var layers: [LayerTotals]
-    /// The whole network as one layer (all tensors' sums added).
-    private(set) var network = LayerTotals()
+    /// Sums the graph reported as NaN or ±∞, over every tensor.
+    let nonFiniteSums: Int
+    /// One per layer in `layout.layerNames` order; nil for a layer with a
+    /// non-finite sum (printed `nonfinite`, never a number made from it).
+    let layers: [LayerReading?]
+    /// The whole network as one layer (all tensors' sums added); nil when
+    /// any sum is non-finite.
+    let network: LayerReading?
+    /// Σg² per trainable tensor (graph order), as reported: what the Engram
+    /// step line reads the tables' gradient share from, so a line's
+    /// `[DYNAMICS]` and `grad_share=` come from one sample.
+    let tensorGradientSquared: [Float]
 
-    init(layout: TrainingDynamicsLayout) {
-        self.layout = layout
-        self.layers = Array(repeating: LayerTotals(), count: layout.layerNames.count)
-    }
-
-    /// Adds one step's per-tensor sums (`TrainingDynamicsSums` order).
-    mutating func record(stepSums sums: [Float]) throws {
+    /// The reading of one step's per-tensor sums (`TrainingDynamicsSums`
+    /// order, tensors in graph order).
+    init(trainerStep: Int, layout: TrainingDynamicsLayout, stepSums sums: [Float]) throws {
         let tensorCount = layout.layerIndexOfTensor.count
-        let expected = tensorCount * TrainingDynamicsSums.componentCount
+        let components = TrainingDynamicsSums.componentCount
+        let expected = tensorCount * components
         guard sums.count == expected else {
             throw RecordError.wrongLength(expected: expected, got: sums.count)
         }
-        guard sums.allSatisfy(\.isFinite) else {
-            nonFiniteSteps += 1
-            return
-        }
-        // Per-layer sums for this step, in Double.
-        var perLayer = Array(repeating: [Double](repeating: 0, count: TrainingDynamicsSums.componentCount),
-                             count: layers.count)
-        var whole = [Double](repeating: 0, count: TrainingDynamicsSums.componentCount)
+        var perLayer = [Double](repeating: 0, count: layout.layerNames.count * components)
+        var layerFinite = [Bool](repeating: true, count: layout.layerNames.count)
+        var whole = [Double](repeating: 0, count: components)
+        var nonFinite = 0
         for tensor in 0..<tensorCount {
             let layer = layout.layerIndexOfTensor[tensor]
-            let base = tensor * TrainingDynamicsSums.componentCount
-            for component in 0..<TrainingDynamicsSums.componentCount {
-                let value = Double(sums[base + component])
-                perLayer[layer][component] += value
-                whole[component] += value
+            for component in 0..<components {
+                let value = sums[tensor * components + component]
+                guard value.isFinite else {
+                    nonFinite += 1
+                    layerFinite[layer] = false
+                    continue
+                }
+                perLayer[layer * components + component] += Double(value)
+                whole[component] += Double(value)
             }
         }
-        for layer in 0..<layers.count {
-            Self.accumulate(perLayer[layer], into: &layers[layer])
+        self.trainerStep = trainerStep
+        self.layout = layout
+        self.tensorGradientSquared = (0..<tensorCount).map { sums[$0 * components + TrainingDynamicsSums.gradientSquared] }
+        self.nonFiniteSums = nonFinite
+        self.layers = layout.layerNames.indices.map { layer in
+            guard layerFinite[layer] else { return nil }
+            return Self.reading(Array(perLayer[(layer * components)..<((layer + 1) * components)]))
         }
-        Self.accumulate(whole, into: &network)
-        steps += 1
+        self.network = nonFinite == 0 ? Self.reading(whole) : nil
     }
 
-    private static func accumulate(_ s: [Double], into totals: inout LayerTotals) {
+    private static func reading(_ s: [Double]) -> LayerReading {
         let gradientNorm = s[TrainingDynamicsSums.gradientSquared].squareRoot()
         let oldVelocityNorm = s[TrainingDynamicsSums.oldVelocitySquared].squareRoot()
         let weightNorm = s[TrainingDynamicsSums.weightSquared].squareRoot()
-        totals.steps += 1
-        totals.gradientNormSum += gradientNorm
-        totals.gradientNormMax = max(totals.gradientNormMax, gradientNorm)
-        totals.velocityNormSum += s[TrainingDynamicsSums.newVelocitySquared].squareRoot()
-        if weightNorm > 0 {
-            let relative = s[TrainingDynamicsSums.updateSquared].squareRoot() / weightNorm
-            totals.relativeUpdateSteps += 1
-            totals.relativeUpdateSum += relative
-            totals.relativeUpdateMax = max(totals.relativeUpdateMax, relative)
-        }
+        var cosine: Double?
         if gradientNorm > 0 && oldVelocityNorm > 0 {
-            // Rounding can push |cos| a hair past 1; clamp so a mean can't.
-            let cosine = s[TrainingDynamicsSums.gradientDotOldVelocity] / (gradientNorm * oldVelocityNorm)
-            totals.cosineSteps += 1
-            totals.cosineSum += min(1, max(-1, cosine))
+            // Rounding can push |cos| a hair past 1; clamp it.
+            let raw = s[TrainingDynamicsSums.gradientDotOldVelocity] / (gradientNorm * oldVelocityNorm)
+            cosine = min(1, max(-1, raw))
         }
+        return LayerReading(
+            gradientNorm: gradientNorm,
+            velocityNorm: s[TrainingDynamicsSums.newVelocitySquared].squareRoot(),
+            relativeUpdate: weightNorm > 0 ? s[TrainingDynamicsSums.updateSquared].squareRoot() / weightNorm : nil,
+            cosine: cosine)
     }
 
-    /// The `[DYNAMICS]` line for the window, or nil when it holds no step.
-    ///
-    /// `trainerStep=<N> steps=<K> nonFinite=<k>` then, for the whole network
-    /// (`all`) and each layer in graph order,
-    /// `<layer>=g:<mean>/<max>,v:<mean>,dww:<mean>/<max>,cos:<mean>` — `-`
-    /// for a value no step of the window defined.
-    func line(trainerStep: Int) -> String? {
-        guard steps > 0 || nonFiniteSteps > 0 else { return nil }
-        var parts = ["[DYNAMICS] trainerStep=\(trainerStep) steps=\(steps) nonFinite=\(nonFiniteSteps)"]
+    /// The `[DYNAMICS]` line: `trainerStep=<N> nonFinite=<k>` then, for the
+    /// whole network (`all`) and each layer in graph order,
+    /// `<layer>=g:<‖g‖>,v:<‖v‖>,dww:<‖Δw‖/‖w‖>,cos:<cos>` — `-` for an
+    /// undefined value, `nonfinite` for a layer with a non-finite sum.
+    var line: String {
+        var parts = ["[DYNAMICS] trainerStep=\(trainerStep) nonFinite=\(nonFiniteSums)"]
         parts.append("all=" + Self.fields(network))
         for (index, name) in layout.layerNames.enumerated() {
             parts.append("\(name)=" + Self.fields(layers[index]))
@@ -197,41 +212,141 @@ struct TrainingDynamicsWindow: Sendable {
         return parts.joined(separator: " ")
     }
 
-    static func fields(_ t: LayerTotals) -> String {
+    static func fields(_ reading: LayerReading?) -> String {
+        guard let r = reading else { return "nonfinite" }
         func number(_ value: Double) -> String { String(format: "%.4g", value) }
-        func mean(_ sum: Double, _ count: Int) -> String { count > 0 ? number(sum / Double(count)) : "-" }
-        let gradient = t.steps > 0 ? "\(mean(t.gradientNormSum, t.steps))/\(number(t.gradientNormMax))" : "-"
-        let relative = t.relativeUpdateSteps > 0
-            ? "\(mean(t.relativeUpdateSum, t.relativeUpdateSteps))/\(number(t.relativeUpdateMax))" : "-"
-        return "g:\(gradient),v:\(mean(t.velocityNormSum, t.steps)),dww:\(relative),cos:\(mean(t.cosineSum, t.cosineSteps))"
+        return "g:\(number(r.gradientNorm)),v:\(number(r.velocityNorm))"
+            + ",dww:\(r.relativeUpdate.map(number) ?? "-"),cos:\(r.cosine.map(number) ?? "-")"
     }
 }
 
-/// The trainer's window under a lock: the trainer records on its execution
-/// queue after every step; a path's step-line code drains it from wherever it
-/// runs. One per trainer, so GUI, corpus replay and train-vs-UCI read the
-/// same accumulation.
+/// The trainer's latest sample under a lock: the trainer records on its
+/// execution queue after each sampled step; a path's step-line code drains
+/// it from wherever it runs. One per trainer, so GUI, corpus replay and
+/// train-vs-UCI read the same samples.
+///
+/// One slot, not a queue: a line reports the newest sample since the previous
+/// line. Two samples between lines happen only when the GUI's ticker misses
+/// a fixed step's poll or a requested sample lands next to a fixed step; the
+/// older one is then not logged (`replacedUndrained` counts them on the next
+/// line's sample, never silently).
 final class TrainingDynamicsLog: @unchecked Sendable {
-    private let lock: OSAllocatedUnfairLock<TrainingDynamicsWindow>
-    private let layout: TrainingDynamicsLayout
+    private struct State {
+        var latest: TrainingDynamicsSample?
+        var replacedUndrained = 0
+    }
+    private let lock = OSAllocatedUnfairLock(initialState: State())
+    let layout: TrainingDynamicsLayout
 
     init(layout: TrainingDynamicsLayout) {
         self.layout = layout
-        self.lock = OSAllocatedUnfairLock(initialState: TrainingDynamicsWindow(layout: layout))
     }
 
-    func record(stepSums sums: [Float]) throws {
-        try lock.withLock { try $0.record(stepSums: sums) }
-    }
-
-    /// The line for every step since the previous drain (nil if none), and a
-    /// fresh window.
-    func drainLine(trainerStep: Int) -> String? {
-        let layout = self.layout
-        return lock.withLock { window in
-            let line = window.line(trainerStep: trainerStep)
-            window = TrainingDynamicsWindow(layout: layout)
-            return line
+    /// Keeps one sampled step's reading as the latest. A wrong-length vector
+    /// is a build/layout mismatch and throws.
+    func record(trainerStep: Int, stepSums sums: [Float]) throws {
+        let sample = try TrainingDynamicsSample(trainerStep: trainerStep, layout: layout, stepSums: sums)
+        lock.withLock { state in
+            if state.latest != nil { state.replacedUndrained += 1 }
+            state.latest = sample
         }
+    }
+
+    /// The newest sample since the previous drain and how many undrained
+    /// samples it displaced (nil if none); the slot is then empty.
+    func drain() -> (sample: TrainingDynamicsSample, replacedUndrained: Int)? {
+        lock.withLock { state in
+            guard let sample = state.latest else { return nil }
+            let replaced = state.replacedUndrained
+            state.latest = nil
+            state.replacedUndrained = 0
+            return (sample, replaced)
+        }
+    }
+
+    /// A drained sample's `[DYNAMICS]` line, with ` replacedUndrained=<n>`
+    /// appended when newer samples displaced older ones in between.
+    static func line(_ drained: (sample: TrainingDynamicsSample, replacedUndrained: Int)) -> String {
+        drained.sample.line + (drained.replacedUndrained > 0 ? " replacedUndrained=\(drained.replacedUndrained)" : "")
+    }
+
+    /// The step line's one drain: its `[DYNAMICS]` line and the sample (nil:
+    /// none) that the line's `[ENGRAM] step` gradient share is then read
+    /// from, so the two can never describe different steps.
+    ///
+    /// `requiringStep`: the command-line runners pass their line's trainer
+    /// step — a sample from another step (one taken for a time-based line
+    /// that then fell on a later step) is reported and discarded instead of
+    /// standing in for this line's. The GUI passes nil: its sample is the
+    /// newest since its previous line, named by its own step.
+    func takeStepLineSample(lineTrainerStep: Int, requiringStep: Int?) -> (line: String, sample: TrainingDynamicsSample?) {
+        guard let drained = drain() else {
+            return (Self.noSampleLine(lineTrainerStep: lineTrainerStep), nil)
+        }
+        if let requiringStep, drained.sample.trainerStep != requiringStep {
+            return (Self.noSampleLine(lineTrainerStep: lineTrainerStep)
+                        + " discardedSampleStep=\(drained.sample.trainerStep)", nil)
+        }
+        return (Self.line(drained), drained.sample)
+    }
+
+    /// The `[DYNAMICS]` line of a step line with no sample to report (none
+    /// landed since the previous line, e.g. a resumed session's first GUI
+    /// line before its requested sample's step ran): written so the absence
+    /// reads as what it is, beside a `grad_share=--`.
+    static func noSampleLine(lineTrainerStep: Int) -> String {
+        "[DYNAMICS] noSample lineTrainerStep=\(lineTrainerStep)"
+    }
+}
+
+/// The training graph's `[DYNAMICS]` sums and the per-step switch that
+/// computes them (`ChessTrainer.buildTrainingDynamics`).
+///
+/// The switch is an fp32 `[1]` placeholder (the training graph's other
+/// per-step inputs are fp32 scalars too) compared against 0.5 for the
+/// conditional's predicate; the two values it is ever fed are built once
+/// here, so a step binds one of two resident buffers and writes nothing.
+struct TrainingDynamicsGraph {
+    /// What the conditional reads for one trainable tensor: the update's
+    /// operands as the step computed them, before its assigns.
+    struct TensorInputs {
+        /// The gradient as the backward pass produced it (any dtype).
+        let gradient: MPSGraphTensor
+        /// μ·v_old, the momentum the step carries over (fp32).
+        let scaledOldVelocity: MPSGraphTensor
+        /// Δw, the step subtracted from the weight (fp32).
+        let update: MPSGraphTensor
+        /// The weight the update applies to (the fp32 master under reduced
+        /// precision); read inside the conditional it holds w_new.
+        let optWeightAfterStep: MPSGraphTensor
+        /// Σv_new² of this tensor, the scalar the global velocity norm sums.
+        let newVelocitySquaredSum: MPSGraphTensor
+    }
+
+    /// `[componentCount × trainables]`: the sums on a sampled step, zeros
+    /// (never read) on any other.
+    let sums: MPSGraphTensor
+    let flagPlaceholder: MPSGraphTensor
+    let sampleTensorData: MPSGraphTensorData
+    let skipTensorData: MPSGraphTensorData
+
+    init(sums: MPSGraphTensor, flagPlaceholder: MPSGraphTensor, device: MTLDevice) {
+        self.sums = sums
+        self.flagPlaceholder = flagPlaceholder
+        self.sampleTensorData = Self.flagData(1, device: device, label: "trainer.scalar.dynamicsSample(on)")
+        self.skipTensorData = Self.flagData(0, device: device, label: "trainer.scalar.dynamicsSample(off)")
+    }
+
+    /// The flag's data for a step that does (`true`) or does not sample.
+    func flag(sample: Bool) -> MPSGraphTensorData {
+        sample ? sampleTensorData : skipTensorData
+    }
+
+    private static func flagData(_ value: Float, device: MTLDevice, label: String) -> MPSGraphTensorData {
+        let array = MPSNDArray(device: device, descriptor: MPSNDArrayDescriptor(dataType: .float32, shape: [1]))
+        array.label = label
+        var stored = value
+        array.writeBytes(&stored, strideBytes: nil)
+        return MPSGraphTensorData(array)
     }
 }
