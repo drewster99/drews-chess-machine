@@ -295,7 +295,7 @@ final class ArchitectureActivationSiteTests: XCTestCase {
           "block_conv2_kernel_size": 3, "block_se_style": "none", "block_se_reduction_ratio": 4,
           "policy_head_style": "intermediate_conv", "policy_pre_conv_channels": 16,
           "value_head_style": "wdl_softmax", "value_head_conv_channels": 4, "value_head_hidden_units": 16,
-          "compute_data_type": "float32"\(extra)
+          "compute_data_type": "float32", "engram": null\(extra)
         }
         """
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])

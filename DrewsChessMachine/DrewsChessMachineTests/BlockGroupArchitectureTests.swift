@@ -59,7 +59,8 @@ final class BlockGroupArchitectureTests: XCTestCase {
           "value_head_style": "wdl_softmax",
           "value_head_conv_channels": 16,
           "value_head_hidden_units": 128,
-          "compute_data_type": "bfloat16"
+          "compute_data_type": "bfloat16",
+          "engram": null
         }
         """
         let decoded = try JSONDecoder().decode(

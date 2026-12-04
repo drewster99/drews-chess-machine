@@ -44,6 +44,10 @@ final class CorpusReplayHealthStopTests: XCTestCase {
             ReplayBufferMinPositionsBeforeTraining.id: .int(500),
             LRWarmupSteps.id: .int(0),
             LearningRate.id: .double(1e-7),
+            // The cycle's own rates would replace the 1e-7 above (its
+            // default is on), and training at them pulls illegal mass down
+            // below the alarm before step 100.
+            LRCycleEnabled.id: .bool(false),
             KLProbeInterval.id: .int(0),
             BatchStatsInterval.id: .int(10),
             TrainingHealthLearningGraceSteps.id: .int(0),
@@ -70,6 +74,16 @@ final class CorpusReplayHealthStopTests: XCTestCase {
         let result = try await CorpusReplayRunner.runReplay(config: config, params: p, abort: ReplayAbortFlag())
         let data = try Data(contentsOf: resultsURL)
         let results = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        // The fixture's premise: every step's base rate is the configured
+        // 1e-7, not the cycle's (square-root batch scaling then feeds less
+        // still, which only strengthens the premise).
+        let stats = try XCTUnwrap(results["stats"] as? [[String: Any]])
+        XCTAssertFalse(stats.isEmpty)
+        for row in stats {
+            XCTAssertEqual(row["lr_cycle_active"] as? Bool, false)
+            let rate = try XCTUnwrap(row["lr_effective_base"] as? Double)
+            XCTAssertEqual(rate, 1e-7, accuracy: 1e-12, "the fed learning rate")
+        }
         return (result, results)
     }
 

@@ -1252,6 +1252,9 @@ enum TrainVsUciRunner {
         }
         // The last partial window is judged before the final save's pass
         // (R0); a stop it or the final pass requests changes nothing now.
+        // The last partial Engram window (steps since the previous step
+        // line), so results.json and the rules end on the run's last step.
+        await trainingHealth.engramFinalStepLine(trainer: trainer)
         await trainingHealth.evaluateBeforeFinalSave(trainer: trainer, batchSize: batchSize)
         try await saveSession(step: step, kind: finalKind)
         // The final trainer step's enumerated copy, unless the autosave at a

@@ -41,7 +41,9 @@
         "EngramTrainingParameterTests",
         "EngramPersistenceTests",
         "EngramLoggingTests",
-        "EngramHealthRuleTests"
+        "EngramHealthRuleTests",
+        "EngramAnalyzerTests",
+        "PendingValueBaselineTests"
       ]
     }
   ],

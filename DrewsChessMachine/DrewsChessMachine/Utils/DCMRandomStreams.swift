@@ -31,6 +31,10 @@ enum DCMStream: Sendable, Equatable {
     case probe(name: String, trainerStep: Int)
     /// The order of one corpus epoch (reserved: replay reads in file order today).
     case corpusOrder(epoch: Int)
+    /// `--analyze-engram`'s corpus position sample: the ply drawn from each
+    /// game, under the analyzer's fixed master seed (not a run's), so every
+    /// call reads the same positions.
+    case engramAnalyzerPositionSample
 
     /// The stream's name: the string its seed is derived from. These
     /// spellings are part of every recorded seed and never change.
@@ -50,6 +54,8 @@ enum DCMStream: Sendable, Equatable {
             return "probe.\(name).\(trainerStep)"
         case let .corpusOrder(epoch):
             return "corpus.order.\(epoch)"
+        case .engramAnalyzerPositionSample:
+            return "analyzer.engram.position_sample"
         }
     }
 }

@@ -191,4 +191,67 @@ final class InferenceGraphRecorderTests: XCTestCase {
         let stored = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
         XCTAssertTrue(stored.allSatisfy { $0 == 1 })
     }
+
+    /// Protects: every path that records an inference graph from a model file
+    /// (export / parity / benchmark through `describeAndLoadRecordable`, the
+    /// graph audit's model case) refuses an Engram model from the header,
+    /// before decoding any tensor — so a damaged tensor payload still gets
+    /// the Engram refusal, not a content-hash error, and the tables are never
+    /// decoded only to be discarded.
+    /// Fails if: either path loads the file before checking for Engram (the
+    /// load fails first, on the corrupted payload).
+    func testAnEngramModelFileIsRefusedFromItsHeaderBeforeAnyTensorIsDecoded() throws {
+        var arch = NetworkArchitecture.preset(.v4_5block_7x7)
+        arch.blockGroups[0].count = 3
+        arch.blockGroups[0].channels = 32
+        arch.engram = EngramConfiguration(branches: [EngramBranch(
+            name: "engram0", featureSet: .patch3x3Square, insertion: .afterBlock(index: 0),
+            placement: .afterOutputNorm,
+            hash: EngramHash(algorithm: .splitmix64BitSlice, seed: 7,
+                             heads: [EngramHead(rows: 1 << 10, width: 8), EngramHead(rows: 1 << 9, width: 8)]),
+            tableInit: .normal(std: 0.35), valueInit: .standard, keyInit: .standard, gate: .keyValueDot,
+            storage: .modelComputeDtype)])
+        try arch.validate()
+        let weights = arch.weightTensorPlan().map { [Float](repeating: 0, count: $0.elementCount) }
+        let meta = ModelCheckpointMetadata(creator: "test", trainingStep: nil, parentModelID: "", notes: "engram refusal")
+        var bytes = try SafetensorsModelIO.encode(
+            modelID: "20261203-9-ENGR", createdAtUnix: 1_790_000_000, metadata: meta, weights: weights,
+            architecture: arch, includesVelocity: false,
+            lineage: try LineageRecord.forTests(trainerCompletedSteps: nil, corpus: nil))
+        // Damage the last byte of the tensor data region: the header (and the
+        // architecture it names) stays intact; only a full decode notices.
+        bytes[bytes.index(before: bytes.endIndex)] ^= 0xFF
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("engram-recording-refusal-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        addTeardownBlock {
+            do { try FileManager.default.removeItem(at: directory) } catch {
+                XCTFail("removing \(directory.path) failed: \(error)")
+            }
+        }
+        let url = directory.appendingPathComponent("engram.safetensors")
+        try bytes.write(to: url)
+
+        // The payload damage is real: a load reports it.
+        XCTAssertThrowsError(try CheckpointManager.loadModelFile(at: url)) { error in
+            guard case SafetensorsError.contentHashMismatch = error else {
+                return XCTFail("expected the load to fail on the content hash, got \(error)")
+            }
+        }
+        func assertEngramRefusal(_ label: String, _ body: () throws -> Void) {
+            XCTAssertThrowsError(try body(), label) { error in
+                guard case InferenceGraphRecorder.RecordingError.engramNotSupported = error else {
+                    return XCTFail("\(label): expected the Engram refusal, got \(error)")
+                }
+            }
+        }
+        assertEngramRefusal("export / parity / benchmark") {
+            _ = try InferenceGraphExportCLI.describeAndLoadRecordable(url)
+        }
+        assertEngramRefusal("graph audit") {
+            _ = try GraphAudit.architectureAndWeights(for: GraphAudit.Case(
+                label: "engram", model: url.path, architecture: nil, computeDataType: nil, policyTail: nil,
+                mode: .inference, batch: 1, seed: nil))
+        }
+    }
 }

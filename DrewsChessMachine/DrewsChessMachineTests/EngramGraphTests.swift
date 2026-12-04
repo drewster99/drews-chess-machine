@@ -85,6 +85,30 @@ final class EngramGraphTests: XCTestCase {
         return (policy, value)
     }
 
+    /// Asserts `x` and `y` agree element by element to `steps` bf16
+    /// spacings of the larger magnitude (spacing 2^(exponent − 7)), or to
+    /// `nearZero` absolutely where that magnitude is below 1/16; and that
+    /// every element is finite.
+    static func assertWithinBF16(_ x: [Float], _ y: [Float], steps: Float, nearZero: Float, _ message: String,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(x.count, y.count, message, file: file, line: line)
+        var worstSteps: Float = 0, worstNearZero: Float = 0
+        for (u, v) in zip(x, y) {
+            guard u.isFinite, v.isFinite else {
+                return XCTFail("\(message): non-finite \(u) vs \(v)", file: file, line: line)
+            }
+            let magnitude = max(abs(u), abs(v))
+            if magnitude >= 1.0 / 16 {
+                let spacing = Float(sign: .plus, exponent: magnitude.exponent - 7, significand: 1)
+                worstSteps = max(worstSteps, abs(u - v) / spacing)
+            } else {
+                worstNearZero = max(worstNearZero, abs(u - v))
+            }
+        }
+        XCTAssertLessThanOrEqual(worstSteps, steps, "\(message): bf16 steps", file: file, line: line)
+        XCTAssertLessThanOrEqual(worstNearZero, nearZero, "\(message): below 1/16", file: file, line: line)
+    }
+
     private static func mismatches(_ a: [Float], _ b: [Float]) -> Int {
         guard a.count == b.count else { return max(a.count, b.count) }
         return zip(a, b).reduce(0) { $0 + ($1.0.bitPattern == $1.1.bitPattern || $1.0 == $1.1 ? 0 : 1) }
@@ -168,14 +192,22 @@ final class EngramGraphTests: XCTestCase {
                     case .float32:
                         XCTAssertEqual(Self.mismatches(x, y), 0, "\(what) \(label)")
                     case .bFloat16, .float16:
-                        // One bf16 step (2^-7) of the larger of the outputs'
-                        // magnitude and 1: the value outputs are differences
-                        // and sums of probabilities, whose own scale is 1,
-                        // however near 0 the result.
-                        let bf16RelativeStep: Float = 1.0 / 128
-                        let scale = max(try XCTUnwrap(x.map { abs($0) }.max(), "\(what) \(label)"), 1)
-                        let worst = try XCTUnwrap(zip(x, y).map { abs($0 - $1) }.max(), "\(what) \(label)")
-                        XCTAssertLessThanOrEqual(worst, bf16RelativeStep * scale, "\(what) \(label)")
+                        // Per element, against that element's own bf16
+                        // spacing (2^(exponent − 7)); below 1/16 in magnitude
+                        // an absolute tolerance instead (a relative step
+                        // there is tiny and meaningless for values that are
+                        // sums of larger terms). Measured 2026-12-03 (macOS
+                        // 27.2, this fixture, worst over the three insertion
+                        // points): policy 4.5 steps / 0.0023 below 1/16,
+                        // value 0 steps / 1.2e-4, W/D/L 0.24 steps / 0. The
+                        // bounds are about 1.8× those, rounded up.
+                        let bound: (steps: Float, nearZero: Float)
+                        switch what {
+                        case "single policy", "batched policy": bound = (8, 0.004)
+                        case "single value", "batched value": bound = (2, 2.5e-4)
+                        default: bound = (1, 1e-4)
+                        }
+                        Self.assertWithinBF16(x, y, steps: bound.steps, nearZero: bound.nearZero, "\(what) \(label)")
                     }
                 }
                 XCTAssertTrue(b.policy.allSatisfy(\.isFinite), label)
@@ -210,7 +242,7 @@ final class EngramGraphTests: XCTestCase {
         }
         let value = weights[try Self.planIndex(branch.valueTensorName, in: arch)]
         let indexer = try XCTUnwrap(try EngramIndexer.make(for: arch))
-        var indices = [Int32](repeating: -1, count: indexer.outputCount(positions: count))
+        var indices = [Int32](repeating: -1, count: try indexer.outputCount(positions: count))
         try boards.withUnsafeBufferPointer { planes in
             try indices.withUnsafeMutableBufferPointer { try indexer.computeIndices(positions: count, planes: planes, into: $0) }
         }
@@ -324,7 +356,7 @@ final class EngramGraphTests: XCTestCase {
         XCTAssertEqual(pointerValues.value, batched.value, "both batched forms read the same indices")
 
         let indexer = try XCTUnwrap(network.engramIndexInput?.indexer)
-        var indices = [Int32](repeating: -1, count: indexer.outputCount(positions: count))
+        var indices = [Int32](repeating: -1, count: try indexer.outputCount(positions: count))
         try boards.withUnsafeBufferPointer { planes in
             try indices.withUnsafeMutableBufferPointer { try indexer.computeIndices(positions: count, planes: planes, into: $0) }
         }
@@ -447,5 +479,242 @@ final class EngramGraphTests: XCTestCase {
                                  graphRecorder: InferenceGraphRecorder(purpose: .audit))
         }
         XCTAssertNoThrow(try InferenceGraphRecorder.refuseEngram(try Self.tinyArchitecture(nil)))
+    }
+
+    // MARK: - Review fixes (batch B)
+
+    /// Every bundled test-set probe, both sets in order (4,635 positions):
+    /// enough for two disjoint batches of 1,024.
+    private static let allProbes = LichessProbeData.modelFileTestSets.flatMap(\.probes)
+
+    /// Real encoded positions `range` of `allProbes`.
+    private static func boards(_ range: Range<Int>, encoding: InputEncoding) throws -> [Float] {
+        let probes = allProbes
+        guard probes.count >= range.upperBound else {
+            throw XCTSkip("the large probe set holds \(probes.count) probes, fewer than \(range.upperBound)")
+        }
+        var boards: [Float] = []
+        for probe in probes[range] { boards += BoardEncoder.encode(probe.state, encoding: encoding) }
+        return boards
+    }
+
+    private static func indices(_ indexer: EngramIndexer, boards: [Float], count: Int) throws -> [Int32] {
+        var indices = [Int32](repeating: -1, count: try indexer.outputCount(positions: count))
+        try boards.withUnsafeBufferPointer { planes in
+            try indices.withUnsafeMutableBufferPointer { try indexer.computeIndices(positions: count, planes: planes, into: $0) }
+        }
+        return indices
+    }
+
+    /// Runs a value baseline and leaves it PENDING (committed, not verified):
+    /// the state the trainer's phase 2 leaves it in while phase 3 runs.
+    private static func pendingBaseline(_ network: ChessNetwork, boards: [Float], count: Int,
+                                        indices: [Int32]) async throws -> MPSGraphTensorData {
+        let box = Box<MPSGraphTensorData?>(nil)
+        try await network.computeValueBaselineGPU(batchBoards: boards, count: count, engramIndices: indices) {
+            box.value = $0
+        }
+        return try XCTUnwrap(box.value)
+    }
+
+    /// Protects (F1): a value baseline committed without a wait keeps its own
+    /// inputs while another call of the same batch size reuses the network's
+    /// per-size input arrays: with the baseline of batch A still pending,
+    /// `evaluateBatched`, `computeBatchStats` and `evaluateAnalysisTaps` of a
+    /// different batch B (boards and Engram indices) leave the baseline
+    /// equal, bit for bit, to A's verified baseline.
+    /// Fails if: a reuse site writes the shared input arrays while the
+    /// baseline's GPU work may not have read them yet (the baseline then
+    /// reads B's boards or indices — or a mix — and silently feeds training a
+    /// v(s) of the wrong positions).
+    func testAPendingValueBaselineKeepsItsInputsWhenAnotherCallReusesThem() async throws {
+        try requireMetal()
+        // The default preset's tower (5 blocks of 128 channels, 7×7) and
+        // 2,048 positions: a baseline that runs for milliseconds on the GPU,
+        // so it is still running when the next call writes its inputs.
+        var arch = NetworkArchitecture.preset(.v4_5block_7x7)
+        arch.engram = EngramConfiguration(branches: [Self.branch(insertion: .afterBlock(index: 0), valueInit: .standard)])
+        try arch.validate()
+        let network = try await runOffTheCooperativePool { [arch] in
+            try ChessNetwork(arch: arch, bnMode: .training, initialization: .seeded(initSeed: 31), analysisTaps: true)
+        }
+        let count = min(2048, Self.allProbes.count / 2)
+        let indexer = try XCTUnwrap(network.engramIndexInput?.indexer)
+        // Encoding and indexing 4,096 boards: off the cooperative pool.
+        let (a, b, indicesA) = try await runOffTheCooperativePool { [arch] in
+            let a = try Self.boards(0..<count, encoding: arch.inputEncoding)
+            let b = try Self.boards(count..<(2 * count), encoding: arch.inputEncoding)
+            return (a, b, try Self.indices(indexer, boards: a, count: count))
+        }
+
+        let referenceData = try await Self.pendingBaseline(network, boards: a, count: count, indices: indicesA)
+        try await runOffTheCooperativePool { try network.verifyPendingValueBaseline() }
+        let reference = ChessNetwork.readFloatsFP32(from: referenceData, count: count)
+        XCTAssertTrue(reference.allSatisfy(\.isFinite))
+
+        let reuses: [(String, @Sendable () async throws -> Void)] = [
+            ("evaluateBatched", { try await network.evaluateBatched(batchBoards: b, count: count) { _, _, _ in } }),
+            ("computeBatchStats", { _ = try await network.computeBatchStats(boards: b, count: count) }),
+            ("evaluateAnalysisTaps", {
+                _ = try await network.evaluateAnalysisTaps(boards: b, count: count, tapNames: ["engram0_gate"])
+            }),
+        ]
+        for (site, reuse) in reuses {
+            // The baseline is held on the GPU (behind the gate) until well
+            // after the reuse has written its inputs — unless the reuse waits
+            // for it, as the guard does. Without the guard the overwrite
+            // therefore always lands before the baseline reads its inputs,
+            // not only when the GPU happens to be slow.
+            try Self.holdGPUWork(on: network.commandQueue, releaseAfterSeconds: 3)
+            let pending = try await Self.pendingBaseline(network, boards: a, count: count, indices: indicesA)
+            try await reuse()
+            try await runOffTheCooperativePool { try network.verifyPendingValueBaseline() }
+            let values = ChessNetwork.readFloatsFP32(from: pending, count: count)
+            XCTAssertEqual(Self.mismatches(values, reference), 0, site)
+        }
+    }
+
+    /// Commits, on `queue`, a command buffer that waits for a shared event
+    /// signalled `releaseAfterSeconds` from now, so the queue's later work
+    /// cannot start before then (Metal runs one queue's command buffers in
+    /// order, and an event wait blocks every command after it). A test gate,
+    /// not network work: it goes around `GPUSubmission` on purpose — it has
+    /// no outputs to check, and the work behind it is checked as usual.
+    private static func holdGPUWork(on queue: MTLCommandQueue, releaseAfterSeconds: Double) throws {
+        let event = try XCTUnwrap(queue.device.makeSharedEvent(), "shared event")
+        let gate = try XCTUnwrap(queue.makeCommandBuffer(), "gate command buffer")
+        gate.label = "test.gpuGate"
+        gate.encodeWaitForEvent(event, value: 1)
+        gate.commit()
+        DispatchQueue.global().asyncAfter(deadline: .now() + releaseAfterSeconds) { event.signaledValue = 1 }
+    }
+
+    /// Protects (T1): the memory reaches the trunk — with a non-zero value
+    /// projection, the block output after the branch equals trunk + α·v at
+    /// every channel and square (CPU from the audit taps), the contribution
+    /// is clearly non-zero, and the network's outputs differ from the same
+    /// weights with the value projection zeroed.
+    /// Fails if: the branch returns the trunk unchanged while keeping its
+    /// taps, adds an ungated or wrongly broadcast α·v, or adds it elsewhere.
+    func testANonZeroGatedContributionReachesTheTrunk() async throws {
+        try requireMetal()
+        let arch = try Self.tinyArchitecture([Self.branch(insertion: .afterBlock(index: 1), valueInit: .standard)])
+        let network = try await runOffTheCooperativePool {
+            try ChessNetwork(arch: arch, initialization: .seeded(initSeed: 13), analysisTaps: true)
+        }
+        let count = 4
+        let boards = Self.boards(count, encoding: arch.inputEncoding)
+        let taps = Dictionary(uniqueKeysWithValues: try await network.evaluateAnalysisTaps(boards: boards, count: count)
+            .map { ($0.name, $0.values) })
+        let trunk = try XCTUnwrap(taps["engram0_trunk"])
+        let value = try XCTUnwrap(taps["engram0_value"])
+        let gate = try XCTUnwrap(taps["engram0_gate"])
+        let output = try XCTUnwrap(taps["block1_output"])
+        let channels = 32
+        XCTAssertEqual(output.count, count * channels * 64)
+        var worst = 0.0
+        var largestContribution = 0.0
+        for position in 0..<count {
+            for channel in 0..<channels {
+                for square in 0..<64 {
+                    let i = (position * channels + channel) * 64 + square
+                    let contribution = Double(gate[position * 64 + square]) * Double(value[i])
+                    largestContribution = max(largestContribution, abs(contribution))
+                    worst = max(worst, abs(Double(output[i]) - (Double(trunk[i]) + contribution)))
+                }
+            }
+        }
+        XCTAssertGreaterThan(largestContribution, 0.05, "a clearly non-zero α·v")
+        XCTAssertLessThan(worst, 1e-5 * max(1, largestContribution), "block1_output vs trunk + α·v")
+
+        let plan = arch.weightTensorPlan()
+        let valueIndex = try XCTUnwrap(plan.firstIndex { $0.name == "engram0.value.weight" })
+        var zeroed = try await network.exportWeights()
+        zeroed[valueIndex] = [Float](repeating: 0, count: zeroed[valueIndex].count)
+        let twin = try await runOffTheCooperativePool { try ChessNetwork(arch: arch, initialization: .overwrittenByLoad) }
+        try await twin.loadWeights(zeroed)
+        let with = try await CoreMLParity.networkOutputs(network: network, boards: boards, count: count)
+        let without = try await CoreMLParity.networkOutputs(network: twin, boards: boards, count: count)
+        let policyChange = try XCTUnwrap(zip(with.policy, without.policy).map { abs($0 - $1) }.max())
+        let valueChange = try XCTUnwrap(zip(with.value, without.value).map { abs($0 - $1) }.max())
+        XCTAssertGreaterThan(policyChange, 1e-3, "the memory changes the policy")
+        XCTAssertGreaterThan(valueChange, 1e-5, "the memory changes the value")
+    }
+
+    /// Protects (T2): every entry point that feeds Engram indices writes the
+    /// indices of the batch it runs: with the per-size input arrays primed by
+    /// batch A, each path run on a different batch B of the same size gives
+    /// exactly what an independent network with the same weights gives for B
+    /// alone. Two branches with distinct hash seeds make reading one
+    /// branch's head planes for the other observable.
+    /// Fails if: a path leaves A's indices in place (stale), writes only the
+    /// boards, or slices another branch's planes.
+    func testEveryEntryPointRunsItsOwnBatchsIndicesAfterAnotherBatch() async throws {
+        try requireMetal()
+        let arch = try Self.tinyArchitecture(
+            [Self.branch(insertion: .afterBlock(index: 0), seed: 7, valueInit: .standard),
+             Self.branch(name: "late", insertion: .afterBlock(index: 2), seed: 99, valueInit: .standard)])
+        // Training-mode batch normalization: `computeBatchStats` exists only
+        // there (both networks share the mode, so every comparison is like
+        // for like).
+        let network = try await runOffTheCooperativePool {
+            try ChessNetwork(arch: arch, bnMode: .training, initialization: .seeded(initSeed: 21), analysisTaps: true)
+        }
+        let reference = try await runOffTheCooperativePool {
+            try ChessNetwork(arch: arch, bnMode: .training, initialization: .overwrittenByLoad, analysisTaps: true)
+        }
+        try await reference.loadWeights(try await network.exportWeights())
+        let count = 6
+        let a = try Self.boards(0..<count, encoding: arch.inputEncoding)
+        let b = try Self.boards(count..<(2 * count), encoding: arch.inputEncoding)
+        let indexer = try XCTUnwrap(network.engramIndexInput?.indexer)
+        let indicesB = try Self.indices(indexer, boards: b, count: count)
+
+        let expected = try await CoreMLParity.networkOutputs(network: reference, boards: b, count: count)
+        let expectedTaps = try await reference.evaluateAnalysisTaps(boards: b, count: count)
+        let expectedStats = try await reference.computeBatchStats(boards: b, count: count)
+        let expectedBaselineData = try await Self.pendingBaseline(reference, boards: b, count: count, indices: indicesB)
+        try await runOffTheCooperativePool { try reference.verifyPendingValueBaseline() }
+        let expectedBaseline = ChessNetwork.readFloatsFP32(from: expectedBaselineData, count: count)
+        let aOutputs = try await CoreMLParity.networkOutputs(network: reference, boards: a, count: count)
+        XCTAssertGreaterThan(Self.mismatches(aOutputs.policy, expected.policy), 0, "A and B differ")
+
+        func prime() async throws { _ = try await CoreMLParity.networkOutputs(network: network, boards: a, count: count) }
+
+        try await prime()
+        let batched = try await CoreMLParity.networkOutputs(network: network, boards: b, count: count)
+        XCTAssertEqual(Self.mismatches(batched.policy, expected.policy), 0, "evaluateBatched policy")
+        XCTAssertEqual(Self.mismatches(batched.value, expected.value), 0, "evaluateBatched value")
+
+        try await prime()
+        let pointerValues = Box<[Float]>([])
+        let pointer = UnsafeMutablePointer<Float>.allocate(capacity: b.count)
+        defer { pointer.deallocate() }
+        pointer.initialize(from: b, count: b.count)
+        try await network.evaluateBatched(batchBoardsPointer: pointer, floatCount: b.count, count: count) { _, v, _ in
+            pointerValues.value = Array(v)
+        }
+        XCTAssertEqual(Self.mismatches(pointerValues.value, expected.value), 0, "pointer evaluateBatched")
+
+        try await prime()
+        let baselineData = try await Self.pendingBaseline(network, boards: b, count: count, indices: indicesB)
+        try await runOffTheCooperativePool { try network.verifyPendingValueBaseline() }
+        let baseline = ChessNetwork.readFloatsFP32(from: baselineData, count: count)
+        XCTAssertEqual(Self.mismatches(baseline, expectedBaseline), 0, "value baseline")
+
+        try await prime()
+        let stats = try await network.computeBatchStats(boards: b, count: count)
+        XCTAssertEqual(stats.means.count, expectedStats.means.count)
+        XCTAssertEqual(Self.mismatches(stats.means.flatMap { $0 }, expectedStats.means.flatMap { $0 }), 0,
+                       "computeBatchStats means")
+        XCTAssertEqual(Self.mismatches(stats.vars.flatMap { $0 }, expectedStats.vars.flatMap { $0 }), 0,
+                       "computeBatchStats variances")
+
+        try await prime()
+        let taps = try await network.evaluateAnalysisTaps(boards: b, count: count)
+        XCTAssertEqual(taps.map(\.name), expectedTaps.map(\.name))
+        for (tap, reference) in zip(taps, expectedTaps) {
+            XCTAssertEqual(Self.mismatches(tap.values, reference.values), 0, "tap \(tap.name)")
+        }
     }
 }

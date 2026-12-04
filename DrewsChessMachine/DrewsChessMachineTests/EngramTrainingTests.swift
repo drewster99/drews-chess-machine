@@ -156,7 +156,7 @@ final class EngramTrainingTests: XCTestCase {
         for probe in LichessProbeData.largeSet.prefix(count) {
             boards += BoardEncoder.encode(probe.state, encoding: arch.inputEncoding)
         }
-        var indices = [Int32](repeating: -1, count: input.indexer.outputCount(positions: count))
+        var indices = [Int32](repeating: -1, count: try input.indexer.outputCount(positions: count))
         try boards.withUnsafeBufferPointer { planes in
             try indices.withUnsafeMutableBufferPointer {
                 try input.indexer.computeIndices(positions: count, planes: planes, into: $0)
@@ -255,9 +255,13 @@ final class EngramTrainingTests: XCTestCase {
     }
 
     /// Protects: a step changes only the table rows its batch looked up
-    /// (momentum 0, table decay off): each lookup touches one row per head,
-    /// so no more than batch × 64 rows of a head can move.
-    /// Fails if: the dense table update moves rows that got no gradient.
+    /// (momentum 0, table decay off): every moved row is one the batch's own
+    /// boards index (the trainer's copy of the batch through the indexer),
+    /// so no more than batch × 64 rows of a head can move, and most rows the
+    /// batch looked up do move.
+    /// Fails if: the dense table update moves rows that got no gradient, or
+    /// the training feed's indices are not the batch's (shifted, another
+    /// head's, another batch's) — then the moved rows fall outside the set.
     func testOneStepMovesOnlyRowsTheBatchLookedUp() async throws {
         try requireMetal()
         let arch = try Self.architecture(valueInit: .standard)
@@ -266,15 +270,34 @@ final class EngramTrainingTests: XCTestCase {
         let before = try await Self.weightsByName(trainer)
         _ = try await Self.realStep(trainer, buffer)
         let after = try await Self.weightsByName(trainer)
+        // The rows the batch the step trained on looks up, per head, from its
+        // boards (the trainer's copy of that batch) through the indexer.
+        let captured = try await trainer.captureLastBatch()
+        let batch = try XCTUnwrap(captured)
+        XCTAssertEqual(batch.batchSize, Self.batchSize)
+        let indexer = try EngramIndexer(inputEncoding: arch.inputEncoding, configuration: try XCTUnwrap(arch.engram))
+        var indices = [Int32](repeating: -1, count: try indexer.outputCount(positions: batch.batchSize))
+        try batch.boards.withUnsafeBufferPointer { planes in
+            try indices.withUnsafeMutableBufferPointer {
+                try indexer.computeIndices(positions: batch.batchSize, planes: planes, into: $0)
+            }
+        }
         for (head, rows) in [(0, 1 << 16), (1, 1 << 15)] {
             let name = "engram0.table\(head).weight"
-            let a = try XCTUnwrap(after[name]), b = try XCTUnwrap(before[name])
-            var movedRows = 0
-            for row in 0..<rows where (0..<8).contains(where: { a[row * 8 + $0] != b[row * 8 + $0] }) {
-                movedRows += 1
+            var expected = Set<Int>()
+            for position in 0..<batch.batchSize {
+                for square in 0..<64 { expected.insert(Int(indices[(position * 2 + head) * 64 + square])) }
             }
-            XCTAssertGreaterThan(movedRows, 0, name)
-            XCTAssertLessThanOrEqual(movedRows, Self.batchSize * 64, name)
+            let a = try XCTUnwrap(after[name]), b = try XCTUnwrap(before[name])
+            var moved = Set<Int>()
+            for row in 0..<rows where (0..<8).contains(where: { a[row * 8 + $0] != b[row * 8 + $0] }) {
+                moved.insert(row)
+            }
+            XCTAssertGreaterThan(moved.count, 0, name)
+            XCTAssertLessThanOrEqual(moved.count, Self.batchSize * 64, name)
+            let outside = moved.subtracting(expected)
+            XCTAssertTrue(outside.isEmpty, "\(name): \(outside.count) moved rows the batch never looked up, e.g. \(outside.sorted().prefix(5))")
+            XCTAssertGreaterThan(moved.count, expected.count / 2, "\(name): most looked-up rows move")
         }
     }
 
@@ -396,6 +419,12 @@ final class EngramTrainingTests: XCTestCase {
             let buffer = RelativeGradientCapFixture.makeReplayBuffer(arch: arch)
             let first = try await Self.realStep(trainer, buffer)
             XCTAssertTrue(first.loss.isFinite, label)
+            // Every step is a KL probe step (interval 1): the probe ran on the
+            // Engram graph and produced its numbers, not a swallowed error.
+            XCTAssertTrue(ChessTrainer.isKLProbeStep(stepIndex: 0, interval: trainer.klProbeInterval), label)
+            let klMean = try XCTUnwrap(first.klMean, "the KL probe ran: \(label)")
+            let klStdDev = try XCTUnwrap(first.klStdDev, "the KL probe ran: \(label)")
+            XCTAssertTrue(klMean.isFinite && klStdDev.isFinite, "\(label): KL \(klMean) ± \(klStdDev)")
             let statistics = try XCTUnwrap(first.engramBranchStatistics, label)
             XCTAssertEqual(statistics.map(\.branch), ["engram0"], label)
             XCTAssertGreaterThan(statistics[0].gateMean, 0, label)
@@ -411,6 +440,8 @@ final class EngramTrainingTests: XCTestCase {
             XCTAssertTrue(synthetic.loss.isFinite, label)
             let last = try await Self.realStep(trainer, buffer)
             XCTAssertTrue(last.loss.isFinite, label)
+            XCTAssertTrue(try XCTUnwrap(last.klMean, label).isFinite && (try XCTUnwrap(last.klStdDev, label)).isFinite,
+                          label)
             XCTAssertGreaterThan(try XCTUnwrap(last.engramBranchStatistics?.first?.contributionRatioMean), 0, label)
             let tableAfter = try await trainer.network.exportWeights()[tableIndex]
             XCTAssertFalse(Self.bitIdentical(tableAfter, tableBefore), "\(label): the table trains")
@@ -441,7 +472,7 @@ final class EngramTrainingTests: XCTestCase {
             boards += BoardEncoder.encode(probe.state, encoding: engramArch.inputEncoding)
         }
         let indexer = try XCTUnwrap(engram.engramIndexInput?.indexer)
-        var indices = [Int32](repeating: 0, count: indexer.outputCount(positions: count))
+        var indices = [Int32](repeating: 0, count: try indexer.outputCount(positions: count))
         try boards.withUnsafeBufferPointer { planes in
             try indices.withUnsafeMutableBufferPointer { try indexer.computeIndices(positions: count, planes: planes, into: $0) }
         }
@@ -464,6 +495,68 @@ final class EngramTrainingTests: XCTestCase {
             try await baseline(plain, indices)
             XCTFail("a plain network must refuse indices")
         } catch ChessNetworkError.engramIndexCountMismatch {}
+    }
+
+    /// Protects (T7): the value baseline reads the index array it is given,
+    /// not a recomputation from the boards: with a non-zero value
+    /// projection, the same boards under two different valid index arrays —
+    /// the rows of hash seeds 7 and 99 — give two different baselines, each
+    /// equal to a direct forward of a network whose own indexer produces
+    /// that array (same weights; the seed changes only the indexing).
+    /// Fails if: the baseline ignores the values of `engramIndices` (writes
+    /// zeros, recomputes from the boards, or keeps an earlier array).
+    func testTheValueBaselineUsesTheIndicesItIsGiven() async throws {
+        try requireMetal()
+        let count = 8
+        func arch(seed: UInt64) throws -> NetworkArchitecture {
+            var arch = try Self.architecture(valueInit: .standard)
+            arch.engram?.branches[0].hash.seed = seed
+            try arch.validate()
+            return arch
+        }
+        let archSeven = try arch(seed: 7), archNinetyNine = try arch(seed: 99)
+        let seven = try await runOffTheCooperativePool {
+            try ChessNetwork(arch: archSeven, bnMode: .training, initialization: .seeded(initSeed: 5))
+        }
+        let ninetyNine = try await runOffTheCooperativePool {
+            try ChessNetwork(arch: archNinetyNine, bnMode: .training, initialization: .overwrittenByLoad)
+        }
+        try await ninetyNine.loadWeights(try await seven.exportWeights())
+        var boards: [Float] = []
+        for probe in LichessProbeData.largeSet.prefix(count) {
+            boards += BoardEncoder.encode(probe.state, encoding: archSeven.inputEncoding)
+        }
+        func indices(_ network: ChessNetwork) throws -> [Int32] {
+            let indexer = try XCTUnwrap(network.engramIndexInput?.indexer)
+            var out = [Int32](repeating: -1, count: try indexer.outputCount(positions: count))
+            try boards.withUnsafeBufferPointer { planes in
+                try out.withUnsafeMutableBufferPointer { try indexer.computeIndices(positions: count, planes: planes, into: $0) }
+            }
+            return out
+        }
+        let indicesSeven = try indices(seven), indicesNinetyNine = try indices(ninetyNine)
+        XCTAssertNotEqual(indicesSeven, indicesNinetyNine)
+
+        final class Holder: @unchecked Sendable { var data: MPSGraphTensorData? }
+        func baseline(_ engramIndices: [Int32]) async throws -> [Float] {
+            let holder = Holder()
+            try await seven.computeValueBaselineGPU(batchBoards: boards, count: count, engramIndices: engramIndices) {
+                holder.data = $0
+            }
+            try seven.verifyPendingValueBaseline()
+            return ChessNetwork.readFloatsFP32(from: try XCTUnwrap(holder.data), count: count)
+        }
+        func direct(_ network: ChessNetwork) async throws -> [Float] {
+            try await CoreMLParity.networkOutputs(network: network, boards: boards, count: count).value
+        }
+        let underSeven = try await baseline(indicesSeven)
+        let underNinetyNine = try await baseline(indicesNinetyNine)
+        let directSeven = try await direct(seven)
+        let directNinetyNine = try await direct(ninetyNine)
+        func worst(_ a: [Float], _ b: [Float]) -> Float { zip(a, b).map { abs($0 - $1) }.max() ?? .infinity }
+        XCTAssertGreaterThan(worst(directSeven, directNinetyNine), 1e-4, "the two index arrays give different values")
+        XCTAssertLessThan(worst(underSeven, directSeven), 1e-5, "baseline under seed-7 indices")
+        XCTAssertLessThan(worst(underNinetyNine, directNinetyNine), 1e-5, "baseline under seed-99 indices")
     }
 
     // MARK: - Plain networks

@@ -210,6 +210,12 @@ struct DrewsChessMachineApp: App {
         // corpus; exits before SwiftUI / Metal GUI init.
         EngramFrequencyCLI.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: Engram snapshot analyzer (--analyze-engram). Reads
+        // Engram model files: table drift, collisions, projection spectra,
+        // gate statistics and a memory-off test-set ablation. Read-only;
+        // exits before SwiftUI / Metal GUI init.
+        EngramAnalyzerCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: headless loss-surface sharpness probe (--sharpness).
         // λmax of the training loss's Hessian at saved trainer checkpoints,
         // through a trainer built in this process; one JSON line per

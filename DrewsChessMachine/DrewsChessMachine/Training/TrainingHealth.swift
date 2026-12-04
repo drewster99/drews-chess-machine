@@ -674,10 +674,12 @@ enum TrainingHealthThresholds {
     static let engramGradientDominanceRaise: Double = 0.5
     static let engramGradientDominanceClear: Double = 0.35
     /// Rule 19, warning arm: a head's distinct rows in a window below this
-    /// fraction of min(lookups, rows). Real chess positions repeat patterns,
-    /// so a window touches far fewer rows than it has lookups, but a working
-    /// hash spreads them: losing all but 1% points at indices confined to a
-    /// small part of the table (a mask, a shift, a constant word).
+    /// fraction of min(rows, 64 × the window's distinct positions) — the
+    /// distinct keys the window could offer (`EngramDistinctPositions`).
+    /// Real chess positions repeat patterns, so a window touches far fewer
+    /// rows than that, but a working hash spreads them: losing all but 1%
+    /// points at indices confined to a small part of the table (a mask, a
+    /// shift, a constant word).
     static let engramIndexAnomalyDistinctFraction: Double = 0.01
     /// Rule 19, critical arm: distinct rows in a window below this fraction
     /// of min(the feature set's distinct keys per position, rows). Every

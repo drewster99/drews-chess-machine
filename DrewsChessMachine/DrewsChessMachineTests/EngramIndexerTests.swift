@@ -85,7 +85,7 @@ final class EngramIndexerTests: XCTestCase {
 
     /// Indices of `positions` (concatenated planes) as one array.
     private static func indices(_ indexer: EngramIndexer, _ planes: [Float], positions: Int) throws -> [Int32] {
-        var out = [Int32](repeating: -1, count: indexer.outputCount(positions: positions))
+        var out = [Int32](repeating: -1, count: try indexer.outputCount(positions: positions))
         try planes.withUnsafeBufferPointer { input in
             try out.withUnsafeMutableBufferPointer { output in
                 try indexer.computeIndices(positions: positions, planes: input, into: output)
@@ -288,7 +288,7 @@ final class EngramIndexerTests: XCTestCase {
     func testAllZeroPlanesAreEmptySquares() throws {
         let indexer = try Self.indexer([Self.branch(seed: 5)])
         let positions = 40
-        let planes = [Float](repeating: 0, count: indexer.inputCount(positions: positions))
+        let planes = [Float](repeating: 0, count: try indexer.inputCount(positions: positions))
         let out = try Self.indices(indexer, planes, positions: positions)
         let emptyCodes = EngramSquareCodes(codes: Array(repeating: 0, count: 64))
         for n in 0..<positions {
@@ -393,19 +393,19 @@ final class EngramIndexerTests: XCTestCase {
 
     func testBufferSizesMustMatchExactly() throws {
         let indexer = try Self.indexer([Self.branch()])
-        let planes = [Float](repeating: 0, count: indexer.inputCount(positions: 2))
-        var output = [Int32](repeating: 0, count: indexer.outputCount(positions: 2) + 1)
+        let planes = [Float](repeating: 0, count: try indexer.inputCount(positions: 2))
+        let outputTwo = try indexer.outputCount(positions: 2)
+        let inputTwo = try indexer.inputCount(positions: 2), inputThree = try indexer.inputCount(positions: 3)
+        var output = [Int32](repeating: 0, count: outputTwo + 1)
         XCTAssertThrowsError(try planes.withUnsafeBufferPointer { input in
             try output.withUnsafeMutableBufferPointer { try indexer.computeIndices(positions: 2, planes: input, into: $0) }
         }) { error in
             XCTAssertEqual(error as? EngramIndexerError,
-                           .outputCountMismatch(positions: 2, expected: indexer.outputCount(positions: 2),
-                                                actual: indexer.outputCount(positions: 2) + 1))
+                           .outputCountMismatch(positions: 2, expected: outputTwo, actual: outputTwo + 1))
         }
         XCTAssertThrowsError(try Self.indices(indexer, planes, positions: 3)) { error in
             XCTAssertEqual(error as? EngramIndexerError,
-                           .inputCountMismatch(positions: 3, expected: indexer.inputCount(positions: 3),
-                                               actual: indexer.inputCount(positions: 2)))
+                           .inputCountMismatch(positions: 3, expected: inputThree, actual: inputTwo))
         }
         // Called directly: the `indices` helper sizes its output from the
         // position count, which cannot be negative.
@@ -418,6 +418,34 @@ final class EngramIndexerTests: XCTestCase {
         }
     }
 
+    /// Protects (F11): a position count whose buffer sizes overflow `Int` is
+    /// the indexer's named error — from the count helpers and from
+    /// `computeIndices` called directly with empty buffers — never a trap,
+    /// and nothing is allocated from it first.
+    /// Fails if: a count helper multiplies unchecked again (the product
+    /// traps before any size check can report it).
+    func testAnOverflowingPositionCountIsANamedErrorNotATrap() throws {
+        let indexer = try Self.indexer([Self.branch()])
+        let perInput = indexer.planeCount * 64, perOutput = indexer.totalHeads * 64
+        XCTAssertThrowsError(try indexer.inputCount(positions: Int.max)) { error in
+            XCTAssertEqual(error as? EngramIndexerError, .sizeOverflow(positions: Int.max, perPosition: perInput))
+        }
+        XCTAssertThrowsError(try indexer.outputCount(positions: Int.max / perOutput + 1)) { error in
+            XCTAssertEqual(error as? EngramIndexerError,
+                           .sizeOverflow(positions: Int.max / perOutput + 1, perPosition: perOutput))
+        }
+        var emptyOutput: [Int32] = []
+        let emptyPlanes: [Float] = []
+        XCTAssertThrowsError(try emptyPlanes.withUnsafeBufferPointer { input in
+            try emptyOutput.withUnsafeMutableBufferPointer {
+                try indexer.computeIndices(positions: Int.max, planes: input, into: $0)
+            }
+        }) { error in
+            XCTAssertEqual(error as? EngramIndexerError, .sizeOverflow(positions: Int.max, perPosition: perInput))
+        }
+        XCTAssertEqual(try indexer.inputCount(positions: 3), 3 * perInput)
+    }
+
     // MARK: - Concurrency and speed
 
     func testConcurrentCallsMatchSequentialResults() throws {
@@ -425,7 +453,8 @@ final class EngramIndexerTests: XCTestCase {
         let batches: [[Float]] = try (0..<4).map { seed in
             try Self.randomGame(seed: UInt64(100 + seed), plies: 90).flatMap { BoardEncoder.encode($0.state, encoding: .basic25) }
         }
-        let positionCounts = batches.map { $0.count / indexer.inputCount(positions: 1) }
+        let floatsPerPosition = try indexer.inputCount(positions: 1)
+        let positionCounts = batches.map { $0.count / floatsPerPosition }
         let sequential = try batches.indices.map { try Self.indices(indexer, batches[$0], positions: positionCounts[$0]) }
         let results = ConcurrentResults(count: batches.count * 8)
         DispatchQueue.concurrentPerform(iterations: batches.count * 8) { i in
@@ -448,14 +477,15 @@ final class EngramIndexerTests: XCTestCase {
         let indexer = try Self.indexer([Self.branch()])
         var positions: [Float] = []
         var seed: UInt64 = 1
-        while positions.count < indexer.inputCount(positions: 4096) {
+        let batchFloats = try indexer.inputCount(positions: 4096)
+        while positions.count < batchFloats {
             for (state, _) in try Self.randomGame(seed: seed, plies: 120) {
                 positions += BoardEncoder.encode(state, encoding: .basic25)
-                if positions.count == indexer.inputCount(positions: 4096) { break }
+                if positions.count == batchFloats { break }
             }
             seed += 1
         }
-        var output = [Int32](repeating: 0, count: indexer.outputCount(positions: 4096))
+        var output = [Int32](repeating: 0, count: try indexer.outputCount(positions: 4096))
         var timings: [Double] = []
         for _ in 0..<10 {
             let start = DispatchTime.now().uptimeNanoseconds
@@ -465,6 +495,23 @@ final class EngramIndexerTests: XCTestCase {
             timings.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
         }
         print("[EngramIndexerTests] 4096 positions, 3 heads: \(timings.map { String(format: "%.2f", $0) }.joined(separator: " ")) ms")
+        // The same batch with the placement fingerprints the trainer's
+        // telemetry takes from this pass (review: the cost of fingerprinting).
+        var placements = [UInt64](repeating: 0, count: 4096)
+        var withPlacements: [Double] = []
+        for _ in 0..<10 {
+            let start = DispatchTime.now().uptimeNanoseconds
+            try positions.withUnsafeBufferPointer { input in
+                try output.withUnsafeMutableBufferPointer { out in
+                    try placements.withUnsafeMutableBufferPointer {
+                        try indexer.computeIndices(positions: 4096, planes: input, into: out, placements: $0)
+                    }
+                }
+            }
+            withPlacements.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+        }
+        print("[EngramIndexerTests] 4096 positions, 3 heads, with placements: "
+              + "\(withPlacements.map { String(format: "%.2f", $0) }.joined(separator: " ")) ms")
     }
 }
 

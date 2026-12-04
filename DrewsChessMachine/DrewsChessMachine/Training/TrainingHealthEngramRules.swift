@@ -76,7 +76,8 @@ extension TrainingHealthEvaluator {
     }
 
     /// Rule 17 (`engram_table_runaway`): any non-finite row norm (a table
-    /// holding an infinity or NaN) is critical; a table whose largest row
+    /// holding an infinity or NaN) is critical, naming the head with the most
+    /// non-finite rows; a table whose largest row
     /// norm is at or above `engramTableRunawayRatio` × its starting scale
     /// (std·√width) is a warning. A zero-initialized table has no starting
     /// scale, so only the non-finite arm judges it. Clears with every value
@@ -84,13 +85,25 @@ extension TrainingHealthEvaluator {
     func assessEngramTableRunaway(_ engram: EngramStepObservation?) -> Assessment {
         guard let engram else { return .noData }
         var nonFiniteRows = 0
+        /// The head with the most non-finite rows: the one a critical raise
+        /// names (the largest ratio may be another head's, and is measured
+        /// over finite rows only).
+        var mostNonFinite: (table: String, rows: Int)?
         var largest: (table: String, ratio: Double)?
         var anyTable = false
         for branch in engram.branches {
             guard let tables = branch.tables else { continue }
             anyTable = true
             for (head, summary) in tables.heads.enumerated() {
-                nonFiniteRows += summary.nonFiniteRows
+                // Summed with saturation, like rule 19's oob total: the total
+                // is only reported and judged against 0, so counts past
+                // `Int.max` (a damaged log the reader accepted head by head)
+                // read as `Int.max` instead of trapping.
+                let (sum, overflow) = nonFiniteRows.addingReportingOverflow(summary.nonFiniteRows)
+                nonFiniteRows = overflow ? Int.max : sum
+                if summary.nonFiniteRows > (mostNonFinite?.rows ?? 0) {
+                    mostNonFinite = ("\(branch.window.branch).table\(head)", summary.nonFiniteRows)
+                }
                 guard let maximum = summary.max, let scale = branch.initialRowNormScales[head], scale > 0 else {
                     continue
                 }
@@ -104,9 +117,9 @@ extension TrainingHealthEvaluator {
         let value = "maxRatio=\(largest.map { Self.fixed($0.ratio, 2) } ?? TrainingHealthLog.notMeasured)"
             + " nonFiniteRows=\(nonFiniteRows)"
         let detail = largest.map { "table=\($0.table)" } ?? ""
-        if nonFiniteRows > 0 {
-            return .raise(severity: .critical, value: value, threshold: "nonFiniteRows>0", detail: detail,
-                          count: nonFiniteRows)
+        if let mostNonFinite {
+            return .raise(severity: .critical, value: value, threshold: "nonFiniteRows>0",
+                          detail: "table=\(mostNonFinite.table)", count: nonFiniteRows)
         }
         if let largest, largest.ratio >= TrainingHealthThresholds.engramTableRunawayRatio {
             return .raise(
@@ -150,17 +163,25 @@ extension TrainingHealthEvaluator {
     ///   position alone gives a head that many distinct keys, so no correct
     ///   hash lands them on so few rows;
     /// - warning when they are below `engramIndexAnomalyDistinctFraction` ×
-    ///   min(lookups, rows) — indices confined to a small part of the table.
-    /// Clears when no head meets either. The value names the head with the
-    /// lowest distinct-to-possible ratio.
+    ///   min(rows, 64 × the window's distinct positions) — indices confined
+    ///   to a small part of the table. The bound is the distinct keys the
+    ///   window could have offered (64 per distinct position, one per
+    ///   square), not its raw lookups: a window of repeated positions looks
+    ///   up thousands of times yet offers few keys, and touching few rows is
+    ///   then no defect.
+    /// Clears when no head meets either. A critical raise names the head
+    /// that met it (the one with the most out-of-table lookups, else the
+    /// lowest below the key floor); otherwise the value names the head with
+    /// the lowest distinct-to-possible ratio.
     func assessEngramIndexAnomaly(_ engram: EngramStepObservation?) -> Assessment {
         guard let engram else { return .noData }
         struct HeadReading {
             let table: String
             let usage: EngramBranchWindowReading.HeadUsage
             let keyFloor: Double
-            let fractionFloor: Double
-            var possible: Int { min(usage.windowLookups, usage.rows) }
+            let possible: Int
+            var fractionFloor: Double { TrainingHealthThresholds.engramIndexAnomalyDistinctFraction * Double(possible) }
+            var coverage: Double { Double(usage.windowDistinctRows) / Double(possible) }
         }
         var heads: [HeadReading] = []
         for branch in engram.branches {
@@ -169,36 +190,43 @@ extension TrainingHealthEvaluator {
                     table: "\(branch.window.branch).table\(head)", usage: usage,
                     keyFloor: TrainingHealthThresholds.engramIndexAnomalyKeyFloorFraction
                         * Double(min(branch.distinctKeysPerPosition, usage.rows)),
-                    fractionFloor: TrainingHealthThresholds.engramIndexAnomalyDistinctFraction
-                        * Double(min(usage.windowLookups, usage.rows))))
+                    possible: max(1, min(usage.rows, usage.windowLookups, branch.window.distinctPositions.keyBound))))
             }
         }
-        guard let worst = heads.min(by: {
-            Double($0.usage.windowDistinctRows) / Double($0.possible)
-                < Double($1.usage.windowDistinctRows) / Double($1.possible)
-        }) else { return .noData }
-        let outOfRange = heads.reduce(0) { $0 + $1.usage.windowOutOfRangeLookups }
-        let value = "distinct=\(worst.usage.windowDistinctRows) lookups=\(worst.usage.windowLookups)"
-            + " rows=\(worst.usage.rows) oob=\(outOfRange)"
+        guard let worst = heads.min(by: { $0.coverage < $1.coverage }) else { return .noData }
+        // Summed with saturation: the total only shows in the reading
+        // (`oob=`) and is judged against 0, so a total past `Int.max` (counts
+        // no run can reach, from a damaged log the reader still accepted
+        // head by head) is reported as `Int.max` instead of trapping.
+        let outOfRange = heads.reduce(0) { total, head in
+            let (sum, overflow) = total.addingReportingOverflow(head.usage.windowOutOfRangeLookups)
+            return overflow ? Int.max : sum
+        }
+        func reading(_ head: HeadReading, oob: Int) -> String {
+            "distinct=\(head.usage.windowDistinctRows) lookups=\(head.usage.windowLookups)"
+                + " rows=\(head.usage.rows) oob=\(oob)"
+        }
+        let value = reading(worst, oob: outOfRange)
         let detail = "table=\(worst.table)"
-        let critical = heads.filter { Double($0.usage.windowDistinctRows) < $0.keyFloor }
-        if outOfRange > 0 || !critical.isEmpty {
-            let named = critical.first ?? worst
+        let outside = heads.filter { $0.usage.windowOutOfRangeLookups > 0 }
+            .max { $0.usage.windowOutOfRangeLookups < $1.usage.windowOutOfRangeLookups }
+        let belowKeyFloor = heads.filter { Double($0.usage.windowDistinctRows) < $0.keyFloor }
+            .min { $0.coverage < $1.coverage }
+        if let named = outside ?? belowKeyFloor {
             return .raise(
                 severity: .critical,
-                value: "distinct=\(named.usage.windowDistinctRows) lookups=\(named.usage.windowLookups)"
-                    + " rows=\(named.usage.rows) oob=\(outOfRange)",
+                value: reading(named, oob: outOfRange),
                 threshold: "oob>0|distinct<\(Self.plain(TrainingHealthThresholds.engramIndexAnomalyKeyFloorFraction))"
                     + "xmin(keysPerPosition,rows)",
                 detail: "table=\(named.table)", count: nil)
         }
-        if let narrow = heads.first(where: { Double($0.usage.windowDistinctRows) < $0.fractionFloor }) {
+        if let narrow = heads.filter({ Double($0.usage.windowDistinctRows) < $0.fractionFloor })
+            .min(by: { $0.coverage < $1.coverage }) {
             return .raise(
                 severity: .warning,
-                value: "distinct=\(narrow.usage.windowDistinctRows) lookups=\(narrow.usage.windowLookups)"
-                    + " rows=\(narrow.usage.rows) oob=0",
+                value: reading(narrow, oob: 0),
                 threshold: "distinct<\(Self.plain(TrainingHealthThresholds.engramIndexAnomalyDistinctFraction))"
-                    + "xmin(lookups,rows)",
+                    + "xmin(rows,64xpositions)",
                 detail: "table=\(narrow.table)", count: nil)
         }
         return .clear(value: value, detail: detail)

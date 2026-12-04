@@ -220,6 +220,16 @@ enum CommandLineHelp {
                                       what each rewrites: --derive-model --help. A trainer-state file is
                                       accepted only by --set-compute-dtype / --set-policy-tail-precision;
                                       its trainer state and lineage record are carried for --resume-exact.
+      --analyze-engram <file> [<file> ...] [--positions <n>] [--corpus <id or folder>] [--json-out <new file>]
+                                      Engram snapshot analyzer (read only): per branch and head, row-norm
+                                      distribution and drift from the initial rows rebuilt from the file's
+                                      init seed ("unrecorded" when it has none), the collision picture of a
+                                      position sample (bundled test-set positions, or one seeded position
+                                      per game from --corpus; --positions caps it, default 20000), value /
+                                      key projection singular values and effective rank, gate alpha by
+                                      centre-square content and material phase, and the test sets with the
+                                      branch's memory off. Several files: a trend table. Refuses non-Engram
+                                      files (exit 141).
       --describe-model <file> [<file> ...]
                                       Print each model file as this build reads it, one JSON line per
                                       file (header only): the resolved architecture (format-version rules

@@ -1976,9 +1976,10 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         featureSkipToPolicyHead = try c.decodeIfPresent(Bool.self, forKey: .featureSkipToPolicyHead) ?? false
         featureSkipToValueHead = try c.decodeIfPresent(Bool.self, forKey: .featureSkipToValueHead) ?? false
         featureSkipToFinalBlock = try c.decodeIfPresent(Bool.self, forKey: .featureSkipToFinalBlock) ?? false
+        // Gated on the carrier's version alone, in both tower forms
+        // (`decodeEngram` says why the uniform-tower form doesn't lift it).
         engram = try ArchitectureFormat.decodeEngram(
-            key: CodingKeys.engram, in: c, decoder: decoder, format: format,
-            legacyByConstruction: isUniformTowerForm)
+            key: CodingKeys.engram, in: c, decoder: decoder, format: format)
         if let towerActivation = uniformTowerActivation {
             let legacyAlphaInit = try c.decode(Float.self, forKey: .legacyRezeroAlphaInit)
             let legacyAlphaCap = BlockGroup.legacyRezeroAlphaCap(forAlphaInit: legacyAlphaInit)
@@ -2773,15 +2774,22 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
     }
 
     /// The Engram clause of `architectureSummary`, e.g.
-    /// ` . engram engram0(patch3x3_square after_block 0, heads 3x1048576x32,
-    /// gate key_value_dot, storage model_compute_dtype)`, one parenthesis per
-    /// branch joined by `; `. Empty without Engram, so every other summary
-    /// (each preset's golden string) is byte-identical to the pre-Engram form.
-    /// Consecutive identical heads are written once with their count.
+    /// ` . engram engram0(patch3x3_square after_block 0, hash
+    /// splitmix64_bit_slice seed 0, heads 3x1048576x32, gate key_value_dot,
+    /// storage model_compute_dtype)`, one parenthesis per branch joined by
+    /// `; `. Empty without Engram, so every other summary (each preset's
+    /// golden string) is byte-identical to the pre-Engram form. Consecutive
+    /// identical heads are written once with their count.
+    ///
+    /// The hash algorithm and seed are part of the clause because they decide
+    /// which table row every position reads: two models alike in every other
+    /// field but the seed are different networks, and an `[ARCH]` line that
+    /// rendered them identically would hide that.
     var engramClause: String {
         guard let engram else { return "" }
         let branches = engram.branches.map { branch -> String in
-            "\(branch.name)(\(branch.featureSet.rawValue) \(branch.insertion), heads "
+            "\(branch.name)(\(branch.featureSet.rawValue) \(branch.insertion), "
+                + "hash \(branch.hash.algorithm.rawValue) seed \(branch.hash.seed), heads "
                 + Self.engramHeadsDescription(branch.hash.heads)
                 + ", gate \(branch.gate.rawValue), storage \(branch.storage.rawValue))"
         }

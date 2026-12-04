@@ -32,7 +32,15 @@ import Foundation
 ///   (`rvMaxOverMedian=…@site[channel]`), each past line bounding every other
 ///   channel by its largest ratio, so its jump arm is a lower bound on the
 ///   app's (never a raise the app would not make); its outlier-count arm
-///   reads `rvOver10xMedian=` and has no data on lines written before it.
+///   reads `rvOver10xMedian=` and has no data on lines written before it;
+/// - the Engram rules (15–19) read each step's `[ENGRAM] step` lines
+///   (`EngramLog.parseStepLine`, exact: counts and round-trip values),
+///   judged by the latest run start's `[ENGRAM] config` lines; one step's
+///   lines for every branch that run start configured are one evaluation,
+///   whatever other lines fall between them, and a step missing a branch's
+///   line is reported and not evaluated (never judged on part of its
+///   branches); a log without them (a model without Engram, or a build
+///   before phase 6) gives them no data.
 ///
 /// **Runs.** Within one log, each `[RUN]` line after the log's first starts a
 /// fresh evaluator, as the app starts a fresh monitor per run; the first
@@ -166,6 +174,11 @@ enum TrainingHealthLogReplay {
         /// process had trained when it read the state (`trained=`, rule 3's
         /// gate).
         case valueFC1(trainerStep: Int, stepsTrained: Int, zero: Int, units: Int)
+        /// One branch's `[ENGRAM] config` line: what that branch's step lines
+        /// are judged by (rules 15–19).
+        case engramConfig(EngramLog.ParsedConfig)
+        /// One branch's `[ENGRAM] step` line.
+        case engramStep(EngramLog.ParsedStep)
         case other
     }
 
@@ -176,8 +189,9 @@ enum TrainingHealthLogReplay {
         for file in parsed {
             let hasData = file.lines.contains { entry in
                 switch entry.line {
-                case .stepRow, .live, .liveFailed, .checkpointHeadline, .checkpointFailed, .valueFC1: return true
-                case .run, .app, .checkpointDetail, .other: return false
+                case .stepRow, .live, .liveFailed, .checkpointHeadline, .checkpointFailed, .valueFC1, .engramStep:
+                    return true
+                case .run, .app, .checkpointDetail, .engramConfig, .other: return false
                 }
             }
             guard hasData else { throw TrainingHealthLogReplayError.noData(file: file.name) }
@@ -189,7 +203,7 @@ enum TrainingHealthLogReplay {
             try driver.replay(file, sourceIndex: sourceIndex)
         }
         driver.finish()
-        return Output(header: header, lines: driver.lines, events: driver.events)
+        return Output(header: header + driver.notes, lines: driver.lines, events: driver.events)
     }
 
     // MARK: - Parsing
@@ -242,6 +256,12 @@ enum TrainingHealthLogReplay {
         }
         if content.hasPrefix("[REPLAY] step=") || content.hasPrefix("[VS-UCI] step=") {
             return .stepRow(try parseStepRow(content, malformed: malformed))
+        }
+        if content.hasPrefix(EngramLog.configLinePrefix) {
+            return .engramConfig(try EngramLog.parseConfigLine(content, malformed: malformed))
+        }
+        if content.hasPrefix(EngramLog.stepLinePrefix) {
+            return .engramStep(try EngramLog.parseStepLine(content, malformed: malformed))
         }
         let tag = LayerHealthLog.tag
         guard content.hasPrefix(tag) else { return .other }
@@ -616,6 +636,7 @@ enum TrainingHealthLogReplay {
             var liveWithoutParked = 0
             var liveWithoutOutlierCount = 0
             var valueFC1Lines = 0
+            var engramStepLines = 0
             for (_, line) in file.lines {
                 switch line {
                 case .stepRow(let row):
@@ -628,9 +649,14 @@ enum TrainingHealthLogReplay {
                     if health.runningVarianceOutlierCount == nil { liveWithoutOutlierCount += 1 }
                 case .valueFC1:
                     valueFC1Lines += 1
+                case .engramStep:
+                    engramStepLines += 1
                 default:
                     break
                 }
+            }
+            if engramStepLines > 0 {
+                header.append("\(file.name): \(engramStepLines) [ENGRAM] step lines: engram rules replayed on the lines' exact counts and round-trip values; each step's lines for every branch of the latest run start's [ENGRAM] config lines are one evaluation")
             }
             if rows == 0 {
                 // Rule 3 needs the steps trained by the writing process: a
@@ -664,6 +690,9 @@ enum TrainingHealthLogReplay {
         let prescan: [RunKey: RunFacts]
         private(set) var lines: [TrainingHealthLogLine] = []
         private(set) var events: [TrainingHealthEvent] = []
+        /// What the replay could not evaluate (incomplete `[ENGRAM] step`
+        /// groups), for the output's header.
+        private(set) var notes: [String] = []
 
         /// Created at first use, with the current run's value-FC1
         /// applicability; nil after a `[RUN]` that starts a fresh evaluator.
@@ -683,6 +712,30 @@ enum TrainingHealthLogReplay {
         private var pendingRow: (row: StepRow, trainerStep: Int)?
         private var pendingCheckpoint: PendingCheckpoint?
         private var lastRowSegmentStep: Int?
+        /// The latest run start's `[ENGRAM] config` lines (`run start …`
+        /// events only: a network build describes a network, not the run whose
+        /// step lines follow), by branch, and their branches in logged order —
+        /// the branches every step group must hold. Kept across `[RUN]` lines
+        /// (a run's config lines may precede its `[RUN]`).
+        private var engramConfigs: [String: EngramLog.ParsedConfig] = [:]
+        private var engramRunBranches: [String] = []
+        /// Whether the current run start's config set still takes lines. A
+        /// run start's lines are one set until the run's first `[ENGRAM]
+        /// step` line or the next `[RUN]` line (the app logs `[RUN]` just
+        /// before a run start's config lines), so other loggers' lines between
+        /// two config lines of one set don't split it.
+        private var engramConfigSetOpen = false
+        /// The lines of one `[ENGRAM] step` group (one trainer step) so far,
+        /// evaluated together — as the app evaluates one step line — once
+        /// every configured branch has its line.
+        private var pendingEngram: PendingEngram?
+
+        struct PendingEngram {
+            let trainerStep: Int
+            let file: String
+            let firstLine: Int
+            var branches: [String: EngramStepObservation.Branch]
+        }
 
         struct PendingCheckpoint {
             let context: String
@@ -753,9 +806,16 @@ enum TrainingHealthLogReplay {
                     absorbDetail(detail)
                     continue
                 }
+                if case .engramStep(let step) = line {
+                    engramConfigSetOpen = false
+                    try finishCheckpoint()
+                    try addEngramStep(step, file: file, number: number)
+                    continue
+                }
                 try finishCheckpoint()
                 switch line {
                 case .run:
+                    engramConfigSetOpen = false
                     flushRow()
                     ordinal += 1
                     runKey = RunKey(source: sourceIndex, ordinal: ordinal)
@@ -791,6 +851,10 @@ enum TrainingHealthLogReplay {
                     flushRow()
                     lastSegmentStepInSource = max(lastSegmentStepInSource, stepsTrained)
                     evaluateValueFC1(trainerStep: trainerStep, stepsTrained: stepsTrained, zero: zero, units: units)
+                case .engramConfig(let config):
+                    noteEngramConfig(config)
+                case .engramStep:
+                    preconditionFailure("[ENGRAM] step lines are handled before the switch")
                 case .other:
                     break
                 }
@@ -799,13 +863,92 @@ enum TrainingHealthLogReplay {
             flushRow()
         }
 
+        /// A run start's config line joins the current set while the set is
+        /// open (no step or `[RUN]` line since its first line) and its branch
+        /// is not in the set yet; otherwise it starts a new run start's set
+        /// (and ends any step group of the previous run still waiting for a
+        /// branch).
+        private mutating func noteEngramConfig(_ config: EngramLog.ParsedConfig) {
+            guard config.event.hasPrefix(EngramLog.runStartEventPrefix) else { return }
+            if !engramConfigSetOpen || engramRunBranches.contains(config.branch) {
+                abandonPendingEngram(reason: "a new run start's [ENGRAM] config lines")
+                engramConfigs = [:]
+                engramRunBranches = []
+            }
+            engramConfigs[config.branch] = config
+            engramRunBranches.append(config.branch)
+            engramConfigSetOpen = true
+        }
+
+        /// Adds one branch's step line to its step's group; a line of another
+        /// trainer step ends the group before it (reported, not evaluated,
+        /// when it misses a branch). A group with every configured branch is
+        /// evaluated at once, so lines other loggers wrote between its
+        /// branches change nothing.
+        private mutating func addEngramStep(_ step: EngramLog.ParsedStep, file: ParsedFile, number: Int) throws {
+            let name = step.window.branch
+            guard let config = engramConfigs[name] else {
+                throw TrainingHealthLogReplayError.malformedLine(
+                    file: file.name, line: number,
+                    reason: "[ENGRAM] step line for branch \(name) with no [ENGRAM] config (run start) line for it "
+                        + "before it")
+            }
+            guard step.window.heads.map(\.rows) == config.heads.map(\.rows) else {
+                throw TrainingHealthLogReplayError.malformedLine(
+                    file: file.name, line: number,
+                    reason: "[ENGRAM] step line for branch \(name) has heads of \(step.window.heads.map(\.rows)) rows; "
+                        + "its config line says \(config.heads.map(\.rows))")
+            }
+            if let pending = pendingEngram, pending.trainerStep != step.trainerStep {
+                abandonPendingEngram(reason: "a line of trainerStep=\(step.trainerStep) (\(file.name):\(number))")
+            }
+            var group = pendingEngram
+                ?? PendingEngram(trainerStep: step.trainerStep, file: file.name, firstLine: number, branches: [:])
+            guard group.branches[name] == nil else {
+                throw TrainingHealthLogReplayError.malformedLine(
+                    file: file.name, line: number,
+                    reason: "branch \(name) has two [ENGRAM] step lines at trainerStep=\(step.trainerStep)")
+            }
+            group.branches[name] = EngramStepObservation.Branch(
+                window: step.window, tables: step.tables, initialRowNormScales: config.initialRowNormScales,
+                distinctKeysPerPosition: config.featureSet.distinctKeysPerPosition)
+            guard group.branches.count == engramRunBranches.count else {
+                pendingEngram = group
+                return
+            }
+            pendingEngram = nil
+            // Every configured branch, in the order the run start logged them
+            // (the app's order).
+            let branches = engramRunBranches.compactMap { group.branches[$0] }
+            let observationStamp = stamp(stepsTrained: lastRowStepsTrained)
+            let result = monitor().evaluateEngram(
+                stamp: observationStamp,
+                observation: EngramStepObservation(trainerStep: group.trainerStep, branches: branches),
+                config: options.config, log: logSink)
+            collect(result)
+        }
+
+        /// Reports a step group still missing a branch's line and drops it:
+        /// judging part of a step's branches would not be what the app judged
+        /// (rule 18 sums the branches' gradient shares).
+        private mutating func abandonPendingEngram(reason: String) {
+            guard let pending = pendingEngram else { return }
+            pendingEngram = nil
+            let missing = engramRunBranches.filter { pending.branches[$0] == nil }
+            notes.append("\(pending.file):\(pending.firstLine): [ENGRAM] step lines of trainerStep=\(pending.trainerStep) "
+                + "lack branch(es) \(missing.joined(separator: ",")) before \(reason): that step's Engram rules were "
+                + "not evaluated")
+        }
+
         mutating func finish() {
+            abandonPendingEngram(reason: "the end of the logs")
             flushRow()
             currentMonitor?.writeFinalCheck(log: logSink)
             collect(nil)
         }
 
         private mutating func startFreshMonitor() {
+            abandonPendingEngram(reason: "a [RUN] line")
             flushRow()
             currentMonitor?.writeFinalCheck(log: logSink)
             collect(nil)

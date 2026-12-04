@@ -2483,6 +2483,9 @@ enum CorpusReplayRunner {
         // The last partial window is judged before the final save's pass
         // (R0). A stop it or the final pass requests is recorded, but the run
         // was already ending: neither changes the termination reason.
+        // The last partial Engram window (steps since the previous step
+        // line), so results.json and the rules end on the run's last step.
+        await trainingHealth.engramFinalStepLine(trainer: trainer)
         await trainingHealth.evaluateBeforeFinalSave(trainer: trainer, batchSize: batchSize)
         try await saveTrainerModel(step: step, reason: finalReason,
             nextGameIndex: finalResume.nextGame, shard: finalResume.shard,

@@ -28,40 +28,51 @@ enum EngramRunTelemetry {
         return try EngramLog.configLines(architecture: trainer.arch, event: .runStart(path: path, training: training))
     }
 
-    /// At a step line: drain the trainer's window, read the tables on the
-    /// trainer's queue, log one `[ENGRAM] step` line per branch through
-    /// `log`, record the reading in results.json, and evaluate rules 15–19
-    /// when `health` is given (the monitor's stamp is taken before the read,
-    /// D2). Returns the evaluation (nil without Engram, without `health`, or
-    /// when nothing was committed); the caller records its events and acts on
-    /// a stop as for any other evaluation.
+    /// Which step-line read: the shared cadence's, or the last one at a
+    /// run's normal end.
+    enum StepLineKind: Sendable, Equatable {
+        /// On the shared step-line cadence: always written.
+        case cadence
+        /// At a run's normal end (before its final save): written only when
+        /// steps landed since the previous line, so the last partial window
+        /// reaches the log, the rules and results.json, and a run whose last
+        /// step already had its line writes nothing more.
+        case finalFlush
+    }
+
+    /// At a step line: take the trainer's Engram cut (drain the window and
+    /// read the tables in one turn of its queue), log one `[ENGRAM] step`
+    /// line per branch through `log`, record the reading in results.json, and
+    /// evaluate rules 15–19 when `health` is given (the monitor's stamp is
+    /// taken before the read, D2). Returns the evaluation (nil without
+    /// Engram, without `health`, when a final flush had nothing to write, or
+    /// when nothing was committed); the caller records its events and acts
+    /// on a stop as for any other evaluation.
     ///
     /// A failed table read never stops training: it is logged, the line
     /// prints `--` for the norms, and the rules that need them have no data.
     static func stepLine(
         trainer: ChessTrainer,
+        kind: StepLineKind = .cadence,
         health: (monitor: TrainingHealthMonitor, config: TrainingHealthConfig)?,
         recorder: CliTrainingRecorder?,
         log: (String) -> Void,
         healthLog: TrainingHealthLogSink
     ) async -> TrainingHealthEvaluation? {
-        guard let engram = trainer.arch.engram, let telemetry = trainer.engramTelemetry else { return nil }
+        guard let engram = trainer.arch.engram else { return nil }
         let stamp = health?.monitor.observationStamp()
-        let windows = telemetry.drain()
+        guard let cut = await trainer.readEngramStepLineCut(onlyIfStepsLanded: kind == .finalFlush) else { return nil }
         let tables: [EngramBranchTableState]?
-        let trainerStep: Int
-        do {
-            let read = try await trainer.readEngramTableState()
-            tables = read.states
-            trainerStep = read.completedTrainSteps
-        } catch {
-            trainerStep = trainer.completedTrainSteps
+        switch cut.tables {
+        case .success(let states):
+            tables = states
+        case .failure(let error):
             tables = nil
-            log("\(EngramLog.tag) table read failed at trainerStep=\(trainerStep): \(error.localizedDescription); "
+            log("\(EngramLog.tag) table read failed at trainerStep=\(cut.completedTrainSteps): \(error.localizedDescription); "
                 + "this line's row norms and projection norms are not measured")
         }
         let observation = EngramStepObservation(
-            trainerStep: trainerStep, configuration: engram, windows: windows, tables: tables)
+            trainerStep: cut.completedTrainSteps, configuration: engram, windows: cut.windows, tables: tables)
         for line in EngramLog.stepLines(observation) {
             log(line)
         }

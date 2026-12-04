@@ -282,16 +282,78 @@ final class EngramConfigurationTests: XCTestCase {
     }
 
     /// Protects: `"engram": null` is the explicit no-Engram statement at any
-    /// version, and an older file's stated configuration is read, both
-    /// without a legacy resolution.
-    /// Fails if: a stated null is logged as a resolution or refused.
+    /// version, read without a legacy resolution; a stated configuration is
+    /// read in a v13 file and refused in an older one, naming the field and
+    /// both versions (a v12 build ignores the key and would build a plain
+    /// network from the same file).
+    /// Fails if: a stated null is logged as a resolution or refused, a v13
+    /// configuration is refused, or an older file's configuration is read.
     func testAStatedValueIsReadWithoutAResolutionAtAnyVersion() throws {
-        for arch in [NetworkArchitecture.preset(.v4_5block_7x7), Self.architecture([Self.branch()])] {
-            for version in [3, 12, 13] {
-                let (decoded, format) = try decode(try object(arch), version: version)
-                XCTAssertEqual(decoded, arch, "v\(version)")
-                XCTAssertFalse(format.legacyLog.resolutions.contains { $0.hasPrefix(Self.engramKey) }, "v\(version)")
+        let plain = NetworkArchitecture.preset(.v4_5block_7x7)
+        for version in [3, 12, 13] {
+            let (decoded, format) = try decode(try object(plain), version: version)
+            XCTAssertEqual(decoded, plain, "v\(version)")
+            XCTAssertFalse(format.legacyLog.resolutions.contains { $0.hasPrefix(Self.engramKey) }, "v\(version)")
+        }
+        let withEngram = Self.architecture([Self.branch()])
+        let (decoded, format) = try decode(try object(withEngram), version: 13)
+        XCTAssertEqual(decoded, withEngram)
+        XCTAssertFalse(format.legacyLog.resolutions.contains { $0.hasPrefix(Self.engramKey) })
+        for version in [3, 12] {
+            XCTAssertThrowsError(try decode(try object(withEngram), version: version), "v\(version)") { error in
+                XCTAssertEqual(error as? ArchitectureFormat.FormatError,
+                               .fieldNewerThanFormat(field: Self.engramKey, introducedInVersion: 13,
+                                                     location: "the top level", formatVersion: version,
+                                                     source: "fixture.json"), "v\(version)")
             }
+        }
+        var file = try object(withEngram)
+        file[ArchitectureFormat.jsonVersionKey] = 12
+        let carrier = ArchitectureFormat.DecodeFormat(formatVersion: ArchitectureFormat.currentVersion, source: "a.json")
+        XCTAssertThrowsError(try ArchitectureFormat.makeDecoder(format: carrier)
+            .decode(VersionedArchitectureFile.self, from: try JSONSerialization.data(withJSONObject: file))) { error in
+            XCTAssertEqual(error as? ArchitectureFormat.FormatError,
+                           .fieldNewerThanFormat(field: Self.engramKey, introducedInVersion: 13,
+                                                 location: "the top level", formatVersion: 12, source: "a.json"),
+                           "an architecture.json stamped v12")
+        }
+    }
+
+    /// Protects: the v13 gate on omitting `engram` follows the carrier's
+    /// version in both tower forms. The uniform-tower keys lift the gates of
+    /// fields older than block groups, but `engram` is newer than every
+    /// uniform-tower writer, so a v13 carrier in that form must state it too.
+    /// Fails if: a v13 carrier in either form decodes without `engram`, or
+    /// refuses an explicit `"engram": null`.
+    func testAV13CarrierMustStateEngramInBothTowerForms() throws {
+        let uniformJSON = """
+        {"input_encoding":"basic30","channels":32,"num_blocks":2,"stem_conv_kernel_size":3,
+         "activation_function":"relu","block_activation_style":"pre","block_skip_merge":"clean_add",
+         "block_use_rezero":true,"rezero_alpha_init":0.5,"block_conv1_kernel_size":3,"block_conv2_kernel_size":3,
+         "block_se_style":"scale_and_bias","block_se_reduction_ratio":4,"policy_head_style":"intermediate_conv",
+         "policy_pre_conv_channels":32,"value_head_style":"wdl_softmax","value_head_conv_channels":4,
+         "value_head_hidden_units":16,"compute_data_type":"bfloat16"}
+        """
+        let uniform = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(uniformJSON.utf8)) as? [String: Any])
+        var blockGroups = try object(.preset(.v4_5block_7x7))
+        blockGroups.removeValue(forKey: Self.engramKey)
+        for (form, omitted) in [("uniform tower", uniform), ("block groups", blockGroups)] {
+            XCTAssertNil(omitted[Self.engramKey], form)
+            XCTAssertThrowsError(try decode(omitted, version: 13), form) { error in
+                XCTAssertEqual(error as? ArchitectureFormat.FormatError,
+                               .missingRequiredField(field: Self.engramKey, location: "the top level",
+                                                     formatVersion: 13, source: "fixture.json"), form)
+            }
+            XCTAssertThrowsError(try decodeStrict(omitted), "\(form): a decode handed no format is strict current")
+            var stated = omitted
+            stated[Self.engramKey] = NSNull()
+            let (decoded, format) = try decode(stated, version: 13)
+            XCTAssertNil(decoded.engram, form)
+            XCTAssertFalse(format.legacyLog.resolutions.contains { $0.hasPrefix(Self.engramKey) }, form)
+            let (older, olderFormat) = try decode(omitted, version: 12)
+            XCTAssertNil(older.engram, form)
+            XCTAssertTrue(olderFormat.legacyLog.resolutions.contains("engram := null (no Engram before format v13)"),
+                          "\(form): \(olderFormat.legacyLog.resolutions)")
         }
     }
 
@@ -565,11 +627,29 @@ final class EngramConfigurationTests: XCTestCase {
             Self.branch(name: "mem1"),
         ])
         try arch.validate()
-        let clause = " . engram mem0(patch3x3_square after_stem, heads 2x4194304x32+1x2097152x16, gate none, storage fp32); "
-            + "mem1(patch3x3_square after_block 0, heads 3x1048576x32, gate key_value_dot, storage model_compute_dtype)"
+        let clause = " . engram mem0(patch3x3_square after_stem, hash splitmix64_bit_slice seed 0, "
+            + "heads 2x4194304x32+1x2097152x16, gate none, storage fp32); "
+            + "mem1(patch3x3_square after_block 0, hash splitmix64_bit_slice seed 0, heads 3x1048576x32, "
+            + "gate key_value_dot, storage model_compute_dtype)"
         XCTAssertEqual(arch.engramClause, clause)
         XCTAssertTrue(arch.architectureSummary.contains(clause + " . bfloat16"), arch.architectureSummary)
         XCTAssertTrue(arch.shortLabel.hasSuffix(" params + engram"), arch.shortLabel)
+    }
+
+    /// Protects: the clause carries each branch's hash algorithm and seed, so
+    /// two models differing only in the seed (different row layouts, so
+    /// different networks) get different `[ARCH]` summaries.
+    /// Fails if: the seed or algorithm is dropped from the clause.
+    func testTheEngramClauseDistinguishesHashSeeds() throws {
+        let unseeded = Self.architecture([Self.branch(seed: 0)])
+        let seeded = Self.architecture([Self.branch(seed: 77)])
+        try unseeded.validate()
+        try seeded.validate()
+        XCTAssertEqual(unseeded.engramClause, " . engram engram0(patch3x3_square after_block 0, "
+            + "hash splitmix64_bit_slice seed 0, heads 3x1048576x32, gate key_value_dot, storage model_compute_dtype)")
+        XCTAssertEqual(seeded.engramClause, " . engram engram0(patch3x3_square after_block 0, "
+            + "hash splitmix64_bit_slice seed 77, heads 3x1048576x32, gate key_value_dot, storage model_compute_dtype)")
+        XCTAssertNotEqual(unseeded.architectureSummary, seeded.architectureSummary)
     }
 
     // MARK: - Size guidance

@@ -1270,8 +1270,8 @@ final class ChessNetwork: @unchecked Sendable {
             singleND.label = "network.\(infOrTrain).inference.engramIndices[1]"
             let dummyIndexND = MPSNDArray(device: mtlDevice, descriptor: indexDesc)
             dummyIndexND.label = "network.\(infOrTrain).weightIO.dummyEngramIndices[1]"
-            let zeroPlanes = [Float](repeating: 0, count: engramIndexer.inputCount(positions: 1))
-            var dummyIndices = [Int32](repeating: 0, count: engramIndexer.outputCount(positions: 1))
+            let zeroPlanes = [Float](repeating: 0, count: try engramIndexer.inputCount(positions: 1))
+            var dummyIndices = [Int32](repeating: 0, count: try engramIndexer.outputCount(positions: 1))
             try zeroPlanes.withUnsafeBufferPointer { planes in
                 try dummyIndices.withUnsafeMutableBufferPointer { out in
                     try engramIndexer.computeIndices(positions: 1, planes: planes, into: out)
@@ -1695,7 +1695,7 @@ final class ChessNetwork: @unchecked Sendable {
             throw ChessNetworkError.boardSizeMismatch(expected: expected, got: batchBoards.count)
         }
 
-        let entry = batchInputEntry(for: count)
+        let entry = try batchInputEntryAfterPendingBaseline(for: count, site: "evaluateBatched")
         let policyPtr = ensureBatchPolicyScratch(count: count)
         let valuePtr = ensureBatchValueScratch(count: count)
         let valueProbsPtr = ensureBatchValueProbsScratch(count: count)
@@ -1794,7 +1794,7 @@ final class ChessNetwork: @unchecked Sendable {
         guard let engramIndexInput else { return }
         guard let array else { throw ChessNetworkError.engramIndexFeedMissing(site) }
         let indexer = engramIndexInput.indexer
-        let count = indexer.outputCount(positions: positions)
+        let count = try indexer.outputCount(positions: positions)
         if engramIndexScratch.count < count {
             engramIndexScratch = [Int32](repeating: 0, count: count)
         }
@@ -1823,7 +1823,7 @@ final class ChessNetwork: @unchecked Sendable {
         }
         guard let indices else { throw ChessNetworkError.engramIndexFeedMissing(site) }
         guard let array else { throw ChessNetworkError.engramIndexFeedMissing(site) }
-        let expected = engramIndexInput.indexer.outputCount(positions: positions)
+        let expected = try engramIndexInput.indexer.outputCount(positions: positions)
         guard indices.count == expected else {
             throw ChessNetworkError.engramIndexCountMismatch(site: site, expected: expected, got: indices.count)
         }
@@ -1955,21 +1955,38 @@ final class ChessNetwork: @unchecked Sendable {
     /// baseline has finished by then. A baseline nobody verified (the step
     /// threw first) is verified at the start of the next baseline call. A
     /// failed baseline would otherwise silently feed garbage `v(s)` into
-    /// training. Lock-guarded: set on `executionQueue`, taken on the
-    /// trainer's queue.
-    private let pendingValueBaseline = SyncBox<GPUSubmission?>(nil)
+    /// training. Every other call that reuses the same batch size's input
+    /// arrays waits for it first without taking it
+    /// (`batchInputEntryAfterPendingBaseline`; `PendingValueBaseline` has
+    /// the rules).
+    private let pendingValueBaseline = PendingValueBaseline<GPUSubmission>()
 
     /// Waits for and verifies the value-baseline submission the last
     /// `computeValueBaselineGPU` committed, if it hasn't been verified yet;
     /// throws `gpuCommandFailed` when it failed. Called by the training step
     /// that consumed the baseline, from the trainer's queue.
     func verifyPendingValueBaseline() throws {
-        let pending = pendingValueBaseline.mutate { box -> GPUSubmission? in
-            let taken = box
-            box = nil
-            return taken
-        }
-        try pending?.verify()
+        try pendingValueBaseline.takeAndVerify()
+    }
+
+    /// The input arrays of batch size `count` for `site`, once a pending
+    /// value baseline of that size has read them.
+    ///
+    /// Why: `computeValueBaselineGPU` commits without waiting, and the
+    /// baseline's GPU work reads this same entry's boards and Engram indices
+    /// after the CPU call returns. A same-size call on this network that
+    /// wrote the entry before the GPU got there would hand the baseline
+    /// another batch's inputs — measured: with a 2,048-position baseline
+    /// pending, a following `evaluateBatched`, `computeBatchStats` or
+    /// `evaluateAnalysisTaps` of other boards changed every baseline value
+    /// in several of four tries each (`EngramGraphTests`). Only the trainer
+    /// runs baselines, and its own step never calls these entry points, so
+    /// the wait runs only for another caller of the trainer's network (a
+    /// probe without an inference network); with nothing pending it is one
+    /// lock read. Runs on `executionQueue`, like the baseline's encode.
+    private func batchInputEntryAfterPendingBaseline(for count: Int, site: String) throws -> BatchInputEntry {
+        try pendingValueBaseline.awaitInputsRead(count: count, site: site)
+        return batchInputEntry(for: count)
     }
 
     ///
@@ -2067,7 +2084,7 @@ final class ChessNetwork: @unchecked Sendable {
             if blockingValueBaseline {
                 try submission.verify()
             } else {
-                pendingValueBaseline.value = submission
+                pendingValueBaseline.record(submission, count: count)
             }
             consume(resultTD)
         }
@@ -2405,7 +2422,7 @@ final class ChessNetwork: @unchecked Sendable {
             throw ChessNetworkError.boardSizeMismatch(expected: expected, got: boards.count)
         }
 
-        let entry = batchInputEntry(for: count)
+        let entry = try batchInputEntryAfterPendingBaseline(for: count, site: "computeBatchStats")
 
         return try autoreleasepool {
             Self.writeInferenceInput(boards, into: entry.ndArray)
@@ -2463,11 +2480,29 @@ final class ChessNetwork: @unchecked Sendable {
     /// `analysisTaps`.
     func evaluateAnalysisTaps(boards: [Float], count: Int) async throws -> [AnalysisTapValues] {
         try await enqueue {
-            try self.internalEvaluateAnalysisTaps(boards: boards, count: count)
+            try self.internalEvaluateAnalysisTaps(boards: boards, count: count, readbacks: self.analysisTapReadbacks)
         }
     }
 
-    private func internalEvaluateAnalysisTaps(boards: [Float], count: Int) throws -> [AnalysisTapValues] {
+    /// `evaluateAnalysisTaps` reading back only the taps named in
+    /// `tapNames`, in the network's tap order — the graph then computes only
+    /// what those taps need, and nothing else is read back (`--analyze-engram`
+    /// reads the gate taps of thousands of positions). Throws when a name is
+    /// not one of this network's taps.
+    func evaluateAnalysisTaps(boards: [Float], count: Int, tapNames: Set<String>) async throws -> [AnalysisTapValues] {
+        let missing = tapNames.subtracting(analysisTapReadbacks.map(\.name))
+        guard missing.isEmpty else {
+            throw ChessNetworkError.outputMissing("analysis taps \(missing.sorted().joined(separator: ", ")): not taps of this network")
+        }
+        return try await enqueue {
+            try self.internalEvaluateAnalysisTaps(
+                boards: boards, count: count, readbacks: self.analysisTapReadbacks.filter { tapNames.contains($0.name) })
+        }
+    }
+
+    private func internalEvaluateAnalysisTaps(
+        boards: [Float], count: Int, readbacks: [(name: String, tensor: MPSGraphTensor)]
+    ) throws -> [AnalysisTapValues] {
         try requireLoadedWeights("evaluateAnalysisTaps")
         guard !analysisTapReadbacks.isEmpty else {
             throw ChessNetworkError.outputMissing("evaluateAnalysisTaps: this network was built without analysis taps")
@@ -2481,7 +2516,7 @@ final class ChessNetwork: @unchecked Sendable {
         guard boards.count == expected else {
             throw ChessNetworkError.boardSizeMismatch(expected: expected, got: boards.count)
         }
-        let entry = batchInputEntry(for: count)
+        let entry = try batchInputEntryAfterPendingBaseline(for: count, site: "evaluateAnalysisTaps")
         return try autoreleasepool {
             Self.writeInferenceInput(boards, into: entry.ndArray)
             try boards.withUnsafeBufferPointer { buf in
@@ -2492,14 +2527,14 @@ final class ChessNetwork: @unchecked Sendable {
                 graph,
                 on: commandQueue,
                 feeds: entry.feeds,
-                targetTensors: analysisTapReadbacks.map(\.tensor),
+                targetTensors: readbacks.map(\.tensor),
                 targetOperations: nil,
                 stage: .analysisTaps,
                 work: .positions(count)
             )
             var out: [AnalysisTapValues] = []
-            out.reserveCapacity(analysisTapReadbacks.count)
-            for tap in analysisTapReadbacks {
+            out.reserveCapacity(readbacks.count)
+            for tap in readbacks {
                 guard let data = results[tap.tensor] else {
                     throw ChessNetworkError.outputMissing("analysis tap \(tap.name)")
                 }

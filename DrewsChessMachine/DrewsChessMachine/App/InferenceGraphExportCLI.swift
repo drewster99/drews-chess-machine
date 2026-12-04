@@ -137,25 +137,36 @@ enum InferenceGraphExportCLI {
         guard let out = options["--out"] else { throw UsageError(errorDescription: "\(exportFlag) needs --out <new folder>") }
         let url = fileURL(paths[0])
         let folder = fileURL(out)
-        let (description, file) = try describeAndLoad(url)
-        try InferenceGraphRecorder.refuseEngram(file.architecture)
+        let (description, file) = try describeAndLoadRecordable(url)
         let graph = try InferenceGraphExport.record(architecture: file.architecture)
         try InferenceGraphExport.write(graph: graph, weights: file.networkWeights, description: description, to: folder)
         FileHandle.standardOutput.write(Data(
             "wrote \(folder.path): \(graph.operations.count) operations, \(graph.weights.count) weights\n".utf8))
     }
 
-    /// The model file at `url`, read once, as its description and its load: the
-    /// two can't pair one file's description with another's weights (a rolling
-    /// save renamed over the path between two reads), and a session's
+    /// The model file at `url`, read once, as its description and its load, for
+    /// a path that records the inference graph (export, parity, benchmark):
+    /// the two can't pair one file's description with another's weights (a
+    /// rolling save renamed over the path between two reads), and a session's
     /// `champion.safetensors` takes its trainer file's tail in both, as the
     /// session load gives it (`CheckpointManager.sessionTrainerPolicyTail(forFileAt:)`).
-    static func describeAndLoad(_ url: URL) throws -> (ModelDescription, ModelCheckpointFile) {
+    ///
+    /// An Engram model is refused between the two (`InferenceGraphRecorder.refuseEngram`),
+    /// on the description's architecture — read from the safetensors header
+    /// alone (`SafetensorsModelIO.inspect`) — so the refusal comes before any
+    /// tensor is decoded or the content hash computed. Refusing after the
+    /// load would first decode hundreds of MB of tables only to discard them,
+    /// and a damaged tensor payload would surface as a content-hash error,
+    /// hiding that the file could never have been recorded anyway. (A
+    /// malformed header still fails first: the header is what names the
+    /// architecture.)
+    static func describeAndLoadRecordable(_ url: URL) throws -> (ModelDescription, ModelCheckpointFile) {
         let data = try CheckpointManager.readModelFileBytes(at: url)
         let source = url.lastPathComponent
         let tail = CheckpointManager.isLegacyModelFile(data)
             ? nil : try CheckpointManager.sessionTrainerPolicyTail(forFileAt: url)
         let description = try ModelDescription.describe(bytes: data, source: source, sessionTrainerPolicyTail: tail)
+        try InferenceGraphRecorder.refuseEngram(description.architecture)
         let file = try CheckpointManager.loadModelFile(fromBytes: data, source: source, sessionTrainerPolicyTail: tail)
         return (description, file)
     }
@@ -192,8 +203,7 @@ enum InferenceGraphExportCLI {
         let computeUnits = units
         // The file read and the graph build are long synchronous work: done
         // here, on the launching thread, never inside the task below.
-        let (_, file) = try describeAndLoad(fileURL(paths[0]))
-        try InferenceGraphRecorder.refuseEngram(file.architecture)
+        let (_, file) = try describeAndLoadRecordable(fileURL(paths[0]))
         let network = try ChessNetwork(arch: file.architecture, bnMode: .inference,
                                        initialization: .overwrittenByLoad)
         let weights = file.networkWeights

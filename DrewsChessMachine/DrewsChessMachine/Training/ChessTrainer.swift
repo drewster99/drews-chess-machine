@@ -1432,7 +1432,17 @@ final class ChessTrainer: @unchecked Sendable {
     /// Decay is applied only to conv and FC weight matrices; BN gamma/beta
     /// and FC biases are excluded, matching the standard PyTorch / AdamW
     /// recipe for which params to decay.
-    var weightDecayC: Float
+    ///
+    /// Lock-guarded (`SyncBox`): written from the main actor (the settings
+    /// popover), read on the trainer queue. `buildFeeds` reads it once per
+    /// step for both its consumers — the ordinary weights' decay and, with
+    /// table decay on, the Engram tables' — so one step never decays the two
+    /// at different coefficients.
+    var weightDecayC: Float {
+        get { _weightDecayC.value }
+        set { _weightDecayC.value = newValue }
+    }
+    private let _weightDecayC: SyncBox<Float>
     /// Live channel-dropout rate (drop probability, 0 = off). Like the
     /// per-step scalar feeds above, the rate is FED per execution — through the
     /// `dropout_rate` placeholder — rather than stored in a graph variable, so
@@ -1479,7 +1489,15 @@ final class ChessTrainer: @unchecked Sendable {
     /// `maxNorm / globalNorm`, capping the effective step against
     /// single-step blowups; under heavy policy-collapse pressure the natural
     /// norm can far exceed it, which is why it is live-tunable.
-    var gradClipMaxNorm: Float
+    ///
+    /// Lock-guarded (`SyncBox`), like `weightDecayC`: written from the main
+    /// actor, read on the trainer queue. Each step reads it once and uses
+    /// that one value for its cap decision and its feed.
+    var gradClipMaxNorm: Float {
+        get { _gradClipMaxNorm.value }
+        set { _gradClipMaxNorm.value = newValue }
+    }
+    private let _gradClipMaxNorm: SyncBox<Float>
     /// Live relative gradient-cap settings (mode, k, N, W, floor), written
     /// from the main actor (through `TrainerHyperparameters.apply(to:)`) and
     /// read once per real-data step on `executionQueue` when the step's cap
@@ -2427,8 +2445,8 @@ final class ChessTrainer: @unchecked Sendable {
         self.learningRate = learningRate
         self.entropyRegularizationCoeff = entropyRegularizationCoeff
         self.drawPenalty = drawPenalty
-        self.weightDecayC = weightDecayC
-        self.gradClipMaxNorm = gradClipMaxNorm
+        self._weightDecayC = SyncBox(weightDecayC)
+        self._gradClipMaxNorm = SyncBox(gradClipMaxNorm)
         self._relativeGradientCap = SyncBox(relativeGradientCap)
         self.policyLossWeight = policyLossWeight
         self.valueLossWeight = valueLossWeight
@@ -5000,7 +5018,8 @@ final class ChessTrainer: @unchecked Sendable {
         try await enqueue {
             try self.network.requireLoadedWeights("compileSyntheticTrainingExecutable")
             try self.network.convolutionWeightGradientSplit.requireCorrectWeightGradients(batchSize: batchSize)
-            let feeds = self.trainingStepFeeds(binding: try self.stageSyntheticFeeds(batchSize: batchSize))
+            let feeds = self.trainingStepFeeds(binding: try self.stageSyntheticFeeds(
+                batchSize: batchSize, gradientCapFeed: self.gradClipMaxNorm))
             let targets = self.trainingStepTargets()
             let alreadyCompiled = self.trainingExecutables[batchSize] != nil
             let compileStart = CFAbsoluteTimeGetCurrent()
@@ -5220,14 +5239,19 @@ final class ChessTrainer: @unchecked Sendable {
         queueWaitMs: Double = 0
     ) throws -> TrainStepTiming {
         try network.requireLoadedWeights("trainStep")
+        // A real batch staged by a phase 1 whose step never landed is not
+        // this step's: this step's landing must not count its lookups.
+        engramTelemetry?.discardStagedLookups()
         let totalStart = CFAbsoluteTimeGetCurrent()
         let stepIndex = syntheticTrainStepCount
         syntheticTrainStepCount += 1
 
         // --- Data prep: synthesize random boards, moves, outcomes ---
 
+        // Read once: the one cap this step feeds and reports.
+        let hardMax = gradClipMaxNorm
         let prepStart = CFAbsoluteTimeGetCurrent()
-        let feeds = try stageSyntheticFeeds(batchSize: batchSize)
+        let feeds = try stageSyntheticFeeds(batchSize: batchSize, gradientCapFeed: hardMax)
         let prepMs = (CFAbsoluteTimeGetCurrent() - prepStart) * 1000
         return try runPreparedStep(
             feeds: feeds,
@@ -5237,7 +5261,7 @@ final class ChessTrainer: @unchecked Sendable {
             batchSize: batchSize,
             includeDiagnostics: includeDiagnostics,
             klProbeStepIndex: stepIndex,
-            gradientCap: .hardMaxOnly(hardMax: gradClipMaxNorm)
+            gradientCap: .hardMaxOnly(hardMax: hardMax)
         )
     }
 
@@ -5255,7 +5279,13 @@ final class ChessTrainer: @unchecked Sendable {
     /// table update at the batch's real shapes — with lookups spread over
     /// the whole table, which is the random-data step's point; the rows a
     /// real board would select matter only for real data.
-    private func stageSyntheticFeeds(batchSize: Int) throws -> [MPSGraphTensor: MPSGraphTensorData] {
+    ///
+    /// `gradientCapFeed`: the hard max the caller read once and also reports
+    /// (the synthetic path records no gradient-norm history, so only the
+    /// hard max applies).
+    private func stageSyntheticFeeds(
+        batchSize: Int, gradientCapFeed: Float
+    ) throws -> [MPSGraphTensor: MPSGraphTensorData] {
         let floatsPerBoard = arch.inputPlanes * ChessNetwork.boardSize * ChessNetwork.boardSize
         let totalBoardFloats = batchSize * floatsPerBoard
         let totalMaskFloats = batchSize * ChessNetwork.policySize
@@ -5353,10 +5383,7 @@ final class ChessTrainer: @unchecked Sendable {
                                     vBaselines: vBaseBase,
                                     legalMasks: legalMasksBase,
                                     engramIndices: engramIndices,
-                                    // The synthetic path records nothing in the
-                                    // gradient-norm history, so only the hard max
-                                    // applies.
-                                    gradientCapFeed: gradClipMaxNorm
+                                    gradientCapFeed: gradientCapFeed
                                 ))
                             }
                         }
@@ -5519,20 +5546,34 @@ final class ChessTrainer: @unchecked Sendable {
             // chunks are ordinary dispatch work. A malformed board (a
             // replay-buffer defect) throws the indexer's named error here,
             // before any GPU work.
+            // With the telemetry, the same pass also writes each position's
+            // placement fingerprint (the `[ENGRAM] step` line's distinct
+            // positions) from the squares it decodes anyway — no second
+            // read of the planes.
+            let telemetry = self.engramTelemetry
+            var placements: [UInt64] = []
             let engramIndices: [Int32]? = try self.network.engramIndexInput.map { input in
-                var indices = [Int32](repeating: 0, count: input.indexer.outputCount(positions: batchSize))
+                var indices = [Int32](repeating: 0, count: try input.indexer.outputCount(positions: batchSize))
+                let planes = UnsafeBufferPointer(start: boards, count: totalFloats)
                 try indices.withUnsafeMutableBufferPointer { out in
-                    try input.indexer.computeIndices(
-                        positions: batchSize, planes: UnsafeBufferPointer(start: boards, count: totalFloats), into: out)
+                    if telemetry != nil {
+                        placements = [UInt64](repeating: 0, count: batchSize)
+                        try placements.withUnsafeMutableBufferPointer {
+                            try input.indexer.computeIndices(positions: batchSize, planes: planes, into: out, placements: $0)
+                        }
+                    } else {
+                        try input.indexer.computeIndices(positions: batchSize, planes: planes, into: out)
+                    }
                 }
                 return indices
             }
             // Which rows this batch looks up, for the `[ENGRAM] step` line's
-            // row usage (an observer: bits in the telemetry window only).
-            if let engramIndices, let telemetry = self.engramTelemetry {
-                try engramIndices.withUnsafeBufferPointer { indices in
-                    try telemetry.recordLookups(indices: indices, positions: batchSize)
-                }
+            // row usage (an observer: the telemetry window only). Staged,
+            // not counted: they count when this step's update lands
+            // (`runPreparedStep`), so a step line drained between this phase
+            // and phase 3 never counts lookups whose update it cannot see.
+            if let engramIndices, let telemetry {
+                try telemetry.stageLookups(indices: engramIndices, positions: batchSize, placements: placements)
             }
             self.phase1WallTimesMs.append((CFAbsoluteTimeGetCurrent() - phase1Start) * 1000)
             return Phase1(
@@ -5613,8 +5654,11 @@ final class ChessTrainer: @unchecked Sendable {
             // Mutating the replay staging buffer in place is safe —
             // it's private to the trainer and is fully overwritten by
             // the next `sample()` call.
-            if self.drawPenalty > 0 {
-                let penalty = -self.drawPenalty
+            // One read: the test and the value come from one setting even
+            // when the popover writes it mid-step.
+            let drawPenalty = self.drawPenalty
+            if drawPenalty > 0 {
+                let penalty = -drawPenalty
                 for i in 0..<batchSize where zs[i] == 0.0 {
                     zs[i] = penalty
                 }
@@ -6681,6 +6725,39 @@ final class ChessTrainer: @unchecked Sendable {
         }
     }
 
+    /// One step line's Engram cut (`readEngramStepLineCut`).
+    struct EngramStepLineCut: Sendable {
+        let completedTrainSteps: Int
+        let windows: [EngramBranchWindowReading]
+        /// The table read, or why it failed (the line then prints `--` for
+        /// the norms; the window readings stand).
+        let tables: Result<[EngramBranchTableState], Error>
+    }
+
+    /// The step line's whole Engram read in one turn of `executionQueue`:
+    /// drain the telemetry window, read the tables and projections, and the
+    /// completed-step clock. Every SGD step's update and its telemetry
+    /// landing are one queue turn, so the window holds exactly the steps
+    /// whose updates the tables show, and the clock names the last of them.
+    /// nil without Engram, and nil when `onlyIfStepsLanded` and no step
+    /// landed since the previous drain (a final flush after a step line
+    /// that already covered the last step reads nothing).
+    func readEngramStepLineCut(onlyIfStepsLanded: Bool) async -> EngramStepLineCut? {
+        guard let telemetry = engramTelemetry else { return nil }
+        return await withCheckedContinuation { (continuation: CheckedContinuation<EngramStepLineCut?, Never>) in
+            executionQueue.async { [self] in
+                guard !onlyIfStepsLanded || telemetry.landedStepsSinceDrain > 0 else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let windows = telemetry.drain()
+                let tables = Result { try autoreleasepool { try internalReadEngramTableState().states } }
+                continuation.resume(returning: EngramStepLineCut(
+                    completedTrainSteps: _completedTrainSteps.value, windows: windows, tables: tables))
+            }
+        }
+    }
+
     private func internalReadEngramTableState() throws -> (states: [EngramBranchTableState], completedTrainSteps: Int) {
         let groups = engramTableStateTensors
         guard !groups.isEmpty else { return ([], _completedTrainSteps.value) }
@@ -7242,7 +7319,9 @@ final class ChessTrainer: @unchecked Sendable {
         // never be handed 4-byte Float bytes.
         writeScalarFeed(lrNDArray, value: lr)
         writeScalarFeed(entropyCoeffNDArray, value: entropyRegularizationCoeff)
-        writeScalarFeed(weightDecayNDArray, value: weightDecayC)
+        // One read for both decay feeds below (see `weightDecayC`).
+        let weightDecay = weightDecayC
+        writeScalarFeed(weightDecayNDArray, value: weightDecay)
         writeScalarFeed(gradClipMaxNormNDArray, value: input.gradientCapFeed)
         writeScalarFeed(policyLossWeightNDArray, value: policyLossWeight)
         writeScalarFeed(valueLossWeightNDArray, value: valueLossWeight)
@@ -7262,7 +7341,7 @@ final class ChessTrainer: @unchecked Sendable {
         // exactly 0 when off (read once, so the pair comes from one setting).
         if let tableFeeds = engramTableOptimizerFeeds {
             writeScalarFeed(tableFeeds.lrMultiplierNDArray, value: engramTableLRMultiplier)
-            writeScalarFeed(tableFeeds.weightDecayNDArray, value: engramTableWeightDecay ? weightDecayC : 0)
+            writeScalarFeed(tableFeeds.weightDecayNDArray, value: engramTableWeightDecay ? weightDecay : 0)
         }
 
         return cached.feedsDict
@@ -8159,9 +8238,10 @@ final class ChessTrainer: @unchecked Sendable {
         }
         do {
             try dynamicsLog.record(stepSums: dynamicsSums)
-            // The Engram tables' share of this step's squared gradient norm,
+            // The update landed: the batch's staged Engram lookups count now,
+            // with the tables' share of this step's squared gradient norm
             // from the same per-tensor sums (no GPU work of its own).
-            try engramTelemetry?.recordGradientSums(dynamicsSums)
+            try engramTelemetry?.recordLandedStep(gradientSums: dynamicsSums)
         } catch {
             try failAfterStepLanded(error)
         }

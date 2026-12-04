@@ -25,6 +25,11 @@ enum EngramIndexerError: Error, Equatable, CustomStringConvertible {
     case outputCountMismatch(positions: Int, expected: Int, actual: Int)
     /// A branch's hash cannot be built (`EngramBranchHasher.HasherError`).
     case branchHash(branch: String, EngramBranchHasher.HasherError)
+    /// `positions × perPosition` (floats of input or indices of output) does
+    /// not fit in `Int`.
+    case sizeOverflow(positions: Int, perPosition: Int)
+    /// The placement-fingerprint buffer is not exactly one per position.
+    case placementCountMismatch(positions: Int, actual: Int)
 
     var description: String {
         switch self {
@@ -40,6 +45,10 @@ enum EngramIndexerError: Error, Equatable, CustomStringConvertible {
             return "Engram indexer: \(positions) positions need \(expected) output indices, got \(actual)"
         case .branchHash(let branch, let error):
             return "Engram indexer: branch '\(branch)': \(error.description)"
+        case .sizeOverflow(let positions, let perPosition):
+            return "Engram indexer: \(positions) positions × \(perPosition) per position does not fit in Int"
+        case .placementCountMismatch(let positions, let actual):
+            return "Engram indexer: \(positions) positions need \(positions) placement fingerprints, got \(actual)"
         }
     }
 }
@@ -153,11 +162,27 @@ struct EngramIndexer: Sendable {
         flatHeadMasks = headMasks
     }
 
-    /// Floats of input for `positions` positions.
-    func inputCount(positions: Int) -> Int { positions * planeCount * Self.squareCount }
+    /// Floats of input for `positions` positions. Throws instead of trapping
+    /// when the count overflows `Int` (a corrupt or hostile count reaches
+    /// here before any buffer is sized from it).
+    func inputCount(positions: Int) throws -> Int {
+        try Self.count(positions: positions, perPosition: planeCount * Self.squareCount)
+    }
 
-    /// Indices of output for `positions` positions.
-    func outputCount(positions: Int) -> Int { positions * totalHeads * Self.squareCount }
+    /// Indices of output for `positions` positions; throws like `inputCount`.
+    func outputCount(positions: Int) throws -> Int {
+        try Self.count(positions: positions, perPosition: totalHeads * Self.squareCount)
+    }
+
+    /// `positions × perPosition`, checked. `perPosition` is small (planes or
+    /// heads × 64, fixed by a validated architecture), so only the product
+    /// with an outside count can overflow.
+    private static func count(positions: Int, perPosition: Int) throws -> Int {
+        guard positions >= 0 else { throw EngramIndexerError.negativePositionCount(positions) }
+        let (product, overflow) = positions.multipliedReportingOverflow(by: perPosition)
+        guard !overflow else { throw EngramIndexerError.sizeOverflow(positions: positions, perPosition: perPosition) }
+        return product
+    }
 
     /// Writes the indices of `positions` positions (`planes`, exactly
     /// `inputCount(positions:)` floats) into `indices` (exactly
@@ -168,15 +193,35 @@ struct EngramIndexer: Sendable {
     func computeIndices(
         positions: Int, planes: UnsafeBufferPointer<Float>, into indices: UnsafeMutableBufferPointer<Int32>
     ) throws {
-        guard positions >= 0 else { throw EngramIndexerError.negativePositionCount(positions) }
-        let expectedInput = inputCount(positions: positions)
+        try computeIndices(positions: positions, planes: planes, into: indices, placements: nil)
+    }
+
+    /// `computeIndices`, also writing one placement fingerprint per position
+    /// into `placements` (exactly `positions` values) when given: a 64-bit
+    /// hash of the position's piece placement — the 64 square codes the
+    /// kernel already decoded for the keys — so two positions share one only
+    /// if their pieces stand on the same squares (or by a 64-bit collision).
+    ///
+    /// Why here: the trainer's Engram telemetry counts the distinct positions
+    /// a window looked up (`EngramDistinctPositions`). Reading the decoded
+    /// codes costs 8 word mixes per position on top of the 64 keys' hashing;
+    /// a second pass over the 12 piece planes cost about 170 ms per
+    /// 4,096-position batch (3.1 M float reads) on the trainer's queue.
+    func computeIndices(
+        positions: Int, planes: UnsafeBufferPointer<Float>, into indices: UnsafeMutableBufferPointer<Int32>,
+        placements: UnsafeMutableBufferPointer<UInt64>?
+    ) throws {
+        let expectedInput = try inputCount(positions: positions)
         guard planes.count == expectedInput else {
             throw EngramIndexerError.inputCountMismatch(positions: positions, expected: expectedInput, actual: planes.count)
         }
-        let expectedOutput = outputCount(positions: positions)
+        let expectedOutput = try outputCount(positions: positions)
         guard indices.count == expectedOutput else {
             throw EngramIndexerError.outputCountMismatch(
                 positions: positions, expected: expectedOutput, actual: indices.count)
+        }
+        if let placements, placements.count != positions {
+            throw EngramIndexerError.placementCountMismatch(positions: positions, actual: placements.count)
         }
         guard positions > 0 else { return }
         guard let planeBase = planes.baseAddress, let indexBase = indices.baseAddress else {
@@ -194,7 +239,7 @@ struct EngramIndexer: Sendable {
                                 positions: positions, planeStride: planeCount * Self.squareCount,
                                 totalHeads: totalHeads, planes: planeBase, indices: indexBase,
                                 wordSeeds: wordSeeds, headWords: headWords, headShifts: headShifts,
-                                headMasks: headMasks, chunkErrors: errors)
+                                headMasks: headMasks, placements: placements?.baseAddress, chunkErrors: errors)
                             DispatchQueue.concurrentPerform(iterations: chunkCount) { chunk in
                                 kernel.run(chunk: chunk)
                             }
@@ -212,9 +257,9 @@ struct EngramIndexer: Sendable {
     /// floats), in the encoder's square order — the keys `computeIndices`
     /// hashes, through the same code. Allocates; for tests and tools.
     func squareKeys(ofPosition planes: UnsafeBufferPointer<Float>) throws -> [UInt64] {
-        guard planes.count == inputCount(positions: 1) else {
-            throw EngramIndexerError.inputCountMismatch(
-                positions: 1, expected: inputCount(positions: 1), actual: planes.count)
+        let expected = try inputCount(positions: 1)
+        guard planes.count == expected else {
+            throw EngramIndexerError.inputCountMismatch(positions: 1, expected: expected, actual: planes.count)
         }
         guard let base = planes.baseAddress else {
             preconditionFailure("a non-empty buffer of \(planes.count) floats without a base address")
@@ -304,6 +349,20 @@ struct EngramIndexer: Sendable {
         }
     }
 
+    /// The placement fingerprint of the board in `grid` (as `squareKeys`
+    /// left it): each rank's eight square codes (one byte each, 0–12) read
+    /// as one 64-bit word and folded through SplitMix64. The codes are the
+    /// whole piece placement, so equal placements give equal fingerprints.
+    @inline(__always)
+    private static func placementFingerprint(grid: UnsafePointer<UInt8>) -> UInt64 {
+        var hash: UInt64 = 0
+        for rank in 0..<8 {
+            let rankCodes = UnsafeRawPointer(grid + (rank + 1) * gridSide + 1).loadUnaligned(as: UInt64.self)
+            hash = DCMSplitMix64.mix(hash ^ rankCodes ^ UInt64(rank))
+        }
+        return hash
+    }
+
     // MARK: - Kernel
 
     /// One call's pointers, shared by its `concurrentPerform` chunks.
@@ -311,8 +370,8 @@ struct EngramIndexer: Sendable {
     /// `@unchecked Sendable` because the compiler cannot see the discipline:
     /// every pointer outlives `concurrentPerform` (the enclosing
     /// `withUnsafe…` scopes); the planes and the hash tables are only read;
-    /// chunk c writes only its own positions' slice of `indices` and its own
-    /// `chunkErrors[c]`.
+    /// chunk c writes only its own positions' slice of `indices` (and of
+    /// `placements`) and its own `chunkErrors[c]`.
     private struct Kernel: @unchecked Sendable {
         let positions: Int
         let planeStride: Int
@@ -323,6 +382,8 @@ struct EngramIndexer: Sendable {
         let headWords: UnsafeBufferPointer<Int>
         let headShifts: UnsafeBufferPointer<UInt64>
         let headMasks: UnsafeBufferPointer<UInt64>
+        /// One fingerprint per position, or nil when not asked for.
+        let placements: UnsafeMutablePointer<UInt64>?
         let chunkErrors: UnsafeMutableBufferPointer<EngramIndexerError?>
 
         func run(chunk: Int) {
@@ -350,14 +411,16 @@ struct EngramIndexer: Sendable {
                             } catch {
                                 preconditionFailure("EngramIndexer.squareKeys threw a non-indexer error: \(error)")
                             }
+                            placements?[position] = EngramIndexer.placementFingerprint(grid: grid)
                             let out = indices + position * totalHeads * EngramIndexer.squareCount
                             for square in 0..<EngramIndexer.squareCount {
                                 let key = keys[square]
                                 for w in 0..<wordCount {
-                                    words[w] = DCMSplitMix64.mix(key ^ wordSeeds[w])
+                                    words[w] = EngramBranchHasher.hashWord(ofKey: key, wordSeed: wordSeeds[w])
                                 }
                                 for head in 0..<totalHeads {
-                                    let row = (words[headWords[head]] >> headShifts[head]) & headMasks[head]
+                                    let row = EngramBranchHasher.row(
+                                        ofWord: words[headWords[head]], shift: headShifts[head], mask: headMasks[head])
                                     // At most 31 bits (`EngramBranchHasher` refuses wider heads),
                                     // so the conversion never changes the value.
                                     out[head * EngramIndexer.squareCount + square] = Int32(truncatingIfNeeded: row)

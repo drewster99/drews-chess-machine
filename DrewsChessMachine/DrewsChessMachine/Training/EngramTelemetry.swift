@@ -15,10 +15,20 @@ import os
 // RNG state (probe isolation).
 //
 // Cost per training step (real-data steps): one bit test-and-set per index
-// the batch looked up (batch × 64 × heads, on the trainer queue in phase 1,
-// ≈ 1 ms at batch 4096 and three heads), and one pass over the per-tensor
-// gradient sums (a few hundred floats). Everything else waits for the step
-// line.
+// the batch looked up (batch × 64 × heads, ≈ 1 ms at batch 4096 and three
+// heads), done when the step's update lands; a piece-placement fingerprint
+// per position (12 bitboards, one mix each) only until the window has seen
+// enough distinct positions (`EngramTelemetryWindow.distinctPositionCap`,
+// usually its first few steps); and one pass over the per-tensor gradient
+// sums (a few hundred floats). Everything else waits for the step line.
+//
+// One step line is one consistent cut: a batch's lookups are staged in its
+// phase 1 and committed together with its gradient sums when its update
+// lands (phase 3), and the step line drains the window and reads the tables
+// in one turn of the trainer's queue (`ChessTrainer.readEngramStepLineCut`).
+// A drain that falls between a step's phase 1 and its landing therefore
+// never counts that step's lookups without its update, and the tables it
+// reads hold exactly the updates the window counted.
 
 // MARK: Row usage
 
@@ -187,10 +197,42 @@ struct EngramBranchWindowReading: Sendable, Equatable {
 
     let branch: String
     let heads: [HeadUsage]
+    /// The distinct positions the window's lookups came from.
+    let distinctPositions: EngramDistinctPositions
     /// nil when the window held no diagnostics step.
     let gate: Gate?
     /// nil when the window held no step with a finite, non-zero gradient.
     let gradientShare: GradientShare?
+}
+
+/// How many distinct positions a window's lookups came from, by piece
+/// placement (planes 0–11, all an Engram key reads: `EngramSquareCodes`),
+/// counted up to `EngramTelemetryWindow.distinctPositionCap`.
+///
+/// Why: `engram_index_anomaly`'s coverage floor compares the distinct rows a
+/// head touched with the distinct keys that could have reached it. A
+/// position gives at most 64 keys (one per square), so a window of P
+/// distinct positions offers at most 64·P distinct keys however many
+/// lookups it made — a batch of one board repeated looks up thousands of
+/// times but can touch only ~64 rows, which is not a defect.
+struct EngramDistinctPositions: Sendable, Equatable {
+    let count: Int
+    /// The count stopped at the cap: the window saw at least `count`.
+    let reachedCap: Bool
+
+    /// The most distinct keys these positions can give one head (one per
+    /// square). At the cap this is at least every head's row count.
+    ///
+    /// Saturates at `Int.max` instead of trapping: the value only ever
+    /// bounds a `min(rows, lookups, keyBound)`, where "more than `Int` can
+    /// hold" and `Int.max` mean the same. Live counts stop at the window's
+    /// cap and the log reader refuses `positions` above `lookups / 64`, so
+    /// neither reaches it; the saturation keeps a future caller from turning
+    /// a bad count into a crash.
+    var keyBound: Int {
+        let (product, overflow) = count.multipliedReportingOverflow(by: EngramIndexer.squareCount)
+        return overflow ? Int.max : product
+    }
 }
 
 /// The trainer's Engram accumulation between two step lines: pure, no
@@ -206,6 +248,10 @@ struct EngramTelemetryWindow: Sendable {
         case gateStatisticsBranchMismatch(expected: [String], got: [String])
         /// A table tensor of a branch is not among the trainables.
         case tableTensorNotTrainable(String)
+        /// The staged lookups' index array is not `positions × heads × 64`.
+        case wrongStagedIndexCount(positions: Int, perPosition: Int, got: Int)
+        /// Not one placement fingerprint per staged position.
+        case wrongPlacementCount(positions: Int, got: Int)
 
         var description: String {
             switch self {
@@ -215,6 +261,10 @@ struct EngramTelemetryWindow: Sendable {
                 return "Engram telemetry: gate statistics for \(got), expected \(expected)"
             case .tableTensorNotTrainable(let name):
                 return "Engram telemetry: table tensor \(name) is not a trainable"
+            case .wrongStagedIndexCount(let positions, let perPosition, let got):
+                return "Engram telemetry: staged \(got) indices, expected \(positions) positions × \(perPosition)"
+            case .wrongPlacementCount(let positions, let got):
+                return "Engram telemetry: \(got) placement fingerprints for \(positions) positions"
             }
         }
     }
@@ -244,11 +294,38 @@ struct EngramTelemetryWindow: Sendable {
         var max = 0.0
     }
 
+    /// One batch's lookups between its phase 1 and the landing of its
+    /// update: committed by `recordLandedStep`, replaced (never counted) by
+    /// the next stage when its step never landed.
+    ///
+    /// The placements always travel with the batch. They used to be skipped
+    /// when the window being filled had reached its cap at staging time; but
+    /// a step line can drain that window between this batch's phase 1 and
+    /// its landing, and the batch then lands in a fresh window with lookups
+    /// and no positions — the window's distinct positions undercount, and the
+    /// index-anomaly coverage floor (bounded by 64 × positions) can hide a
+    /// real narrow-coverage warning. They now cost nothing extra to carry:
+    /// the indexer writes them while it computes the indices.
+    private struct StagedLookups: Sendable {
+        let indices: [Int32]
+        let positions: Int
+        let placements: [UInt64]
+    }
+
     let branches: [BranchLayout]
     let trainableCount: Int
+    /// The distinct-position count stops here: ⌈largest head's rows / 64⌉,
+    /// where 64 keys per position already reach every head's row count, so
+    /// a larger count changes no coverage floor. Bounds the set (2²⁰ rows:
+    /// 16,384 fingerprints, 128 KiB).
+    let distinctPositionCap: Int
     private(set) var usage: EngramRowUsage
     private var gates: [GateTotals]
     private var shares: [ShareTotals]
+    private var staged: StagedLookups?
+    private var windowPlacements: Set<UInt64> = []
+    /// Training steps whose update landed since the previous drain.
+    private(set) var landedSteps = 0
 
     /// The layout of `configuration`'s branches among `trainableTensorNames`
     /// (the trainables in graph order).
@@ -270,13 +347,48 @@ struct EngramTelemetryWindow: Sendable {
         }
         branches = layouts
         trainableCount = trainableTensorNames.count
+        let largestRows = rowCounts.max() ?? 0
+        distinctPositionCap = Swift.max(1, (largestRows + EngramIndexer.squareCount - 1) / EngramIndexer.squareCount)
         usage = EngramRowUsage(rowCounts: rowCounts)
         gates = Array(repeating: GateTotals(), count: layouts.count)
         shares = Array(repeating: ShareTotals(), count: layouts.count)
     }
 
-    mutating func recordLookups(indices: UnsafeBufferPointer<Int32>, positions: Int) throws {
-        try usage.record(indices: indices, positions: positions)
+    /// Stages one batch's lookups (`[positions, heads, 64]`, the indexer's
+    /// layout) and its placement fingerprints, one per position (the
+    /// indexer's `placements`). Nothing counts until `recordLandedStep`; a
+    /// batch staged before it replaces this one.
+    mutating func stageLookups(indices: [Int32], positions: Int, placements: [UInt64]) throws {
+        // Compared by division, so no count can overflow the check: the
+        // per-position size is the configuration's (heads × 64), small.
+        let perPosition = usage.heads.count * EngramIndexer.squareCount
+        guard positions >= 0, indices.count % perPosition == 0, indices.count / perPosition == positions else {
+            throw RecordError.wrongStagedIndexCount(positions: positions, perPosition: perPosition, got: indices.count)
+        }
+        guard placements.count == positions else {
+            throw RecordError.wrongPlacementCount(positions: positions, got: placements.count)
+        }
+        staged = StagedLookups(indices: indices, positions: positions, placements: placements)
+    }
+
+    /// Drops a staged batch whose step will never land (a step of another
+    /// kind runs instead: the random-data benchmark step).
+    mutating func discardStagedLookups() {
+        staged = nil
+    }
+
+    /// One step's update landed: its staged lookups (if any) count, then its
+    /// per-tensor gradient sums (`recordGradientSums`).
+    mutating func recordLandedStep(gradientSums: [Float]) throws {
+        if let batch = staged {
+            staged = nil
+            try batch.indices.withUnsafeBufferPointer { try usage.record(indices: $0, positions: batch.positions) }
+            for fingerprint in batch.placements where windowPlacements.count < distinctPositionCap {
+                windowPlacements.insert(fingerprint)
+            }
+        }
+        try recordGradientSums(gradientSums)
+        landedSteps += 1
     }
 
     /// One optimizer step's per-tensor sums (`TrainingDynamicsSums` order).
@@ -325,6 +437,8 @@ struct EngramTelemetryWindow: Sendable {
     /// The window's reading per branch; the window is then empty (the run's
     /// row bits stay).
     mutating func drain() -> [EngramBranchWindowReading] {
+        let distinctPositions = EngramDistinctPositions(
+            count: windowPlacements.count, reachedCap: windowPlacements.count >= distinctPositionCap)
         let readings = branches.enumerated().map { branch, layout -> EngramBranchWindowReading in
             let g = gates[branch]
             let s = shares[branch]
@@ -338,6 +452,7 @@ struct EngramTelemetryWindow: Sendable {
                         runDistinctRows: head.runDistinctRows, windowLookups: head.windowLookups,
                         windowOutOfRangeLookups: head.windowOutOfRangeLookups)
                 },
+                distinctPositions: distinctPositions,
                 gate: g.steps > 0
                     ? EngramBranchWindowReading.Gate(
                         steps: g.steps, mean: g.mean / count, standardDeviation: g.standardDeviation / count,
@@ -351,6 +466,8 @@ struct EngramTelemetryWindow: Sendable {
         usage.resetWindow()
         gates = Array(repeating: GateTotals(), count: branches.count)
         shares = Array(repeating: ShareTotals(), count: branches.count)
+        windowPlacements.removeAll(keepingCapacity: true)
+        landedSteps = 0
         return readings
     }
 
@@ -359,14 +476,19 @@ struct EngramTelemetryWindow: Sendable {
         usage.resetRun()
         gates = Array(repeating: GateTotals(), count: branches.count)
         shares = Array(repeating: ShareTotals(), count: branches.count)
+        staged = nil
+        windowPlacements.removeAll(keepingCapacity: true)
+        landedSteps = 0
     }
 }
 
-/// The trainer's window under a lock: the trainer records on its execution
-/// queue (lookups in a step's phase 1, gradient sums and gate statistics
-/// after the step); each path's step-line code drains it. One per trainer
-/// of an Engram network, so GUI, corpus replay and train-vs-UCI read the
-/// same accumulation.
+/// The trainer's window under a lock: the trainer stages each real batch's
+/// lookups in its phase 1 and records the step's landing (lookups and
+/// gradient sums) and gate statistics after the update, all on its execution
+/// queue; the step line drains it in a turn of that queue
+/// (`ChessTrainer.readEngramStepLineCut`). One per trainer of an Engram
+/// network, so GUI, corpus replay and train-vs-UCI read the same
+/// accumulation.
 final class EngramTelemetryLog: @unchecked Sendable {
     private let lock: OSAllocatedUnfairLock<EngramTelemetryWindow>
 
@@ -374,14 +496,18 @@ final class EngramTelemetryLog: @unchecked Sendable {
         lock = OSAllocatedUnfairLock(initialState: window)
     }
 
-    /// `withLockUnchecked`: the buffer is only read, inside the lock, while
-    /// the caller's array is alive (the caller holds it across the call).
-    func recordLookups(indices: UnsafeBufferPointer<Int32>, positions: Int) throws {
-        try lock.withLockUnchecked { try $0.recordLookups(indices: indices, positions: positions) }
+    /// Stages a batch's lookups and placement fingerprints (both from the
+    /// indexer's one pass over the batch).
+    func stageLookups(indices: [Int32], positions: Int, placements: [UInt64]) throws {
+        try lock.withLock { try $0.stageLookups(indices: indices, positions: positions, placements: placements) }
     }
 
-    func recordGradientSums(_ sums: [Float]) throws {
-        try lock.withLock { try $0.recordGradientSums(sums) }
+    func discardStagedLookups() {
+        lock.withLock { $0.discardStagedLookups() }
+    }
+
+    func recordLandedStep(gradientSums: [Float]) throws {
+        try lock.withLock { try $0.recordLandedStep(gradientSums: gradientSums) }
     }
 
     func recordGateStatistics(_ statistics: [EngramBranchStepStatistics]) throws {
@@ -390,6 +516,11 @@ final class EngramTelemetryLog: @unchecked Sendable {
 
     func drain() -> [EngramBranchWindowReading] {
         lock.withLock { $0.drain() }
+    }
+
+    /// Steps landed since the previous drain.
+    var landedStepsSinceDrain: Int {
+        lock.withLock { $0.landedSteps }
     }
 
     func beginRun() {
@@ -486,12 +617,7 @@ struct EngramStepObservation: Sendable, Equatable {
             Branch(
                 window: windows[index],
                 tables: tables?[index],
-                initialRowNormScales: branch.hash.heads.map { head in
-                    switch branch.tableInit {
-                    case .normal(let std): return Double(std) * Double(head.width).squareRoot()
-                    case .zero: return nil
-                    }
-                },
+                initialRowNormScales: Self.initialRowNormScales(tableInit: branch.tableInit, heads: branch.hash.heads),
                 distinctKeysPerPosition: branch.featureSet.distinctKeysPerPosition)
         }
     }
@@ -499,5 +625,18 @@ struct EngramStepObservation: Sendable, Equatable {
     init(trainerStep: Int, branches: [Branch]) {
         self.trainerStep = trainerStep
         self.branches = branches
+    }
+
+    /// The row norm each head's rows start at under `tableInit`: std·√width
+    /// (the expected norm of `width` normal draws) for `normal`, nil for a
+    /// zero table, which has no starting scale. The one definition the live
+    /// step line and the offline log replay both use.
+    static func initialRowNormScales(tableInit: EngramTableInit, heads: [EngramHead]) -> [Double?] {
+        heads.map { head in
+            switch tableInit {
+            case .normal(let std): return Double(std) * Double(head.width).squareRoot()
+            case .zero: return nil
+            }
+        }
     }
 }

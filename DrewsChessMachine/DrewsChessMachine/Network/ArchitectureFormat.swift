@@ -90,8 +90,13 @@
 //    manifest's embedded architecture) record none.
 //  - v13: the architecture must state `engram`: the Engram memory branches
 //    (`EngramConfiguration`), or JSON `null` for a network without Engram.
-//    Older files resolve it to `null` — no file written before the field
-//    existed has Engram.
+//    Older files resolve a missing key (or a stated `null`) to `null` — no
+//    file written before the field existed has Engram. An older carrier that
+//    states a configuration is refused: a build that reads only that older
+//    version ignores the unknown key and would build a different network from
+//    the same file. The omission is gated on the carrier's version in both
+//    tower forms: the uniform-tower keys prove only that the architecture
+//    JSON is old in shape, not that the carrier predates v13.
 //
 
 import Foundation
@@ -229,6 +234,11 @@ enum ArchitectureFormat {
         /// A file older than v9 that states neither some site activations nor
         /// the top-level `activation_function` they resolve from.
         case legacyActivationFunctionMissing(unresolvedSites: [String], location: String, formatVersion: Int, source: String)
+        /// A field that changes the built network, stated with a value in a
+        /// file whose version predates the field. A build that reads only
+        /// that version ignores the unknown key, so the same file would build
+        /// a different network there — refused rather than read.
+        case fieldNewerThanFormat(field: String, introducedInVersion: Int, location: String, formatVersion: Int, source: String)
 
         var description: String {
             switch self {
@@ -258,6 +268,10 @@ enum ArchitectureFormat {
                     + "\(unresolved.joined(separator: ", ")) nor the top-level 'activation_function' they "
                     + "resolve from; a file older than v\(ArchitectureFormat.siteActivationsRequiredFromVersion) "
                     + "must state one or the other"
+            case .fieldNewerThanFormat(let field, let introducedInVersion, let location, let version, let source):
+                return "\(source): architecture field '\(field)' at \(location) states a value, but it needs "
+                    + "format v\(introducedInVersion) and this is a format v\(version) file; a build that reads "
+                    + "v\(version) ignores the field and would build a different network from this file"
             }
         }
 
@@ -346,7 +360,8 @@ enum ArchitectureFormat {
         var allowsMissingPolicyTailPrecision: Bool {
             formatVersion < ArchitectureFormat.policyTailPrecisionRequiredFromVersion
         }
-        /// True when `engram` may be absent and resolves to `null` (no Engram).
+        /// True when the file predates `engram`: the key may be absent (and
+        /// resolves to `null`, no Engram), and may not state a configuration.
         var allowsMissingEngram: Bool { formatVersion < ArchitectureFormat.engramRequiredFromVersion }
 
         /// The same file, re-stamped with the version a nested carrier
@@ -518,25 +533,44 @@ enum ArchitectureFormat {
 
     // MARK: Engram
 
-    /// Decodes `engram`: the stated configuration, or `null` stated
-    /// explicitly, at any version; else (the key absent), for a file older
-    /// than `engramRequiredFromVersion` or in the uniform-tower form
-    /// (`legacyByConstruction`), `nil` — recorded on the legacy log as
-    /// `engram := null`; else `missingRequiredField`. Presence is tested with
-    /// `contains`, because `decodeIfPresent` reads an absent key and a stated
-    /// `null` alike, and only the absent one is a gated omission.
+    /// Decodes `engram`:
+    /// - `null` stated explicitly: `nil` (no Engram), at any version.
+    /// - a configuration stated in a file of `engramRequiredFromVersion` or
+    ///   newer: that configuration. In an older file it is
+    ///   `fieldNewerThanFormat`: a build that reads only the older version
+    ///   ignores the key and would build the network without its branches
+    ///   from the same file, so the file cannot mean one network.
+    /// - the key absent, in a file older than `engramRequiredFromVersion`:
+    ///   `nil`, recorded on the legacy log as `engram := null`; in a newer
+    ///   file, `missingRequiredField`.
+    ///
+    /// Unlike the other gated fields, the uniform-tower form does not lift
+    /// the gate. Those fields predate block groups, so the uniform-tower keys
+    /// prove the architecture JSON predates them too; `engram` is newer than
+    /// any uniform-tower writer, so the keys say nothing about whether the
+    /// carrier was written before v13. Only the carrier's version decides,
+    /// in both tower forms. Presence is tested with `contains`, because
+    /// `decodeIfPresent` reads an absent key and a stated `null` alike, and
+    /// only the absent one is a gated omission.
     static func decodeEngram<Key: CodingKey>(
         key: Key,
         in container: KeyedDecodingContainer<Key>,
         decoder: Decoder,
-        format: DecodeFormat,
-        legacyByConstruction: Bool
+        format: DecodeFormat
     ) throws -> EngramConfiguration? {
         if container.contains(key) {
             if try container.decodeNil(forKey: key) { return nil }
+            guard !format.allowsMissingEngram else {
+                throw FormatError.fieldNewerThanFormat(
+                    field: key.stringValue,
+                    introducedInVersion: engramRequiredFromVersion,
+                    location: location(of: decoder),
+                    formatVersion: format.formatVersion,
+                    source: format.source)
+            }
             return try container.decode(EngramConfiguration.self, forKey: key)
         }
-        guard legacyByConstruction || format.allowsMissingEngram else {
+        guard format.allowsMissingEngram else {
             throw FormatError.missingRequiredField(
                 field: key.stringValue,
                 location: location(of: decoder),

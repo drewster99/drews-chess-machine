@@ -109,16 +109,34 @@ struct EngramBranchHasher: Sendable, Equatable {
         DCMRandomStreams.childSeed(parent: initSeed, name: "engram/\(branchName)/hash")
     }
 
+    // The two steps of the algorithm, each written once. `EngramIndexer`'s
+    // batch kernel keeps its own flat seed and extraction buffers (one word
+    // computed once per square, shared by every head that reads it) but calls
+    // these two functions for the arithmetic, so the rows the network reads
+    // and the rows `rows(ofKey:)` reports cannot drift apart.
+
+    /// The hash word of `key` under word seed `wordSeed`.
+    @inline(__always)
+    static func hashWord(ofKey key: UInt64, wordSeed: UInt64) -> UInt64 {
+        DCMSplitMix64.mix(key ^ wordSeed)
+    }
+
+    /// A head's row index: its bit field (`shift`, `mask`) of its word.
+    @inline(__always)
+    static func row(ofWord word: UInt64, shift: UInt64, mask: UInt64) -> UInt64 {
+        (word >> shift) & mask
+    }
+
     /// Hash word `word` of `key`.
     @inline(__always)
     func word(_ word: Int, ofKey key: UInt64) -> UInt64 {
-        DCMSplitMix64.mix(key ^ wordSeeds[word])
+        Self.hashWord(ofKey: key, wordSeed: wordSeeds[word])
     }
 
     /// Every head's row index for `key`, in head order. Allocates; for tools
     /// and tests — the indexer extracts from its own word buffer.
     func rows(ofKey key: UInt64) -> [Int] {
         let words = wordSeeds.indices.map { word($0, ofKey: key) }
-        return heads.map { Int((words[$0.word] >> $0.shift) & $0.mask) }
+        return heads.map { Int(Self.row(ofWord: words[$0.word], shift: $0.shift, mask: $0.mask)) }
     }
 }

@@ -111,9 +111,14 @@ enum EngramLog {
         }
     }
 
+    /// The std is printed at round-trip `Float` precision (Swift's shortest
+    /// text that reads back as the same `Float`), not `%g`'s six digits:
+    /// `--replay-health-log` rebuilds rule 17's starting scale (std·√width)
+    /// from this text, and a rounded std moves that scale enough to flip a
+    /// threshold-adjacent `engram_table_runaway` judgment.
     static func tableInitToken(_ tableInit: EngramTableInit) -> String {
         switch tableInit {
-        case .normal(let std): return "normal(std=\(String(format: "%g", Double(std))))"
+        case .normal(let std): return "normal(std=\(std))"
         case .zero: return "zero"
         }
     }
@@ -126,12 +131,20 @@ enum EngramLog {
     // MARK: Step
 
     /// One `[ENGRAM] step` line per branch.
+    ///
+    /// Every number a rule reads is printed so `--replay-health-log` reads
+    /// back exactly what the live rules judged: counts as integers (distinct
+    /// rows in the window and the run, lookups, out-of-table lookups,
+    /// distinct positions), measured values at round-trip precision
+    /// (`number`). The `used:` fractions are for the reader only (derived from
+    /// the counts beside them, four decimals).
     static func stepLines(_ observation: EngramStepObservation) -> [String] {
         observation.branches.map { branch in
             let window = branch.window
             var fields = [
                 "\(tag) step trainerStep=\(observation.trainerStep) branch=\(window.branch)",
                 "lookups=\(window.heads.first.map { String($0.windowLookups) } ?? notMeasured)",
+                "positions=\(positionsField(window.distinctPositions))",
                 "gate=\(gateField(window.gate))",
                 "contrib=\(window.gate.map { number($0.contributionRatio) } ?? notMeasured)",
                 "value_norm=\(branch.tables.map { number($0.valueWeightNorm) } ?? notMeasured)",
@@ -141,24 +154,37 @@ enum EngramLog {
             for (head, usage) in window.heads.enumerated() {
                 let norms = branch.tables.map { normField($0.heads[head]) } ?? notMeasured
                 fields.append("head\(head)=used:\(fraction(usage.windowFraction))/\(fraction(usage.runFraction))"
-                    + ",distinct:\(usage.windowDistinctRows),rows:\(usage.rows),oob:\(usage.windowOutOfRangeLookups)"
-                    + ",norm:\(norms)")
+                    + ",distinct:\(usage.windowDistinctRows),run:\(usage.runDistinctRows),rows:\(usage.rows)"
+                    + ",oob:\(usage.windowOutOfRangeLookups),norm:\(norms)")
             }
             return fields.joined(separator: " ")
         }
     }
 
+    /// `<count>`, or `<count>+` when the count stopped at its cap.
+    static func positionsField(_ positions: EngramDistinctPositions) -> String {
+        "\(positions.count)\(positions.reachedCap ? positionsCapMarker : "")"
+    }
+
+    static let positionsCapMarker = "+"
+
     private static func gateField(_ gate: EngramBranchWindowReading.Gate?) -> String {
         guard let gate else { return notMeasured }
         return "mean:\(number(gate.mean)),std:\(number(gate.standardDeviation))"
-            + ",lt\(String(format: "%g", Double(EngramBranchStepStatistics.gateClosedBelow))):\(fraction(gate.fractionBelow))"
-            + ",gt\(String(format: "%g", Double(EngramBranchStepStatistics.gateOpenAbove))):\(fraction(gate.fractionAbove))"
+            + ",\(gateClosedKey):\(number(gate.fractionBelow))"
+            + ",\(gateOpenKey):\(number(gate.fractionAbove))"
             + ",steps:\(gate.steps)"
     }
 
+    /// The gate field's keys for the fractions below the closed level and
+    /// above the open level (`lt0.05`, `gt0.95`); the writer and
+    /// `parseStepLine` both name them through these.
+    static var gateClosedKey: String { "lt\(String(format: "%g", Double(EngramBranchStepStatistics.gateClosedBelow)))" }
+    static var gateOpenKey: String { "gt\(String(format: "%g", Double(EngramBranchStepStatistics.gateOpenAbove)))" }
+
     private static func shareField(_ share: EngramBranchWindowReading.GradientShare?) -> String {
         guard let share else { return notMeasured }
-        return "mean:\(fraction(share.mean)),max:\(fraction(share.max)),steps:\(share.steps)"
+        return "mean:\(number(share.mean)),max:\(number(share.max)),steps:\(share.steps)"
     }
 
     private static func normField(_ summary: EngramRowNormSummary) -> String {
@@ -166,7 +192,11 @@ enum EngramLog {
             + "/max:\(summary.max.map(number) ?? notMeasured),nonfinite:\(summary.nonFiniteRows)"
     }
 
-    static func number(_ value: Double) -> String { String(format: "%.4g", value) }
+    /// The shortest text that reads back as exactly `value` (Swift's
+    /// `Double.description`: `0.5`, `1.00004`, `1e-05`, `nan`, `inf`), so a
+    /// value within any rounding of a threshold judges the same offline.
+    static func number(_ value: Double) -> String { value.description }
+    /// A display fraction to four decimals (the `used:` fields only).
     static func fraction(_ value: Double) -> String { String(format: "%.4f", value) }
 
     // MARK: [RUN] field
@@ -239,22 +269,28 @@ struct EngramResults: Encodable, Sendable, Equatable {
             case valueWeightNorm = "value_weight_norm"
             case keyWeightNorm = "key_weight_norm"
             case heads
+            case nonFinite = "non_finite"
         }
 
         /// Writes every key, `null` for a value not measured, so a reader
-        /// can tell "not measured" from a missing key.
+        /// can tell "not measured" from a missing key. A non-finite value
+        /// (a NaN projection norm, an infinite gate mean) is written `null`
+        /// too and its key listed in `non_finite`: JSON has no NaN, and
+        /// `JSONEncoder` would otherwise throw and lose the whole results
+        /// file — alarms and termination reason with it — over one reading.
         func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
+            var nonFinite: [String] = []
             try c.encode(branch, forKey: .branch)
-            try c.encode(gateMean, forKey: .gateMean)
-            try c.encode(gateStandardDeviation, forKey: .gateStandardDeviation)
-            try c.encode(gateFractionBelow, forKey: .gateFractionBelow)
-            try c.encode(gateFractionAbove, forKey: .gateFractionAbove)
-            try c.encode(contributionRatioMean, forKey: .contributionRatioMean)
-            try c.encode(tableGradientShareMean, forKey: .tableGradientShareMean)
-            try c.encode(valueWeightNorm, forKey: .valueWeightNorm)
-            try c.encode(keyWeightNorm, forKey: .keyWeightNorm)
+            for (value, key) in [(gateMean, CodingKeys.gateMean), (gateStandardDeviation, .gateStandardDeviation),
+                                 (gateFractionBelow, .gateFractionBelow), (gateFractionAbove, .gateFractionAbove),
+                                 (contributionRatioMean, .contributionRatioMean),
+                                 (tableGradientShareMean, .tableGradientShareMean),
+                                 (valueWeightNorm, .valueWeightNorm), (keyWeightNorm, .keyWeightNorm)] {
+                try EngramResults.encodeFinite(value, forKey: key, in: &c, nonFinite: &nonFinite)
+            }
             try c.encode(heads, forKey: .heads)
+            try c.encode(nonFinite, forKey: .nonFinite)
         }
     }
 
@@ -275,17 +311,35 @@ struct EngramResults: Encodable, Sendable, Equatable {
             case rowNormP99 = "row_norm_p99"
             case rowNormMax = "row_norm_max"
             case nonFiniteRows = "non_finite_rows"
+            case nonFinite = "non_finite"
         }
 
+        /// As `Branch`'s: a non-finite value is `null` and listed in
+        /// `non_finite`.
         func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
+            var nonFinite: [String] = []
             try c.encode(rows, forKey: .rows)
-            try c.encode(windowRowsUsedFraction, forKey: .windowRowsUsedFraction)
-            try c.encode(runRowsUsedFraction, forKey: .runRowsUsedFraction)
-            try c.encode(rowNormP50, forKey: .rowNormP50)
-            try c.encode(rowNormP99, forKey: .rowNormP99)
-            try c.encode(rowNormMax, forKey: .rowNormMax)
+            for (value, key) in [(windowRowsUsedFraction as Double?, CodingKeys.windowRowsUsedFraction),
+                                 (runRowsUsedFraction, .runRowsUsedFraction), (rowNormP50, .rowNormP50),
+                                 (rowNormP99, .rowNormP99), (rowNormMax, .rowNormMax)] {
+                try EngramResults.encodeFinite(value, forKey: key, in: &c, nonFinite: &nonFinite)
+            }
             try c.encode(nonFiniteRows, forKey: .nonFiniteRows)
+            try c.encode(nonFinite, forKey: .nonFinite)
+        }
+    }
+
+    /// Encodes `value` under `key`, or `null` when it is nil or not finite;
+    /// a non-finite value's key is appended to `nonFinite`.
+    fileprivate static func encodeFinite<Key: CodingKey>(
+        _ value: Double?, forKey key: Key, in container: inout KeyedEncodingContainer<Key>, nonFinite: inout [String]
+    ) throws {
+        if let value, !value.isFinite {
+            nonFinite.append(key.stringValue)
+            try container.encodeNil(forKey: key)
+        } else {
+            try container.encode(value, forKey: key)
         }
     }
 

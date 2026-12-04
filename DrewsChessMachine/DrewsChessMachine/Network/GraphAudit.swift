@@ -120,7 +120,25 @@ enum GraphAudit {
         var weights: [[Float]]?
         switch (auditCase.model, auditCase.architecture) {
         case (let model?, nil):
-            let file = try CheckpointManager.loadModelFile(at: URL(fileURLWithPath: (model as NSString).expandingTildeInPath))
+            // The file is read once; its architecture, from the header alone
+            // (`ModelDescription.describe(bytes:…)`), is checked for Engram
+            // before the load decodes any tensor — the same order and reason
+            // as `InferenceGraphExportCLI.describeAndLoadRecordable`. The
+            // check after the switch still covers an architecture case and a
+            // changed compute dtype. No session trainer tail is lent here (as
+            // `loadModelFile(at:)` lent none); the tail doesn't decide Engram.
+            // A legacy `.dcmmodel` has no header to read alone (describing it
+            // decodes the whole file) and predates Engram, so it skips the
+            // check rather than being decoded twice.
+            let url = URL(fileURLWithPath: (model as NSString).expandingTildeInPath)
+            let data = try CheckpointManager.readModelFileBytes(at: url)
+            let source = url.lastPathComponent
+            if !CheckpointManager.isLegacyModelFile(data) {
+                let description = try ModelDescription.describe(
+                    bytes: data, source: source, sessionTrainerPolicyTail: nil)
+                try InferenceGraphRecorder.refuseEngram(description.architecture)
+            }
+            let file = try CheckpointManager.loadModelFile(fromBytes: data, source: source)
             arch = file.architecture
             weights = file.weights
         case (nil, let name?):

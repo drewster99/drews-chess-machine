@@ -27,13 +27,16 @@ final class EngramHealthRuleTests: XCTestCase {
         rowNormMax: Double? = 2.0,
         nonFiniteRows: Int = 0,
         initialScale: Double? = 1.0,
-        tablesRead: Bool = true
+        tablesRead: Bool = true,
+        distinctPositions: Int? = nil
     ) -> EngramStepObservation {
         let window = EngramBranchWindowReading(
             branch: "engram0",
             heads: [EngramBranchWindowReading.HeadUsage(
                 rows: rows, windowDistinctRows: distinct, runDistinctRows: distinct, windowLookups: lookups,
                 windowOutOfRangeLookups: outOfRange)],
+            // Every looked-up position distinct unless a test says otherwise.
+            distinctPositions: EngramDistinctPositions(count: distinctPositions ?? lookups / 64, reachedCap: false),
             gate: gateMean.map {
                 EngramBranchWindowReading.Gate(
                     steps: 5, mean: $0, standardDeviation: 0.1, fractionBelow: 0, fractionAbove: 0,
@@ -165,6 +168,32 @@ final class EngramHealthRuleTests: XCTestCase {
         XCTAssertEqual(Self.events(cleared, .engramTableRunaway).map(\.kind), [.clear])
     }
 
+    /// Protects (A3): non-finite row counts whose total passes `Int.max`
+    /// (two branches of a damaged log, each accepted alone) are summed with
+    /// saturation, so the rule raises critical with `Int.max` instead of
+    /// trapping.
+    /// Fails if: the total is summed with `+=` (an overflow trap).
+    func testTableRunawayNonFiniteTotalSaturatesInsteadOfTrapping() throws {
+        let config = try Self.config()
+        var evaluator = Self.evaluator()
+        let one = Self.observation(step: 50, rows: Int.max, nonFiniteRows: Int.max - 1)
+        let branch = try XCTUnwrap(one.branches.first)
+        let renamed = EngramStepObservation.Branch(
+            window: EngramBranchWindowReading(
+                branch: "engram1", heads: branch.window.heads, distinctPositions: branch.window.distinctPositions,
+                gate: branch.window.gate, gradientShare: branch.window.gradientShare),
+            tables: branch.tables.map {
+                EngramBranchTableState(branch: "engram1", heads: $0.heads, valueWeightNorm: $0.valueWeightNorm,
+                                       keyWeightNorm: $0.keyWeightNorm)
+            },
+            initialRowNormScales: branch.initialRowNormScales, distinctKeysPerPosition: branch.distinctKeysPerPosition)
+        let two = EngramStepObservation(trainerStep: 50, branches: [branch, renamed])
+        let result = evaluator.evaluate(Self.engramObservation(two), config: config)
+        let raise = try XCTUnwrap(Self.events(result, .engramTableRunaway).first)
+        XCTAssertEqual(raise.severity, .critical)
+        XCTAssertTrue(raise.value.hasSuffix("nonFiniteRows=\(Int.max)"), raise.value)
+    }
+
     // MARK: - engram_gradient_dominance
 
     /// Protects: the tables' share of the squared gradient norm above 0.5
@@ -216,7 +245,7 @@ final class EngramHealthRuleTests: XCTestCase {
         let warning = try XCTUnwrap(Self.events(narrow, .engramIndexAnomaly).first)
         XCTAssertEqual(warning.severity, .warning)
         XCTAssertEqual(warning.value, "distinct=2621 lookups=262144 rows=1048576 oob=0")
-        XCTAssertEqual(warning.threshold, "distinct<0.01xmin(lookups,rows)")
+        XCTAssertEqual(warning.threshold, "distinct<0.01xmin(rows,64xpositions)")
         // Half of 64 = 32: 31 distinct rows are critical.
         let collapsed = evaluator.evaluate(Self.engramObservation(Self.observation(step: 150, distinct: 31)), config: config)
         XCTAssertEqual(Self.events(collapsed, .engramIndexAnomaly).map(\.kind), [.escalate])
@@ -266,7 +295,9 @@ final class EngramHealthRuleTests: XCTestCase {
         // An Engram observation that cannot be judged (no gate, no tables, no
         // lookups) is "no data" for exactly the Engram rules.
         let empty = EngramStepObservation(trainerStep: 600, branches: [EngramStepObservation.Branch(
-            window: EngramBranchWindowReading(branch: "engram0", heads: [], gate: nil, gradientShare: nil),
+            window: EngramBranchWindowReading(branch: "engram0", heads: [],
+                                              distinctPositions: EngramDistinctPositions(count: 0, reachedCap: false),
+                                              gate: nil, gradientShare: nil),
             tables: nil, initialRowNormScales: [], distinctKeysPerPosition: 64)])
         let result = evaluator.evaluate(Self.engramObservation(empty), config: config)
         XCTAssertEqual(Set(result.noDataRules), Set(engramRules))
@@ -294,5 +325,70 @@ final class EngramHealthRuleTests: XCTestCase {
                                         lastRecordedTrainerStep: nil)
         XCTAssertNil(monitor.evaluateEngram(stamp: stale, observation: Self.observation(step: 100), config: config, log: sink))
         XCTAssertTrue(lines.value.contains { $0.hasPrefix("[HEALTH] stale engram observation ignored") }, "\(lines.value)")
+    }
+
+    // MARK: - Review fixes (phase 6)
+
+    /// Protects: the warning floor is bounded by the distinct keys the
+    /// window offered — 64 per distinct position — not by its raw lookups.
+    /// 262,144 lookups touching 100 distinct rows: from 100 positions (at
+    /// most 6,400 keys, floor 64) that is healthy; from 10,000 positions
+    /// (floor 1% of min(262,144, 2²⁰) = 2,621) it warns. 64 rows from one
+    /// repeated position are healthy.
+    /// Fails if: the floor reads min(lookups, rows) again, or ignores the
+    /// positions.
+    func testIndexAnomalyFloorFollowsDistinctPositions() throws {
+        let config = try Self.config()
+        for (distinct, positions) in [(100, 100), (64, 1)] {
+            var evaluator = Self.evaluator()
+            let result = evaluator.evaluate(Self.engramObservation(
+                Self.observation(step: 50, distinct: distinct, distinctPositions: positions)), config: config)
+            XCTAssertTrue(Self.events(result, .engramIndexAnomaly).isEmpty, "\(distinct)/\(positions): \(result.events)")
+        }
+        var many = Self.evaluator()
+        let warned = many.evaluate(Self.engramObservation(
+            Self.observation(step: 50, distinct: 100, distinctPositions: 10_000)), config: config)
+        XCTAssertEqual(Self.events(warned, .engramIndexAnomaly).map(\.severity), [.warning])
+    }
+
+    /// Two branches, the second's head the offender; the first's head has
+    /// the larger finite ratio and the lower coverage.
+    private static func twoBranchObservation(step: Int, secondNonFinite: Int, secondOutOfRange: Int) -> EngramStepObservation {
+        let healthy = observation(step: step, distinct: 3000, rowNormMax: 40).branches[0]
+        let offender = observation(step: step, distinct: 9000, outOfRange: secondOutOfRange, rowNormMax: 2,
+                                   nonFiniteRows: secondNonFinite).branches[0]
+        let renamed = EngramStepObservation.Branch(
+            window: EngramBranchWindowReading(branch: "engram1", heads: offender.window.heads,
+                                              distinctPositions: offender.window.distinctPositions,
+                                              gate: offender.window.gate, gradientShare: offender.window.gradientShare),
+            tables: offender.tables.map {
+                EngramBranchTableState(branch: "engram1", heads: $0.heads, valueWeightNorm: $0.valueWeightNorm,
+                                       keyWeightNorm: $0.keyWeightNorm)
+            },
+            initialRowNormScales: offender.initialRowNormScales, distinctKeysPerPosition: 64)
+        return EngramStepObservation(trainerStep: step, branches: [healthy, renamed])
+    }
+
+    /// Protects: a critical raise names the head that met the critical
+    /// condition — the table with non-finite rows (runaway) and the head
+    /// with out-of-table lookups (index anomaly) — not the head with the
+    /// largest finite ratio or the lowest coverage.
+    /// Fails if: the critical arm reports the warning arm's head.
+    func testCriticalRaisesNameTheOffendingHead() throws {
+        let config = try Self.config()
+        var runaway = Self.evaluator()
+        let nonFinite = runaway.evaluate(Self.engramObservation(
+            Self.twoBranchObservation(step: 50, secondNonFinite: 2, secondOutOfRange: 0)), config: config)
+        let runawayRaise = try XCTUnwrap(Self.events(nonFinite, .engramTableRunaway).first)
+        XCTAssertEqual(runawayRaise.severity, .critical)
+        XCTAssertEqual(runawayRaise.detail, "table=engram1.table0")
+
+        var anomaly = Self.evaluator()
+        let outside = anomaly.evaluate(Self.engramObservation(
+            Self.twoBranchObservation(step: 50, secondNonFinite: 0, secondOutOfRange: 4)), config: config)
+        let anomalyRaise = try XCTUnwrap(Self.events(outside, .engramIndexAnomaly).first)
+        XCTAssertEqual(anomalyRaise.severity, .critical)
+        XCTAssertEqual(anomalyRaise.detail, "table=engram1.table0")
+        XCTAssertEqual(anomalyRaise.value, "distinct=9000 lookups=262144 rows=1048576 oob=4")
     }
 }

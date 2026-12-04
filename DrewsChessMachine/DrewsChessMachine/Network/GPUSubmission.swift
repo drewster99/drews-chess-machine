@@ -176,6 +176,31 @@ final class GPUSubmission: @unchecked Sendable {
         firstBuffer.waitUntilCompleted()
     }
 
+    /// How a submission's command buffers ended when either did not
+    /// complete, read without verifying it.
+    struct UnverifiedFailure: Sendable, Equatable {
+        let status: MTLCommandBufferStatus
+        let detail: String
+    }
+
+    /// Waits like `waitUntilCompleted`, then reports the first and last
+    /// buffers' end when either is not `.completed` or carries an error;
+    /// nil when both completed. Unlike `verify` it does not consume the
+    /// submission, log, or record a fault, and it does not wait for the
+    /// completion handler: it serves a caller that only needs the GPU to be
+    /// done with the submission's inputs (`PendingValueBaseline`), leaving
+    /// the one verification to the submission's owner.
+    func awaitCompletionWithoutVerifying() -> UnverifiedFailure? {
+        waitUntilCompleted()
+        for buffer in [commandBuffer.commandBuffer, firstBuffer]
+        where !GPUSubmissionReport.bufferCompleted(buffer.status) || buffer.error != nil {
+            let error = buffer.error.map { GPUErrorDescription($0).description }
+            return UnverifiedFailure(status: buffer.status,
+                                     detail: error ?? "command buffer ended \(GPUSubmissionReport.name(of: buffer.status))")
+        }
+        return nil
+    }
+
     /// Throws unless every reachable signal says the submission completed:
     /// first and last buffer `.completed`, and the completion handler
     /// reporting success. Waits for the buffers first if they haven't

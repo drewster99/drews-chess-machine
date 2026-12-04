@@ -22,7 +22,8 @@ import Foundation
 ///   and after the save's checkpoint pass `evaluateCheckpoint`;
 /// - after the save block: `valueFC1ReadIfDue` (D6);
 /// - in the step-line block, after `[DYNAMICS]`: `engramStepLine` (Engram
-///   models only; rules 15–19);
+///   models only; rules 15–19), and at a normal end before the final save
+///   `engramFinalStepLine`, the last partial window;
 /// - at the loop top: `requestedStop`, the stop the run honours.
 ///
 /// The settings are read once from the run-start snapshot, as every other
@@ -168,6 +169,19 @@ final class CliTrainingHealth {
     func engramStepLine(trainer: ChessTrainer) async {
         let evaluation = await EngramRunTelemetry.stepLine(
             trainer: trainer, health: (monitor, config), recorder: recorder,
+            log: { SessionLogger.shared.log($0) }, healthLog: logSink)
+        deliver(evaluation)
+    }
+
+    /// The last partial Engram window at a normal end of the run (before
+    /// the final save): its `[ENGRAM] step` lines, results.json's latest
+    /// reading and rules 15–19, unless no step landed since the previous
+    /// step line (`EngramRunTelemetry.StepLineKind.finalFlush`). Without it a
+    /// run that stops between step lines would leave results.json on an
+    /// earlier line's reading (as early as trainer step 1's).
+    func engramFinalStepLine(trainer: ChessTrainer) async {
+        let evaluation = await EngramRunTelemetry.stepLine(
+            trainer: trainer, kind: .finalFlush, health: (monitor, config), recorder: recorder,
             log: { SessionLogger.shared.log($0) }, healthLog: logSink)
         deliver(evaluation)
     }

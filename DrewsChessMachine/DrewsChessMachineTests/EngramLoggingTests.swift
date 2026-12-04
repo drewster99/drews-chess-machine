@@ -51,6 +51,31 @@ final class EngramLoggingTests: XCTestCase {
         return out
     }
 
+    /// CPU reference of a branch's 1×1 projection of its gathered rows,
+    /// `[positions, channels, 8, 8]`: for each position and square, the
+    /// heads' rows at `indices` (`[positions, heads, 64]`) joined head by head,
+    /// times `projection` (`[channels, joinedWidth]`).
+    private static func projectedRows(indices: [Int32], positions: Int, tables: [[Float]], heads: [EngramHead],
+                                      projection: [Float], channels: Int) -> [Double] {
+        let joinedWidth = heads.reduce(0) { $0 + $1.width }
+        var out = [Double](repeating: 0, count: positions * channels * 64)
+        for position in 0..<positions {
+            for square in 0..<64 {
+                var joined: [Double] = []
+                for (h, head) in heads.enumerated() {
+                    let row = Int(indices[(position * heads.count + h) * 64 + square])
+                    joined += (0..<head.width).map { Double(tables[h][row * head.width + $0]) }
+                }
+                for channel in 0..<channels {
+                    var sum = 0.0
+                    for w in 0..<joinedWidth { sum += Double(projection[channel * joinedWidth + w]) * joined[w] }
+                    out[(position * channels + channel) * 64 + square] = sum
+                }
+            }
+        }
+        return out
+    }
+
     // MARK: - [ENGRAM] config
 
     /// Protects: the config line names everything the architecture states
@@ -221,6 +246,7 @@ final class EngramLoggingTests: XCTestCase {
             heads: [EngramBranchWindowReading.HeadUsage(
                 rows: 1024, windowDistinctRows: 256, runDistinctRows: 512, windowLookups: 4096,
                 windowOutOfRangeLookups: 0)],
+            distinctPositions: EngramDistinctPositions(count: 64, reachedCap: false),
             gate: EngramBranchWindowReading.Gate(steps: 5, mean: 0.5, standardDeviation: 0.125, fractionBelow: 0.01,
                                                  fractionAbove: 0.02, contributionRatio: 0.0625),
             gradientShare: EngramBranchWindowReading.GradientShare(steps: 50, mean: 0.1, max: 0.25))
@@ -231,17 +257,19 @@ final class EngramLoggingTests: XCTestCase {
         let observed = EngramStepObservation(trainerStep: 1000, branches: [EngramStepObservation.Branch(
             window: window, tables: tables, initialRowNormScales: [1], distinctKeysPerPosition: 64)])
         XCTAssertEqual(EngramLog.stepLines(observed), [
-            "[ENGRAM] step trainerStep=1000 branch=engram0 lookups=4096"
-                + " gate=mean:0.5,std:0.125,lt0.05:0.0100,gt0.95:0.0200,steps:5 contrib=0.0625"
-                + " value_norm=0.25 key_norm=3 grad_share=mean:0.1000,max:0.2500,steps:50"
-                + " head0=used:0.2500/0.5000,distinct:256,rows:1024,oob:0,norm:p50:1/p99:1.5/max:2,nonfinite:0",
+            "[ENGRAM] step trainerStep=1000 branch=engram0 lookups=4096 positions=64"
+                + " gate=mean:0.5,std:0.125,lt0.05:0.01,gt0.95:0.02,steps:5 contrib=0.0625"
+                + " value_norm=0.25 key_norm=3.0 grad_share=mean:0.1,max:0.25,steps:50"
+                + " head0=used:0.2500/0.5000,distinct:256,run:512,rows:1024,oob:0,norm:p50:1.0/p99:1.5/max:2.0,nonfinite:0",
         ])
         let unread = EngramStepObservation(trainerStep: 1000, branches: [EngramStepObservation.Branch(
-            window: EngramBranchWindowReading(branch: "engram0", heads: window.heads, gate: nil, gradientShare: nil),
+            window: EngramBranchWindowReading(branch: "engram0", heads: window.heads,
+                                              distinctPositions: EngramDistinctPositions(count: 16384, reachedCap: true),
+                                              gate: nil, gradientShare: nil),
             tables: nil, initialRowNormScales: [1], distinctKeysPerPosition: 64)])
         XCTAssertEqual(EngramLog.stepLines(unread), [
-            "[ENGRAM] step trainerStep=1000 branch=engram0 lookups=4096 gate=-- contrib=-- value_norm=-- key_norm=--"
-                + " grad_share=-- head0=used:0.2500/0.5000,distinct:256,rows:1024,oob:0,norm:--",
+            "[ENGRAM] step trainerStep=1000 branch=engram0 lookups=4096 positions=16384+ gate=-- contrib=-- value_norm=--"
+                + " key_norm=-- grad_share=-- head0=used:0.2500/0.5000,distinct:256,run:512,rows:1024,oob:0,norm:--",
         ])
     }
 
@@ -283,6 +311,7 @@ final class EngramLoggingTests: XCTestCase {
             trainerStep: 50, configuration: engram,
             windows: [EngramBranchWindowReading(
                 branch: "engram0", heads: usage,
+                distinctPositions: EngramDistinctPositions(count: 64, reachedCap: false),
                 gate: EngramBranchWindowReading.Gate(steps: 5, mean: 0.5, standardDeviation: 0.1, fractionBelow: 0,
                                                      fractionAbove: 0, contributionRatio: 0.2),
                 gradientShare: nil)],
@@ -299,7 +328,8 @@ final class EngramLoggingTests: XCTestCase {
         let branch = try XCTUnwrap((latest["branches"] as? [[String: Any]])?.first)
         XCTAssertEqual(Set(branch.keys), ["branch", "gate_mean", "gate_std", "gate_fraction_below_0_05",
                                           "gate_fraction_above_0_95", "contribution_ratio_mean",
-                                          "table_gradient_share_mean", "value_weight_norm", "key_weight_norm", "heads"])
+                                          "table_gradient_share_mean", "value_weight_norm", "key_weight_norm", "heads",
+                                          "non_finite"])
         XCTAssertEqual(branch["gate_mean"] as? Double, 0.5)
         XCTAssertTrue(branch["table_gradient_share_mean"] is NSNull)
         let head = try XCTUnwrap((branch["heads"] as? [[String: Any]])?.first)
@@ -328,15 +358,29 @@ final class EngramLoggingTests: XCTestCase {
     func testStepLineFromARealEngramTrainerIsFiniteAndPlausible() async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal not available") }
         let arch = try Self.architecture()
-        let trainer = try ChessTrainer(
-            dropoutStream: DCMRandom(seed: 1), learningRate: 0.05, weightDecayC: 0, gradClipMaxNorm: 1.0e9,
-            momentumCoeff: 0, sqrtBatchScalingForLR: false, lrWarmupSteps: 0, arch: arch,
-            initialization: .seeded(initSeed: 3))
+        let trainer = try await runOffTheCooperativePool {
+            try ChessTrainer(
+                dropoutStream: DCMRandom(seed: 1), learningRate: 0.05, weightDecayC: 0, gradClipMaxNorm: 1.0e9,
+                momentumCoeff: 0, sqrtBatchScalingForLR: false, lrWarmupSteps: 0, arch: arch,
+                initialization: .seeded(initSeed: 3))
+        }
         trainer.batchStatsInterval = 1
         let recorder = CliTrainingRecorder()
         let configLines = try EngramRunTelemetry.beginRun(trainer: trainer, path: "test", recorder: recorder)
         XCTAssertEqual(configLines.count, 1)
         XCTAssertTrue(configLines[0].hasPrefix("[ENGRAM] config (run start test) branch=engram0 "), configLines[0])
+
+        // Distinguishable projections: W_V a small sentinel ramp, W_K the
+        // drawn key projection scaled ×4, so a swapped or misnamed read
+        // cannot match both CPU norms below.
+        let plan = arch.weightTensorPlan()
+        let branchSpec = try XCTUnwrap(arch.engram?.branches.first)
+        let valueIndex = try XCTUnwrap(plan.firstIndex { $0.name == branchSpec.valueTensorName })
+        let keyIndex = try XCTUnwrap(plan.firstIndex { $0.name == branchSpec.keyTensorName })
+        var start = try await trainer.network.exportWeights()
+        start[valueIndex] = start[valueIndex].indices.map { Float($0 % 7 + 1) * 0.001 }
+        start[keyIndex] = start[keyIndex].map { $0 * 4 }
+        try await trainer.loadBaseWeightsResetVelocity(start)
 
         let buffer = RelativeGradientCapFixture.makeReplayBuffer(arch: arch)
         for _ in 0..<3 {
@@ -364,8 +408,46 @@ final class EngramLoggingTests: XCTestCase {
         XCTAssertTrue(gateStd.isFinite && gateStd >= 0)
         let share = try XCTUnwrap(branch["table_gradient_share_mean"] as? Double)
         XCTAssertTrue(share >= 0 && share <= 1, "\(share)")
-        XCTAssertGreaterThan(try XCTUnwrap(branch["value_weight_norm"] as? Double), 0, "W_V moves from step 1 (R3)")
-        XCTAssertGreaterThan(try XCTUnwrap(branch["key_weight_norm"] as? Double), 0)
+        // The logged norms are the named tensors' Frobenius norms (CPU, over
+        // the weights the step line read: no step ran since).
+        let trained = try await trainer.network.exportWeights()
+        func cpuNorm(_ values: [Float]) -> Double { values.reduce(0) { $0 + Double($1) * Double($1) }.squareRoot() }
+        let valueNorm = cpuNorm(trained[valueIndex])
+        let keyNorm = cpuNorm(trained[keyIndex])
+        XCTAssertGreaterThan(abs(valueNorm - keyNorm), 1e-3 * max(valueNorm, keyNorm), "the sentinels are distinguishable")
+        XCTAssertEqual(try XCTUnwrap(branch["value_weight_norm"] as? Double), valueNorm, accuracy: 1e-5 * valueNorm)
+        XCTAssertEqual(try XCTUnwrap(branch["key_weight_norm"] as? Double), keyNorm, accuracy: 1e-5 * keyNorm)
+        // The forward pass's taps read the same named tensors: the value tap
+        // is the gathered rows through the tensor named value, the key tap
+        // through the one named key (a swap of the taps or of the graph's
+        // projections fails one of the two).
+        let tapped = try await runOffTheCooperativePool {
+            try ChessNetwork(arch: arch, initialization: .overwrittenByLoad, analysisTaps: true)
+        }
+        try await tapped.loadWeights(trained)
+        let count = 3
+        var boards: [Float] = []
+        for probe in LichessProbeData.largeSet.prefix(count) { boards += BoardEncoder.encode(probe.state, encoding: arch.inputEncoding) }
+        let taps = Dictionary(uniqueKeysWithValues: try await tapped.evaluateAnalysisTaps(boards: boards, count: count)
+            .map { ($0.name, $0.values) })
+        let tables = try branchSpec.hash.heads.indices.map { head in
+            trained[try XCTUnwrap(plan.firstIndex { $0.name == branchSpec.tableTensorName(head: head) })]
+        }
+        let indexer = try EngramIndexer(inputEncoding: arch.inputEncoding, configuration: try XCTUnwrap(arch.engram))
+        var indices = [Int32](repeating: -1, count: try indexer.outputCount(positions: count))
+        try boards.withUnsafeBufferPointer { planes in
+            try indices.withUnsafeMutableBufferPointer { try indexer.computeIndices(positions: count, planes: planes, into: $0) }
+        }
+        for (tapName, projection) in [("engram0_value", trained[valueIndex]), ("engram0_key", trained[keyIndex])] {
+            let tap = try XCTUnwrap(taps[tapName], tapName)
+            let expected = Self.projectedRows(indices: indices, positions: count, tables: tables,
+                                              heads: branchSpec.hash.heads, projection: projection, channels: 32)
+            XCTAssertEqual(tap.count, expected.count, tapName)
+            let scale = expected.map { abs($0) }.max() ?? 0
+            let worst = zip(tap, expected).map { abs(Double($0) - $1) }.max() ?? .infinity
+            XCTAssertGreaterThan(scale, 1e-3, "\(tapName) is non-trivial")
+            XCTAssertLessThan(worst, 1e-5 * max(1, scale), "\(tapName) vs CPU rows · its named projection")
+        }
         let heads = try XCTUnwrap(branch["heads"] as? [[String: Any]])
         XCTAssertEqual(heads.count, 2)
         for head in heads {
@@ -386,12 +468,14 @@ final class EngramLoggingTests: XCTestCase {
         var second: [String] = []
         _ = await EngramRunTelemetry.stepLine(trainer: trainer, health: nil, recorder: nil,
                                               log: { second.append($0) }, healthLog: { _ in })
-        XCTAssertTrue(second.first?.contains(" lookups=0 gate=-- ") ?? false, "\(second)")
+        XCTAssertTrue(second.first?.contains(" lookups=0 positions=0 gate=-- ") ?? false, "\(second)")
 
-        let plain = try ChessTrainer(
-            dropoutStream: DCMRandom(seed: 1), learningRate: 0.05, weightDecayC: 0, gradClipMaxNorm: 1.0e9,
-            momentumCoeff: 0, sqrtBatchScalingForLR: false, lrWarmupSteps: 0, arch: try Self.plainArchitecture(),
-            initialization: .seeded(initSeed: 3))
+        let plain = try await runOffTheCooperativePool {
+            try ChessTrainer(
+                dropoutStream: DCMRandom(seed: 1), learningRate: 0.05, weightDecayC: 0, gradClipMaxNorm: 1.0e9,
+                momentumCoeff: 0, sqrtBatchScalingForLR: false, lrWarmupSteps: 0, arch: try Self.plainArchitecture(),
+                initialization: .seeded(initSeed: 3))
+        }
         XCTAssertNil(plain.engramTelemetry)
         let plainStates = try await plain.readEngramTableState().states
         XCTAssertEqual(plainStates, [])
@@ -400,5 +484,287 @@ final class EngramLoggingTests: XCTestCase {
                                                      log: { _ in XCTFail("no Engram line for a plain model") },
                                                      healthLog: { _ in })
         XCTAssertNil(none)
+    }
+
+    // MARK: - Review fixes (phase 6)
+
+    /// Protects: a non-finite Engram reading (a NaN projection norm, an
+    /// infinite contribution) never costs results.json: the value is `null`,
+    /// its key is listed in `non_finite`, and the alarms and termination
+    /// reason recorded beside it are written.
+    /// Fails if: `JSONEncoder` meets the NaN (it throws and the whole file is
+    /// lost) or the non-finite value is written as a number.
+    func testANonFiniteEngramReadingKeepsResultsJSONWithAlarmsAndTermination() throws {
+        let arch = try Self.architecture()
+        let engram = try XCTUnwrap(arch.engram)
+        let recorder = CliTrainingRecorder()
+        recorder.setEngram(.configured(engram, tableTraining: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false)))
+        let usage = (0..<2).map { _ in
+            EngramBranchWindowReading.HeadUsage(rows: 1024, windowDistinctRows: 256, runDistinctRows: 512,
+                                                windowLookups: 4096, windowOutOfRangeLookups: 0)
+        }
+        let observation = EngramStepObservation(
+            trainerStep: 70, configuration: engram,
+            windows: [EngramBranchWindowReading(
+                branch: "engram0", heads: usage, distinctPositions: EngramDistinctPositions(count: 64, reachedCap: false),
+                gate: EngramBranchWindowReading.Gate(steps: 5, mean: 0.5, standardDeviation: 0.1, fractionBelow: 0,
+                                                     fractionAbove: 0, contributionRatio: .infinity),
+                gradientShare: nil)],
+            tables: [EngramBranchTableState(
+                branch: "engram0",
+                heads: [EngramRowNormSummary(rows: 1024, nonFiniteRows: 3, p50: 1, p99: 2, max: 3),
+                        EngramRowNormSummary(rows: 512, nonFiniteRows: 0, p50: 1, p99: 2, max: 3)],
+                valueWeightNorm: .nan, keyWeightNorm: 2)])
+        recorder.recordEngramStep(observation)
+        var evaluator = TrainingHealthEvaluator(valueFC1Applicability: .applies)
+        let evaluation = evaluator.evaluate(TrainingHealthObservation(
+            trainerStep: 70, window: nil, layerHealth: nil, engram: observation, stamp: TrainingHealthTestSupport.stamp(),
+            effectiveLearningRate: nil, effectiveMomentum: nil), config: try TrainingHealthTestSupport.config(
+                learningGraceSteps: 0, lrWarmupSteps: 0))
+        XCTAssertFalse(evaluation.events.isEmpty, "the non-finite rows raise engram_table_runaway")
+        recorder.appendAlarmEvents(evaluation.events)
+        recorder.setTerminationReason(.trainingHealthAlarm)
+
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try recorder.encodedJSONData(totalTrainingSeconds: 1)) as? [String: Any])
+        XCTAssertEqual((json["alarms"] as? [Any])?.count, evaluation.events.count)
+        XCTAssertNotNil(json["termination_reason"] as? String)
+        let branch = try XCTUnwrap((((json["engram"] as? [String: Any])?["latest"] as? [String: Any])?["branches"]
+            as? [[String: Any]])?.first)
+        XCTAssertTrue(branch["value_weight_norm"] is NSNull)
+        XCTAssertTrue(branch["contribution_ratio_mean"] is NSNull)
+        XCTAssertEqual(branch["key_weight_norm"] as? Double, 2)
+        XCTAssertEqual(branch["non_finite"] as? [String], ["contribution_ratio_mean", "value_weight_norm"])
+        let head = try XCTUnwrap((branch["heads"] as? [[String: Any]])?.first)
+        XCTAssertEqual(head["non_finite"] as? [String], [])
+    }
+
+    /// Protects: a window of one valid board repeated, indexed by the real
+    /// indexer and recorded through the trainer's stage-and-land path, does
+    /// not raise `engram_index_anomaly`: the coverage floor is bounded by the
+    /// distinct keys the window offered (64 per distinct position), not by
+    /// its raw lookups.
+    /// Fails if: the floor goes back to min(lookups, rows) (4096 lookups of
+    /// one board would then need 41 distinct rows of a 2¹⁶-row head) or the
+    /// distinct positions are miscounted.
+    func testRepeatedValidBoardsThroughTheRealIndexerDoNotRaiseTheIndexAnomaly() throws {
+        let arch = try Self.architecture()
+        let engram = try XCTUnwrap(arch.engram)
+        let positions = 4096
+        let one = BoardEncoder.encode(.starting, encoding: arch.inputEncoding)
+        let planes = [[Float]](repeating: one, count: positions).flatMap { $0 }
+        let indexer = try EngramIndexer(inputEncoding: arch.inputEncoding, configuration: engram)
+        var indices = [Int32](repeating: 0, count: try indexer.outputCount(positions: positions))
+        var placements = [UInt64](repeating: 0, count: positions)
+        try planes.withUnsafeBufferPointer { input in
+            try indices.withUnsafeMutableBufferPointer { out in
+                try placements.withUnsafeMutableBufferPointer {
+                    try indexer.computeIndices(positions: positions, planes: input, into: out, placements: $0)
+                }
+            }
+        }
+        let names = arch.trainableTensorPlan().map(\.name)
+        let log = EngramTelemetryLog(window: try EngramTelemetryWindow(configuration: engram, trainableTensorNames: names))
+        try log.stageLookups(indices: indices, positions: positions, placements: placements)
+        var sums = [Float](repeating: 0, count: names.count * TrainingDynamicsSums.componentCount)
+        sums[TrainingDynamicsSums.gradientSquared] = 1
+        try log.recordLandedStep(gradientSums: sums)
+        let window = try XCTUnwrap(log.drain().first)
+        XCTAssertEqual(window.distinctPositions, EngramDistinctPositions(count: 1, reachedCap: false))
+        XCTAssertEqual(window.heads.map(\.windowLookups), [positions * 64, positions * 64])
+        for head in window.heads { XCTAssertLessThanOrEqual(head.windowDistinctRows, 64) }
+
+        var evaluator = TrainingHealthEvaluator(valueFC1Applicability: .applies)
+        let observation = EngramStepObservation(trainerStep: 100, configuration: engram, windows: [window], tables: nil)
+        let result = evaluator.evaluate(TrainingHealthObservation(
+            trainerStep: 100, window: nil, layerHealth: nil, engram: observation, stamp: TrainingHealthTestSupport.stamp(),
+            effectiveLearningRate: nil, effectiveMomentum: nil), config: try TrainingHealthTestSupport.config(
+                learningGraceSteps: 0, lrWarmupSteps: 0))
+        XCTAssertEqual(result.events.filter { $0.rule == .engramIndexAnomaly }, [], "\(result.events)")
+    }
+
+    /// Protects: a batch's lookups count only when its update lands — a drain
+    /// between staging and landing sees none of them, a landing counts them
+    /// once, and a staged batch whose step never landed is replaced by the
+    /// next stage (never counted); the distinct-position count stops at its
+    /// cap.
+    /// Fails if: lookups are counted at phase 1 again (a step line then
+    /// reports lookups of a step whose update its table read cannot see), or
+    /// a dropped batch leaks into the window.
+    func testLookupsCountOnlyWhenTheirStepLands() throws {
+        let arch = try Self.architecture()
+        let engram = try XCTUnwrap(arch.engram)
+        let names = arch.trainableTensorPlan().map(\.name)
+        var window = try EngramTelemetryWindow(configuration: engram, trainableTensorNames: names)
+        XCTAssertEqual(window.distinctPositionCap, 1024, "2^16 rows / 64 keys per position")
+        var sums = [Float](repeating: 0, count: names.count * TrainingDynamicsSums.componentCount)
+        sums[TrainingDynamicsSums.gradientSquared] = 1
+        let first = Self.indices(positions: 2, heads: 2) { _, _, square in Int32(square) }
+        let second = Self.indices(positions: 1, heads: 2) { _, _, square in Int32(square % 8) }
+
+        try window.stageLookups(indices: first, positions: 2, placements: [1, 2])
+        let beforeLanding = try XCTUnwrap(window.drain().first)
+        XCTAssertEqual(beforeLanding.heads.map(\.windowLookups), [0, 0])
+        XCTAssertEqual(beforeLanding.distinctPositions.count, 0)
+
+        try window.recordLandedStep(gradientSums: sums)
+        XCTAssertEqual(window.landedSteps, 1)
+        let landed = try XCTUnwrap(window.drain().first)
+        XCTAssertEqual(landed.heads.map(\.windowLookups), [128, 128])
+        XCTAssertEqual(landed.heads.map(\.windowDistinctRows), [64, 64])
+        XCTAssertEqual(landed.distinctPositions, EngramDistinctPositions(count: 2, reachedCap: false))
+        XCTAssertEqual(window.landedSteps, 0)
+
+        // A stage whose step never lands is replaced, not counted.
+        try window.stageLookups(indices: first, positions: 2, placements: [3, 4])
+        try window.stageLookups(indices: second, positions: 1, placements: [5])
+        try window.recordLandedStep(gradientSums: sums)
+        let replaced = try XCTUnwrap(window.drain().first)
+        XCTAssertEqual(replaced.heads.map(\.windowLookups), [64, 64])
+        XCTAssertEqual(replaced.heads.map(\.windowDistinctRows), [8, 8])
+        XCTAssertEqual(replaced.distinctPositions.count, 1)
+
+        // A discarded stage never counts; a landing without one counts no lookups.
+        try window.stageLookups(indices: first, positions: 2, placements: [6, 7])
+        window.discardStagedLookups()
+        try window.recordLandedStep(gradientSums: sums)
+        XCTAssertEqual(try XCTUnwrap(window.drain().first).heads.map(\.windowLookups), [0, 0])
+
+        // The cap.
+        let many = (0..<1100).map { UInt64($0) }
+        try window.stageLookups(indices: Self.indices(positions: 1100, heads: 2) { _, _, _ in 0 }, positions: 1100,
+                                placements: many)
+        try window.recordLandedStep(gradientSums: sums)
+        XCTAssertEqual(try XCTUnwrap(window.drain().first).distinctPositions,
+                       EngramDistinctPositions(count: 1024, reachedCap: true))
+
+        XCTAssertThrowsError(try window.stageLookups(indices: first, positions: 2, placements: [1]))
+        XCTAssertThrowsError(try window.stageLookups(indices: second, positions: 2, placements: [1, 2]))
+    }
+
+    /// Protects (F9): a batch staged while the window it was staged into
+    /// had reached its distinct-position cap, then landed after a step line
+    /// drained that window, brings its placements into the fresh window:
+    /// cap → stage → drain → land counts the batch's positions.
+    /// Fails if: staging skips the fingerprints when the window is capped
+    /// (the fresh window then has lookups but no positions, and the
+    /// index-anomaly floor bounded by 64 × positions misjudges it).
+    func testABatchStagedAtTheCapKeepsItsPlacementsAcrossADrain() throws {
+        let arch = try Self.architecture()
+        let names = arch.trainableTensorPlan().map(\.name)
+        var window = try EngramTelemetryWindow(configuration: try XCTUnwrap(arch.engram), trainableTensorNames: names)
+        var sums = [Float](repeating: 0, count: names.count * TrainingDynamicsSums.componentCount)
+        sums[TrainingDynamicsSums.gradientSquared] = 1
+        let cap = window.distinctPositionCap
+        try window.stageLookups(indices: Self.indices(positions: cap, heads: 2) { _, _, _ in 0 }, positions: cap,
+                                placements: (0..<cap).map { UInt64($0) })
+        try window.recordLandedStep(gradientSums: sums)
+        // The window is at its cap; the next batch is staged now ...
+        try window.stageLookups(indices: Self.indices(positions: 3, heads: 2) { p, _, s in Int32(p * 64 + s) },
+                                positions: 3, placements: [70_001, 70_002, 70_003])
+        // ... a step line drains the capped window before that batch lands ...
+        XCTAssertEqual(try XCTUnwrap(window.drain().first).distinctPositions,
+                       EngramDistinctPositions(count: cap, reachedCap: true))
+        // ... and the batch lands in the fresh window with its positions.
+        try window.recordLandedStep(gradientSums: sums)
+        let fresh = try XCTUnwrap(window.drain().first)
+        XCTAssertEqual(fresh.heads.map(\.windowLookups), [3 * 64, 3 * 64])
+        XCTAssertEqual(fresh.distinctPositions, EngramDistinctPositions(count: 3, reachedCap: false))
+    }
+
+    /// Protects: the placement fingerprints `computeIndices` writes beside
+    /// the indices — equal for positions whose pieces stand on the same
+    /// squares (whatever else the planes hold), different when any piece
+    /// moves or changes — leave the indices exactly as without them, and a
+    /// fingerprint buffer of the wrong size is refused.
+    /// Fails if: the fingerprint reads another part of the board than the
+    /// decoded placement, ignores a square, or the second pass changes the
+    /// indices.
+    func testPlacementFingerprints() throws {
+        let indexer = try EngramIndexer(inputEncoding: .basic25, configuration: try XCTUnwrap(try Self.architecture().engram))
+        let start = BoardEncoder.encode(.starting, encoding: .basic25)
+        var otherPlanes = start
+        // A plane past the 12 piece planes (castling) changes; the placement does not.
+        otherPlanes[12 * 64] = otherPlanes[12 * 64] == 0 ? 1 : 0
+        var moved = start
+        XCTAssertEqual(moved[36], 0)
+        moved[36] = 1  // a pawn of the side to move on an empty middle square
+        var swapped = start
+        // A white knight (plane 1) where a white bishop (plane 2) stood: same
+        // occupied squares, another piece.
+        let bishopSquare = try XCTUnwrap((0..<64).first { start[2 * 64 + $0] == 1 })
+        swapped[2 * 64 + bishopSquare] = 0
+        swapped[1 * 64 + bishopSquare] = 1
+        let planes = start + otherPlanes + moved + swapped + start
+        let positions = 5
+        var fingerprints = [UInt64](repeating: 0, count: positions)
+        var withPlacements = [Int32](repeating: -1, count: try indexer.outputCount(positions: positions))
+        try planes.withUnsafeBufferPointer { input in
+            try withPlacements.withUnsafeMutableBufferPointer { out in
+                try fingerprints.withUnsafeMutableBufferPointer {
+                    try indexer.computeIndices(positions: positions, planes: input, into: out, placements: $0)
+                }
+            }
+        }
+        var withoutPlacements = [Int32](repeating: -1, count: try indexer.outputCount(positions: positions))
+        try planes.withUnsafeBufferPointer { input in
+            try withoutPlacements.withUnsafeMutableBufferPointer {
+                try indexer.computeIndices(positions: positions, planes: input, into: $0)
+            }
+        }
+        XCTAssertEqual(withPlacements, withoutPlacements)
+        XCTAssertEqual(fingerprints[0], fingerprints[1], "only the piece placement counts")
+        XCTAssertEqual(fingerprints[0], fingerprints[4])
+        XCTAssertNotEqual(fingerprints[0], fingerprints[2], "a piece added")
+        XCTAssertNotEqual(fingerprints[0], fingerprints[3], "a piece changed")
+
+        var wrong = [UInt64](repeating: 0, count: positions - 1)
+        XCTAssertThrowsError(try planes.withUnsafeBufferPointer { input in
+            try withPlacements.withUnsafeMutableBufferPointer { out in
+                try wrong.withUnsafeMutableBufferPointer {
+                    try indexer.computeIndices(positions: positions, planes: input, into: out, placements: $0)
+                }
+            }
+        }) { error in
+            XCTAssertEqual(error as? EngramIndexerError, .placementCountMismatch(positions: positions, actual: positions - 1))
+        }
+    }
+
+    /// Protects: a run's last partial window reaches the log and
+    /// results.json at its normal end (`finalFlush`), and a final flush right
+    /// after a step line that covered the last step writes nothing.
+    /// Fails if: results.json keeps an earlier step line's reading (a run
+    /// ending between lines reported the usage of trainer step 1), or the
+    /// flush repeats a line.
+    func testTheFinalFlushWritesOnlyAnUnreportedWindow() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal not available") }
+        let arch = try Self.architecture()
+        let trainer = try await runOffTheCooperativePool {
+            try ChessTrainer(
+                dropoutStream: DCMRandom(seed: 1), learningRate: 0.05, weightDecayC: 0, gradClipMaxNorm: 1.0e9,
+                momentumCoeff: 0, sqrtBatchScalingForLR: false, lrWarmupSteps: 0, arch: arch,
+                initialization: .seeded(initSeed: 3))
+        }
+        let recorder = CliTrainingRecorder()
+        _ = try EngramRunTelemetry.beginRun(trainer: trainer, path: "test", recorder: recorder)
+        let buffer = RelativeGradientCapFixture.makeReplayBuffer(arch: arch)
+        _ = try await trainer.trainStep(replayBuffer: buffer, batchSize: 32)
+        var lines: [String] = []
+        _ = await EngramRunTelemetry.stepLine(trainer: trainer, health: nil, recorder: recorder,
+                                              log: { lines.append($0) }, healthLog: { _ in })
+        for _ in 0..<2 {
+            _ = try await trainer.trainStep(replayBuffer: buffer, batchSize: 32)
+        }
+        _ = await EngramRunTelemetry.stepLine(trainer: trainer, kind: .finalFlush, health: nil, recorder: recorder,
+                                              log: { lines.append($0) }, healthLog: { _ in })
+        XCTAssertEqual(lines.count, 2, "\(lines)")
+        XCTAssertTrue(lines[1].hasPrefix("[ENGRAM] step trainerStep=3 branch=engram0 lookups=4096 "), lines[1])
+        let latest = try XCTUnwrap((JSONSerialization.jsonObject(
+            with: try recorder.encodedJSONData(totalTrainingSeconds: 1)) as? [String: Any])?["engram"] as? [String: Any])
+        XCTAssertEqual((latest["latest"] as? [String: Any])?["trainer_step"] as? Int, 3)
+
+        _ = await EngramRunTelemetry.stepLine(trainer: trainer, kind: .finalFlush, health: nil, recorder: recorder,
+                                              log: { lines.append($0) }, healthLog: { _ in })
+        XCTAssertEqual(lines.count, 2, "nothing landed since the last line: \(lines)")
     }
 }
