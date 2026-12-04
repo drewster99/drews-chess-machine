@@ -445,13 +445,14 @@ final class ChessNetwork: @unchecked Sendable {
     private var weightLoadPlaceholders: [MPSGraphTensor] = []
     private var weightLoadAssignOps: [MPSGraphOperation] = []
 
-    /// One pre-allocated `MPSNDArray` + `MPSGraphTensorData` wrapper per
-    /// persistent variable, ordered identically to
+    /// One staging array per persistent variable, ordered identically to
     /// `weightLoadPlaceholders`. `loadWeights(_:)` writes new values into
-    /// each ND array in place via `writeBytes` and feeds the cached
-    /// tensor data, so a weight transfer allocates no MPS objects.
-    private let weightLoadNDArrays: [MPSNDArray]
-    private let weightLoadTensorData: [MPSGraphTensorData]
+    /// each and feeds its tensor data. Resident for every variable except an
+    /// Engram table, whose array is made for each load and released after it
+    /// (`VariableLoadStaging`: a resident one would double the table's
+    /// device memory for the network's whole life), so a weight transfer
+    /// allocates MPS objects only for tables.
+    private let weightLoadStaging: [VariableLoadStaging]
 
     /// Pre-allocated `[1, inputPlanes, 8, 8]` input feed reused on every
     /// `evaluate(board:)` call. The ND array holds the board floats in
@@ -1196,14 +1197,16 @@ final class ChessNetwork: @unchecked Sendable {
         // variable round trips.
         var loadPlaceholders: [MPSGraphTensor] = []
         var loadAssignOps: [MPSGraphOperation] = []
-        var loadNDArrays: [MPSNDArray] = []
-        var loadTensorData: [MPSGraphTensorData] = []
+        var loadStaging: [VariableLoadStaging] = []
         let persistent = trainables + runningStats
         loadPlaceholders.reserveCapacity(persistent.count)
         loadAssignOps.reserveCapacity(persistent.count)
-        loadNDArrays.reserveCapacity(persistent.count)
-        loadTensorData.reserveCapacity(persistent.count)
-        for v in persistent {
+        loadStaging.reserveCapacity(persistent.count)
+        // Position i of the plan is persistent variable i (checked above by
+        // `validateAgainstPlan`), so the plan's kind decides each staging
+        // array's residency.
+        let persistentKinds = arch.weightTensorPlan().map(\.kind)
+        for (v, kind) in zip(persistent, persistentKinds) {
             guard let shape = v.shape else {
                 throw ChessNetworkError.variableShapeMissing(v.operation.name)
             }
@@ -1219,16 +1222,14 @@ final class ChessNetwork: @unchecked Sendable {
             loadPlaceholders.append(ph)
             loadAssignOps.append(assignOp)
 
-            let desc = MPSNDArrayDescriptor(dataType: v.dataType, shape: shape)
-            let nda = MPSNDArray(device: mtlDevice, descriptor: desc)
-            nda.label = "network.\(infOrTrain).weightLoad.\(v.operation.name)\(shape.map(\.intValue))"
-            loadNDArrays.append(nda)
-            loadTensorData.append(MPSGraphTensorData(nda))
+            loadStaging.append(VariableLoadStaging(
+                device: mtlDevice, dataType: v.dataType, shape: shape,
+                label: "network.\(infOrTrain).weightLoad.\(v.operation.name)\(shape.map(\.intValue))",
+                residency: VariableLoadStaging.residency(for: kind)))
         }
         weightLoadPlaceholders = loadPlaceholders
         weightLoadAssignOps = loadAssignOps
-        weightLoadNDArrays = loadNDArrays
-        weightLoadTensorData = loadTensorData
+        weightLoadStaging = loadStaging
 
         // Reusable `[1, inputPlanes, 8, 8]` inference input ND array + wrapper.
         // `evaluate(board:)` writes new floats directly into this
@@ -2288,12 +2289,6 @@ final class ChessNetwork: @unchecked Sendable {
             )
         }
 
-        // Dummy feeds for the input placeholders — MPSGraph wants every
-        // graph placeholder fed even though the target operations below
-        // never consume board_input (or engram_indices).
-        var feeds = dummyInputFeeds
-        feeds.reserveCapacity(allVars.count + dummyInputFeeds.count)
-
         for (i, v) in allVars.enumerated() {
             let expectedCount = try Self.elementCount(of: v)
             guard weights[i].count == expectedCount else {
@@ -2301,10 +2296,6 @@ final class ChessNetwork: @unchecked Sendable {
                     "variable \(v.operation.name): expected \(expectedCount) floats, got \(weights[i].count)"
                 )
             }
-            // Each load NDArray holds its variable's own dtype (the compute
-            // dtype, or an Engram table's storage dtype).
-            Self.writeFloats(weights[i], into: weightLoadNDArrays[i], dataType: v.dataType)
-            feeds[weightLoadPlaceholders[i]] = weightLoadTensorData[i]
         }
 
         // A checked submission (`GPUSubmission`), not the high-level
@@ -2318,8 +2309,23 @@ final class ChessNetwork: @unchecked Sendable {
         // persistent variable as a dummy read — its value after the
         // assigns run is whatever we just wrote in, which we ignore.
         // Autoreleasepool-wrapped for the same reason as the other
-        // GPU sites in this file.
+        // GPU sites in this file. The feeds live inside it too: an Engram
+        // table's per-load staging array (`VariableLoadStaging`) is owned by
+        // its feed alone, so it is released here, after the checked
+        // submission has waited for the load to complete.
         try autoreleasepool {
+            // Dummy feeds for the input placeholders — MPSGraph wants every
+            // graph placeholder fed even though the target operations below
+            // never consume board_input (or engram_indices).
+            var feeds = dummyInputFeeds
+            feeds.reserveCapacity(allVars.count + dummyInputFeeds.count)
+            for (i, v) in allVars.enumerated() {
+                // Each staging array holds its variable's own dtype (the
+                // compute dtype, or an Engram table's storage dtype).
+                feeds[weightLoadPlaceholders[i]] = weightLoadStaging[i].feed {
+                    Self.writeFloats(weights[i], into: $0, dataType: v.dataType)
+                }
+            }
             _ = try GPUSubmission.runGraph(
                 graph,
                 on: commandQueue,
@@ -2566,12 +2572,14 @@ final class ChessNetwork: @unchecked Sendable {
                     "loadBNRunningStats: layer \(layer) var expected \(expectedVarCount) floats, got \(vars[layer].count)"
                 )
             }
-            // Running-stat variables live in the compute dtype; their load
-            // NDArrays match.
-            Self.writeFloats(means[layer], into: weightLoadNDArrays[meanIdx], dataType: Self.mpsDataType(for: arch))
-            Self.writeFloats(vars[layer], into: weightLoadNDArrays[varIdx], dataType: Self.mpsDataType(for: arch))
-            feeds[weightLoadPlaceholders[meanIdx]] = weightLoadTensorData[meanIdx]
-            feeds[weightLoadPlaceholders[varIdx]] = weightLoadTensorData[varIdx]
+            // Running-stat variables live in the compute dtype; their
+            // (resident) staging arrays match.
+            feeds[weightLoadPlaceholders[meanIdx]] = weightLoadStaging[meanIdx].feed {
+                Self.writeFloats(means[layer], into: $0, dataType: Self.mpsDataType(for: arch))
+            }
+            feeds[weightLoadPlaceholders[varIdx]] = weightLoadStaging[varIdx].feed {
+                Self.writeFloats(vars[layer], into: $0, dataType: Self.mpsDataType(for: arch))
+            }
             assignOpsToRun.append(weightLoadAssignOps[meanIdx])
             assignOpsToRun.append(weightLoadAssignOps[varIdx])
         }

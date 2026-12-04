@@ -38,7 +38,8 @@
         "EngramIndexerTests",
         "EngramGraphTests",
         "EngramTrainingTests",
-        "EngramTrainingParameterTests"
+        "EngramTrainingParameterTests",
+        "EngramPersistenceTests"
       ]
     }
   ],

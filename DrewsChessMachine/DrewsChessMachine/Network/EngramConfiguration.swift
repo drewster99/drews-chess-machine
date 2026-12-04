@@ -330,11 +330,19 @@ struct EngramHead: Codable, Hashable, Sendable {
 /// heads in order.
 struct EngramHash: Codable, Hashable, Sendable {
     var algorithm: EngramHashAlgorithm
-    /// Written into the architecture when the model is created
-    /// (`childSeed(initSeed, "engram/<branch name>/hash")`), so every loader
-    /// hashes the same way. `0` is the unseeded layout of the frequency
-    /// analysis (`EngramRowHash`). In JSON a decimal string, like every
-    /// 64-bit seed the app writes (JSON numbers lose integers above 2⁵³).
+    /// Lives in the architecture, so every loader hashes the same way from
+    /// the file alone. `0` is the unseeded layout of the frequency analysis
+    /// (`EngramRowHash`). In JSON a decimal string, like every 64-bit seed
+    /// the app writes (JSON numbers lose integers above 2⁵³).
+    ///
+    /// Required: there is no "unstated" seed. Every architecture that has a
+    /// branch states its seed — a preset, an architecture file, a graft
+    /// target — and every path that creates a model from one (`--new-model`,
+    /// Build Network, a graft) keeps the stated seed as it is; none replaces
+    /// it with one derived from its init seed. Code that creates a branch
+    /// itself (none yet; a later GUI builder) gives it
+    /// `EngramBranchHasher.branchSeed(initSeed:branchName:)`. A seed of 0 is
+    /// a stated choice (the analysis layout), never read as "missing".
     var seed: UInt64
     var heads: [EngramHead]
 

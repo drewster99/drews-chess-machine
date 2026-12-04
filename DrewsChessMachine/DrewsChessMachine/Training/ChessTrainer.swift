@@ -1974,23 +1974,23 @@ final class ChessTrainer: @unchecked Sendable {
     /// or to clear them on promotion. Each entry is bound to the
     /// matching velocity variable via a single assign op:
     ///   `assign(velocityVariables[i], tensor: velocityLoadPlaceholders[i])`
-    /// The caller writes new bytes into `velocityLoadNDArrays[i]` and
-    /// runs the assign as a target op.
+    /// The caller writes new bytes through `velocityLoadStaging[i]` (per
+    /// load for an Engram table's velocity, resident otherwise:
+    /// `VariableLoadStaging`) and runs the assign as a target op.
     private var velocityLoadPlaceholders: [MPSGraphTensor] = []
     private var velocityLoadAssignOps: [MPSGraphOperation] = []
-    private var velocityLoadNDArrays: [MPSNDArray] = []
-    private var velocityLoadTensorData: [MPSGraphTensorData] = []
+    private var velocityLoadStaging: [VariableLoadStaging] = []
     /// fp32 master weights + master running stats (canonical mixed-precision
     /// path; empty under `.float32`). Parallel to `trainableVariables +
     /// bnRunningStatsVariables`. Persisted in the trainer session; the bf16
     /// working copies are re-derived as `cast(master)` each step.
     private var masterVariables: [MPSGraphTensor] = []
     /// Per-master load infra (fp32), parallel to `masterVariables`, for
-    /// restoring persisted masters on resume.
+    /// restoring persisted masters on resume. An Engram table's master is
+    /// staged per load (`VariableLoadStaging`).
     private var masterLoadPlaceholders: [MPSGraphTensor] = []
     private var masterLoadAssignOps: [MPSGraphOperation] = []
-    private var masterLoadNDArrays: [MPSNDArray] = []
-    private var masterLoadTensorData: [MPSGraphTensorData] = []
+    private var masterLoadStaging: [VariableLoadStaging] = []
     /// `master = cast(working, fp32)` assigns. Run once at construction and
     /// after any wholesale working-weight replacement (fresh fork / promotion)
     /// to seed the masters from the working copies.
@@ -2460,13 +2460,11 @@ final class ChessTrainer: @unchecked Sendable {
         self.velocityVariables = built.velocityVariables
         self.velocityLoadPlaceholders = built.velocityLoadPlaceholders
         self.velocityLoadAssignOps = built.velocityLoadAssignOps
-        self.velocityLoadNDArrays = built.velocityLoadNDArrays
-        self.velocityLoadTensorData = built.velocityLoadTensorData
+        self.velocityLoadStaging = built.velocityLoadStaging
         self.masterVariables = built.masterVariables
         self.masterLoadPlaceholders = built.masterLoadPlaceholders
         self.masterLoadAssignOps = built.masterLoadAssignOps
-        self.masterLoadNDArrays = built.masterLoadNDArrays
-        self.masterLoadTensorData = built.masterLoadTensorData
+        self.masterLoadStaging = built.masterLoadStaging
         self.syncMastersOps = built.syncMastersOps
         self.totalLoss = built.totalLoss
         self.policyLossTensor = built.policyLoss
@@ -2696,13 +2694,11 @@ final class ChessTrainer: @unchecked Sendable {
         self.velocityVariables = built.velocityVariables
         self.velocityLoadPlaceholders = built.velocityLoadPlaceholders
         self.velocityLoadAssignOps = built.velocityLoadAssignOps
-        self.velocityLoadNDArrays = built.velocityLoadNDArrays
-        self.velocityLoadTensorData = built.velocityLoadTensorData
+        self.velocityLoadStaging = built.velocityLoadStaging
         self.masterVariables = built.masterVariables
         self.masterLoadPlaceholders = built.masterLoadPlaceholders
         self.masterLoadAssignOps = built.masterLoadAssignOps
-        self.masterLoadNDArrays = built.masterLoadNDArrays
-        self.masterLoadTensorData = built.masterLoadTensorData
+        self.masterLoadStaging = built.masterLoadStaging
         self.syncMastersOps = built.syncMastersOps
         self.totalLoss = built.totalLoss
         self.policyLossTensor = built.policyLoss
@@ -2981,13 +2977,11 @@ final class ChessTrainer: @unchecked Sendable {
         velocityVariables: [MPSGraphTensor],
         velocityLoadPlaceholders: [MPSGraphTensor],
         velocityLoadAssignOps: [MPSGraphOperation],
-        velocityLoadNDArrays: [MPSNDArray],
-        velocityLoadTensorData: [MPSGraphTensorData],
+        velocityLoadStaging: [VariableLoadStaging],
         masterVariables: [MPSGraphTensor],
         masterLoadPlaceholders: [MPSGraphTensor],
         masterLoadAssignOps: [MPSGraphOperation],
-        masterLoadNDArrays: [MPSNDArray],
-        masterLoadTensorData: [MPSGraphTensorData],
+        masterLoadStaging: [VariableLoadStaging],
         syncMastersOps: [MPSGraphOperation],
         totalLoss: MPSGraphTensor,
         policyLoss: MPSGraphTensor,
@@ -4515,12 +4509,15 @@ final class ChessTrainer: @unchecked Sendable {
         // velocity allocation so the index spaces align.
         var velLoadPlaceholders: [MPSGraphTensor] = []
         var velLoadAssignOps: [MPSGraphOperation] = []
-        var velLoadNDArrays: [MPSNDArray] = []
-        var velLoadTensorData: [MPSGraphTensorData] = []
+        var velLoadStaging: [VariableLoadStaging] = []
         velLoadPlaceholders.reserveCapacity(network.trainableVariables.count)
         velLoadAssignOps.reserveCapacity(network.trainableVariables.count)
-        velLoadNDArrays.reserveCapacity(network.trainableVariables.count)
-        velLoadTensorData.reserveCapacity(network.trainableVariables.count)
+        velLoadStaging.reserveCapacity(network.trainableVariables.count)
+        // Each persistent variable's plan kind, by position (the network
+        // build checked plan and variables against each other; trainables
+        // lead, running stats follow): decides each staging array's
+        // residency (`VariableLoadStaging.residency(for:)`).
+        let persistentKinds = network.arch.weightTensorPlan().map(\.kind)
         for (i, variable) in network.trainableVariables.enumerated() {
             guard let shape = variable.shape else {
                 throw ChessTrainerError.gradientMissing(
@@ -4552,11 +4549,10 @@ final class ChessTrainer: @unchecked Sendable {
             velLoadPlaceholders.append(loadPh)
             velLoadAssignOps.append(loadAssign)
 
-            let desc = MPSNDArrayDescriptor(dataType: .float32, shape: shape)
-            let nda = MPSNDArray(device: network.metalDevice, descriptor: desc)
-            nda.label = "trainer.velocityLoad.\(varName)\(shape.map(\.intValue))"
-            velLoadNDArrays.append(nda)
-            velLoadTensorData.append(MPSGraphTensorData(nda))
+            velLoadStaging.append(VariableLoadStaging(
+                device: network.metalDevice, dataType: .float32, shape: shape,
+                label: "trainer.velocityLoad.\(varName)\(shape.map(\.intValue))",
+                residency: VariableLoadStaging.residency(for: persistentKinds[i])))
         }
 
         // fp32 master weights + master running stats (only under reduced
@@ -4572,8 +4568,7 @@ final class ChessTrainer: @unchecked Sendable {
         var masterVariables: [MPSGraphTensor] = []
         var masterLoadPlaceholders: [MPSGraphTensor] = []
         var masterLoadAssignOps: [MPSGraphOperation] = []
-        var masterLoadNDArrays: [MPSNDArray] = []
-        var masterLoadTensorData: [MPSGraphTensorData] = []
+        var masterLoadStaging: [VariableLoadStaging] = []
         var syncMastersOps: [MPSGraphOperation] = []
         if useMaster {
             masterVariables.reserveCapacity(allPersistent.count)
@@ -4600,11 +4595,10 @@ final class ChessTrainer: @unchecked Sendable {
                 let loadPh = graph.placeholder(shape: shape, dataType: .float32, name: "\(baseName)_master_load")
                 masterLoadPlaceholders.append(loadPh)
                 masterLoadAssignOps.append(graph.assign(master, tensor: loadPh, name: "\(baseName)_master_load_assign"))
-                let mdesc = MPSNDArrayDescriptor(dataType: .float32, shape: shape)
-                let mnda = MPSNDArray(device: network.metalDevice, descriptor: mdesc)
-                mnda.label = "trainer.masterLoad.\(baseName)\(shape.map(\.intValue))"
-                masterLoadNDArrays.append(mnda)
-                masterLoadTensorData.append(MPSGraphTensorData(mnda))
+                masterLoadStaging.append(VariableLoadStaging(
+                    device: network.metalDevice, dataType: .float32, shape: shape,
+                    label: "trainer.masterLoad.\(baseName)\(shape.map(\.intValue))",
+                    residency: VariableLoadStaging.residency(for: persistentKinds[i])))
             }
         }
 
@@ -4800,8 +4794,8 @@ final class ChessTrainer: @unchecked Sendable {
             momentumTensor,
             negativeAdvantagePolicyLossSelectorTensor,
             velocities,
-            velLoadPlaceholders, velLoadAssignOps, velLoadNDArrays, velLoadTensorData,
-            masterVariables, masterLoadPlaceholders, masterLoadAssignOps, masterLoadNDArrays, masterLoadTensorData, syncMastersOps,
+            velLoadPlaceholders, velLoadAssignOps, velLoadStaging,
+            masterVariables, masterLoadPlaceholders, masterLoadAssignOps, masterLoadStaging, syncMastersOps,
             totalLossTensor, policyLoss, valueLoss,
             policyEntropy, softmaxLegal, illegalMassPenalty, policyNonNegCount, policyNonNegIllegalCount, gradGlobalNorm, valueMean, valueAbsMean,
             valueProbWin, valueProbDraw, valueProbLoss,
@@ -6388,8 +6382,9 @@ final class ChessTrainer: @unchecked Sendable {
                         feeds.reserveCapacity(velocityVariables.count + network.dummyInputFeeds.count)
                         for i in 0..<velocityVariables.count {
                             // Velocity is fp32 (canonical mixed-precision path).
-                            ChessNetwork.writeFloatsFP32(weights[i], into: velocityLoadNDArrays[i])
-                            feeds[velocityLoadPlaceholders[i]] = velocityLoadTensorData[i]
+                            feeds[velocityLoadPlaceholders[i]] = velocityLoadStaging[i].feed {
+                                ChessNetwork.writeFloatsFP32(weights[i], into: $0)
+                            }
                         }
                         // graph.run requires at least one target tensor.
                         // Use the first velocity variable as a dummy read —
@@ -6490,8 +6485,9 @@ final class ChessTrainer: @unchecked Sendable {
                         var feeds = network.dummyInputFeeds
                         feeds.reserveCapacity(masterVariables.count + network.dummyInputFeeds.count)
                         for i in 0..<masterVariables.count {
-                            ChessNetwork.writeFloatsFP32(weights[i], into: masterLoadNDArrays[i])
-                            feeds[masterLoadPlaceholders[i]] = masterLoadTensorData[i]
+                            feeds[masterLoadPlaceholders[i]] = masterLoadStaging[i].feed {
+                                ChessNetwork.writeFloatsFP32(weights[i], into: $0)
+                            }
                         }
                         let results = try GPUSubmission.runGraph(
                             network.graph,

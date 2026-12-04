@@ -101,9 +101,10 @@ struct EngramBranchHasher: Sendable, Equatable {
     }
 
     /// The hash seed of a new branch named `branchName` of a model whose init
-    /// seed is `initSeed`: `childSeed(initSeed, "engram/<name>/hash")`. Written
-    /// into the architecture when the model is created, so loaders never need
-    /// the init seed.
+    /// seed is `initSeed`: `childSeed(initSeed, "engram/<name>/hash")`, for
+    /// code that creates a branch (written into the architecture there, so
+    /// loaders never need the init seed). A branch an architecture file or
+    /// preset states keeps its own seed (`EngramHash.seed`).
     static func branchSeed(initSeed: UInt64, branchName: String) -> UInt64 {
         DCMRandomStreams.childSeed(parent: initSeed, name: "engram/\(branchName)/hash")
     }
