@@ -6,11 +6,13 @@ forward pass by CoreMLExportParityTests (Swift); these cover the script's own ru
 on graph files written the way `--export-inference-graph` writes them.
 
 Run: python3 -m unittest discover -s documentation/dashboards/tests
-Tests that build a MIL program need coremltools and skip without it.
+Tests that build a MIL program need coremltools and skip without it; the Engram
+refusal test needs a built DrewsChessMachine binary (app_files) and skips without it.
 """
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,6 +23,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 import dcm_coreml_export as export  # noqa: E402
+sys.path.insert(0, HERE)
+import app_files  # noqa: E402
 
 HAVE_COREMLTOOLS = importlib.util.find_spec("coremltools") is not None
 
@@ -168,6 +172,46 @@ class TranslateTests(unittest.TestCase):
     def test_an_unknown_recorded_type_is_refused(self):
         with self.assertRaisesRegex(export.ExportError, "unknown recorded data type 'int8'"):
             export.mil_type("int8", "mirror")
+
+
+class EngramRefusalTests(unittest.TestCase):
+    """Protects: an Engram model (format v13 with an `engram` branch) is refused by
+    the app's `--export-inference-graph` before anything is written, and the script
+    stops with that reason instead of converting a graph that would lack the
+    branch. Fails if: the script writes a package for an Engram model, or swallows
+    or rewords the app's refusal."""
+
+    def test_the_apps_refusal_stops_the_export_and_writes_nothing(self):
+        model = app_files.engram_files()["minted"]
+        with tempfile.TemporaryDirectory() as folder:
+            out = os.path.join(folder, "engram.mlpackage")
+            kept = os.path.join(folder, "graph")
+            with self.assertRaisesRegex(export.ExportError,
+                                        r"--export-inference-graph exited 2: .*Engram models are not supported "
+                                        r".*engram0"):
+                export.main([model, "--out", out, "--keep-graph", kept])
+            self.assertFalse(os.path.lexists(out))
+            self.assertFalse(os.path.lexists(kept), "the app writes no graph folder for an Engram model")
+
+    def test_the_script_process_exits_2_with_the_apps_reason(self):
+        """The command-line entry point, not only `main()`: the exit status and the
+        stderr line a caller (a shell loop, the parity tests) sees."""
+        model = app_files.engram_files()["minted"]
+        with tempfile.TemporaryDirectory() as folder:
+            out = os.path.join(folder, "engram.mlpackage")
+            result = subprocess.run(
+                [sys.executable, "-B", os.path.join(REPO, "scripts", "dcm_coreml_export.py"), model,
+                 "--out", out, "--app", export.dcm_arch.app_binary()],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertRegex(result.stderr, r"^error: --export-inference-graph exited 2: .*Engram models are not "
+                                            r"supported .*engram0")
+            self.assertEqual(result.stdout, "")
+            self.assertFalse(os.path.lexists(out))
+
+
+def tearDownModule():
+    app_files.remove_base()
 
 
 if __name__ == "__main__":

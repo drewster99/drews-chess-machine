@@ -13,8 +13,22 @@ that version's form (the fields that version did not have are dropped and the
 per-site activations folded back into `activation_function`), which the app then
 resolves the way it resolves any older file.
 
+A second pair of files carries an Engram branch (`engram_files()`): the tiny
+model's architecture with one branch after its block, minted by `--new-model` from
+an architecture file that leaves the branch's hash seed out (the app derives it from
+the init seed), and the tiny model grafted onto that architecture
+(`--derive-model --graft-to`), the way Engram is added to a trained model.
+
 Needs a built DrewsChessMachine binary ($DCM_BINARY, else this repo's newest
-DerivedData build); without one, `base_file()` raises unittest.SkipTest.
+DerivedData build). Without a DerivedData build and with $DCM_BINARY unset,
+`base_file()` and `engram_files()` raise unittest.SkipTest; a $DCM_BINARY that is
+set but empty or does not run is an error, never a skip, so a misconfigured run
+cannot pass by skipping.
+
+Every mint and graft is an app process, which writes its session log to the
+user's `~/Library/Logs/DrewsChessMachine/` like any command-line run: the app has
+no supported way to send a command-line process's log elsewhere (only an XCTest
+host's goes to a temporary folder), so these logs are left there.
 """
 import json
 import os
@@ -58,15 +72,17 @@ def base_file():
     try:
         binary = dcm_arch.app_binary()
     except dcm_arch.ArchitectureError as error:
-        _Base.error = unittest.SkipTest(str(error))
+        # Only a missing DerivedData build with DCM_BINARY unset is a skip;
+        # an explicit DCM_BINARY that cannot be used is the run's error.
+        if "DCM_BINARY" in os.environ:
+            _Base.error = RuntimeError(f"DCM_BINARY: {error}")
+        else:
+            _Base.error = unittest.SkipTest(str(error))
         raise _Base.error from None
     folder = tempfile.mkdtemp(prefix="dcm-app-files-")
 
     def run(*args):
-        result = subprocess.run([binary, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                                timeout=600)
-        if result.returncode != 0:
-            raise RuntimeError(f"{' '.join(args[:2])} failed ({result.returncode}): {result.stderr.strip()}")
+        _run_app(binary, *args)
 
     try:
         # The smallest architecture a built-in preset starts from: its own form, as
@@ -92,10 +108,78 @@ def base_file():
 
 
 def remove_base():
-    """Removes the minted model's folder (call from a module's tearDownModule)."""
+    """Removes the minted models' folders (call from a module's tearDownModule)."""
     if _Base.folder:
         shutil.rmtree(_Base.folder)
         _Base.folder = _Base.path = None
+    if _Engram.folder:
+        shutil.rmtree(_Engram.folder)
+        _Engram.folder, _Engram.paths = None, {}
+
+
+def _run_app(binary, *args):
+    result = subprocess.run([binary, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                            timeout=600)
+    if result.returncode != 0:
+        raise RuntimeError(f"{' '.join(args[:2])} failed ({result.returncode}): {result.stderr.strip()}")
+
+
+# The Engram branch of `engram_files()`: after the tiny model's one block, two hash
+# heads (256 rows x 4 and 128 rows x 2: 8 + 7 bits of one hash word), the plan's
+# default init and gate. No `seed` in `hash`: an architecture file may leave it out,
+# and the model's creation derives it from the init seed.
+ENGRAM_BRANCH = {
+    "name": "engram0", "feature_set": "patch3x3_square",
+    "insertion": {"point": "after_block", "block_index": 0}, "placement": "after_output_norm",
+    "hash": {"algorithm": "splitmix64_bit_slice", "heads": [{"rows": 256, "width": 4}, {"rows": 128, "width": 2}]},
+    "table_init": {"style": "normal", "std": 0.5}, "value_init": "zero", "key_init": "standard",
+    "gate": "key_value_dot", "storage": "model_compute_dtype",
+}
+
+
+class _Engram:
+    folder = None
+    paths = {}
+    error = None
+
+
+def engram_files():
+    """The Engram fixtures, written on first use:
+    - "architecture": the architecture file (JSON; ENGRAM_BRANCH, no hash seed);
+    - "minted": `--new-model` of it, init seed 1;
+    - "minted_again": the same command again (init seed 1);
+    - "minted_other": the same with init seed 3;
+    - "grafted": the plain tiny model grafted onto it, init seed 2;
+    - "regrafted": "minted" grafted onto the same architecture, init seed 4 (its
+      branch's tables are copied from "minted")."""
+    if _Engram.paths:
+        return dict(_Engram.paths)
+    if _Engram.error is not None:
+        raise _Engram.error
+    base = base_file()
+    binary = dcm_arch.app_binary()
+    folder = tempfile.mkdtemp(prefix="dcm-app-files-engram-")
+    try:
+        description = dcm_arch.describe(base)
+        architecture = dict(description["architecture"], engram={"branches": [ENGRAM_BRANCH]})
+        paths = {"architecture": os.path.join(folder, "tiny-engram.json")}
+        for name in ("minted", "minted_again", "minted_other", "grafted", "regrafted"):
+            paths[name] = os.path.join(folder, f"{name}.safetensors")
+        with open(paths["architecture"], "w") as handle:
+            json.dump({"label": "tiny-engram", "format_version": description["format_version"],
+                       "architecture": architecture}, handle)
+        for name, init_seed in (("minted", "1"), ("minted_again", "1"), ("minted_other", "3")):
+            _run_app(binary, "--new-model", "--architecture", paths["architecture"], "--out-model", paths[name],
+                     "--init-seed", init_seed)
+        for name, source, init_seed in (("grafted", base, "2"), ("regrafted", paths["minted"], "4")):
+            _run_app(binary, "--derive-model", "--from", source, "--graft-to", paths["architecture"],
+                     "--init-seed", init_seed, "--out", paths[name])
+    except Exception as error:
+        shutil.rmtree(folder)
+        _Engram.error = RuntimeError(f"the tiny Engram test models could not be minted: {error}")
+        raise _Engram.error from None
+    _Engram.folder, _Engram.paths = folder, paths
+    return dict(paths)
 
 
 def read_file(path):

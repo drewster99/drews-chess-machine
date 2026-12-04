@@ -11,7 +11,7 @@ registry used to carry as hand-entered per-segment bases (`cumstep_base`,
 from the files instead.
 
 Every rule about reading a file is the app's: whether a file has a record (by
-format version), whether the record decodes at its schema (2 ... 6), what a
+format version), whether the record decodes at its schema (2 ... 7), what a
 header's `training_step` means (`ModelFileStepReading`), and how the puzzle
 test-set results read. This module asks the app (`dcm_arch.describe_files`,
 `--describe-model`, header-only and batched) and implements none of them; a file
@@ -29,7 +29,8 @@ analysis of the records the app has checked:
   record has no `configuration` / `run_seeds` / `ancestry`, and its corpus
   position names one corpus as `corpus_id` / `corpus_path` where schema 3 has
   `corpus_identity` (read both with `corpus_ids`); schema 4 adds
-  `model_naming` (read it with `model_naming`).
+  `model_naming` (read it with `model_naming`); schema 7 adds
+  `rng.init_seed_source` beside `rng.init_seed` (an older record has no key).
 
 Import from anywhere in the repository with
 
