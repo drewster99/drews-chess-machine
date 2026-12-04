@@ -241,6 +241,20 @@ Exact raise and clear conditions: `documentation/training-health-alarms.md`, "Ru
 - **One feature set, one placement, one hash algorithm**; one branch per insertion point; no tables shared between branches; no per-branch training treatment yet.
 - **Dense updates.** Every table number is touched by every optimizer step (momentum, masters, `[DYNAMICS]` sums), whether or not its row was looked up.
 
+## Measured cost
+
+Plan phase 8 (2026-12-04, build 2813 `git=93572ef0`, M5 Max, 64 GiB, GPU shared with another training run, so absolute times are inflated): R-mxrv's architecture (1.79M parameters, bf16) with one branch of 3 × 2²⁰ × 32 bf16 tables after block 0, batch 4096.
+
+| | plain | with Engram |
+|---|---|---|
+| training step, median (`--train-variant-benchmark`, random data) | 865.6 / 868.4 ms (two runs) | 1051.1 ms (+21%) |
+| device allocation after the plain window | 7,011 MiB | 9,615 MiB (+2,604) |
+| process footprint | 7,487 MiB | 11,937 MiB |
+| model / trainer file | 6.8 / 13.9 MiB | 390.9 / 781.9 MiB |
+| corpus-replay final save (verification and test sets included) | — | 9.8 s |
+
+Most of the added time is the dense per-step work over all 100,663,296 table numbers, not the gather. Early in training the tables barely move: their gradient scales with the value projection, which starts at zero, so after 500 steps of warmup only about 4% of rows had changed at all. Full numbers: the plan's phase 8 entry.
+
 ## Running the experiment
 
 The first test (plan "Phases", 8 and after) trains R-mxrv's architecture with one branch after the first block (expanded block index 0; plan decision E1), 3 × 2²⁰ × 32 bf16 tables (E5, E8), for 40,000 corpus-replay steps against R-mxrv's own record, with enumerated checkpoints every 1,000 steps (E9). Its probe loop (`experiments/probe_loop.sh`, `PROBE_BIN=`) and launch scripts must use a build that reads format v13: the frozen builds that existing experiments pin (for example R-mxrv's `DCM-2701-e5e79ab2`) refuse every Engram file.
