@@ -2432,6 +2432,19 @@
           "elapsed_base_sec": 58450.24474930763,
           "wall_base_sec": 65271.64501309395,
           "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261204-081726.txt",
+          "label": "exact resume at 382,386 after the value-baseline A/B stop",
+          "model_id": "20261204-7-misz",
+          "lineage_run_id": "5D17A5D6-0557-4563-904B-F9E4FBF8CE11",
+          "segment_id": "2BEF0C61-2E7C-4AC6-9049-28ADC8CD6411",
+          "date": "20261204",
+          "cumstep_base": 382386,
+          "games_base": 37623269,
+          "elapsed_base_sec": 227884.8696053028,
+          "wall_base_sec": 254038.94629907608,
+          "device": "M5 Max"
         }
       ]
     }
