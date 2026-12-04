@@ -12,6 +12,11 @@ enum ModelCheckpointError: LocalizedError {
     /// The architecture's policy tail is not the tail of the preset its
     /// legacy hash rebuilds on read.
     case policyTailNotLegacyEncodable(policyTailPrecision: PolicyTailPrecisionSetting, presetPolicyTailPrecision: PolicyTailPrecisionSetting)
+    /// The architecture matches a legacy preset's shape hash but is not that
+    /// preset (an Engram branch, an init option, an activation…), so the
+    /// `.dcmmodel` reader, which rebuilds the preset, would load another
+    /// network.
+    case architectureNotLegacyPreset(preset: String)
     case tensorCountMismatch(expected: Int, got: Int)
     case tensorIndexMismatch(expected: Int, got: UInt32)
     case elementCountMismatch(tensorIndex: Int, expected: Int, got: Int)
@@ -38,6 +43,9 @@ enum ModelCheckpointError: LocalizedError {
         case .policyTailNotLegacyEncodable(let tail, let presetTail):
             return "This architecture's policy tail precision is \(tail.rawValue), but a .dcmmodel file reads back as its "
                 + "preset, whose tail is \(presetTail.rawValue) — save it as .safetensors (which carries the full embedded config) instead."
+        case .architectureNotLegacyPreset(let preset):
+            return "This architecture shares the legacy preset \(preset)'s shape hash but differs from it, and a .dcmmodel "
+                + "file reads back as that preset — save it as .safetensors (which carries the full embedded config) instead."
         case .tensorCountMismatch(let expected, let got):
             return "Tensor count mismatch: file has \(got) tensors, current build expects \(expected)"
         case .tensorIndexMismatch(let expected, let got):
@@ -66,10 +74,13 @@ enum ModelCheckpointError: LocalizedError {
 
 /// How a freshly minted model's weights were drawn: the init seed and the
 /// published scheme that turns it into values (`WeightInitScheme`). Together
-/// they reproduce the mint's tensors exactly.
+/// they reproduce the mint's tensors exactly. `seedSource` says how the seed
+/// was chosen (`ModelInitSeedSource`: derived from a run seed, or entered);
+/// unrecorded on a record written before lineage schema 7.
 struct ModelInitRecord: Equatable, Sendable {
     let initSeed: UInt64
     let scheme: String
+    let seedSource: LineageRecord.Recorded<ModelInitSeedSource>
 }
 
 /// Descriptive metadata written alongside a model's weights in a
@@ -520,6 +531,13 @@ struct ModelCheckpointFile {
         guard architecture.policyTailPrecision == presetTail else {
             throw ModelCheckpointError.policyTailNotLegacyEncodable(
                 policyTailPrecision: architecture.policyTailPrecision, presetPolicyTailPrecision: presetTail)
+        }
+        // The hash is shape-only and the reader rebuilds the preset itself, so
+        // anything else the architecture states — an Engram branch above all,
+        // whose tables a shape hash never sees — would be lost on read. Only
+        // the preset, exactly, round-trips.
+        guard architecture == NetworkArchitecture.preset(legacyPreset) else {
+            throw ModelCheckpointError.architectureNotLegacyPreset(preset: legacyPreset.rawValue)
         }
 
         var out = Data()

@@ -228,13 +228,19 @@ enum TrainVariantBenchmarkCLI {
 
         let architecture: NetworkArchitecture
         let startModelBaseWeights: [[Float]]?
+        // A throughput benchmark: no run, so no run seed; a fresh model's
+        // weights come from a drawn init seed.
+        let drawnInitSeed = WeightInitialization.drawnInitSeed()
         do {
             switch options.source {
             case .currentPreset:
                 architecture = .current
                 startModelBaseWeights = nil
             case .architecture(let nameOrPath):
+                // A throwaway model on a drawn init seed; an Engram hash seed
+                // the file left out derives from it, as on every creation path.
                 architecture = try ArchitecturePresetStore.resolveArchitecture(nameOrPath: nameOrPath).named.architecture
+                    .resolvingEngramHashSeeds(initSeed: drawnInitSeed)
                 startModelBaseWeights = nil
             case .startModel(let path):
                 let file = try CheckpointManager.loadModelFile(
@@ -258,7 +264,7 @@ enum TrainVariantBenchmarkCLI {
         let results: [VariantResult]
         do {
             results = try measureAll(options: options, architecture: architecture,
-                                     startModelBaseWeights: startModelBaseWeights)
+                                     startModelBaseWeights: startModelBaseWeights, drawnInitSeed: drawnInitSeed)
         } catch {
             fail("error: benchmark failed: \(error)", code: .benchmarkFailed)
         }
@@ -289,13 +295,14 @@ enum TrainVariantBenchmarkCLI {
     private static func measureAll(
         options: Options,
         architecture: NetworkArchitecture,
-        startModelBaseWeights: [[Float]]?
+        startModelBaseWeights: [[Float]]?,
+        drawnInitSeed: UInt64
     ) throws -> [VariantResult] {
         let trainer = try ChessTrainer(
             // A throughput benchmark: no run, so no run seed.
             dropoutStream: DCMRandom.seededFromSystem(),
             arch: architecture,
-            initialization: startModelBaseWeights == nil ? .drawnSeed() : .overwrittenByLoad
+            initialization: startModelBaseWeights == nil ? .seeded(initSeed: drawnInitSeed) : .overwrittenByLoad
         )
         let baseCount = trainer.network.trainableVariables.count + trainer.network.bnRunningStatsVariables.count
         let startingWeights: [[Float]]

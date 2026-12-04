@@ -97,8 +97,9 @@ final class EngramIndexerTests: XCTestCase {
     /// Reference rows of `hash` for `key`, from the algorithm's definition.
     private static func referenceRows(_ hash: EngramHash, key: UInt64) throws -> [Int] {
         let layout = try hash.layout()
+        guard case .stated(let branchSeed) = hash.seed else { throw EngramBranchHasher.HasherError.seedNotResolved }
         return layout.heads.map { field in
-            let seed = EngramBranchHasher.wordSeed(branchSeed: hash.seed, word: field.word)
+            let seed = EngramBranchHasher.wordSeed(branchSeed: branchSeed, word: field.word)
             let word = DCMSplitMix64.mix(key ^ seed)
             return Int((word >> UInt64(field.bitOffset)) & ((UInt64(1) << UInt64(field.bitCount)) - 1))
         }

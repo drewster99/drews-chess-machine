@@ -221,7 +221,7 @@ final class ExactResumeCompletionTests: XCTestCase {
     /// carries them, an exact resume keeps them, and a branch — weights from
     /// another file — records none.
     func testTheRunsInitSeedIsRecordedCarriedAndOnlyOnAFreshRun() throws {
-        let initialization = ModelInitRecord(initSeed: 18_446_744_073_709_551_557, scheme: WeightInitScheme.current)
+        let initialization = ModelInitRecord(initSeed: 18_446_744_073_709_551_557, scheme: WeightInitScheme.current, seedSource: .recorded(.entered))
         let start = Date(timeIntervalSince1970: 1_790_000_000)
         let fresh = try LineageTracker(start: .fresh(initialization: initialization, naming: .unnamedWithoutPreset), pathKind: .replay, argv: ["dcm"],
                                        startedAt: start, segmentStartTrainerStep: 0)

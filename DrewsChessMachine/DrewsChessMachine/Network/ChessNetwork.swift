@@ -684,6 +684,10 @@ final class ChessNetwork: @unchecked Sendable {
          analysisTaps: Bool = false,
          graphRecorder: InferenceGraphRecorder? = nil) throws {
         try arch.validate()
+        // An architecture file may leave an Engram hash seed out; only a
+        // creation path, which knows the model's init seed, fills it in.
+        // Building from one still unresolved would hash with no seed at all.
+        try arch.requireEngramHashSeedsStated()
         // Neither recording (export or audit) has a form for an Engram
         // branch's gather or its Int32 input; refused before anything is
         // built, with the message every Core ML / audit path gives.

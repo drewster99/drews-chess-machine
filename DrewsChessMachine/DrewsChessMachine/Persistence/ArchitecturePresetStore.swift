@@ -31,6 +31,12 @@ import Foundation
 /// it must state every field its version requires (see `ArchitectureFormat`).
 /// The marker is a property of the file, not of the value: it is not stored,
 /// so two presets with equal label + architecture are equal.
+///
+/// An architecture file may leave an Engram branch's hash seed out
+/// (`EngramHashSeed.derivedFromModelInitSeed`); the path that creates a model
+/// from it derives the seed from the model's init seed
+/// (`NetworkArchitecture.resolvingEngramHashSeeds(initSeed:)`). Saving a
+/// preset keeps a left-out seed left out.
 struct NamedArchitecture: Codable, Sendable, Hashable {
     var label: String
     var architecture: NetworkArchitecture
@@ -58,14 +64,14 @@ struct NamedArchitecture: Codable, Sendable, Hashable {
         label = try c.decode(String.self, forKey: .label)
         architecture = try NetworkArchitecture(
             from: try c.superDecoder(forKey: .architecture),
-            format: base.withFormatVersion(version))
+            format: base.withFormatVersion(version).forArchitectureFile())
     }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(ArchitectureFormat.currentVersion, forKey: .formatVersion)
         try c.encode(label, forKey: .label)
-        try c.encode(architecture, forKey: .architecture)
+        try architecture.encode(to: c.superEncoder(forKey: .architecture), engramHashSeeds: .mayDeriveFromInitSeed)
     }
 }
 

@@ -323,13 +323,32 @@ enum ArchitectureFormat {
         /// has no metadata map. Used only when the field is missing and
         /// allowed to be.
         let recordedPolicyTailPrecision: RecordedPolicyTailPrecision?
+        /// Whether an Engram branch may leave its hash seed out: only an
+        /// architecture file's carrier (`NamedArchitecture`,
+        /// `VersionedArchitectureFile`) says so (`forArchitectureFile()`);
+        /// every other carrier, a model file's above all, requires it.
+        let engramHashSeeds: EngramHashSeedRule
 
         init(formatVersion: Int, source: String, legacyLog: LegacyResolutionLog = LegacyResolutionLog(),
              recordedPolicyTailPrecision: RecordedPolicyTailPrecision? = nil) {
+            self.init(formatVersion: formatVersion, source: source, legacyLog: legacyLog,
+                      recordedPolicyTailPrecision: recordedPolicyTailPrecision, engramHashSeeds: .stated)
+        }
+
+        private init(formatVersion: Int, source: String, legacyLog: LegacyResolutionLog,
+                     recordedPolicyTailPrecision: RecordedPolicyTailPrecision?, engramHashSeeds: EngramHashSeedRule) {
             self.formatVersion = formatVersion
             self.source = source
             self.legacyLog = legacyLog
             self.recordedPolicyTailPrecision = recordedPolicyTailPrecision
+            self.engramHashSeeds = engramHashSeeds
+        }
+
+        /// The same file read as an architecture file: an Engram branch may
+        /// leave its hash seed out (`EngramHashSeedRule.mayDeriveFromInitSeed`).
+        func forArchitectureFile() -> DecodeFormat {
+            DecodeFormat(formatVersion: formatVersion, source: source, legacyLog: legacyLog,
+                         recordedPolicyTailPrecision: recordedPolicyTailPrecision, engramHashSeeds: .mayDeriveFromInitSeed)
         }
 
         /// True when `se_beta_init` may be absent and resolves to `.glorot`.
@@ -368,7 +387,7 @@ enum ArchitectureFormat {
         /// declares (a preset's `format_version`), sharing the log.
         func withFormatVersion(_ version: Int) -> DecodeFormat {
             DecodeFormat(formatVersion: version, source: source, legacyLog: legacyLog,
-                         recordedPolicyTailPrecision: recordedPolicyTailPrecision)
+                         recordedPolicyTailPrecision: recordedPolicyTailPrecision, engramHashSeeds: engramHashSeeds)
         }
 
         /// The format used when a decoder carries none: the current version,
@@ -568,7 +587,7 @@ enum ArchitectureFormat {
                     formatVersion: format.formatVersion,
                     source: format.source)
             }
-            return try container.decode(EngramConfiguration.self, forKey: key)
+            return try EngramConfiguration(from: try container.superDecoder(forKey: key), hashSeeds: format.engramHashSeeds)
         }
         guard format.allowsMissingEngram else {
             throw FormatError.missingRequiredField(
@@ -712,11 +731,11 @@ struct VersionedArchitectureFile: Codable, Sendable {
         } else {
             version = ArchitectureFormat.unversionedLegacyVersion
         }
-        architecture = try NetworkArchitecture(from: decoder, format: base.withFormatVersion(version))
+        architecture = try NetworkArchitecture(from: decoder, format: base.withFormatVersion(version).forArchitectureFile())
     }
 
     func encode(to encoder: Encoder) throws {
-        try architecture.encode(to: encoder)
+        try architecture.encode(to: encoder, engramHashSeeds: .mayDeriveFromInitSeed)
         var marker = encoder.container(keyedBy: MarkerKey.self)
         try marker.encode(ArchitectureFormat.currentVersion, forKey: .formatVersion)
     }

@@ -208,6 +208,9 @@ final class SessionController {
     /// a replacement `noteChampionWeightsReplaced()` began.
     @ObservationIgnored var championOrigin: ChampionOrigin? {
         didSet {
+            // Any other champion (a load, a rebuild, none) was not built
+            // under the carried run seed.
+            builtChampionRunSeed = nil
             championWeightIdentity.recordOrigin()
             championNameplate = championOrigin.map(ModelNameplate.init(championOrigin:))
         }
@@ -392,6 +395,19 @@ final class SessionController {
     /// on with the same run. Every seeded stream of the run derives from it.
     /// `nil` before the first Play-and-Train start of this launch.
     var runRandomSeed: RunRandomSeed?
+
+    /// The run seed Build Network derived the champion's init seed from,
+    /// held for the first Play-and-Train start on that champion, which runs
+    /// on it (`freshRunSeed`): otherwise, with `random_seed_mode` = 0, the
+    /// build and its first run would each draw a seed, and the run's model
+    /// could not be reproduced from the one seed its run records. Set after a
+    /// build whose init seed came from a run seed (nil for an entered init
+    /// seed); cleared when that start takes it and whenever the champion's
+    /// origin changes (a load, another build, a failed build) or a weight
+    /// replacement begins (`noteChampionWeightsReplaced`). A start that fails
+    /// before its lineage segment begins leaves it in place, so the retry
+    /// uses the same seed (`noteRunLineageBegan`).
+    @ObservationIgnored var builtChampionRunSeed: RunRandomSeed?
 
     /// Serials of the current run's self-play games (each names the game's
     /// stream). Lives with `runRandomSeed`: replaced when a run starts, kept
@@ -1179,7 +1195,9 @@ final class SessionController {
     /// Build a fresh champion of `architecture` — the Build New Model
     /// screen's Build (its architecture and entered init seed) and the
     /// headless `--train` launch (`NetworkArchitecture.newModelDefault`, no
-    /// seed). `enteredInitSeed` nil draws a seed at the build. `naming` is
+    /// seed). `enteredInitSeed` nil derives the init seed from the run seed
+    /// (`ModelInitSeedChoice`: `--seed` on a `--train` launch, else the
+    /// configured `random_seed_mode` / `random_seed`; Engram plan E11). `naming` is
     /// what the model is made under (`ModelNaming`), recorded in its
     /// champion origin and so in every file of its line.
     ///
@@ -1221,16 +1239,19 @@ final class SessionController {
             onRefuseMenuAction("This architecture can't be built: \(error)")
             return
         }
-        let initSeed: UInt64
-        let initSeedSource: String
-        if let enteredInitSeed {
-            initSeed = enteredInitSeed
-            initSeedSource = "entered"
-        } else {
-            initSeed = WeightInitialization.drawnInitSeed()
-            initSeedSource = "drawn"
-        }
-        SessionLogger.shared.log("[BUTTON] Build Network (\(arch.architectureSummary)) \(ModelNaming.logText(.recorded(naming))) init_seed=\(initSeed) (\(initSeedSource)) init_scheme=\(WeightInitScheme.current)")
+        // The init seed (Engram plan E11): the entered one, else derived from
+        // the run seed the settings (and `--seed` on a `--train` launch)
+        // resolve to, as a fresh corpus-replay run's model is. An Engram
+        // branch its architecture file left without a hash seed gets one
+        // derived from it. Neither changes the seed settings.
+        let p = TrainingParameters.shared
+        let initSeedChoice = Self.buildInitSeedChoice(entered: enteredInitSeed, mode: p.randomSeedMode,
+                                                      configuredSeed: p.randomSeed, commandLineSeed: commandLineSeed,
+                                                      drawSeed: RunRandomSeed.systemDrawnSeed)
+        let initSeed = initSeedChoice.initSeed
+        let builtArch = arch.resolvingEngramHashSeeds(initSeed: initSeed)
+        for line in initSeedChoice.parameterNotes { SessionLogger.shared.log(line) }
+        SessionLogger.shared.log("[BUTTON] Build Network (\(builtArch.architectureSummary)) \(ModelNaming.logText(.recorded(naming))) \(initSeedChoice.logText)")
         isBuilding = true
         networkStatus = ""
         // Drop the trainer (it owns graph state we're about to invalidate by
@@ -1241,7 +1262,7 @@ final class SessionController {
 
         Task {
             let result = await Task.detached(priority: .userInitiated) {
-                Self.performBuild(arch: arch, initMode: .randomWeights(initSeed: initSeed))
+                Self.performBuild(arch: builtArch, initMode: .randomWeights(initSeed: initSeed))
             }.value
 
             switch result {
@@ -1250,8 +1271,9 @@ final class SessionController {
                 network = net
                 // Weights initialized here: a run from this champion is fresh,
                 // drawn under this init seed.
-                championOrigin = .built(initialization: ModelInitRecord(initSeed: initSeed, scheme: WeightInitScheme.current),
-                                        naming: naming)
+                championOrigin = .built(initialization: initSeedChoice.initRecord, naming: naming)
+                // After the origin, whose observer clears it.
+                builtChampionRunSeed = initSeedChoice.runSeed
                 clearChampionGPUFaultTaint()
                 net.network.commandQueue.label = "champion (self-play)"
                 runner = ChessRunner(network: net)
@@ -1259,22 +1281,36 @@ final class SessionController {
                 networkStatus = """
                     Network built in \(String(format: "%.1f", net.buildTimeMs)) ms
                     ID: \(idStr)
-                    Init seed: \(initSeed) (\(initSeedSource), \(WeightInitScheme.current))
+                    Init seed: \(initSeed) (\(initSeedChoice.runSeed.map { "from run seed \($0.masterSeed)" } ?? "entered"), \(WeightInitScheme.current))
                     Architecture: \(net.network.arch.architectureSummary)
                     """
                 SessionLogger.shared.logArchitecture(
                     event: "built champion \(idStr)",
                     arch: net.network.arch
                 )
-                SessionLogger.shared.log("[BUILD] champion \(idStr) built in \(String(format: "%.1f", net.buildTimeMs)) ms \(ModelNaming.logText(.recorded(naming))) init_seed=\(initSeed) init_scheme=\(WeightInitScheme.current)")
+                SessionLogger.shared.log("[BUILD] champion \(idStr) built in \(String(format: "%.1f", net.buildTimeMs)) ms \(ModelNaming.logText(.recorded(naming))) \(initSeedChoice.logText)")
                 checkpoint?.lastSavedAt = nil
                 checkpoint?.lastResumedAt = nil
             case .failure(let error):
                 network = nil
                 runner = nil
+                // No champion: no origin, and no build seed to carry.
+                championOrigin = nil
                 networkStatus = "Build failed: \(error.localizedDescription)"
             }
             isBuilding = false
+        }
+    }
+
+    /// Build Network's init seed: the entered one, else derived from the run
+    /// seed `RunRandomSeed.resolve` gives (whose `drawSeed` runs only in
+    /// `random_seed_mode` = 0 without `--seed`). The run seed then rides with
+    /// the champion to its first start (`builtChampionRunSeed`, `freshRunSeed`).
+    nonisolated static func buildInitSeedChoice(entered: UInt64?, mode: RandomSeedMode, configuredSeed: UInt64,
+                                                commandLineSeed: UInt64?, drawSeed: () -> UInt64) -> ModelInitSeedChoice {
+        ModelInitSeedChoice.resolve(entered: entered) {
+            RunRandomSeed.resolve(mode: mode, configuredSeed: configuredSeed, commandLineSeed: commandLineSeed,
+                                  drawSeed: drawSeed)
         }
     }
 
@@ -1313,6 +1349,7 @@ final class SessionController {
         case .failure(let error):
             network = nil
             runner = nil
+            championOrigin = nil
             networkStatus = "Build failed: \(error.localizedDescription)"
             isBuilding = false
             return .failure(error)
@@ -1345,6 +1382,9 @@ final class SessionController {
     /// load into the champion starts; recording the new `championOrigin`
     /// ends it.
     func noteChampionWeightsReplaced() {
+        // Whatever the load's outcome, the weights may no longer be the ones
+        // built under the carried run seed.
+        builtChampionRunSeed = nil
         championWeightIdentity.beginReplacement()
     }
 

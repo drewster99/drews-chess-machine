@@ -2044,13 +2044,17 @@ struct DrewsChessMachineApp: App {
     // MARK: - Fresh-net mint pre-flight (--new-model)
 
     /// `--new-model --architecture <name|preset.json|path> [--out-model <path>]
-    /// [--init-seed <u64>]`: build an untrained net and write it to
-    /// safetensors, then exit. `--init-seed` reproduces a mint (the same seed
-    /// and architecture give bit-identical trainable tensors, and BN running
-    /// statistics equal to float tolerance, since a GPU warmup forward
-    /// calibrates them); without it a seed is drawn, logged and recorded in
-    /// the file. No
-    /// training. `--architecture` accepts a built-in preset name, a user-saved
+    /// [--seed <u64> | --init-seed <u64>]`: build an untrained net and write it
+    /// to safetensors, then exit. The init seed derives from the run seed
+    /// (`ModelInitSeedChoice`, Engram plan E11 / R7): `--seed`, else the
+    /// configured `random_seed_mode` / `random_seed` (mode 0 draws one), each
+    /// through `RunRandomSeed.resolve` — the same init seed a fresh
+    /// corpus-replay run on that seed gets. `--init-seed` names the init seed
+    /// directly (an explicit override); the two together are refused (exit
+    /// 79). The same seed and architecture give bit-identical trainable
+    /// tensors, and BN running statistics equal to float tolerance, since a
+    /// GPU warmup forward calibrates them; the seed, its source and the run
+    /// seed are logged and recorded in the file. No training. `--architecture` accepts a built-in preset name, a user-saved
     /// preset (a `Presets/<name>.json` written by the Build-New-Model screen,
     /// with or without the `.json` suffix), or a path to any `NamedArchitecture`
     /// JSON — resolved + validated through `ArchitecturePresetStore`. Mints the
@@ -2059,39 +2063,27 @@ struct DrewsChessMachineApp: App {
     private static func handleNewModelIfPresent(rawArgs: [String]) {
         let flag = "--new-model"
         guard rawArgs.contains(flag) else { return }
-        let archFlag = "--architecture"
-        let outFlag = "--out-model"
-        let initSeedFlag = "--init-seed"
-        let nameFlag = "--name"
-
-        let allowedFlags: Set<String> = [flag, archFlag, outFlag, initSeedFlag, nameFlag]
-        if let bad = rawArgs.first(where: { $0.hasPrefix("--") && !allowedFlags.contains($0) }) {
-            FileHandle.standardError.write(Data(
-                "error: \(flag) does not accept '\(bad)'\n".utf8
-            ))
-            Darwin.exit(75)
-        }
-
-        func value(after f: String) -> String? {
-            guard let idx = rawArgs.firstIndex(of: f) else { return nil }
-            let vi = idx + 1
-            guard vi < rawArgs.count, !rawArgs[vi].hasPrefix("--") else {
-                FileHandle.standardError.write(Data("error: \(f) requires a value\n".utf8))
-                Darwin.exit(76)
-            }
-            return rawArgs[vi]
-        }
         func fail(_ message: String, _ code: Int32) -> Never {
             FileHandle.standardError.write(Data((message + "\n").utf8))
             Darwin.exit(code)
         }
+        // Every flag once, every value flag with its value, `--seed` and
+        // `--init-seed` never together (`NewModelArguments`).
+        let arguments: NewModelArguments
+        do {
+            arguments = try NewModelArguments.parse(rawArgs)
+        } catch {
+            fail("error: \(flag): \(error)", error.exitCode)
+        }
+        let archFlag = NewModelArguments.architectureFlag
+        let nameFlag = NewModelArguments.nameFlag
 
         // --architecture accepts a built-in preset name, a user-saved preset
         // name (with or without a `.json` suffix, from the Presets folder), or
         // a path to a NamedArchitecture JSON. ArchitecturePresetStore resolves
         // (name-in-normal-place first, then path) AND validates — a malformed
         // arch is a clear error, not a silent bad build.
-        guard let archValue = value(after: archFlag) else {
+        guard let archValue = arguments.architecture else {
             let builtins = NetworkArchitecture.Preset.allCases.map(\.rawValue).joined(separator: ", ")
             let saved = ArchitecturePresetStore.userPresets().map(\.name)
             let savedStr = saved.isEmpty ? "(none)" : saved.joined(separator: ", ")
@@ -2111,27 +2103,19 @@ struct DrewsChessMachineApp: App {
         let naming: ModelNaming
         do {
             let presetStart = try resolved.presetName.map { try ModelNaming.PresetStart(preset: $0, edited: false) }
-            naming = try ModelNaming(name: value(after: nameFlag), presetStart: .recorded(presetStart))
+            naming = try ModelNaming(name: arguments.name, presetStart: .recorded(presetStart))
         } catch {
             fail("error: \(flag) \(nameFlag): \(error)", 77)
         }
 
-        // Mint on the main actor (the minter is main-actor isolated); the build
-        // runs off-actor inside runAndExit.
-        let enteredInitSeed: UInt64?
-        if let seedText = value(after: initSeedFlag) {
-            guard let seed = UInt64(strictDecimal: seedText) else {
-                fail("error: \(flag) \(initSeedFlag) '\(seedText)' is not a decimal UInt64", 78)
-            }
-            enteredInitSeed = seed
-        } else {
-            enteredInitSeed = nil
-        }
+        // The run seed is resolved here, on the main thread, from the saved
+        // settings (the one resolver the training paths use).
+        let initSeedChoice = arguments.seeds.choice(resolveRunSeed: resolveRunRandomSeed(commandLineSeed:))
 
         let modelID = MainActor.assumeIsolated { ModelIDMinter.mint().value }
         NewModelCLI.runAndExit(architecture: resolved.named.architecture, name: resolved.sourceName, naming: naming,
-                               outPath: value(after: outFlag), modelID: modelID,
-                               enteredInitSeed: enteredInitSeed)
+                               outPath: arguments.outPath, modelID: modelID,
+                               initSeedChoice: initSeedChoice)
     }
 
     // MARK: - Replay-buffer analyzer pre-flight (--analyze-replay-buffer)

@@ -225,6 +225,9 @@ enum TrainVsUciRunner {
         /// The naming of a fresh run's model (its preset, no name); nil when
         /// the run starts from `startModelFile`, whose record carries its own.
         let freshNaming: ModelNaming?
+        /// A fresh run's init seed (`ModelInitSeedChoice.derived`, from the
+        /// run seed, which a fresh run never inherits); nil with a start model.
+        let freshInitSeedChoice: ModelInitSeedChoice?
         let parentModelID: String
         // Set only for `--resume-exact` (see `TrainVsUciConfig.resumeExact`).
         var resumeSnapshot: TrainerResumeSnapshot? = nil
@@ -264,6 +267,7 @@ enum TrainVsUciRunner {
             }
             startModelFile = file
             freshNaming = nil
+            freshInitSeedChoice = nil
             parentModelID = file.modelID
             arch = file.architecture
             if config.resumeExact {
@@ -357,7 +361,12 @@ enum TrainVsUciRunner {
             } else {
                 freshPreset = NetworkArchitecture.Preset.current
             }
-            arch = NetworkArchitecture.preset(freshPreset)
+            // Every fresh model's architecture states its Engram hash seeds
+            // (none of the built-in presets has a branch today; this keeps the
+            // rule in one place when one does).
+            let initSeedChoice = ModelInitSeedChoice.derived(from: config.runRandomSeed)
+            freshInitSeedChoice = initSeedChoice
+            arch = NetworkArchitecture.preset(freshPreset).resolvingEngramHashSeeds(initSeed: initSeedChoice.initSeed)
             // A fresh run's model is its preset's topology, unnamed.
             freshNaming = try ModelNaming.unnamed(fromPreset: freshPreset.rawValue)
         }
@@ -436,15 +445,14 @@ enum TrainVsUciRunner {
                 ? .resume(parent: file.lineageParent, gaps: resumeGaps, legacyTotals: nil)
                 : .branch(parent: file.lineageParent)
         } else {
-            let initSeed = runSeed.streams.freshModelInitSeed
+            guard let freshNaming, let freshInitSeedChoice else {
+                throw CLIRunRefusal(message: "internal: a fresh run reached its lineage start without its model naming and init seed")
+            }
+            let initSeed = freshInitSeedChoice.initSeed
             emit("[VS-UCI] fresh trainer init_seed=\(initSeed) init_scheme=\(WeightInitScheme.current) "
                 + "(from run seed \(runSeed.masterSeed))")
             trainerInitialization = .seeded(initSeed: initSeed)
-            guard let freshNaming else {
-                throw CLIRunRefusal(message: "internal: a fresh run reached its lineage start without its model naming")
-            }
-            lineageStart = .fresh(initialization: ModelInitRecord(initSeed: initSeed, scheme: WeightInitScheme.current),
-                                  naming: freshNaming)
+            lineageStart = .fresh(initialization: freshInitSeedChoice.initRecord, naming: freshNaming)
         }
         let trainer = try ChessTrainer(
             dropoutStream: runSeed.streams.generator(.dropout),

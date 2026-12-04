@@ -288,7 +288,7 @@ final class ModelTestSetWritersTests: XCTestCase {
         var askedArchitecture: NetworkArchitecture?
         let result = try ModelDerivation.graft(
             sourceData: sourceData, sourceName: "source.safetensors", fresh: fresh, targetLabel: "test target",
-            targetPreset: nil, map: .empty, initSeedOrigin: "entered", newModelID: "20261007-6-GRFT",
+            targetPreset: nil, map: .empty, initSeedOrigin: .entered, newModelID: "20261007-6-GRFT",
             createdAtUnix: 1_790_000_100, build: "test", invocationArguments: ["test"], renamedTo: nil,
             testSetEvaluation: { _, architecture in
                 askedArchitecture = architecture

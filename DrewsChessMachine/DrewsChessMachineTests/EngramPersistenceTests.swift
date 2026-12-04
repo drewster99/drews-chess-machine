@@ -485,7 +485,7 @@ final class EngramPersistenceTests: XCTestCase {
         let arch = try Self.architecture(dataType: .bFloat16, [Self.branch(seed: 0)])
         let initSeed: UInt64 = 31
         let minted = try await Self.offThePool { try ChessMPSNetwork(.randomWeights(initSeed: initSeed), arch: arch) }
-        XCTAssertEqual(minted.network.arch.engram?.branches.first?.hash.seed, 0, "a stated seed (0 included) is kept")
+        XCTAssertEqual(minted.network.arch.engram?.branches.first?.hash.seed, .stated(0), "a stated seed (0 included) is kept")
         let weights = try await minted.network.exportWeights()
         let plan = arch.weightTensorPlan()
         let index = try XCTUnwrap(plan.firstIndex { $0.name == "engram0.table1.weight" })
@@ -560,7 +560,7 @@ final class EngramPersistenceTests: XCTestCase {
             let result = try await Self.offThePool {
                 try ModelDerivation.graft(
                     sourceData: sourceData, sourceName: "source.safetensors", fresh: fresh, targetLabel: "engram target",
-                    targetPreset: nil, map: .empty, initSeedOrigin: "entered", newModelID: "20261203-7-GRFT",
+                    targetPreset: nil, map: .empty, initSeedOrigin: .entered, newModelID: "20261203-7-GRFT",
                     createdAtUnix: 1_790_000_100, build: "test", invocationArguments: ["test"], renamedTo: nil)
             }
 
@@ -577,8 +577,8 @@ final class EngramPersistenceTests: XCTestCase {
             }
             XCTAssertEqual(decoded.architecture, targetArch, label)
             let seed = try XCTUnwrap(decoded.architecture.engram?.branches.first?.hash.seed)
-            XCTAssertEqual(seed, statedSeed, "\(label): the stated hash seed wins")
-            XCTAssertNotEqual(seed, EngramBranchHasher.branchSeed(initSeed: graftInitSeed, branchName: "engram0"))
+            XCTAssertEqual(seed, .stated(statedSeed), "\(label): the stated hash seed wins")
+            XCTAssertNotEqual(seed, .stated(EngramBranchHasher.branchSeed(initSeed: graftInitSeed, branchName: "engram0")))
 
             // Copied tensors equal the source; tables are the init seed's draw.
             let targetPlan = targetArch.weightTensorPlan()

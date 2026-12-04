@@ -47,7 +47,8 @@ DrewsChessMachine --derive-model --help      # lists every operation this build 
   `--set-policy-head-final-init` and `--set-value-head-final-init`). Without it a seed is drawn. Either way the seed and the
   init scheme (`dcm-init-1`) are written into that operation's `derivation_history`
   record, so the derive can be repeated exactly. Given with no weight-drawing operation,
-  it is refused.
+  it is refused. (`--seed` applies only to `--graft-to`; with a same-layout operation it is
+  refused.)
 - `--name <name>`: the derived model's name (trimmed, 1–120 characters, no line breaks or
   other control characters), recorded in its lineage `model_naming`. Without it the
   source's name carries over. The preset the source's topology started from carries over
@@ -311,7 +312,7 @@ DrewsChessMachine --replay-corpus <corpus> --start-model fresh-beta0.safetensors
 
 ```
 DrewsChessMachine --derive-model --from <model.safetensors> --graft-to <preset | arch.json> \
-    [--graft-map <old=new,...>] [--init-seed <u64>] --out <new.safetensors>
+    [--graft-map <old=new,...>] [--seed <u64> | --init-seed <u64>] --out <new.safetensors>
 ```
 
 A graft makes a model of a **target** architecture (a built-in or saved preset name, or an
@@ -325,8 +326,16 @@ the result).
   has under the init seed: drawn conv / FC weights from their `init/<name>` streams
   (`dcm-init-1`), and the graph builder's constants for biases, BN, ReZero α and the W/D/L
   prior. A new BN layer keeps the builder's identity running statistics (mean 0, variance 1);
-  the graft does not recalibrate them, and the record says so. `--init-seed` sets the seed;
-  without it one is drawn. Either way it is logged and recorded.
+  the graft does not recalibrate them, and the record says so. The init seed derives from
+  a run seed as a fresh `--replay-corpus` run's model's does (`childSeed(seed, "init")`):
+  `--seed <u64>`, else the configured `random_seed_mode` / `random_seed` (mode 0 draws one).
+  `--init-seed <u64>` names the init seed directly instead; the two together are refused
+  (exit 94). Either way it is logged and recorded. An Engram branch the target's architecture
+  file leaves without a hash seed gets `childSeed(init seed, "engram/<branch>/hash")`; a
+  stated seed (0 included) is kept. A branch whose tables are copied from a source branch
+  keeps the source's hash instead: a left-out seed takes the source branch's, and a stated
+  seed that differs is refused (the trained rows would be read by other positions), as is a
+  copied table whose head bit field (word, offset, width) moved; appending heads is fine.
 - Source tensors with no place in the target are **dropped** and listed.
 - A target tensor that a source tensor would fill by name but with a different shape is
   refused rather than silently re-initialized; drop it explicitly with `name=` to
@@ -363,7 +372,9 @@ refuses (see `--from` above).
 source's: `model_id`, `parent_model_id`, `creator` = `derive-model`, `notes`, the target
 architecture, the lineage record, and the source's value-head centering marker when the
 source has one. Its `derivation_history` record has operation `graft`, arguments `target`,
-`graft_map`, `init_seed_origin`, `bn_running_stats` and `source_training_step`,
+`graft_map`, `init_seed_origin` (`run_seed` or `entered`; grafts before 2026-12-04 also
+`drawn`) with, for a run seed, `run_master_seed`, `run_seed_origin` and
+`run_seed_stream_derivation`, `bn_running_stats` and `source_training_step`,
 `changed_architecture_fields` = `["*"]`, `rewritten_tensors` = the initialized tensors, and
 `copied_tensors` (renames shown as `old -> new`), `dropped_tensors`, `init_seed`,
 `init_rule_version` and `per_tensor_init` (each initialized conv / FC weight's draw —

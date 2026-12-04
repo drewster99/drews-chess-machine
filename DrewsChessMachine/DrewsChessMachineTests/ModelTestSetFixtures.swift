@@ -129,7 +129,7 @@ extension ModelDerivation {
         targetLabel: String,
         targetPreset: String?,
         map: GraftMap,
-        initSeedOrigin: String,
+        initSeedOrigin: ModelInitSeedSource,
         newModelID: String,
         createdAtUnix: Int64,
         build: String,

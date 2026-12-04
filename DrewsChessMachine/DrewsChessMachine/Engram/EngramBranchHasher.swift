@@ -47,6 +47,9 @@ struct EngramBranchHasher: Sendable, Equatable {
         case rowIndexWiderThanInt32(head: Int, bits: Int)
         /// The heads have no bit layout (`EngramHashLayout.LayoutError`).
         case layout(EngramHashLayout.LayoutError)
+        /// The architecture file left the seed out and no creation path has
+        /// derived it yet (`EngramHashSeed.derivedFromModelInitSeed`).
+        case seedNotResolved
 
         var description: String {
             switch self {
@@ -54,6 +57,9 @@ struct EngramBranchHasher: Sendable, Equatable {
                 return "Engram head \(head) needs \(bits) row-index bits; a gather index is Int32, so at most 31"
             case .layout(let error):
                 return error.description
+            case .seedNotResolved:
+                return "the Engram hash seed is still to be derived from the model's init seed; "
+                    + "a network is built only from an architecture that states it"
             }
         }
     }
@@ -73,6 +79,9 @@ struct EngramBranchHasher: Sendable, Equatable {
         case .splitmix64BitSlice:
             break
         }
+        guard case .stated(let statedSeed) = hash.seed else {
+            throw HasherError.seedNotResolved
+        }
         let layout: EngramHashLayout
         do {
             layout = try hash.layout()
@@ -88,8 +97,8 @@ struct EngramBranchHasher: Sendable, Equatable {
             extractions.append(HeadExtraction(
                 word: field.word, shift: UInt64(field.bitOffset), mask: (UInt64(1) << UInt64(field.bitCount)) - 1))
         }
-        seed = hash.seed
-        wordSeeds = (0..<layout.wordCount).map { Self.wordSeed(branchSeed: hash.seed, word: $0) }
+        seed = statedSeed
+        wordSeeds = (0..<layout.wordCount).map { Self.wordSeed(branchSeed: statedSeed, word: $0) }
         heads = extractions
     }
 
@@ -101,10 +110,11 @@ struct EngramBranchHasher: Sendable, Equatable {
     }
 
     /// The hash seed of a new branch named `branchName` of a model whose init
-    /// seed is `initSeed`: `childSeed(initSeed, "engram/<name>/hash")`, for
-    /// code that creates a branch (written into the architecture there, so
-    /// loaders never need the init seed). A branch an architecture file or
-    /// preset states keeps its own seed (`EngramHash.seed`).
+    /// seed is `initSeed`: `childSeed(initSeed, "engram/<name>/hash")`, for a
+    /// branch whose architecture file left its seed out, filled in by the
+    /// creation path (`NetworkArchitecture.resolvingEngramHashSeeds(initSeed:)`)
+    /// and written into the model's architecture, so loaders never need the
+    /// init seed. A seed the file states (0 included) is kept as it is.
     static func branchSeed(initSeed: UInt64, branchName: String) -> UInt64 {
         DCMRandomStreams.childSeed(parent: initSeed, name: "engram/\(branchName)/hash")
     }

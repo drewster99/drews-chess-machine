@@ -68,7 +68,7 @@ final class EngramAnalyzerTests: XCTestCase {
         let date = Date(timeIntervalSince1970: 1_790_000_000)
         let lineage = try LineageTracker.mintRecord(
             pathKind: .newModel, argv: ["DrewsChessMachine", "--test"],
-            initialization: ModelInitRecord(initSeed: initSeed, scheme: WeightInitScheme.current),
+            initialization: ModelInitRecord(initSeed: initSeed, scheme: WeightInitScheme.current, seedSource: .recorded(.entered)),
             naming: .unnamedWithoutPreset, at: date)
         let url = try await CheckpointManager.saveModel(
             weights: weights, modelID: modelID, createdAtUnix: 1_790_000_000,

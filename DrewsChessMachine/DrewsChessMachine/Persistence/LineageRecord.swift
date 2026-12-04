@@ -46,6 +46,12 @@
 //  later record of the model like its derivation history. An older record
 //  reads it back as unrecorded.
 //
+//  Schema 7 (Engram plan E11) adds `rng.init_seed_source` beside
+//  `init_seed`: whether a fresh model's init seed was derived from a run seed
+//  (`childSeed(master, "init")`, with the master seed, how it was chosen and
+//  the stream derivation) or entered (`--init-seed`, the Build New Model
+//  field). An older record's init seed reads back with its source unrecorded.
+//
 //  The JSON value is the single source of truth. The flat `__metadata__`
 //  mirror keys (`lineage_run_id`, `cum_trainer_step`, …) are derived from it
 //  at write time for grep and header-scanning tools and are never read back.
@@ -78,7 +84,13 @@ struct LineageRecord: Codable, Equatable, Sendable {
     /// the run trained, so the bump makes it refuse the record instead. A
     /// carried snapshot keeps its words; readers convert the Bool
     /// (`LegacySignedAdvantageComplementCE`).
-    static let currentSchema = 6
+    /// Schema 7 (Engram plan E11) adds `rng.init_seed_source`: how a fresh
+    /// model's init seed was chosen (derived from a run seed, with that seed,
+    /// or entered), beside `init_seed`. An older record reads it back as
+    /// unrecorded.
+    static let currentSchema = 7
+    /// The first schema whose `rng` states `init_seed_source`.
+    static let initSeedSourceRequiredFromSchema = 7
     /// The oldest schema this build reads (owner decision O-23). Schema 1
     /// stays refused.
     static let oldestDecodableSchema = 2
@@ -858,6 +870,7 @@ struct LineageRecord: Codable, Equatable, Sendable {
             case streams
             case initSeed = "init_seed"
             case initScheme = "init_scheme"
+            case initSeedSource = "init_seed_source"
             case behaviorFingerprint = "behavior_fingerprint"
         }
 
@@ -885,14 +898,37 @@ struct LineageRecord: Codable, Equatable, Sendable {
         }
 
         init(from decoder: Decoder) throws {
+            try self.init(from: decoder, schema: LineageRecord.currentSchema)
+        }
+
+        /// `init_seed_source` (how the init seed was chosen) is a schema-7
+        /// key: required from schema 7 on — null exactly when `init_seed` is
+        /// — and refused before it, where an init seed's source reads back as
+        /// unrecorded.
+        init(from decoder: Decoder, schema: Int) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             dropoutPhiloxState = try c.decode(DropoutPhiloxState?.self, forKey: .dropoutPhiloxState)
             streams = try c.decode(RunStreams?.self, forKey: .streams)
             behaviorFingerprint = try c.decode(BehaviorFingerprint.Record?.self, forKey: .behaviorFingerprint)
             let seedText = try c.decode(String?.self, forKey: .initSeed)
             let scheme = try c.decode(String?.self, forKey: .initScheme)
+            let seedSource: Recorded<ModelInitSeedSource>?
+            if schema >= LineageRecord.initSeedSourceRequiredFromSchema {
+                seedSource = try c.decode(Recorded<ModelInitSeedSource>?.self, forKey: .initSeedSource)
+            } else {
+                guard !c.contains(.initSeedSource) else {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .initSeedSource, in: c,
+                        debugDescription: "a schema-\(schema) record does not carry this schema-\(LineageRecord.initSeedSourceRequiredFromSchema) key")
+                }
+                seedSource = seedText == nil ? nil : .unrecorded
+            }
             switch (seedText, scheme) {
             case (nil, nil):
+                guard seedSource == nil else {
+                    throw DecodingError.dataCorruptedError(forKey: .initSeedSource, in: c,
+                                                           debugDescription: "init_seed_source without init_seed")
+                }
                 initialization = nil
             case let (seedText?, scheme?):
                 guard let seed = UInt64(strictDecimal: seedText) else {
@@ -902,7 +938,11 @@ struct LineageRecord: Codable, Equatable, Sendable {
                 guard !scheme.isEmpty else {
                     throw DecodingError.dataCorruptedError(forKey: .initScheme, in: c, debugDescription: "init_scheme is empty")
                 }
-                initialization = ModelInitRecord(initSeed: seed, scheme: scheme)
+                guard let seedSource else {
+                    throw DecodingError.dataCorruptedError(forKey: .initSeedSource, in: c,
+                                                           debugDescription: "init_seed without init_seed_source")
+                }
+                initialization = ModelInitRecord(initSeed: seed, scheme: scheme, seedSource: seedSource)
             case (.some, nil):
                 throw DecodingError.dataCorruptedError(forKey: .initScheme, in: c, debugDescription: "init_seed without init_scheme")
             case (nil, .some):
@@ -918,6 +958,7 @@ struct LineageRecord: Codable, Equatable, Sendable {
             // number in every reader.
             try c.encode(initialization.map { String($0.initSeed) }, forKey: .initSeed)
             try c.encode(initialization?.scheme, forKey: .initScheme)
+            try c.encode(initialization?.seedSource, forKey: .initSeedSource)
             try c.encode(behaviorFingerprint, forKey: .behaviorFingerprint)
         }
 
@@ -1279,7 +1320,7 @@ struct LineageRecord: Codable, Equatable, Sendable {
         build = try Build(from: try c.superDecoder(forKey: .build), schema: schema)
         invocation = try c.decode(Invocation.self, forKey: .invocation)
         device = try c.decode(Device.self, forKey: .device)
-        rng = try c.decode(RNG.self, forKey: .rng)
+        rng = try RNG(from: try c.superDecoder(forKey: .rng), schema: schema)
         var list = try c.nestedUnkeyedContainer(forKey: .segments)
         var summaries: [SegmentSummary] = []
         while !list.isAtEnd {

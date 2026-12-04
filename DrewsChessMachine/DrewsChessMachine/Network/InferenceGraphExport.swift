@@ -206,7 +206,7 @@ struct ModelDescription {
                 "insertion": branch.insertion.description,
                 "trunk_channels": try arch.engramTrunkChannels(at: branch.insertion, branch: index, name: branch.name),
                 "hash_algorithm": branch.hash.algorithm.rawValue,
-                "hash_seed": String(branch.hash.seed),
+                "hash_seed": branch.hash.seed.description,
                 "hash_word_count": layout.wordCount,
                 "heads": heads,
                 "table_elements": branchElements,

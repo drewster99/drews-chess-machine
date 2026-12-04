@@ -12,7 +12,7 @@
 //      DrewsChessMachine --derive-model --from <model.safetensors>
 //          <operation flag> <value> [--group <index>]... --out <file.safetensors>
 //      DrewsChessMachine --derive-model --from <model.safetensors>
-//          --graft-to <preset name | arch.json> [--graft-map <old=new,...>] [--init-seed <u64>]
+//          --graft-to <preset name | arch.json> [--graft-map <old=new,...>] [--seed <u64> | --init-seed <u64>]
 //          --out <file.safetensors>
 //      DrewsChessMachine --derive-model --help
 //
@@ -31,6 +31,7 @@ enum DeriveModelCLI {
     static let outFlag = "--out"
     static let groupFlag = "--group"
     static let initSeedFlag = "--init-seed"
+    static let seedFlag = "--seed"
     static let graftToFlag = "--graft-to"
     static let graftMapFlag = "--graft-map"
     static let nameFlag = "--name"
@@ -74,7 +75,7 @@ enum DeriveModelCLI {
             "",
             "graft (changes the tensor layout; not combined with the operations above):",
             "  usage: DrewsChessMachine \(flag) \(fromFlag) <model.safetensors> \(graftToFlag) <preset | arch.json>",
-            "             [\(graftMapFlag) <old=new,...>] [\(initSeedFlag) <u64>] \(outFlag) <new.safetensors>",
+            "             [\(graftMapFlag) <old=new,...>] [\(seedFlag) <u64> | \(initSeedFlag) <u64>] \(outFlag) <new.safetensors>",
             "  \(graftToFlag) <preset | arch.json>",
             "      Makes a model of the target architecture (a built-in or saved preset name, or an",
             "      architecture JSON file). Every target tensor whose name and shape match a source",
@@ -87,7 +88,16 @@ enum DeriveModelCLI {
             "      Renames source tensors on the way in: exact names (a=b), whole prefixes when both",
             "      sides end in '.' (blocks.2.=blocks.3. moves a block), or a drop (a= ) so a target",
             "      tensor of the same name but another shape is initialized instead of refused.",
-            "  \(initSeedFlag) <u64>   init seed for the initialized tensors; omitted = a drawn seed, recorded",
+            "  \(seedFlag) <u64>        run seed the graft's init seed derives from (childSeed(seed, \"init\"), as a fresh",
+            "                   corpus-replay run's model); omitted with \(initSeedFlag) = the configured run seed",
+            "                   (random_seed_mode / random_seed; mode 0 draws one). Recorded either way.",
+            "  \(initSeedFlag) <u64>   init seed for the initialized tensors, named directly (an override; not with",
+            "                   \(seedFlag)). An Engram branch the target's architecture file leaves without a",
+            "                   hash seed gets one derived from the init seed, unless the branch copies a source",
+            "                   branch's table(s): then it takes that source branch's seed. A stated seed is kept,",
+            "                   but one that differs from a copied table's source seed is refused (the trained",
+            "                   rows would be read by other positions); so is a copied table whose head bit field",
+            "                   (word, offset, width), feature set or algorithm differs from its source's.",
         ]
         return lines.joined(separator: "\n")
     }
@@ -106,8 +116,8 @@ enum DeriveModelCLI {
         }
 
         let operationFlags = Set(ModelDerivation.operationKinds.map(\.flag))
-        let allowedFlags: Set<String> = Set([flag, fromFlag, outFlag, groupFlag, initSeedFlag, graftToFlag, graftMapFlag,
-                                             nameFlag])
+        let allowedFlags: Set<String> = Set([flag, fromFlag, outFlag, groupFlag, initSeedFlag, seedFlag, graftToFlag,
+                                             graftMapFlag, nameFlag])
             .union(operationFlags)
         if let bad = rawArgs.first(where: { $0.hasPrefix("--") && !allowedFlags.contains($0) }) {
             fail("does not accept '\(bad)' (see \(flag) \(CommandLineHelp.longFlag))", 90)
@@ -153,11 +163,25 @@ enum DeriveModelCLI {
             if rawArgs.contains(groupFlag) {
                 fail("\(groupFlag) does not apply to \(graftToFlag)", 94)
             }
+            let seedArguments: ModelInitSeedArguments
+            do {
+                seedArguments = try ModelInitSeedArguments.parse(seedText: single(seedFlag), initSeedText: single(initSeedFlag))
+            } catch ModelInitSeedArguments.ParseError.seedAndInitSeedTogether {
+                fail("\(ModelInitSeedArguments.ParseError.seedAndInitSeedTogether)", 94)
+            } catch {
+                fail("\(error)", 93)
+            }
             runGraft(fromPath: fromPath, outPath: outPath, targetValue: graftTarget,
-                     mapText: single(graftMapFlag), initSeedText: single(initSeedFlag), newName: newName, fail: fail)
+                     mapText: single(graftMapFlag), seedArguments: seedArguments, newName: newName, fail: fail)
         }
         if rawArgs.contains(graftMapFlag) {
             fail("\(graftMapFlag) requires \(graftToFlag)", 94)
+        }
+        // The same-layout operations draw from `--init-seed` (or a drawn,
+        // recorded seed) only; a run seed applies to a graft, which makes a
+        // fresh model of the target.
+        if rawArgs.contains(seedFlag) {
+            fail("\(seedFlag) applies only to \(graftToFlag); a same-layout operation takes \(initSeedFlag)", 94)
         }
 
         let groupValues = values(after: groupFlag)
@@ -310,7 +334,8 @@ enum DeriveModelCLI {
     /// fresh tensors, graft, write, exit. Runs on the main thread like the
     /// rest of the CLI (it blocks for the one network build).
     private static func runGraft(fromPath: String, outPath: String, targetValue: String, mapText: String?,
-                                 initSeedText: String?, newName: String?, fail: (String, Int32) -> Never) -> Never {
+                                 seedArguments: ModelInitSeedArguments, newName: String?,
+                                 fail: (String, Int32) -> Never) -> Never {
         let map: GraftMap
         if let mapText {
             do {
@@ -321,17 +346,12 @@ enum DeriveModelCLI {
         } else {
             map = .empty
         }
-        let initSeed: UInt64
-        let initSeedOrigin: String
-        if let initSeedText {
-            guard let seed = UInt64(strictDecimal: initSeedText) else {
-                fail("\(initSeedFlag) '\(initSeedText)' is not a decimal UInt64", 93)
-            }
-            initSeed = seed
-            initSeedOrigin = "entered"
-        } else {
-            initSeed = WeightInitialization.drawnInitSeed()
-            initSeedOrigin = "drawn"
+        // The graft's init seed: from the run seed (`--seed`, else the saved
+        // settings, through the one resolver) or `--init-seed` (E11).
+        // Resolved on the main thread (this CLI path runs there), from the
+        // saved settings.
+        let initSeedChoice = seedArguments.choice { commandLineSeed in
+            MainActor.assumeIsolated { DrewsChessMachineApp.resolveRunRandomSeed(commandLineSeed: commandLineSeed) }
         }
         let resolvedTarget: ArchitecturePresetStore.ResolvedArchitecture
         do {
@@ -356,8 +376,11 @@ enum DeriveModelCLI {
 
         let modelID = MainActor.assumeIsolated { ModelIDMinter.mint().value }
         SessionLogger.shared.start()
-        let seedLine = "[DERIVE] graft onto \(targetLabel): init_seed=\(initSeed) (\(initSeedOrigin)) "
-            + "init_scheme=\(WeightInitScheme.current)"
+        for line in initSeedChoice.parameterNotes {
+            FileHandle.standardError.write(Data((line + "\n").utf8))
+            SessionLogger.shared.log(line)
+        }
+        let seedLine = "[DERIVE] graft onto \(targetLabel): \(initSeedChoice.logText)"
         FileHandle.standardError.write(Data((seedLine + "\n").utf8))
         SessionLogger.shared.log(seedLine)
         // A graft builds the target fresh, so its size is checked here as a
@@ -399,7 +422,7 @@ enum DeriveModelCLI {
 
         let result: ModelDerivation.GraftResult
         do {
-            let fresh = try GraftFreshTarget.build(architecture: named.architecture, initSeed: initSeed)
+            let fresh = try GraftFreshTarget.build(architecture: named.architecture, initSeed: initSeedChoice.initSeed)
             result = try ModelDerivation.graft(
                 sourceData: sourceData,
                 sourceName: sourceURL.lastPathComponent,
@@ -407,7 +430,7 @@ enum DeriveModelCLI {
                 targetLabel: targetLabel,
                 targetPreset: resolvedTarget.presetName,
                 map: map,
-                initSeedOrigin: initSeedOrigin,
+                initSeedOrigin: initSeedChoice.source,
                 newModelID: modelID,
                 createdAtUnix: Int64(Date().timeIntervalSince1970),
                 build: "\(BuildInfo.buildNumber) (\(BuildInfo.gitHash)\(BuildInfo.gitDirty ? "*" : ""))",
@@ -421,7 +444,7 @@ enum DeriveModelCLI {
         }
         result.sourceArchitectureFormat.logLegacyResolutions()
         SessionLogger.shared.log(RunProvenanceLine.line(
-            record: result.lineage, seed: nil, engram: result.targetArchitecture.engram))
+            record: result.lineage, seed: initSeedChoice.runSeed, engram: result.targetArchitecture.engram))
 
         do {
             try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)

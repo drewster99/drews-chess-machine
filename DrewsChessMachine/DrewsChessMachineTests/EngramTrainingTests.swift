@@ -510,7 +510,7 @@ final class EngramTrainingTests: XCTestCase {
         let count = 8
         func arch(seed: UInt64) throws -> NetworkArchitecture {
             var arch = try Self.architecture(valueInit: .standard)
-            arch.engram?.branches[0].hash.seed = seed
+            arch.engram?.branches[0].hash.seed = .stated(seed)
             try arch.validate()
             return arch
         }

@@ -54,16 +54,24 @@ import Foundation
 /// hold them, read from a seeded network build. Only `build` makes one, so
 /// the values, the seed and the architecture cannot disagree.
 struct GraftFreshTarget: Sendable {
+    /// The target as built: every Engram hash seed stated (a left-out one
+    /// derived from `initSeed`). The graft may still give a left-out seed the
+    /// source's instead (`ModelDerivation.targetHashSeeds`); no tensor value
+    /// depends on a hash seed, so the fresh tensors stay valid.
     let architecture: NetworkArchitecture
+    /// The target as its architecture file states it: a left-out hash seed
+    /// still `derivedFromModelInitSeed`.
+    let statedArchitecture: NetworkArchitecture
     let initSeed: UInt64
     /// On-disk (PyTorch state_dict layout) tensors, in plan order.
     let tensors: [SafetensorsTensor]
     /// The distribution each drawn tensor came from, by plan name.
     let randomTensorRoles: [String: RandomTensorRole]
 
-    private init(architecture: NetworkArchitecture, initSeed: UInt64, tensors: [SafetensorsTensor],
-                 randomTensorRoles: [String: RandomTensorRole]) {
+    private init(architecture: NetworkArchitecture, statedArchitecture: NetworkArchitecture, initSeed: UInt64,
+                 tensors: [SafetensorsTensor], randomTensorRoles: [String: RandomTensorRole]) {
         self.architecture = architecture
+        self.statedArchitecture = statedArchitecture
         self.initSeed = initSeed
         self.tensors = tensors
         self.randomTensorRoles = randomTensorRoles
@@ -73,7 +81,15 @@ struct GraftFreshTarget: Sendable {
     /// BN warm-up) and read its tensors back. Blocks the calling thread for
     /// the build and one variable read; call it from a CLI thread or a
     /// dispatch queue, never from the Swift concurrency pool.
-    static func build(architecture: NetworkArchitecture, initSeed: UInt64) throws -> GraftFreshTarget {
+    ///
+    /// An Engram branch the target's architecture file left without a hash
+    /// seed gets `EngramBranchHasher.branchSeed(initSeed:branchName:)` here,
+    /// so `architecture` states every seed; a stated seed, 0 included, wins
+    /// over the init seed. The graft itself then gives a left-out seed of a
+    /// branch whose tables it copies the source branch's seed instead
+    /// (`ModelDerivation.targetHashSeeds`).
+    static func build(architecture statedArchitecture: NetworkArchitecture, initSeed: UInt64) throws -> GraftFreshTarget {
+        let architecture = statedArchitecture.resolvingEngramHashSeeds(initSeed: initSeed)
         let network = try ChessNetwork(arch: architecture, bnMode: .inference,
                                        initialization: .seeded(initSeed: initSeed))
         let weights = try network.exportWeightsBlocking()
@@ -87,7 +103,8 @@ struct GraftFreshTarget: Sendable {
             let (shape, data) = SafetensorsModelIO.toTorchLayout(kind: spec.kind, nativeShape: spec.shape, data: native)
             tensors.append(SafetensorsTensor(name: spec.name, shape: shape, data: data))
         }
-        return GraftFreshTarget(architecture: architecture, initSeed: initSeed, tensors: tensors,
+        return GraftFreshTarget(architecture: architecture, statedArchitecture: statedArchitecture, initSeed: initSeed,
+                                tensors: tensors,
                                 randomTensorRoles: network.randomTensorRoles)
     }
 }
@@ -172,6 +189,109 @@ extension ModelDerivation {
     /// `training_step` — the output carries none of its own, so this is
     /// where a later derive learns the grafted weights were trained.
     static let graftSourceTrainingStepArgument = "source_training_step"
+
+    /// The graft's target architecture with its Engram hash seeds settled.
+    /// A target branch whose table(s) come from a source branch's table(s)
+    /// (by name or `--graft-map`) must index them as the source did, or the
+    /// trained rows would be read by other positions: the copied head's bit
+    /// field (word, offset, width) must equal the source head's, under the
+    /// same feature set and algorithm, and the seed is the source branch's — taken when the target's
+    /// architecture file left it out, refused when it states another. A branch
+    /// with no copied table keeps the fresh target's seed (stated, or derived
+    /// from the init seed). `copiedFrom` maps a target tensor to the source
+    /// tensor it was copied from.
+    static func targetHashSeeds(fresh: GraftFreshTarget, sourceArchitecture: NetworkArchitecture,
+                                copiedFrom: [String: String]) throws -> NetworkArchitecture {
+        guard var configuration = fresh.statedArchitecture.engram else {
+            return fresh.architecture
+        }
+        guard let freshBranches = fresh.architecture.engram?.branches,
+              freshBranches.count == configuration.branches.count else {
+            throw GraftError.freshTargetMismatch(detail: "the built target's Engram branches differ from the stated target's")
+        }
+        // Source table tensor name -> (branch, head).
+        var sourceTables: [String: (branch: EngramBranch, head: Int)] = [:]
+        for branch in sourceArchitecture.engram?.branches ?? [] {
+            for head in branch.hash.heads.indices {
+                sourceTables[branch.tableTensorName(head: head)] = (branch, head)
+            }
+        }
+        for index in configuration.branches.indices {
+            let branch = configuration.branches[index]
+            var sources: [(branch: EngramBranch, seed: UInt64)] = []
+            for head in branch.hash.heads.indices {
+                guard let sourceName = copiedFrom[branch.tableTensorName(head: head)] else { continue }
+                guard let source = sourceTables[sourceName] else {
+                    throw GraftError.copiedTableIndexedDifferently(
+                        branch: branch.name, detail: "table \(head) is copied from '\(sourceName)', not a source Engram table")
+                }
+                // The row a key selects is the head's bit field of its hash
+                // word: the copy reads the table as trained only when the
+                // field (word, offset, width) is the same — a target that
+                // appends heads keeps the earlier heads' fields — under the
+                // same keys and algorithm (the seed is settled below).
+                let targetField = try branch.hash.layout().heads[head]
+                let sourceField = try source.branch.hash.layout().heads[source.head]
+                guard targetField.word == sourceField.word, targetField.bitOffset == sourceField.bitOffset,
+                      targetField.bitCount == sourceField.bitCount else {
+                    throw GraftError.copiedTableIndexedDifferently(
+                        branch: branch.name,
+                        detail: "table \(head) takes bits \(targetField.bitOffset)+\(targetField.bitCount) of hash word "
+                            + "\(targetField.word), but source '\(sourceName)' was trained on bits "
+                            + "\(sourceField.bitOffset)+\(sourceField.bitCount) of word \(sourceField.word)")
+                }
+                guard source.branch.featureSet == branch.featureSet,
+                      source.branch.hash.algorithm == branch.hash.algorithm else {
+                    throw GraftError.copiedTableIndexedDifferently(
+                        branch: branch.name,
+                        detail: "its feature set or hash algorithm differs from source branch '\(source.branch.name)'")
+                }
+                guard case .stated(let sourceSeed) = source.branch.hash.seed else {
+                    throw GraftError.freshTargetMismatch(detail: "source branch '\(source.branch.name)' states no hash seed")
+                }
+                sources.append((source.branch, sourceSeed))
+            }
+            guard let first = sources.first else {
+                configuration.branches[index].hash.seed = freshBranches[index].hash.seed
+                continue
+            }
+            let seeds = Set(sources.map(\.seed))
+            guard seeds.count == 1 else {
+                throw GraftError.copiedTablesFromDifferentHashSeeds(branch: branch.name, sourceSeeds: seeds.sorted())
+            }
+            switch branch.hash.seed {
+            case .derivedFromModelInitSeed:
+                configuration.branches[index].hash.seed = .stated(first.seed)
+            case .stated(let targetSeed):
+                guard targetSeed == first.seed else {
+                    throw GraftError.copiedTableHashSeedDiffers(branch: branch.name, targetSeed: targetSeed,
+                                                                sourceBranch: first.branch.name, sourceSeed: first.seed)
+                }
+            }
+        }
+        var target = fresh.statedArchitecture
+        target.engram = configuration
+        try target.requireEngramHashSeedsStated()
+        return target
+    }
+
+    /// How the graft's init seed was chosen, as its derivation record's
+    /// arguments: `init_seed_origin` = `entered` (`--init-seed`) or `run_seed`,
+    /// and for a run seed the seed (`run_master_seed`, decimal), how it was
+    /// chosen (`run_seed_origin`: configured / command_line / drawn) and the
+    /// stream derivation it was named under — the seed `--seed` reproduces the
+    /// graft with. (Grafts before phase 6a recorded `entered` or `drawn`.)
+    static func initSeedOriginArguments(_ source: ModelInitSeedSource) -> [String: String] {
+        switch source {
+        case .entered:
+            return ["init_seed_origin": "entered"]
+        case let .runSeed(masterSeed, seedOrigin, streamDerivation):
+            return ["init_seed_origin": "run_seed",
+                    "run_master_seed": String(masterSeed),
+                    "run_seed_origin": seedOrigin.rawValue,
+                    "run_seed_stream_derivation": streamDerivation]
+        }
+    }
     /// `per_tensor_init` value of an initialized tensor the builder sets to
     /// a fixed value (biases, BN, ReZero α, priors) rather than drawing.
     static let builderConstantInit = "builder_constant"
@@ -186,6 +306,15 @@ extension ModelDerivation {
         case sameNameShapeMismatch(name: String, sourceShape: [Int], targetShape: [Int])
         case twoSourcesForOneTarget(target: String, sources: [String])
         case copiedTensorChangedInOutput(name: String)
+        /// A target branch states a hash seed other than the source branch's
+        /// whose table it copies: the copied rows would be read by other keys.
+        case copiedTableHashSeedDiffers(branch: String, targetSeed: UInt64, sourceBranch: String, sourceSeed: UInt64)
+        /// A target branch's tables come from source branches with different
+        /// hash seeds; no one seed reads them all as they were trained.
+        case copiedTablesFromDifferentHashSeeds(branch: String, sourceSeeds: [UInt64])
+        /// A copied table would be indexed differently in the target (another
+        /// head, feature set, algorithm or head layout).
+        case copiedTableIndexedDifferently(branch: String, detail: String)
 
         var description: String {
             switch self {
@@ -209,6 +338,16 @@ extension ModelDerivation {
                 return "target tensor '\(target)' would be filled by \(sources.joined(separator: " and "))"
             case let .copiedTensorChangedInOutput(name):
                 return "the written file's '\(name)' differs from the source tensor it was copied from"
+            case let .copiedTableHashSeedDiffers(branch, targetSeed, sourceBranch, sourceSeed):
+                return "Engram branch '\(branch)' copies its table(s) from source branch '\(sourceBranch)' (hash seed "
+                    + "\(sourceSeed)) but states hash seed \(targetSeed): positions would read other rows of the trained "
+                    + "table. State \(sourceSeed), leave the seed out (it then takes the source's), or drop the tables "
+                    + "with --graft-map"
+            case let .copiedTablesFromDifferentHashSeeds(branch, sourceSeeds):
+                return "Engram branch '\(branch)' copies tables trained under different hash seeds "
+                    + "(\(sourceSeeds.map(String.init).joined(separator: ", "))); no one seed reads them all as trained"
+            case let .copiedTableIndexedDifferently(branch, detail):
+                return "Engram branch '\(branch)': \(detail); the copied table would be read by other keys"
             }
         }
     }
@@ -239,7 +378,7 @@ extension ModelDerivation {
         targetLabel: String,
         targetPreset: String?,
         map: GraftMap,
-        initSeedOrigin: String,
+        initSeedOrigin: ModelInitSeedSource,
         newModelID: String,
         createdAtUnix: Int64,
         build: String,
@@ -253,13 +392,13 @@ extension ModelDerivation {
         // The full loader must accept the source (plan, dims, value-head marker).
         let sourceDecoded = try SafetensorsModelIO.decode(sourceData, valueHead: .asStored, source: sourceName)
 
-        let target = fresh.architecture
+        let freshTarget = fresh.architecture
         do {
-            try target.validate()
+            try freshTarget.validate()
         } catch {
             throw DeriveError.invalidTargetArchitecture(detail: String(describing: error))
         }
-        let plan = target.weightTensorPlan()
+        let plan = freshTarget.weightTensorPlan()
         guard fresh.tensors.count == plan.count else {
             throw GraftError.freshTargetMismatch(detail: "\(fresh.tensors.count) tensors for a \(plan.count)-tensor plan")
         }
@@ -311,6 +450,11 @@ extension ModelDerivation {
         for (targetName, sources) in sourceForTarget where sources.count > 1 {
             throw GraftError.twoSourcesForOneTarget(target: targetName, sources: sources.map(\.name).sorted())
         }
+        // The architecture the file states: a copied Engram table keeps the
+        // hash its rows were trained under.
+        let target = try targetHashSeeds(
+            fresh: fresh, sourceArchitecture: sourceDecoded.architecture,
+            copiedFrom: sourceForTarget.compactMapValues { $0.first?.name })
 
         // Assemble the output in plan order.
         var outputTensors: [SafetensorsTensor] = []
@@ -350,10 +494,13 @@ extension ModelDerivation {
         // output does not carry it (see the file header).
         var arguments: [String: String] = [
             "target": targetLabel,
-            "init_seed_origin": initSeedOrigin,
+
             "bn_running_stats": "copied BN layers keep the source's; new BN layers start at the builder's "
                 + "identity statistics (mean 0, variance 1), not recalibrated",
         ]
+        for (key, value) in initSeedOriginArguments(initSeedOrigin) {
+            arguments[key] = value
+        }
         if !map.entries.isEmpty { arguments["graft_map"] = map.recordedText }
         if let step = sourceMetadata[SafetensorsModelIO.Key.trainingStep] {
             arguments[graftSourceTrainingStepArgument] = step

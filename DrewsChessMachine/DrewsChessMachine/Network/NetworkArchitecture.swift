@@ -1453,6 +1453,9 @@ enum NetworkArchitectureError: Error, CustomStringConvertible, Equatable {
     case engramTableInitStdInvalid(branch: Int, name: String, std: Float)
     /// The heads' bit layout (`EngramHashLayout`) cannot be computed.
     case engramHashLayoutInvalid(branch: Int, name: String, EngramHashLayout.LayoutError)
+    /// The branch's architecture file left its hash seed out and nothing
+    /// derived it from the model's init seed before a network was built.
+    case engramHashSeedNotResolved(branch: Int, name: String)
 
     var description: String {
         switch self {
@@ -1482,6 +1485,9 @@ enum NetworkArchitectureError: Error, CustomStringConvertible, Equatable {
             return "engram branch \(branch) ('\(name)') table_init normal std must be finite and > 0 (got \(std))"
         case .engramHashLayoutInvalid(let branch, let name, let layoutError):
             return "engram branch \(branch) ('\(name)'): \(layoutError.description)"
+        case .engramHashSeedNotResolved(let branch, let name):
+            return "engram branch \(branch) ('\(name)') has no hash seed yet: its architecture file left it out, "
+                + "and only a path that creates a model (with its init seed) fills it in"
         case .policyTailPrecisionMismatch(let computeDataType, let policyTailPrecision):
             return "policy_tail_precision is '\(policyTailPrecision.rawValue)' on a "
                 + "'\(computeDataType.rawValue)' model, but " + PolicyTailPrecisionSetting.consistencyRule
@@ -2069,7 +2075,17 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         }
     }
 
+    /// Encodes under `EngramHashSeedRule.stated`: an Engram hash seed still
+    /// to be derived is refused, so a model file (every carrier but an
+    /// architecture file) always states it.
     func encode(to encoder: Encoder) throws {
+        try encode(to: encoder, engramHashSeeds: .stated)
+    }
+
+    /// `engramHashSeeds` is `.mayDeriveFromInitSeed` only for an architecture
+    /// file's carrier (`NamedArchitecture`, `VersionedArchitectureFile`),
+    /// which writes a left-out seed by leaving it out.
+    func encode(to encoder: Encoder, engramHashSeeds: EngramHashSeedRule) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(inputEncoding, forKey: .inputEncoding)
         try c.encode(blockGroups, forKey: .blockGroups)
@@ -2101,9 +2117,45 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         // Always written from v13 on: JSON null states "no Engram"
         // explicitly, so a current file never relies on an absent key.
         if let engram {
-            try c.encode(engram, forKey: .engram)
+            try engram.encode(to: c.superEncoder(forKey: .engram), hashSeeds: engramHashSeeds)
         } else {
             try c.encodeNil(forKey: .engram)
+        }
+    }
+
+    // MARK: Engram hash seeds (phase 6a)
+
+    /// This architecture with every Engram hash seed its architecture file
+    /// left out filled in from the model's init seed
+    /// (`EngramBranchHasher.branchSeed(initSeed:branchName:)`); a stated seed,
+    /// 0 included, is kept. The one resolution every path that creates a
+    /// model with fresh weights applies before it builds — `--new-model`,
+    /// Build Network, a graft (`GraftFreshTarget.build`), a fresh corpus-replay
+    /// or train-vs-UCI run — so the model's file states every seed. Unchanged
+    /// (equal) without Engram or with every seed stated.
+    func resolvingEngramHashSeeds(initSeed: UInt64) -> NetworkArchitecture {
+        guard var configuration = engram else { return self }
+        for index in configuration.branches.indices {
+            if case .derivedFromModelInitSeed = configuration.branches[index].hash.seed {
+                let name = configuration.branches[index].name
+                configuration.branches[index].hash.seed =
+                    .stated(EngramBranchHasher.branchSeed(initSeed: initSeed, branchName: name))
+            }
+        }
+        var resolved = self
+        resolved.engram = configuration
+        return resolved
+    }
+
+    /// Throws unless every Engram branch states its hash seed: a network is
+    /// built only from such an architecture (`ChessNetwork` checks first, so
+    /// the refusal names the rule rather than the hasher).
+    func requireEngramHashSeedsStated() throws {
+        guard let engram else { return }
+        for (index, branch) in engram.branches.enumerated() {
+            if case .derivedFromModelInitSeed = branch.hash.seed {
+                throw NetworkArchitectureError.engramHashSeedNotResolved(branch: index, name: branch.name)
+            }
         }
     }
 

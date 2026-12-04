@@ -7,8 +7,9 @@
 
 import SwiftUI
 
-/// Optional init seed for the build: empty draws one at the build (shown in
-/// the network status and logged), a decimal UInt64 reproduces a mint — the
+/// Optional init seed for the build: empty derives it from the run seed
+/// (`random_seed_mode` / `random_seed`, or `--seed`; `ModelInitSeedChoice`),
+/// shown in the network status and logged; a decimal UInt64 reproduces a mint — the
 /// same seed and architecture give bit-identical trainable tensors here, in
 /// `--new-model --init-seed` and on every machine, and batch-norm running
 /// statistics equal to float tolerance (they are calibrated by a GPU forward
@@ -18,7 +19,7 @@ struct BuildInitSeedField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField("Init seed", text: $model.initSeedText, prompt: Text("drawn at build"))
+            TextField("Init seed", text: $model.initSeedText, prompt: Text("from the run seed"))
                 .font(.body.monospaced())
             Text(caption)
                 .font(.caption)
@@ -33,8 +34,8 @@ struct BuildInitSeedField: View {
 
     private var caption: String {
         switch model.initSeedEntry {
-        case .drawnAtBuild:
-            return "A seed is drawn at the build and shown with the result. Scheme \(WeightInitScheme.current)."
+        case .derivedFromRunSeed:
+            return "Derived from the run seed (Sessions settings) and shown with the result. Scheme \(WeightInitScheme.current)."
         case .entered:
             return "Same seed + same architecture = same weights. Scheme \(WeightInitScheme.current)."
         case let .invalid(message):

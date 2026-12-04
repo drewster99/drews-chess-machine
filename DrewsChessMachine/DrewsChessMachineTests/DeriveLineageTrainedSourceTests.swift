@@ -45,7 +45,7 @@ final class DeriveLineageTrainedSourceTests: XCTestCase {
         let fresh = try GraftFreshTarget.build(architecture: Self.graftTarget, initSeed: 77)
         return try ModelDerivation.graft(
             sourceData: data, sourceName: "source.safetensors", fresh: fresh, targetLabel: "test target", targetPreset: nil,
-            map: .empty, initSeedOrigin: "entered", newModelID: "20261003-2-LGRF", createdAtUnix: 1_790_000_100,
+            map: .empty, initSeedOrigin: .entered, newModelID: "20261003-2-LGRF", createdAtUnix: 1_790_000_100,
             build: "test", invocationArguments: ["test"], renamedTo: nil).data
     }
 

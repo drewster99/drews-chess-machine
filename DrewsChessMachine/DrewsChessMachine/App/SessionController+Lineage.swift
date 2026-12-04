@@ -623,6 +623,47 @@ extension SessionController {
         return streams
     }
 
+    /// The master seed of a start that neither continues a run nor inherits
+    /// a saved one (`freshRunSeed` with this controller's carried build seed,
+    /// the settings and `--seed`), logged when it is the build's. Leaves the
+    /// carried seed in place: `noteRunLineageBegan` takes it once the start
+    /// has succeeded.
+    func freshStartRunSeed(resumingWithoutItsRun: Bool, settings p: TrainingParameters) -> RunRandomSeed {
+        let carried = builtChampionRunSeed
+        let seed = Self.freshRunSeed(carriedFromBuild: carried, resumingWithoutItsRun: resumingWithoutItsRun,
+                                     mode: p.randomSeedMode, configuredSeed: p.randomSeed,
+                                     commandLineSeed: commandLineSeed, drawSeed: RunRandomSeed.systemDrawnSeed)
+        if let carried, seed == carried {
+            SessionLogger.shared.log("[RUN-SEED] the champion's build seed seeds this run: \(carried.provenanceFields)")
+        }
+        return seed
+    }
+
+    /// A start's lineage segment began on `runSeed`: a carried build seed it
+    /// used is spent, so a later start on the champion resolves its own.
+    func noteRunLineageBegan(with runSeed: RunRandomSeed) {
+        if builtChampionRunSeed == runSeed {
+            builtChampionRunSeed = nil
+        }
+    }
+
+    /// The master seed of a Play-and-Train start that neither continues a
+    /// run (after Stop) nor inherits a saved one: the run seed the champion
+    /// was built under when Build Network carried one (`builtChampionRunSeed`
+    /// — no second draw, so the run's one recorded seed reproduces its model
+    /// too), else `RunRandomSeed.resolve` (a resume whose run is not
+    /// continued draws, as before). A resume never carries a build seed (its
+    /// load cleared it); it is still not used when `resumingWithoutItsRun`.
+    nonisolated static func freshRunSeed(carriedFromBuild: RunRandomSeed?, resumingWithoutItsRun: Bool,
+                                         mode: RandomSeedMode, configuredSeed: UInt64, commandLineSeed: UInt64?,
+                                         drawSeed: () -> UInt64) -> RunRandomSeed {
+        if let carriedFromBuild, !resumingWithoutItsRun {
+            return carriedFromBuild
+        }
+        return RunRandomSeed.resolve(mode: resumingWithoutItsRun ? .unseeded : mode, configuredSeed: configuredSeed,
+                                     commandLineSeed: commandLineSeed, drawSeed: drawSeed)
+    }
+
     /// The saved run's seed for a GUI resume, or nil — logged — when it
     /// cannot be continued (a `--seed` naming another seed, or streams named
     /// under another derivation); the resume then runs on a newly resolved

@@ -92,9 +92,10 @@ enum CommandLineHelp {
                                       it. For controlled A/B runs from one identical starting net.
       --seed <n>                      Master seed (a whole number, 0 to 2^64-1, in digits only -- no sign)
                                       for every run this process starts; overrides random_seed_mode and
-                                      random_seed. Also accepted by --replay-corpus and --train-vs-uci.
-                                      Every run logs its seed on its [RUN] line, so an unseeded run can be
-                                      repeated by passing it here.
+                                      random_seed. Also accepted by --replay-corpus and --train-vs-uci,
+                                      and by --new-model and --derive-model --graft-to, whose fresh model's
+                                      init seed derives from it. Every run logs its seed on its [RUN] line,
+                                      so an unseeded run can be repeated by passing it here.
 
     Opponent selection (with --playchess):
       --model <path>                  .safetensors or .dcmmodel weights to play against. Without it,
@@ -220,6 +221,19 @@ enum CommandLineHelp {
                                       what each rewrites: --derive-model --help. A trainer-state file is
                                       accepted only by --set-compute-dtype / --set-policy-tail-precision;
                                       its trainer state and lineage record are carried for --resume-exact.
+                                      Graft (changes the layout): --graft-to <preset | arch.json>
+                                      [--graft-map <old=new,...>] [--seed <n> | --init-seed <n>]; the init
+                                      seed derives from the run seed as for --new-model.
+      --new-model --architecture <preset | preset.json | arch.json> [--out-model <path>] [--name <name>]
+                  [--seed <n> | --init-seed <n>]
+                                      Mint an untrained model and write it as a new .safetensors (never
+                                      overwrites); prints its path. The init seed derives from the run seed
+                                      as a fresh --replay-corpus run's model's does (childSeed(seed, "init")):
+                                      --seed, else random_seed_mode / random_seed (mode 0 draws one).
+                                      --init-seed names the init seed directly; not with --seed (exit 79).
+                                      The seeds are logged ([NEW-MODEL], [RUN]) and recorded in the file's
+                                      lineage. An Engram branch the architecture file leaves without a hash
+                                      seed gets one derived from the init seed; a stated seed is kept.
       --analyze-engram <file> [<file> ...] [--positions <n>] [--corpus <id or folder>] [--json-out <new file>]
                                       Engram snapshot analyzer (read only): per branch and head, row-norm
                                       distribution and drift from the initial rows rebuilt from the file's

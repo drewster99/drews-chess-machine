@@ -15,8 +15,8 @@ import Foundation
 import Observation
 
 /// What the Build button hands the host: the architecture to build, the
-/// init seed the user entered (nil when the seed is to be drawn at the
-/// build, and then shown and logged), and the naming the model is made
+/// init seed the user entered (nil when the seed is to be derived from the
+/// run seed at the build, and then shown and logged), and the naming the model is made
 /// under (`ModelNaming`: the Name field and the Start from preset).
 struct BuildNewModelRequest: Equatable {
     let architecture: NetworkArchitecture
@@ -26,8 +26,8 @@ struct BuildNewModelRequest: Equatable {
 
 /// The Init seed field's reading.
 enum BuildInitSeedEntry: Equatable {
-    /// Empty: a seed is drawn at the build.
-    case drawnAtBuild
+    /// Empty: the init seed is derived from the run seed at the build.
+    case derivedFromRunSeed
     case entered(UInt64)
     /// Not a decimal UInt64; Build is disabled.
     case invalid(String)
@@ -644,7 +644,7 @@ final class BuildNewModelModel {
     /// The Init seed field, read.
     var initSeedEntry: BuildInitSeedEntry {
         let text = initSeedText.trimmingCharacters(in: .whitespaces)
-        if text.isEmpty { return .drawnAtBuild }
+        if text.isEmpty { return .derivedFromRunSeed }
         guard let seed = UInt64(strictDecimal: text) else {
             return .invalid("Init seed must be a whole number from 0 to \(UInt64.max)")
         }
@@ -684,7 +684,7 @@ final class BuildNewModelModel {
             return nil
         }
         switch initSeedEntry {
-        case .drawnAtBuild:
+        case .derivedFromRunSeed:
             return BuildNewModelRequest(architecture: architecture, enteredInitSeed: nil, naming: naming)
         case let .entered(seed):
             return BuildNewModelRequest(architecture: architecture, enteredInitSeed: seed, naming: naming)

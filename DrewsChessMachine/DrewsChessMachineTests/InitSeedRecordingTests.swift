@@ -55,7 +55,7 @@ final class InitSeedRecordingTests: XCTestCase {
     /// A mint's init seed and scheme travel in the lineage record only; the
     /// header carries no second copy.
     func testInitRecordRoundTripsThroughTheLineageRecord() throws {
-        let record = ModelInitRecord(initSeed: 0xFFFF_FFFF_FFFF_FFF1, scheme: WeightInitScheme.current)
+        let record = ModelInitRecord(initSeed: 0xFFFF_FFFF_FFFF_FFF1, scheme: WeightInitScheme.current, seedSource: .recorded(.entered))
         let data = try encoded(
             metadata: ModelCheckpointMetadata(creator: "new-model", trainingStep: nil, parentModelID: "", notes: "fresh"),
             lineage: try mintLineage(record))
@@ -80,7 +80,7 @@ final class InitSeedRecordingTests: XCTestCase {
     func testMalformedInitRecordsAreRefused() throws {
         let base = try encoded(
             metadata: ModelCheckpointMetadata(creator: "test", trainingStep: nil, parentModelID: "", notes: "none"),
-            lineage: try mintLineage(ModelInitRecord(initSeed: 12, scheme: WeightInitScheme.current)))
+            lineage: try mintLineage(ModelInitRecord(initSeed: 12, scheme: WeightInitScheme.current, seedSource: .recorded(.entered))))
         let cases: [[String: String?]] = [
             ["init_seed": "12", "init_scheme": nil],
             ["init_seed": nil, "init_scheme": "dcm-init-1"],
@@ -115,7 +115,7 @@ final class InitSeedRecordingTests: XCTestCase {
     func testLegacyWriterRefusesAFileWithALineageRecord() throws {
         let data = try encoded(
             metadata: ModelCheckpointMetadata(creator: "new-model", trainingStep: nil, parentModelID: "", notes: "fresh"),
-            lineage: try mintLineage(ModelInitRecord(initSeed: 1, scheme: WeightInitScheme.current)))
+            lineage: try mintLineage(ModelInitRecord(initSeed: 1, scheme: WeightInitScheme.current, seedSource: .recorded(.entered))))
         let file = try SafetensorsModelIO.decode(data, valueHead: .asStored).file
         XCTAssertNotNil(file.safetensorsProvenance?.lineage.record)
         XCTAssertThrowsError(try file.encode()) { error in
@@ -189,7 +189,7 @@ final class InitSeedRecordingTests: XCTestCase {
     @MainActor
     func testBuildScreenInitSeedEntry() {
         let model = BuildNewModelModel(NamedArchitecture(label: "test", architecture: Self.architecture))
-        XCTAssertEqual(model.initSeedEntry, .drawnAtBuild)
+        XCTAssertEqual(model.initSeedEntry, .derivedFromRunSeed)
         XCTAssertEqual(model.buildRequest, BuildNewModelRequest(architecture: Self.architecture, enteredInitSeed: nil,
                                                                 naming: .unnamedWithoutPreset))
         model.initSeedText = " 18446744073709551615 "

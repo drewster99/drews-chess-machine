@@ -213,12 +213,7 @@ extension SessionController {
                     SessionLogger.shared.log("[RESUME] rng: the saved run's seed is not continued; a seed is drawn for this run")
                 }
             }
-            runSeed = RunRandomSeed.resolve(
-                mode: resumingWithoutItsRun ? .unseeded : p.randomSeedMode,
-                configuredSeed: p.randomSeed,
-                commandLineSeed: commandLineSeed,
-                drawSeed: RunRandomSeed.systemDrawnSeed
-            )
+            runSeed = freshStartRunSeed(resumingWithoutItsRun: resumingWithoutItsRun, settings: p)
             gameSerials = GameSerialCounter(firstSerial: 0)
             runRandomSeed = runSeed
             selfPlayGameSerials = gameSerials
@@ -1184,6 +1179,10 @@ extension SessionController {
             switch lineageStart {
             case .success(let tracker):
                 segmentLineage = tracker
+                // The run is under way on its seed: a carried build seed has
+                // now been used (a start that failed before here keeps it, so
+                // its retry runs on the same seed).
+                await MainActor.run { noteRunLineageBegan(with: runSeed) }
             case .failure(let error):
                 let message = "Lineage tracking could not start: \(error.localizedDescription)"
                 box.recordError(message)

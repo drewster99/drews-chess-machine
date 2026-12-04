@@ -3,7 +3,7 @@ import Foundation
 
 extension ModelInitRecord {
     /// The init seed and scheme of a fresh run a test starts.
-    static let forTests = ModelInitRecord(initSeed: 1, scheme: WeightInitScheme.current)
+    static let forTests = ModelInitRecord(initSeed: 1, scheme: WeightInitScheme.current, seedSource: .recorded(.entered))
 }
 
 extension LineageRecord {

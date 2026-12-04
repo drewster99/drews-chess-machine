@@ -13,7 +13,10 @@
 //  stored here, with the model, so every loader rebuilds the same network
 //  from the file alone — including the hash seed, because a model's init seed
 //  is not always recorded (branches, derives, copies) and networks built to
-//  receive loaded weights never see one.
+//  receive loaded weights never see one. An architecture file (a preset, an
+//  `--architecture` JSON) may leave a branch's seed out (`EngramHashSeed`);
+//  the path that creates a model from it derives the seed from the model's
+//  init seed, so every model file states it (phase 6a).
 //
 //  Strictness: every token field is decoded through `decodeToken`, so a value
 //  this build does not know (a feature set, algorithm or placement added by a
@@ -42,14 +45,46 @@ struct EngramConfiguration: Codable, Hashable, Sendable {
         case branches
     }
 
+    /// Decodes under `EngramHashSeedRule.stated` (a model file's rule).
     init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        branches = try c.decode([EngramBranch].self, forKey: .branches)
+        try self.init(from: decoder, hashSeeds: .stated)
     }
 
+    /// Decodes the branches under `hashSeeds`: whether a branch may leave its
+    /// hash seed out (an architecture file) or must state it (a model file).
+    init(from decoder: Decoder, hashSeeds: EngramHashSeedRule) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        var list = try c.nestedUnkeyedContainer(forKey: .branches)
+        var decoded: [EngramBranch] = []
+        while !list.isAtEnd {
+            decoded.append(try EngramBranch(from: try list.superDecoder(), hashSeeds: hashSeeds))
+        }
+        branches = decoded
+    }
+
+    /// Encodes under `EngramHashSeedRule.stated`: a seed still to be derived
+    /// is refused, so no model file can carry one.
     func encode(to encoder: Encoder) throws {
+        try encode(to: encoder, hashSeeds: .stated)
+    }
+
+    /// Encodes the branches; under `.mayDeriveFromInitSeed` a seed still to
+    /// be derived is written by leaving the key out.
+    func encode(to encoder: Encoder, hashSeeds: EngramHashSeedRule) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(branches, forKey: .branches)
+        var list = c.nestedUnkeyedContainer(forKey: .branches)
+        for branch in branches {
+            try branch.encode(to: list.superEncoder(), hashSeeds: hashSeeds)
+        }
+    }
+
+    /// True when every branch states its hash seed — required of every
+    /// architecture a network is built from or a model file is written with.
+    var statesEveryHashSeed: Bool {
+        branches.allSatisfy { branch in
+            if case .stated = branch.hash.seed { return true }
+            return false
+        }
     }
 
     /// Decodes one string token of `Token`, or throws a decode error naming
@@ -337,24 +372,62 @@ struct EngramHead: Codable, Hashable, Sendable {
     }
 }
 
+/// Whether an architecture's carrier may leave an Engram branch's hash seed
+/// out (TRIAGE P5#1, Engram plan phase 6a).
+enum EngramHashSeedRule: Sendable, Equatable {
+    /// Every branch states its seed: model files (safetensors headers, legacy
+    /// files, session manifests) and every carrier that is not an
+    /// architecture file. A missing seed is a decode error, and a seed still
+    /// to be derived cannot be encoded.
+    case stated
+    /// An architecture file (a saved preset, an `--architecture` JSON,
+    /// `architecture.json`): a branch may leave its seed out, and a path that
+    /// creates a model from the file derives it from the model's init seed
+    /// (`NetworkArchitecture.resolvingEngramHashSeeds(initSeed:)`).
+    case mayDeriveFromInitSeed
+}
+
+/// A branch's hash seed as its architecture states it.
+///
+/// `derivedFromModelInitSeed` exists only between reading an architecture
+/// file that left the seed out and the creation path that resolves it
+/// (`--new-model`, Build Network, a graft, a fresh corpus-replay or
+/// train-vs-UCI run): no network is built from it (`ChessNetwork` refuses it,
+/// as `EngramBranchHasher` does), and no model file is written with it (the
+/// `.stated` encoding refuses it).
+enum EngramHashSeed: Hashable, Sendable, CustomStringConvertible {
+    /// The seed the architecture states. `0` is a stated choice — the
+    /// unseeded layout of the frequency analysis (`EngramRowHash`) — never
+    /// read as "missing".
+    case stated(UInt64)
+    /// Left out of an architecture file: the model's creation fills in
+    /// `EngramBranchHasher.branchSeed(initSeed:branchName:)`.
+    case derivedFromModelInitSeed
+
+    /// The stated seed as logs and summaries print it (the decimal number),
+    /// or `from-init-seed` before resolution.
+    var description: String {
+        switch self {
+        case .stated(let seed): return String(seed)
+        case .derivedFromModelInitSeed: return "from-init-seed"
+        }
+    }
+}
+
 /// How a branch's keys become row indices: the algorithm, its seed, and the
 /// heads in order.
 struct EngramHash: Codable, Hashable, Sendable {
     var algorithm: EngramHashAlgorithm
     /// Lives in the architecture, so every loader hashes the same way from
-    /// the file alone. `0` is the unseeded layout of the frequency analysis
-    /// (`EngramRowHash`). In JSON a decimal string, like every 64-bit seed
-    /// the app writes (JSON numbers lose integers above 2⁵³).
+    /// the file alone. In JSON a decimal string, like every 64-bit seed the
+    /// app writes (JSON numbers lose integers above 2⁵³).
     ///
-    /// Required: there is no "unstated" seed. Every architecture that has a
-    /// branch states its seed — a preset, an architecture file, a graft
-    /// target — and every path that creates a model from one (`--new-model`,
-    /// Build Network, a graft) keeps the stated seed as it is; none replaces
-    /// it with one derived from its init seed. Code that creates a branch
-    /// itself (none yet; a later GUI builder) gives it
-    /// `EngramBranchHasher.branchSeed(initSeed:branchName:)`. A seed of 0 is
-    /// a stated choice (the analysis layout), never read as "missing".
-    var seed: UInt64
+    /// A model file always states it (`EngramHashSeedRule.stated`). An
+    /// architecture file may leave it out; the path that creates a model
+    /// from that file fills it in from the model's init seed before building
+    /// (`NetworkArchitecture.resolvingEngramHashSeeds(initSeed:)`), so the
+    /// model file states it. A stated seed — 0 included — always wins.
+    var seed: EngramHashSeed
     var heads: [EngramHead]
 
     enum CodingKeys: String, CodingKey {
@@ -363,35 +436,75 @@ struct EngramHash: Codable, Hashable, Sendable {
         case heads
     }
 
+    /// A hash with a stated seed.
     init(algorithm: EngramHashAlgorithm, seed: UInt64, heads: [EngramHead]) {
+        self.init(algorithm: algorithm, seed: .stated(seed), heads: heads)
+    }
+
+    init(algorithm: EngramHashAlgorithm, seed: EngramHashSeed, heads: [EngramHead]) {
         self.algorithm = algorithm
         self.seed = seed
         self.heads = heads
     }
 
+    /// Decodes under `EngramHashSeedRule.stated` (a model file's rule).
     init(from decoder: Decoder) throws {
+        try self.init(from: decoder, hashSeeds: .stated)
+    }
+
+    /// A missing `seed` is `derivedFromModelInitSeed` under
+    /// `.mayDeriveFromInitSeed` and a decode error under `.stated`. A stated
+    /// `null` is refused under both: a file leaves the seed out by omitting
+    /// the key, so a null can only be a mistake.
+    init(from decoder: Decoder, hashSeeds: EngramHashSeedRule) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         algorithm = try EngramConfiguration.decodeToken(EngramHashAlgorithm.self, forKey: .algorithm, in: c)
-        let seedText: String
-        do {
-            seedText = try c.decode(String.self, forKey: .seed)
-        } catch DecodingError.typeMismatch {
-            throw DecodingError.dataCorruptedError(
-                forKey: .seed, in: c,
-                debugDescription: "Engram hash seed must be a decimal string (a JSON number loses integers above 2^53)")
+        if !c.contains(.seed), hashSeeds == .mayDeriveFromInitSeed {
+            seed = .derivedFromModelInitSeed
+        } else {
+            let seedText: String
+            do {
+                seedText = try c.decode(String.self, forKey: .seed)
+            } catch DecodingError.typeMismatch {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .seed, in: c,
+                    debugDescription: "Engram hash seed must be a decimal string (a JSON number loses integers above 2^53)")
+            } catch DecodingError.valueNotFound {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .seed, in: c,
+                    debugDescription: "Engram hash seed is null; an architecture file leaves it out by omitting the key, "
+                        + "and a model file must state it")
+            }
+            guard let parsed = UInt64(strictDecimal: seedText) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .seed, in: c, debugDescription: "Engram hash seed '\(seedText)' is not a decimal UInt64")
+            }
+            seed = .stated(parsed)
         }
-        guard let parsed = UInt64(strictDecimal: seedText) else {
-            throw DecodingError.dataCorruptedError(
-                forKey: .seed, in: c, debugDescription: "Engram hash seed '\(seedText)' is not a decimal UInt64")
-        }
-        seed = parsed
         heads = try c.decode([EngramHead].self, forKey: .heads)
     }
 
     func encode(to encoder: Encoder) throws {
+        try encode(to: encoder, hashSeeds: .stated)
+    }
+
+    /// Under `.stated` a seed still to be derived is an encoding error: a
+    /// model file (or any carrier but an architecture file) never leaves it
+    /// out. Under `.mayDeriveFromInitSeed` it is written by omitting the key.
+    func encode(to encoder: Encoder, hashSeeds: EngramHashSeedRule) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(algorithm.rawValue, forKey: .algorithm)
-        try c.encode(String(seed), forKey: .seed)
+        switch (seed, hashSeeds) {
+        case (.stated(let value), _):
+            try c.encode(String(value), forKey: .seed)
+        case (.derivedFromModelInitSeed, .mayDeriveFromInitSeed):
+            break
+        case (.derivedFromModelInitSeed, .stated):
+            throw EncodingError.invalidValue(seed, EncodingError.Context(
+                codingPath: c.codingPath + [CodingKeys.seed],
+                debugDescription: "an Engram hash seed still to be derived from the model's init seed cannot be written "
+                    + "here; resolve it first (NetworkArchitecture.resolvingEngramHashSeeds(initSeed:))"))
+        }
         try c.encode(heads, forKey: .heads)
     }
 
@@ -454,12 +567,16 @@ struct EngramBranch: Codable, Hashable, Sendable {
     }
 
     init(from decoder: Decoder) throws {
+        try self.init(from: decoder, hashSeeds: .stated)
+    }
+
+    init(from decoder: Decoder, hashSeeds: EngramHashSeedRule) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = try c.decode(String.self, forKey: .name)
         featureSet = try EngramConfiguration.decodeToken(EngramBranchFeatureSet.self, forKey: .featureSet, in: c)
         insertion = try c.decode(EngramInsertion.self, forKey: .insertion)
         placement = try EngramConfiguration.decodeToken(EngramPlacement.self, forKey: .placement, in: c)
-        hash = try c.decode(EngramHash.self, forKey: .hash)
+        hash = try EngramHash(from: try c.superDecoder(forKey: .hash), hashSeeds: hashSeeds)
         tableInit = try c.decode(EngramTableInit.self, forKey: .tableInit)
         valueInit = try EngramConfiguration.decodeToken(EngramValueInit.self, forKey: .valueInit, in: c)
         keyInit = try EngramConfiguration.decodeToken(EngramKeyInit.self, forKey: .keyInit, in: c)
@@ -468,12 +585,16 @@ struct EngramBranch: Codable, Hashable, Sendable {
     }
 
     func encode(to encoder: Encoder) throws {
+        try encode(to: encoder, hashSeeds: .stated)
+    }
+
+    func encode(to encoder: Encoder, hashSeeds: EngramHashSeedRule) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(name, forKey: .name)
         try c.encode(featureSet.rawValue, forKey: .featureSet)
         try c.encode(insertion, forKey: .insertion)
         try c.encode(placement.rawValue, forKey: .placement)
-        try c.encode(hash, forKey: .hash)
+        try hash.encode(to: c.superEncoder(forKey: .hash), hashSeeds: hashSeeds)
         try c.encode(tableInit, forKey: .tableInit)
         try c.encode(valueInit.rawValue, forKey: .valueInit)
         try c.encode(keyInit.rawValue, forKey: .keyInit)

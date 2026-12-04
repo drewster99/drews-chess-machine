@@ -26,7 +26,7 @@ final class AnalysisInitReferenceTests: XCTestCase {
     /// statistics in training mode (a fresh CLI trainer) — and running
     /// statistics get no init figures either way.
     func testAnUntrainedModelWithItsSeedIsAtItsInitWhicheverWayItWasBuilt() async throws {
-        let recorded = ModelInitRecord(initSeed: 7, scheme: WeightInitScheme.current)
+        let recorded = ModelInitRecord(initSeed: 7, scheme: WeightInitScheme.current, seedSource: .recorded(.entered))
         let networks = [
             try ChessMPSNetwork(.randomWeights(initSeed: 7), arch: .current).network,
             try ChessNetwork(arch: .current, bnMode: .training, initialization: .seeded(initSeed: 7)),
@@ -100,9 +100,9 @@ final class AnalysisInitReferenceTests: XCTestCase {
 
     func testTheBasisFollowsTheRecordedInitialization() {
         XCTAssertEqual(AnalysisInitReference.basis(for: nil), .fallbackSeed(.seedNotRecorded))
-        XCTAssertEqual(AnalysisInitReference.basis(for: ModelInitRecord(initSeed: 3, scheme: "dcm-init-0")),
+        XCTAssertEqual(AnalysisInitReference.basis(for: ModelInitRecord(initSeed: 3, scheme: "dcm-init-0", seedSource: .recorded(.entered))),
                        .fallbackSeed(.otherScheme("dcm-init-0")))
-        XCTAssertEqual(AnalysisInitReference.basis(for: ModelInitRecord(initSeed: 3, scheme: WeightInitScheme.current)),
+        XCTAssertEqual(AnalysisInitReference.basis(for: ModelInitRecord(initSeed: 3, scheme: WeightInitScheme.current, seedSource: .recorded(.entered))),
                        .modelInitSeed(3))
     }
 

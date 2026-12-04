@@ -171,7 +171,7 @@ final class EngramConfigurationTests: XCTestCase {
             let hash = try XCTUnwrap(((try object(arch)[Self.engramKey] as? [String: Any])?["branches"]
                 as? [[String: Any]])?.first?["hash"] as? [String: Any])
             XCTAssertEqual(hash["seed"] as? String, String(seed))
-            XCTAssertEqual(try decodeStrict(try object(arch)).engram?.branches.first?.hash.seed, seed)
+            XCTAssertEqual(try decodeStrict(try object(arch)).engram?.branches.first?.hash.seed, .stated(seed))
         }
     }
 

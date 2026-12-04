@@ -391,7 +391,7 @@ final class InitNeutralOptionsTests: XCTestCase {
         let map = try GraftMap.parse("blocks.1.skip_proj.weight=,policy.conv.weight=,value.wdl_fc2.weight=")
         let result = try ModelDerivation.graft(
             sourceData: try encodedModel(Self.architecture()), sourceName: "source.safetensors", fresh: fresh,
-            targetLabel: "neutral target", targetPreset: nil, map: map, initSeedOrigin: "entered", newModelID: "20261003-3-GRFT",
+            targetLabel: "neutral target", targetPreset: nil, map: map, initSeedOrigin: .entered, newModelID: "20261003-3-GRFT",
             createdAtUnix: 1_790_000_200, build: "test", invocationArguments: ["test"], renamedTo: nil)
 
         let perTensor = try XCTUnwrap(try XCTUnwrap(result.record.operations.last).perTensorInit)

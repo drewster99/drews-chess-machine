@@ -43,7 +43,8 @@
         "EngramLoggingTests",
         "EngramHealthRuleTests",
         "EngramAnalyzerTests",
-        "PendingValueBaselineTests"
+        "PendingValueBaselineTests",
+        "EngramSeedTests"
       ]
     }
   ],
