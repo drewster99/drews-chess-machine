@@ -15,8 +15,10 @@ ARM = sys.argv[1]
 OFFSET = 0   # both arms log R-mxrv's trainer step (a continues R-mxrv's clock from 420,000)
 STEM = f"20261204-engram-poc-{ARM}-latest"
 MX_STEM = "20261201-mxrv-elite-unlik-latest"
-LOGS = {"a": [], "b": ["dcm_log_20261204-173723.txt"]}[ARM]   # session logs of the arm's segments, in order
-BIN = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-2826-4a5af699.app/Contents/MacOS/DrewsChessMachine")
+LOGS = {"a": ["dcm_log_20261204-202524.txt"], "b": ["dcm_log_20261204-173723.txt"]}[ARM]   # session logs of the arm's segments, in order
+# Each arm is probed with the build it trains on.
+BIN = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/FrozenBuilds/"
+                         + {"a": "DCM-2833-4af774d5", "b": "DCM-2826-4a5af699"}[ARM] + ".app/Contents/MacOS/DrewsChessMachine")
 LARGE = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/OpsScripts/lichess_probes_large.json")
 LO = int(sys.argv[2]) if len(sys.argv) > 2 else 0
 HI = int(sys.argv[3]) if len(sys.argv) > 3 else 10**9

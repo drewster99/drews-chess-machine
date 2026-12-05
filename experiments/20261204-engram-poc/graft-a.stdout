@@ -1,4 +1,13 @@
 [PARAM] random_seed from --seed: 7039237889981393104 (overrides random_seed_mode and random_seed=0 for this process)
 [DERIVE] graft onto arch-poc-a: init_seed=6460695182397697709 (from run seed: seed=7039237889981393104 mode=seeded(--seed) derivation=v1) init_scheme=dcm-init-1
 [ARCH] size guidance (--derive-model graft onto arch-poc-a): parameters=14374959 dense_parameters=1792047 table_parameters=12582912 physical_memory=64GB recommended_max=15000000 batch4096_max=20000000 batch512_max=56568542 verdict=within_recommended | Within the recommended size for this Mac (up to 15.0M parameters with 64 GB of memory). Engram tables (12.6M parameters) count only toward the memory limit; the sizes above are for the 1.8M other parameters.
-error: --derive-model: 20261201-mxrv-elite-unlik-latest-step420000.safetensors carries optimizer/exact-resume state (tensor 'opt.stem.conv.weight.velocity'); derive from a model file (a fresh net or champion), not a trainer-state file — re-initialized weights would not match the saved optimizer state (only --set-policy-tail-precision and --set-compute-dtype take a trainer-state file)
+[DERIVE] 20261201-mxrv-elite-unlik-latest-step420000.safetensors (20261204-7-misz) -> 20261204-engram-poc-a-graft.safetensors (20261205-98-klks) by graft onto arch-poc-a; source sha256 1998f35fb887ac4a01e2422c7eff915a17caa6786b209f3ac5b59b27765659cd
+[DERIVE]   copied 85, initialized 5, dropped 0
+[DERIVE]   trainer state carried: lineage run 5D17A5D6-0557-4563-904B-F9E4FBF8CE11 segment 3 (2BEF0C61-2E7C-4AC6-9049-28ADC8CD6411) at trainer step 420000; added Engram branch(es) engram0; velocity copied 57, zero 5; continue with --resume-exact --accept-inexact graft
+[DERIVE]   initialized engram0.table0.weight
+[DERIVE]   initialized engram0.table1.weight
+[DERIVE]   initialized engram0.table2.weight
+[DERIVE]   initialized engram0.value.weight
+[DERIVE]   initialized engram0.key.weight
+[DERIVE]   architecture: in basic25(25) -> stem 128 (5x5) . 5x[3x3+3x3 @128, no-SE, silu/pre, clean_add, no-ReZero, out:layer_norm, drop*1] . act silu . policy intermediate_conv(4864) . value WDL(24->FC128) . engram engram0(patch3x3_square after_block 0, hash splitmix64_bit_slice seed 3948742710371829944, heads 3x1048576x4, gate key_value_dot, storage model_compute_dtype) . bfloat16 policy-tail fp32_from_pre_bn . 14,374,959 params
+/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261204-engram-poc-a-graft.safetensors

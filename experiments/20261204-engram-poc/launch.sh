@@ -3,7 +3,7 @@
 # 3 heads x 2^20 rows x 4 (table std 0.5), on R-mxrv's corpus, parameters and run seed, alongside R-mxrv.
 #   a: graft of R-mxrv's step-420,000 trainer checkpoint, value_init zero, continued as an exact resume (gap: graft)
 #   b: graft of R-mxrv's step-0 model (20261201-3-MxRV), value_init standard (memory engages from step 1)
-# Usage: launch.sh a|b. Makes the graft (refuses to overwrite), then trains 40,000 steps with enumerated checkpoints.
+# Usage: launch.sh a|b (env FROZEN=<frozen build name>; a: DCM-2833-4af774d5, b: DCM-2826-4a5af699). Makes the graft (refuses to overwrite), then trains 40,000 steps with enumerated checkpoints.
 set -eu
 ARM=$1; [[ $ARM == a || $ARM == b ]] || { echo "usage: launch.sh a|b"; exit 2; }
 X=${0:A:h}
