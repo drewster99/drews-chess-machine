@@ -60,11 +60,18 @@ enum EngramLegality {
     /// mass on L) scores exactly 0: a uniform pick among the legal moves.
     static func heldOutChoiceBits(played: Int, legalCodes: [Int], distribution: [Int: Int]?,
                                   pseudocount: Double) -> Double {
+        let (playedIndex, counts) = legalCounts(played: played, legalCodes: legalCodes, distribution: distribution)
+        return heldOutChoiceBits(playedIndex: playedIndex, legalCounts: counts, pseudocount: pseudocount)
+    }
+
+    /// The pattern's fit counts per legal code (`counts[i]` for
+    /// `legalCodes[i]`, 0 where it has none) and the played move's position
+    /// in `legalCodes`.
+    static func legalCounts(played: Int, legalCodes: [Int], distribution: [Int: Int]?) -> (playedIndex: Int, counts: [Int]) {
         guard let playedIndex = legalCodes.firstIndex(of: played) else {
             preconditionFailure("the played move's code is among the legal codes")
         }
-        let counts = legalCodes.map { distribution?[$0] ?? 0 }
-        return heldOutChoiceBits(playedIndex: playedIndex, legalCounts: counts, pseudocount: pseudocount)
+        return (playedIndex, legalCodes.map { distribution?[$0] ?? 0 })
     }
 
     /// The same score from counts already gathered per legal code
@@ -72,12 +79,36 @@ enum EngramLegality {
     /// move's position): the one formula, shared with the sixth pass's exact
     /// and hashed-row scores so they agree with the fifth pass bit for bit.
     static func heldOutChoiceBits(playedIndex: Int, legalCounts: [Int], pseudocount: Double) -> Double {
-        precondition(pseudocount > 0, "a held-out score needs a positive pseudocount")
         precondition(legalCounts.indices.contains(playedIndex), "the played move is one of the legal codes")
+        let mass = heldOutMass(legalCounts, pseudocount: pseudocount)
+        let p = heldOutProbability(count: Double(legalCounts[playedIndex]), mass: Double(mass),
+                                   legalCodeCount: legalCounts.count, pseudocount: pseudocount)
+        return log2(p) + log2(Double(legalCounts.count))
+    }
+
+    /// The whole held-out distribution over L that `heldOutChoiceBits`
+    /// scores from (`[i]` for the i-th legal code; sums to 1 up to rounding),
+    /// for the seventh pass's combinations of two tables.
+    static func heldOutDistribution(legalCounts: [Int], pseudocount: Double) -> [Double] {
+        let mass = heldOutMass(legalCounts, pseudocount: pseudocount)
+        return legalCounts.map {
+            heldOutProbability(count: Double($0), mass: Double(mass), legalCodeCount: legalCounts.count, pseudocount: pseudocount)
+        }
+    }
+
+    private static func heldOutMass(_ legalCounts: [Int], pseudocount: Double) -> Int {
+        precondition(pseudocount > 0, "a held-out score needs a positive pseudocount")
+        precondition(!legalCounts.isEmpty, "a lookup has at least the played move's code")
         var mass = 0
         for count in legalCounts { mass += count }
-        let p = (Double(legalCounts[playedIndex]) + pseudocount) / (Double(mass) + pseudocount * Double(legalCounts.count))
-        return log2(p) + log2(Double(legalCounts.count))
+        return mass
+    }
+
+    /// The one formula: (count + α) / (mass + α·|L|). Counts are Doubles so
+    /// the sixth pass's low-rank score (fractional counts n_L·q) shares it;
+    /// integer counts convert exactly.
+    static func heldOutProbability(count: Double, mass: Double, legalCodeCount: Int, pseudocount: Double) -> Double {
+        (count + pseudocount) / (mass + pseudocount * Double(legalCodeCount))
     }
 }
 

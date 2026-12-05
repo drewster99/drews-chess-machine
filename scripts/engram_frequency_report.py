@@ -426,6 +426,35 @@ def main():
                          f'<td class="num">{float(r["added_bits_per_involved"]):+.3f}</td>'
                          f'<td class="num">{float(r["patch_bits_per_involved_all"]):.3f}</td></tr>')
             p.append("</tbody></table>")
+        hs_path = os.path.join(folder, str(last), "held-out-separate.csv")
+        if os.path.exists(hs_path):
+            p.append("<h3>Separate tables vs the joint key (held out)</h3><p class=\"note\">On the joint key's matched "
+                     "lookups (the move inside the patch's 3×3 window), the patch's and the other set's own held-out "
+                     "move distributions over that window, each fitted separately, combined and renormalised over the "
+                     "legal move codes: arithmetic mean, geometric mean, product (summed logits), and the best "
+                     "p<sub>patch</sub><sup>a</sup>·p<sub>set</sub><sup>b</sup> over a, b ∈ {0, 0.25, …, 2}, picked on "
+                     "these same lookups (2 parameters, negligible optimism). Held-out choice bits per involved lookup. "
+                     "A combination near the joint key means two separate tables would do; near the patch alone means "
+                     "the gain is in the interaction.</p>")
+            p.append('<table><thead><tr><th>Other set</th><th>Matched lookups</th><th>Patch alone</th>'
+                     '<th>Set alone, 3×3 window</th><th>Arithmetic</th><th>Geometric</th><th>Product</th>'
+                     '<th>Best a, b</th><th>Best log-linear</th><th>Joint key</th></tr></thead><tbody>')
+            for r in read_csv(hs_path):
+                if int(r["matched_lookups"]) == 0:
+                    p.append(f'<tr><td>{esc(LABELS.get(r["set"], r["set"]))}</td><td class="num">0</td>'
+                             '<td colspan="8">no matched lookups</td></tr>')
+                    continue
+                p.append(f'<tr><td>{esc(LABELS.get(r["set"], r["set"]))}</td>'
+                         f'<td class="num">{fmt_int(r["matched_lookups"])}</td>'
+                         f'<td class="num">{float(r["patch_bits_per_involved"]):.3f}</td>'
+                         f'<td class="num">{float(r["other_window_bits_per_involved"]):.3f}</td>'
+                         f'<td class="num">{float(r["arithmetic_bits_per_involved"]):.3f}</td>'
+                         f'<td class="num">{float(r["geometric_bits_per_involved"]):.3f}</td>'
+                         f'<td class="num">{float(r["product_bits_per_involved"]):.3f}</td>'
+                         f'<td class="num">{esc(r["best_loglinear_a"])}, {esc(r["best_loglinear_b"])}</td>'
+                         f'<td class="num">{float(r["best_loglinear_bits_per_involved"]):.3f}</td>'
+                         f'<td class="num">{float(r["joint_bits_per_involved"]):.3f}</td></tr>')
+            p.append("</tbody></table>")
         cw_path = os.path.join(folder, str(last), "capacity-width.csv")
         if os.path.exists(cw_path):
             p.append("<h3>3×3 + square: table row width (held out)</h3><p class=\"note\">Each eligible pattern's move "

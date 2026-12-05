@@ -639,7 +639,8 @@ final class EngramCapacityScorer {
                         mass += counts[i]
                     }
                     for i in legalCodes.indices {
-                        let p = (Double(counts[i]) + alpha) / (Double(mass) + alpha * legalCount)
+                        let p = EngramLegality.heldOutProbability(count: Double(counts[i]), mass: Double(mass),
+                                                                  legalCodeCount: legalCodes.count, pseudocount: alpha)
                         logSum[i] += log(p)
                         probabilitySum[i] += p
                     }
@@ -675,7 +676,8 @@ final class EngramCapacityScorer {
                 let bits: Double
                 if fitMass > 0, let pattern = model.patternIndex(of: key) {
                     let q = model.legalDistribution(pattern: pattern, legalCodes: legalCodes)
-                    let p = (Double(fitMass) * q[playedIndex] + alpha) / (Double(fitMass) + alpha * legalCount)
+                    let p = EngramLegality.heldOutProbability(count: Double(fitMass) * q[playedIndex], mass: Double(fitMass),
+                                                              legalCodeCount: legalCodes.count, pseudocount: alpha)
                     bits = log2(p) + log2(legalCount)
                 } else {
                     // No fit count on L: uniform over L, as the exact table.

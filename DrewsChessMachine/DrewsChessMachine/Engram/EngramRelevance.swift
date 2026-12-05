@@ -705,4 +705,39 @@ enum EngramRelevanceCSV {
         }
         return text
     }
+
+    /// Separate tables vs the joint key (seventh pass), one row per pairable
+    /// set, all per involved lookup over the joint key's matched lookups: the
+    /// patch alone, the set alone over the patch's window, their arithmetic,
+    /// geometric and product combinations, the best log-linear pair, and the
+    /// joint key. The best pair is picked on these same scored lookups.
+    static func heldOutSeparate(_ scorer: EngramHeldOutScorer) -> String {
+        var text = "set,matched_lookups,patch_bits_per_involved,other_window_bits_per_involved,"
+            + "arithmetic_bits_per_involved,geometric_bits_per_involved,product_bits_per_involved,"
+            + "best_loglinear_a,best_loglinear_b,best_loglinear_bits_per_involved,joint_bits_per_involved,"
+            + "best_loglinear_selection\n"
+        let f = { (v: Double) in String(format: "%.6f", v) }
+        let geometric = EngramTableCombination.gridIndex(a: 0.5, b: 0.5)
+        let product = EngramTableCombination.gridIndex(a: 1, b: 1)
+        for (comparison, s) in zip(scorer.separateComparisons, scorer.separate) {
+            guard let m = scorer.matched[comparison.jointStreamIndex] else {
+                preconditionFailure("every separate comparison's joint key has a matched tally")
+            }
+            precondition(s.lookups == m.lookups, "the combinations cover exactly the joint key's matched lookups")
+            guard s.lookups > 0 else {
+                // No matched lookup (no joint key reached the minimum count): no scores, no winner.
+                text += "\(comparison.set.rawValue),0,,,,,,,,,,no matched lookups\n"
+                continue
+            }
+            let per = { (bits: Double) in bits / Double(s.lookups) }
+            var best = 0
+            for index in s.logLinearBits.indices where s.logLinearBits[index] > s.logLinearBits[best] { best = index }
+            let (a, b) = EngramTableCombination.exponents(ofGridIndex: best)
+            text += "\(comparison.set.rawValue),\(s.lookups),\(f(per(m.patchBits))),\(f(per(s.otherBits))),"
+                + "\(f(per(s.arithmeticBits))),\(f(per(s.logLinearBits[geometric]))),\(f(per(s.logLinearBits[product]))),"
+                + "\(a),\(b),\(f(per(s.logLinearBits[best]))),\(f(per(m.setBits))),"
+                + "best of \(EngramTableCombination.gridSize) grid pairs chosen on the scored lookups\n"
+        }
+        return text
+    }
 }

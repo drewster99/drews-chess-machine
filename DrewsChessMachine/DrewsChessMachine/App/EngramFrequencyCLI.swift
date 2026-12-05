@@ -427,13 +427,22 @@ enum EngramFrequencyCLI {
 
     /// The key streams the relevance passes (2–5) track, each with its
     /// eligible patterns (≥ `EngramRelevance.minimumCount` occurrences in
-    /// pass 1): the counted sets that have regions, then the joint keys. One
-    /// builder, so the in-sample and held-out passes score the same patterns.
+    /// pass 1): the counted sets that have regions, then the joint keys, then
+    /// (held-out passes 4–5 only, from `inSampleCount` on) each joint key's
+    /// other set over the patch's window (seventh pass). One builder, so the
+    /// in-sample and held-out passes score the same patterns.
     private struct RelevanceStreams {
         var streams: [EngramKeyStream] = []
         var eligible: [[UInt64]] = []
         var setStreamIndex: [EngramFeatureSet: Int] = [:]
         var jointBase = 0
+        /// Streams before this index are tracked by passes 2–3 too.
+        var inSampleCount = 0
+        /// Parallel to `EngramFrequencyCounter.joints`.
+        var windowStreamIndexByJoint: [Int] = []
+
+        var inSampleStreams: [EngramKeyStream] { Array(streams[..<inSampleCount]) }
+        var inSampleEligible: [[UInt64]] { Array(eligible[..<inSampleCount]) }
     }
 
     private static func relevanceStreams(_ counter: EngramFrequencyCounter) -> RelevanceStreams {
@@ -453,6 +462,17 @@ enum EngramFrequencyCLI {
             r.streams.append(joint.stream())
             r.eligible.append(eligibleKeys(joint.tallies))
         }
+        r.inSampleCount = r.streams.count
+        for joint in counter.joints {
+            // The set's own key per square, so its own eligible patterns (a joint
+            // key exists only when its set is counted, hence has a stream).
+            guard let setIndex = r.setStreamIndex[joint.other] else {
+                preconditionFailure("joint key \(joint.name) without a stream for \(joint.other)")
+            }
+            r.windowStreamIndexByJoint.append(r.streams.count)
+            r.streams.append(EngramJointKeys.windowStream(of: joint.other))
+            r.eligible.append(r.eligible[setIndex])
+        }
         return r
     }
 
@@ -465,8 +485,8 @@ enum EngramFrequencyCLI {
     private static func runMovePass(_ inputs: RunInputs, counter: EngramFrequencyCounter, feed: FeedSummary,
                                     positions: Int, out: OutputFolder) -> PassRecord {
         let relevance = relevanceStreams(counter)
-        let streams = relevance.streams
-        let eligible = relevance.eligible
+        let streams = relevance.inSampleStreams
+        let eligible = relevance.inSampleEligible
         let setStreamIndex = relevance.setStreamIndex
         let jointBase = relevance.jointBase
         var record = PassRecord()
@@ -544,6 +564,8 @@ enum EngramFrequencyCLI {
         let scoredInvolvedLookups: Int
         let playedNotLegal: Int
         let capacity: [String: Any]?
+        /// Seventh pass; nil when no joint key is counted.
+        let separate: [String: Any]?
     }
 
     /// Passes 4 and 5 (fifth pass): fit each eligible pattern's move
@@ -582,6 +604,7 @@ enum EngramFrequencyCLI {
         let patchIndex = relevance.setStreamIndex[.patch3x3]
         var comparisons: [Int] = []
         var methods: [String: String] = [:]
+        var separateComparisons: [EngramHeldOutScorer.SeparateComparison] = []
         if patchIndex != nil {
             for set in [EngramFeatureSet.patch3x3Rank, .patch3x3File, .patch3x3Square] {
                 guard let index = relevance.setStreamIndex[set] else { continue }
@@ -591,11 +614,13 @@ enum EngramFrequencyCLI {
             for (j, joint) in counter.joints.enumerated() {
                 comparisons.append(relevance.jointBase + j)
                 methods[joint.name] = "joint key"
+                separateComparisons.append(.init(set: joint.other, jointStreamIndex: relevance.jointBase + j,
+                                                 windowStreamIndex: relevance.windowStreamIndexByJoint[j]))
             }
         }
         let scorer = EngramHeldOutScorer(streams: relevance.streams, eligible: relevance.eligible,
                                          fitTallies: fitCounter.tallies, patchStreamIndex: patchIndex,
-                                         comparisonStreamIndices: comparisons)
+                                         comparisonStreamIndices: comparisons, separateComparisons: separateComparisons)
 
         var capacity: CapacityState?
         if let capacityStreamIndex, let recorder {
@@ -624,6 +649,9 @@ enum EngramFrequencyCLI {
         let folder = "\(positions)"
         out.write(EngramRelevanceCSV.heldOut(scorer), "\(folder)/held-out.csv")
         out.write(EngramRelevanceCSV.heldOutOverlap(scorer, methods: methods), "\(folder)/held-out-overlap.csv")
+        if !separateComparisons.isEmpty {
+            out.write(EngramRelevanceCSV.heldOutSeparate(scorer), "\(folder)/held-out-separate.csv")
+        }
 
         var capacityRecord: [String: Any]?
         if let capacity, let capacityStreamIndex {
@@ -645,9 +673,39 @@ enum EngramFrequencyCLI {
             record["played_not_legal"] = capacity.scorer.playedNotLegal
             capacityRecord = record
         }
+        var separateRecord: [String: Any]?
+        if !separateComparisons.isEmpty {
+            var record: [String: Any] = [:]
+            record["file"] = "held-out-separate.csv"
+            record["comparisons"] = separateComparisons.map { comparison -> [String: Any] in
+                ["set": comparison.set.rawValue,
+                 "joint_stream": relevance.streams[comparison.jointStreamIndex].name,
+                 "window_stream": relevance.streams[comparison.windowStreamIndex].name]
+            }
+            record["window_stream_eligibility"] = "the set's own eligible patterns (same key per square)"
+            record["window_streams_in_sample_passes"] = false
+            record["lookups"] = "the joint key's matched lookups (joint key eligible and involved)"
+            record["combinations"] = [
+                "arithmetic": "q ∝ (p1 + p2) / 2",
+                "geometric": "q ∝ (p1·p2)^0.5 (log-linear a = b = 0.5)",
+                "product": "q ∝ p1·p2 (log-linear a = b = 1)",
+                "log_linear": "q ∝ p1^a · p2^b, each normalised over the legal codes",
+            ]
+            record["log_linear_exponents"] = EngramTableCombination.exponents
+            record["best_log_linear_selection"] = "best of the \(EngramTableCombination.gridSize) grid pairs, chosen on the "
+                + "scored lookups themselves (2 parameters; optimism negligible at tens of millions of matched lookups, "
+                + "not on a small run)"
+            record["window_stream_scored_lookups"] = Dictionary(uniqueKeysWithValues: separateComparisons.map {
+                (relevance.streams[$0.windowStreamIndex].name, scorer.tallies[$0.windowStreamIndex].lookups)
+            })
+            record["played_not_legal_includes_window_streams"] = true
+            separateRecord = record
+        }
         return HeldOutRecord(fitPositions: fitPositions, scoredPositions: scoredPositions,
-                             scoredInvolvedLookups: scorer.tallies.reduce(0) { $0 + $1.lookups },
-                             playedNotLegal: scorer.playedNotLegal, capacity: capacityRecord)
+                             // The fifth pass's streams only, so the figure keeps its meaning;
+                             // the window streams' counts are in the separate block.
+                             scoredInvolvedLookups: scorer.tallies[..<relevance.inSampleCount].reduce(0) { $0 + $1.lookups },
+                             playedNotLegal: scorer.playedNotLegal, capacity: capacityRecord, separate: separateRecord)
     }
 
     /// The sixth pass's state between passes 4 and 5.
@@ -718,7 +776,7 @@ enum EngramFrequencyCLI {
                                      heldOutRecord: HeldOutRecord, elapsed: Double) -> [String: Any] {
         let options = inputs.options
         var manifest: [String: Any] = [:]
-        manifest["schema"] = 6
+        manifest["schema"] = 7
         manifest["command"] = "engram-frequency"
         manifest["argv"] = inputs.argv
         var build: [String: Any] = [:]
@@ -749,6 +807,7 @@ enum EngramFrequencyCLI {
         heldOut["scored_involved_lookups"] = heldOutRecord.scoredInvolvedLookups
         heldOut["played_not_legal"] = heldOutRecord.playedNotLegal
         heldOut["passes_batch_hashes_equal"] = true
+        heldOut["separate"] = heldOutRecord.separate ?? NSNull()
         relevance["held_out"] = heldOut
         relevance["capacity"] = heldOutRecord.capacity ?? NSNull()
         manifest["relevance"] = relevance

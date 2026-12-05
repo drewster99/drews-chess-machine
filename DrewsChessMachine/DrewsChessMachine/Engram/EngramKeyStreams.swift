@@ -49,6 +49,24 @@ final class EngramJointKeys {
         }
     }
 
+    /// The seventh pass's stream for `set` alone over the patch's window
+    /// (`documentation/plans-active/ENGRAM_FEATURE_FREQUENCY_PLAN.md`,
+    /// "Seventh pass"): at each square the set's own key (`otherKey`, the key
+    /// `set.forEachKey` gives that square, so the set's eligible patterns
+    /// apply unchanged) with the patch's 3×3 window as its region. Its move
+    /// codes, legal codes and played code are then the patch's and the joint
+    /// key's at that square, so the patch's and this stream's held-out
+    /// distributions can be combined on the joint key's lookups and compared
+    /// with it.
+    static func windowStream(of set: EngramFeatureSet) -> EngramKeyStream {
+        precondition(pairable.contains(set), "\(set) is not keyed per square like the patch")
+        return EngramKeyStream(name: windowStreamName(of: set), regions: EngramFeatureSet.patch3x3.regions) { codes, body in
+            for square in 0..<64 { body(otherKey(set, codes, square: square), square) }
+        }
+    }
+
+    static func windowStreamName(of set: EngramFeatureSet) -> String { "\(set.rawValue)@patch3x3_window" }
+
     /// Pass 1: count each square's pair, assigning IDs to new pairs.
     func count(_ codes: EngramSquareCodes, outcome: Int32) {
         for square in 0..<64 {
