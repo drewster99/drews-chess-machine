@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Per-1000-step table for an Engram POC arm against R-mxrv at the matching step.
+
+Usage: table.py a|b [from_step] [to_step]. Arm b starts at R-mxrv's step 0 (offset 0); arm a at its step 420,000
+(offset 420,000). lichess-wide from each checkpoint's embedded test-set results; lichess-large probed once per
+checkpoint with the frozen build and kept in large_probe-<arm>.jsonl; training columns from the arm's session logs.
+R-mxrv's numbers come from its own large_probe.jsonl and checkpoints (experiments/20261201-mxrv-5x3x3-elite).
+"""
+import json, os, re, subprocess, sys
+sys.path.insert(0, "/Users/andrew/cursor/drews-chess-machine/scripts"); import dcm_arch
+X = os.path.dirname(os.path.abspath(__file__))
+MX = os.path.join(X, "..", "20261201-mxrv-5x3x3-elite")
+M = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/Models/")
+ARM = sys.argv[1]
+OFFSET = {"a": 420000, "b": 0}[ARM]
+STEM = f"20261204-engram-poc-{ARM}-latest"
+MX_STEM = "20261201-mxrv-elite-unlik-latest"
+LOGS = {"a": [], "b": ["dcm_log_20261204-173723.txt"]}[ARM]   # session logs of the arm's segments, in order
+BIN = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-2826-4a5af699.app/Contents/MacOS/DrewsChessMachine")
+LARGE = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/OpsScripts/lichess_probes_large.json")
+LO = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+HI = int(sys.argv[3]) if len(sys.argv) > 3 else 10**9
+
+def log_lines():
+    out = {}
+    for log in LOGS:
+        for l in open(os.path.expanduser(f"~/Library/Logs/DrewsChessMachine/{log}"), errors="replace"):
+            if "[REPLAY] step=" in l and (m := re.search(r"trainerStep=(\d+)", l)) and int(m.group(1)) % 1000 == 0:
+                out[int(m.group(1))] = dict(re.findall(r"(\w+)=([-\d.e+]+)", l))
+    return out
+
+def wide(fn):
+    if not os.path.exists(fn): return None
+    r = json.loads(dcm_arch.read_header(fn)[0]["__metadata__"]["dcm_test_set_results"])
+    w = [t for t in r["sets"] if t["id"] == "lichess-wide"][0]
+    return (w["pelo"], w["nll"])
+
+def probes(path):
+    rows = {}
+    if os.path.exists(path):
+        for l in open(path):
+            d = json.loads(l); rows[int(re.search(r"step(\d+)\.safetensors", d["model"]).group(1))] = d
+    return rows
+
+def large_probe(s):
+    path = f"{X}/large_probe-{ARM}.jsonl"
+    rows = probes(path)
+    f = f"{M}{STEM}-step{s}.safetensors"
+    if s not in rows and os.path.exists(f):
+        tmp = f"{X}/.probe_{ARM}_{s}.jsonl"
+        subprocess.run([BIN, "--probe-model", f, "--probe-set-file", LARGE, "--probe-out", tmp], check=True, capture_output=True)
+        line = open(tmp).readline(); os.remove(tmp)
+        with open(path, "a") as out: out.write(line if line.endswith("\n") else line + "\n")
+        rows[s] = json.loads(line)
+    return rows.get(s)
+
+v = lambda x, f: format(x, f) if x is not None else ""
+MXP = probes(os.path.join(MX, "large_probe.jsonl"))
+F = log_lines()
+cols = ["step", "R-mxrv step", "wide pElo", "R-mxrv wide", "large pElo", "R-mxrv large", "Δ large", "large NLL",
+        "R-mxrv large NLL", "loss", "pLoss", "vLoss", "pD", "gNorm", "LR", "ms/step"]
+print("| " + " | ".join(cols) + " |"); print("|" + "---:|" * len(cols))
+for s in sorted(k for k in F if LO <= k <= HI):
+    f, w, p = F[s], wide(f"{M}{STEM}-step{s}.safetensors"), large_probe(s)
+    ms = s + OFFSET
+    mw, mp = wide(f"{M}{MX_STEM}-step{ms}.safetensors"), MXP.get(ms)
+    d = p["pElo"] - mp["pElo"] if p and mp else None
+    row = [f"{s:,}", f"{ms:,}", v(w and w[0], ".1f"), v(mw and mw[0], ".1f"), v(p and p["pElo"], ".1f"),
+           v(mp and mp["pElo"], ".1f"), v(d, "+.1f"), v(p and p["nll"], ".4f"), v(mp and mp["nll"], ".4f"),
+           f["loss"], f["pLoss"], f["vLoss"], f["pD"], f["gNorm"], f["lr"], f"{float(f['ms']):.0f}"]
+    print("| " + " | ".join(row) + " |")
