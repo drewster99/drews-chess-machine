@@ -10,6 +10,8 @@ Owner decisions 2026-11-12 (second round), which replace the first draft's recom
 - **OD-D, GUI `forceFloat32` stays.** It duplicates this mechanism; a ROADMAP item records moving it onto a session-level derive later.
 - **OD-E, tests.** Modifying tests the change requires is approved; new tests are preferred.
 
+Superseded in one point (owner decision 2026-12-04): a graft that only adds Engram branches now takes a trainer-state file and carries its trainer state the same way (OD-B: the source's record, the run's next segment), reported on resume as the `graft` gap; `TrainerStateCapture` accepts added Engram branches after a graft entry. Every other graft still refuses one. Rules: `documentation/deriving-models.md` "Grafting Engram onto a trainer-state file (continuation)". The "Graft keeps calling `requirePlainModelSource`" lines below describe the 2026-11-12 build.
+
 Paths below are relative to `DrewsChessMachine/DrewsChessMachine/` unless stated otherwise.
 
 ## Problem

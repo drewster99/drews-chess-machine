@@ -247,10 +247,10 @@ enum EngramSnapshotAnalyzer {
                         let origin = initialValues.origin(ofTable: branch.tableTensorName(head: head), storage: branch.storage)
                         let initial: [Float]?
                         switch origin {
-                        case .drawn(let initSeed):
+                        case .drawn(let initSeed, let drawnUnder):
                             initial = try EngramInitialValues.tableValues(
                                 initSeed: initSeed, spec: plan[tableIndex], branch: branch,
-                                modelComputeDataType: arch.computeDataType)
+                                modelComputeDataType: drawnUnder ?? arch.computeDataType)
                         case .unrecorded:
                             initial = nil
                         }
@@ -430,9 +430,10 @@ extension EngramFileReport {
             "positions": positions.jsonObject,
         ]
         switch initialValues {
-        case .rebuildable(let seed):
+        case .rebuildable(let seed, let drawnUnder):
             object["initial_values"] = ["recorded": true, "source": "lineage_init_seed", "init_seed": String(seed),
-                                        "scheme": WeightInitScheme.current]
+                                        "scheme": WeightInitScheme.current,
+                                        "drawn_under_compute_dtype": json(drawnUnder?.rawValue)]
         case .graft(let grafted):
             // Per table: each head's `initial_values` says whether it was
             // rebuilt.
@@ -506,7 +507,9 @@ extension EngramFileReport {
         lines.append("   model \(modelID)  trainer step \(trainingStep.map(String.init) ?? "--")  positions: \(positions.description)"
             + (positions.shortfallNote.map { " (\($0))" } ?? ""))
         switch initialValues {
-        case .rebuildable(let seed): lines.append("   initial values: rebuilt from init seed \(seed) (\(WeightInitScheme.current))")
+        case .rebuildable(let seed, let drawnUnder):
+            lines.append("   initial values: rebuilt from init seed \(seed) (\(WeightInitScheme.current))"
+                + (drawnUnder.map { ", drawn under \($0.rawValue) before a later precision derive" } ?? ""))
         case .graft(let grafted):
             lines.append("   initial values: grafted lineage (graft \(grafted.graftModelID) from \(grafted.sourceModelID), "
                 + "init seed \(grafted.initSeed.map(String.init) ?? "unrecorded")): tables the graft drew are rebuilt, "
@@ -551,8 +554,9 @@ extension EngramFileReport {
         lines += branch.heads.map(headRow)
         for head in branch.heads {
             switch head.initialOrigin {
-            case .drawn(let seed):
-                lines.append("     head \(head.head) initial values: rebuilt from init seed \(seed)")
+            case .drawn(let seed, let drawnUnder):
+                lines.append("     head \(head.head) initial values: rebuilt from init seed \(seed)"
+                    + (drawnUnder.map { " (drawn under \($0.rawValue))" } ?? ""))
             case .unrecorded(let reason):
                 lines.append("     head \(head.head) initial values unrecorded: \(reason); drift not measured")
             }
@@ -668,8 +672,9 @@ extension EngramFileReport.Head {
         let t = table
         var object: [String: Any] = ["head": head, "rows": t.rows, "width": t.width, "row_norm": t.norms.jsonObject]
         switch initialOrigin {
-        case .drawn(let seed):
-            object["initial_values"] = ["recorded": true, "init_seed": String(seed)]
+        case .drawn(let seed, let drawnUnder):
+            object["initial_values"] = ["recorded": true, "init_seed": String(seed),
+                                        "drawn_under_compute_dtype": json(drawnUnder?.rawValue)]
         case .unrecorded(let reason):
             object["initial_values"] = ["recorded": false, "reason": reason]
         }

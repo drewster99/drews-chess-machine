@@ -84,6 +84,13 @@ enum DeriveModelCLI {
             "      not recalibrated). Source tensors with no place in the target are dropped and listed.",
             "      The source may be trained: the output records the source's training step in its",
             "      derivation record but claims no training_step of its own.",
+            "      A trainer-state source (optimizer velocity + trainer schedule) is taken only when the",
+            "      target is the source's architecture plus added Engram branches, with no \(graftMapFlag).",
+            "      The output is a trainer-state file: every copied tensor's master, BN statistics and",
+            "      velocity bit-exact, the new branch tensors drawn with zero velocity, and the trainer",
+            "      clock, schedule, gradient-norm history and lineage record (run, corpus position,",
+            "      random streams, dropout state) carried. Continue it with --resume-exact; the resume",
+            "      is the run's next segment and needs --accept-inexact graft.",
             "  \(graftMapFlag) <old=new,...>",
             "      Renames source tensors on the way in: exact names (a=b), whole prefixes when both",
             "      sides end in '.' (blocks.2.=blocks.3. moves a block), or a drop (a= ) so a target",
@@ -462,6 +469,13 @@ enum DeriveModelCLI {
             "[DERIVE]   copied \(result.copied.count), initialized \(result.initialized.count), "
                 + "dropped \(result.dropped.count)",
         ]
+        if let trainerState = result.trainerState {
+            lines.append("[DERIVE]   trainer state carried: lineage run \(result.lineage.run.lineageRunID) segment "
+                + "\(result.lineage.run.segmentIndex) (\(result.lineage.run.segmentID)) at trainer step "
+                + "\(trainerState.trainerCompletedSteps); added Engram branch(es) "
+                + "\(trainerState.addedEngramBranches.joined(separator: ", ")); velocity copied \(trainerState.copiedVelocity.count), "
+                + "zero \(trainerState.zeroVelocity.count); continue with --resume-exact --accept-inexact graft")
+        }
         lines += result.initialized.map { "[DERIVE]   initialized \($0)" }
         lines += result.dropped.map { "[DERIVE]   dropped \($0)" }
         lines.append("[DERIVE]   architecture: \(result.targetArchitecture.architectureSummary)")

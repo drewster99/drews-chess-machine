@@ -83,13 +83,25 @@ func json(_ value: String?) -> Any { value.map { $0 as Any } ?? NSNull() }
 ///   the graft copied from its source started as the source lineage's, which
 ///   this file does not describe (the source's table init and name may
 ///   differ), so it is unrecorded with that explanation.
+/// - a graft of a trainer-state file (owner decision 2026-12-04: its
+///   derivation record carries `trainer_state`) keeps the run's record, so
+///   it happened after the run's `rng.init_seed` and wins over it for the
+///   tables it drew. Its copied tables are the run's own (every tensor keeps
+///   its name and the source's branches are unchanged), so their start is
+///   what the record says without that graft: the same rules over the
+///   history before it, with the run's init seed.
 ///
 /// Anything else — no record, no init seed and no graft (a branch, derive or
 /// copy), or a scheme this build does not draw — is `unrecorded`, and
 /// nothing is guessed.
 enum EngramInitialValues: Sendable, Equatable {
-    case rebuildable(initSeed: UInt64)
-    case graft(EngramGraftedTables)
+    /// `drawnUnder`: the model compute dtype the run's tables were drawn
+    /// (and narrowed) under, stated when a derive that carried the run's
+    /// trainer state followed the draw (the first such derive's recorded
+    /// source architecture; a later precision derive changes the file's
+    /// dtype, not the tables' drawn values); nil = the file's own.
+    case rebuildable(initSeed: UInt64, drawnUnder: ComputeDataType? = nil)
+    indirect case graft(EngramGraftedTables)
     case unrecorded(reason: String)
 
     static func resolve(_ provenance: ModelCheckpointFile.SafetensorsProvenance?) -> EngramInitialValues {
@@ -99,14 +111,49 @@ enum EngramInitialValues: Sendable, Equatable {
         guard let record = provenance.lineage.record else {
             return .unrecorded(reason: "the file has no lineage record (written before lineage existed)")
         }
-        if let initialization = record.rng.initialization {
+        return resolve(runInitialization: record.rng.initialization, history: record.derivationHistory)
+    }
+
+    /// The rules above over a run's init record and a derivation history
+    /// (oldest first). A graft that carried the run's trainer state is
+    /// newer than the run's initialization, so it is judged first.
+    static func resolve(runInitialization: ModelInitRecord?,
+                        history: [ModelDerivation.DerivationRecord]) -> EngramInitialValues {
+        // The run's tables were drawn under the architecture the first
+        // trainer-state-carrying derive started from (every later one keeps
+        // the run's record, so the whole history is after the draw); a
+        // precision derive since then changed what a `model_compute_dtype`
+        // table is stored as, but not its values, which stay the narrowed
+        // draw. nil when no such derive exists: the file's own dtype.
+        let drawnUnder: ComputeDataType?
+        if let first = history.first(where: { $0.trainerState != nil }), let state = first.trainerState {
+            do {
+                drawnUnder = try state.decodedSourceArchitecture().computeDataType
+            } catch {
+                return .unrecorded(reason: "derive \(first.modelID)'s recorded source architecture is unreadable "
+                    + "(\(error)), so the precision the run's tables were drawn under is unknown")
+            }
+        } else {
+            drawnUnder = nil
+        }
+        return resolve(runInitialization: runInitialization, history: history, drawnUnder: drawnUnder)
+    }
+
+    private static func resolve(runInitialization: ModelInitRecord?, history: [ModelDerivation.DerivationRecord],
+                                drawnUnder: ComputeDataType?) -> EngramInitialValues {
+        if let newest = EngramGraftedTables.newestGraft(in: history), history[newest.record].trainerState != nil {
+            let before = resolve(runInitialization: runInitialization, history: Array(history[..<newest.record]),
+                                 drawnUnder: drawnUnder)
+            return EngramGraftedTables.resolve(history: history, carriedRunStart: before)
+        }
+        if let initialization = runInitialization {
             guard initialization.scheme == WeightInitScheme.current else {
                 return .unrecorded(reason: "init scheme \(initialization.scheme) is not one this build draws "
                     + "(\(WeightInitScheme.current))")
             }
-            return .rebuildable(initSeed: initialization.initSeed)
+            return .rebuildable(initSeed: initialization.initSeed, drawnUnder: drawnUnder)
         }
-        return EngramGraftedTables.resolve(history: record.derivationHistory)
+        return EngramGraftedTables.resolve(history: history)
     }
 
     /// Where table `tensorName`'s initial values come from; `storage` is its
@@ -114,7 +161,7 @@ enum EngramInitialValues: Sendable, Equatable {
     /// the table's precision).
     func origin(ofTable tensorName: String, storage: EngramStorage) -> EngramTableInitialOrigin {
         switch self {
-        case .rebuildable(let initSeed): return .drawn(initSeed: initSeed)
+        case .rebuildable(let initSeed, let drawnUnder): return .drawn(initSeed: initSeed, drawnUnder: drawnUnder)
         case .graft(let grafted): return grafted.origin(ofTable: tensorName, storage: storage)
         case .unrecorded(let reason): return .unrecorded(reason: reason)
         }
@@ -134,7 +181,10 @@ enum EngramInitialValues: Sendable, Equatable {
 /// One table's initial values: drawn under a known init seed (rebuilt
 /// exactly), or unrecorded with the reason.
 enum EngramTableInitialOrigin: Sendable, Equatable {
-    case drawn(initSeed: UInt64)
+    /// `drawnUnder`: the model compute dtype the table was drawn and
+    /// narrowed under when the record states it; nil = the file's own
+    /// (`EngramInitialValues.rebuildable`).
+    case drawn(initSeed: UInt64, drawnUnder: ComputeDataType? = nil)
     case unrecorded(reason: String)
 }
 
@@ -156,6 +206,12 @@ struct EngramGraftedTables: Sendable, Equatable {
     /// Later operations that rewrote a tensor or changed what a table's
     /// stored values are (its dtype, the branch): tensor or `*` → reason.
     let laterChanges: [Later]
+    /// For a graft that carried its source's trainer state (the run's
+    /// record continues through it): how the run's tables started without
+    /// this graft, which its copied tables keep. nil for every other graft,
+    /// whose copied tables started in a source lineage this file does not
+    /// describe.
+    var carriedRunStart: EngramInitialValues? = nil
 
     struct Later: Sendable, Equatable {
         let modelID: String
@@ -173,14 +229,29 @@ struct EngramGraftedTables: Sendable, Equatable {
         "*", NetworkArchitecture.CodingKeys.computeDataType.rawValue, NetworkArchitecture.CodingKeys.engram.rawValue,
     ]
 
-    static func resolve(history: [ModelDerivation.DerivationRecord]) -> EngramInitialValues {
+    /// The newest graft operation in `history` (oldest first), as indices
+    /// of its derivation record and of the operation in it.
+    static func newestGraft(in history: [ModelDerivation.DerivationRecord]) -> (record: Int, operation: Int)? {
         var graftIndex: (record: Int, operation: Int)?
         for (r, record) in history.enumerated() {
             for (o, operation) in record.operations.enumerated() where operation.operation == ModelDerivation.graftOperationName {
                 graftIndex = (r, o)
             }
         }
-        guard let graftIndex else {
+        return graftIndex
+    }
+
+    /// The tables of `history`'s newest graft, for a record with no run
+    /// init seed of its own.
+    static func resolve(history: [ModelDerivation.DerivationRecord]) -> EngramInitialValues {
+        resolve(history: history, carriedRunStart: nil)
+    }
+
+    /// `carriedRunStart`: see the property; nil unless the newest graft
+    /// carried trainer state.
+    static func resolve(history: [ModelDerivation.DerivationRecord],
+                        carriedRunStart: EngramInitialValues?) -> EngramInitialValues {
+        guard let graftIndex = newestGraft(in: history) else {
             return .unrecorded(reason: "the lineage record has no init seed and no graft (the run started from another "
                 + "file's weights: a branch, derive or copy)")
         }
@@ -205,7 +276,8 @@ struct EngramGraftedTables: Sendable, Equatable {
         return .graft(EngramGraftedTables(
             graftModelID: record.modelID, sourceModelID: record.parentModelID,
             initSeed: graft.initSeed.flatMap { UInt64($0) }, initRuleVersion: graft.initRuleVersion,
-            perTensorInit: graft.perTensorInit ?? [:], copiedFrom: copiedFrom, laterChanges: later))
+            perTensorInit: graft.perTensorInit ?? [:], copiedFrom: copiedFrom, laterChanges: later,
+            carriedRunStart: carriedRunStart))
     }
 
     /// `storage`: the branch's table storage policy. A later change of the
@@ -225,6 +297,12 @@ struct EngramGraftedTables: Sendable, Equatable {
                     + "\(fields.joined(separator: ", ")) after the graft, so the graft-time "
                     + "draw is not this table's stored start")
             }
+        }
+        if let source = copiedFrom[tensorName], let carriedRunStart {
+            // A trainer-state graft copies every tensor under its own name
+            // from the run's previous save, so the table started as that
+            // save's did.
+            return carriedRunStart.origin(ofTable: source, storage: storage)
         }
         if let source = copiedFrom[tensorName] {
             return .unrecorded(reason: "the graft (\(graftModelID)) copied this table from \(source) of model "

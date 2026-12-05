@@ -21,7 +21,8 @@ DrewsChessMachine --derive-model --help      # lists every operation this build 
 
 - `--from`: the source model. It must be a model file (a fresh net or a champion), not a
   trainer-state file, except for the two precision operations (see
-  [Trainer-state files](#trainer-state-files-precision-only)). Files with
+  [Trainer-state files](#trainer-state-files-precision-only)) and a graft that only adds
+  Engram branches (see [below](#grafting-engram-onto-a-trainer-state-file-continuation)). Files with
   `opt.*.velocity` tensors or `trainer_*` schedule metadata are otherwise refused,
   because re-initialized weights would not match the saved optimizer state. An operation that rewrites tensors (`--set-se-beta-init`,
   `--set-rezero-alpha-init`, and every init-option operation) also needs an untrained source,
@@ -70,8 +71,10 @@ is refused before writing when an affected convolution cannot be split. R-elitec
 `--set-compute-dtype` and `--set-policy-tail-precision` also take a trainer-state file
 (a corpus-replay or train-vs-UCI checkpoint, or a session's `trainer.safetensors`).
 They change only the precision the same function is computed in, so the optimizer
-velocity still belongs to the weights. Every other operation, any request that mixes
-one in, and a graft still refuse a trainer-state file. Owner decisions and design:
+velocity still belongs to the weights. Every other operation and any request that mixes
+one in still refuse a trainer-state file. A graft takes one only when it adds Engram
+branches and changes nothing else ([below](#grafting-engram-onto-a-trainer-state-file-continuation));
+any other graft refuses it. Owner decisions and design:
 `documentation/plans-active/DERIVE_TRAINER_STATE_DTYPE_PLAN.md`.
 
 - **Carried bit-exact:** every tensor (the fp32 masters as stored, batch-norm
@@ -358,7 +361,7 @@ Every entry must match a source tensor; a renamed tensor must land on a target t
 the same shape; two source tensors may not fill one target tensor; a source tensor matched
 by two entries is refused.
 
-**Trained sources.** Unlike the in-place operations, a graft accepts a trained source:
+**Trained sources.** (Plain model files; a trainer-state source is the continuation case [below](#grafting-engram-onto-a-trainer-state-file-continuation).) Unlike the in-place operations, a graft accepts a trained source:
 warm-starting a larger tower from a trained one is its purpose. Its output claims no
 `training_step` of its own (the source's is recorded as `source_training_step` in the
 derivation record), and it lists every tensor it initialized, so it claims nothing its
@@ -391,6 +394,63 @@ DrewsChessMachine --derive-model --from trained.safetensors --graft-to my_5block
 # Insert a new block at index 1 of a three-block net (old blocks 1 and 2 move up):
 DrewsChessMachine --derive-model --from net.safetensors --graft-to my_4block_preset \
     --graft-map 'blocks.2.=blocks.3.,blocks.1.=blocks.2.' --out net-inserted.safetensors
+```
+
+### Grafting Engram onto a trainer-state file (continuation)
+
+Owner decision 2026-12-04, which replaced "a graft refuses a trainer-state file". A graft
+of a trainer-state file (a corpus-replay or train-vs-UCI checkpoint with velocity and a
+trainer schedule) is a **continuation** of the source's run with Engram branches added:
+
+- **Allowed only** when the target architecture is the source's plus added Engram branches
+  (`ModelDerivation.engramBranchesAdded`): with the added branches removed, the target
+  equals the source in every field, every branch the source already has included. Any
+  other change (a block, a width, an activation, an init option, the precision), a
+  `--graft-map`, or a dropped tensor is refused (`sourceHasOptimizerState`, naming the
+  rule): velocity accumulated for one function means nothing for another. So is a source
+  without a trainer schedule or a lineage record, as for the precision derives.
+- **Tensors:** every source tensor is copied bit-exact under its own name — the stored
+  fp32 masters (the file's base tensors), BN statistics, and each
+  `opt.<name>.velocity`. The new branch tensors are drawn as any graft draws them (tables
+  from the init seed, value projection per `value_init`, key He, builder constants); the
+  file stores what the seeded build's variables hold, which is also what a fresh trainer
+  seeds its fp32 masters from (`master = cast(working)`), so a bf16 model's new masters are
+  bf16-representable. Their velocity is zero.
+- **Trainer state and lineage:** as for a precision derive of a trainer file. The clock
+  (= `training_step`), schedule and gradient-norm history are carried, and the lineage
+  record is the source's (same run and segment, totals, corpus position, random streams,
+  dropout state, behavior fingerprint, build, device). Only `derivation_history` (one
+  `graft` entry with `trainer_state` = the source's segment, clock and architecture, plus
+  arguments `added_engram_branches` and `velocity`, and the usual `per_tensor_init`,
+  `init_seed`, `source_training_step`) and `model_naming` (`ModelNaming.ofGraft`) change.
+  No new run is minted: the continuation is the run's next segment, as the
+  R-elitecyc-hilr and fp32 forks were.
+- **Resume:** `--replay-corpus --start-model <graft> --resume-exact --accept-inexact graft`
+  (or `--train-vs-uci … --resume-exact`). The resume finds the pre-graft architecture
+  through `TrainerStateCapture` and raises the **`graft`** gap (`[RESUME] graft: …`);
+  everything else restores as an exact resume does: the clock (trainer steps continue,
+  e.g. 420001…), the schedule, momentum, the corpus position (the buffer is rebuilt from
+  it, so the run trains on the same batches the source's run trains on from that step:
+  `[BATCH-HASH]` lines match), the sampler and dropout streams, the gradient-norm history.
+  The behavior fingerprint is computed for the captured (pre-graft) architecture, so
+  `build` / `os` / `device` still mean "this build computes what the saved build computed
+  for that state"; the added branches are the `graft` gap alone. A precision derive after
+  the graft adds its own gaps.
+- **Output naming:** the continuation is a new line, so give it its own `--out-model`
+  (e.g. `…/20261204-engram-poc-a-latest.safetensors`); its enumerated checkpoints carry the
+  continued trainer step (`…-latest-step421000.safetensors`) and never touch the source
+  run's files. Name the graft file without `-step<N>`.
+- The Engram analyzer measures table drift from the graft's init seed (a graft that
+  carried trainer state wins over the run's own `rng.init_seed` for the tables it drew).
+
+```
+DrewsChessMachine --derive-model --from Models/20261201-mxrv-elite-unlik-latest-step420000.safetensors \
+    --graft-to experiments/20261204-engram-poc/arch-poc-a.json --seed 7039237889981393104 \
+    --out Models/20261204-engram-poc-a-graft.safetensors
+DrewsChessMachine --replay-corpus 20260704-215145-op24Gp \
+    --start-model Models/20261204-engram-poc-a-graft.safetensors --resume-exact --accept-inexact graft \
+    --parameters experiments/20261201-mxrv-5x3x3-elite/parameters.json \
+    --out-model Models/20261204-engram-poc-a-latest.safetensors --enumerate-checkpoints …
 ```
 
 ## Adding an operation

@@ -31,6 +31,24 @@ FORK = [SEGMENTS[0], ("seg-x", "20261003-9-XXXX", 1000, 1000, 4000, 260000, 800.
                       SEGMENTS[1][9])]
 
 
+# seg-y: an exact resume of seg-b's 1500 save (seg-b's local step 500) while seg-b
+# trained on to 2500 — the shape of an Engram graft of R-mxrv's step-420,000 save
+# continued with --resume-exact (one child of seg-b besides seg-c, which resumed at
+# seg-b's end, so seg-y's parent does not have two children only by seg-c).
+INSIDE = [SEGMENTS[0], ("seg-b", SEGMENTS[1][1], 1000, 500, 2400, 160000, 430.0, 480.0, 1_790_100_000,
+                        SEGMENTS[1][9]),
+          ("seg-y", "20261003-8-YYYY", 1500, 1000, 4000, 260000, 800.0, 850.0, 1_790_300_000, SEGMENTS[1][9])]
+
+
+def write_inside_fork(directory, chain_tail=True):
+    """seg-a, seg-b (to 2500) and, when `chain_tail`, seg-c; plus seg-y departing
+    from inside seg-b at 1500."""
+    write_chain(directory, skip_segments=() if chain_tail else (2,))
+    for local in (500, 1000):
+        record = record_for(2, local, specs=INSIDE)
+        write_v7(directory, f"seg-y-replay-step{local}.safetensors", record, INSIDE[2][1], local)
+
+
 def tearDownModule():
     app_files.remove_base()
 
@@ -151,6 +169,43 @@ class ForkRegistryPlanTests(unittest.TestCase):
         reg = registry({"main": main, "tail": {"segments": [{"log": "c.txt", "model_id": SEGMENTS[2][1]}]}})
         with self.assertRaises(_lineage_registry.RegistryContradiction):
             _lineage_registry.plan(reg, self.runs)
+
+    def test_a_resume_from_inside_a_segment_that_trained_on_is_a_fork(self):
+        """Protects: a chain that resumed from a checkpoint inside a segment which kept
+        training (R-mxrv segment 3 past 420,000; POC-A from 420,000) feeds its own
+        registry run, with its own segment id, on the lineage's axis.
+        Fails if: it is refused as "does not start at a fork" because its parent has
+        one child."""
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        write_inside_fork(directory, chain_tail=False)
+        recorded, _, errors = dcm_lineage.scan(directory)
+        self.assertEqual(errors, {})
+        runs = dcm_lineage.derive_runs(recorded)
+        run = runs["run-1"]
+        by_id = {s.fields["segment_id"]: s for s in run.segments}
+        self.assertEqual([s.fields["segment_id"] for s in run.children("seg-b")], ["seg-y"])
+        self.assertEqual((by_id["seg-b"].last_trainer_step, by_id["seg-y"].fields["cumstep_base"]), (2500, 1500))
+        self.assertTrue(run.is_fork_point(by_id["seg-y"]))
+        main = self.main_run()
+        main["segments"].pop()
+        reg = registry({"main": main,
+                        "inside": {"label": "inside", "segments": [{"log": "y.txt", "model_id": INSIDE[2][1]}]}})
+        updated, report = _lineage_registry.plan(reg, runs)
+        self.assertEqual((report["conflicts"], report["unmatched_segments"], report["unmatched_runs"]), ([], [], {}))
+        fork = updated["runs"]["inside"]["segments"][0]
+        self.assertEqual((fork["segment_id"], fork["cumstep_base"], fork["lineage_run_id"]), ("seg-y", 1500, "run-1"))
+        self.assertEqual(updated["runs"]["main"]["segments"][1]["segment_id"], "seg-b")
+
+    def test_a_resume_at_a_segments_last_step_is_not_a_fork(self):
+        """Protects: a child that resumed where its parent stopped still continues
+        that chain; splitting it into another registry run stays refused.
+        Fails if: `last_trainer_step` counts a step the parent never reached (seg-c
+        departs at seg-b's last step, 2500)."""
+        run = self.runs["run-1"]
+        by_id = {s.fields["segment_id"]: s for s in run.segments}
+        self.assertEqual(by_id["seg-b"].last_trainer_step, 2500)
+        self.assertFalse(run.is_fork_point(by_id["seg-c"]))
 
     def test_an_unclaimed_fork_is_proposed_under_its_parents_registry_run(self):
         reg = registry({"main": self.main_run()})

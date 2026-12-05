@@ -30,7 +30,10 @@ Rules:
   chains (`dcm_lineage.derive_runs`). One lineage run may then feed several
   registry runs, each holding one chain from a fork on; every registry run but
   the one holding the lineage's segment 0 must start at a fork (its first
-  segment's parent has two or more children). A lineage run split across
+  segment's parent has two or more children, or the parent segment trained past
+  the step the first segment departed from: a resume of a checkpoint inside a
+  segment that kept running, e.g. an Engram graft of R-mxrv's step-420,000 save
+  continued with `--resume-exact` while R-mxrv trained on). A lineage run split across
   registry runs anywhere else is a contradiction. All of them share the step
   offset found for the lineage's segment 0.
 - **New runs and segments are not created.** A registry run carries a label,
@@ -158,7 +161,7 @@ def plan(reg, derived_runs):
                 first = min(segments_claimed, key=lambda s: s.segment_index)
                 if first.parent_segment_id is None:
                     continue
-                if len(derived.children(first.parent_segment_id)) < 2:
+                if not derived.is_fork_point(first):
                     raise RegistryContradiction(
                         f"lineage run {run_id} matches registry runs {names}, and {name} does not start at a "
                         f"fork of it")

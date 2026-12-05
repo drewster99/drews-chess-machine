@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Per-1000-step table for an Engram POC arm against R-mxrv at the matching step.
 
-Usage: table.py a|b [from_step] [to_step]. Arm b starts at R-mxrv's step 0 (offset 0); arm a at its step 420,000
-(offset 420,000). lichess-wide from each checkpoint's embedded test-set results; lichess-large probed once per
+Usage: table.py a|b [from_step] [to_step]. Arm b starts at R-mxrv's step 0; arm a continues R-mxrv's trainer clock
+from 420,000. Both compare with R-mxrv at the same trainer step. lichess-wide from each checkpoint's embedded test-set results; lichess-large probed once per
 checkpoint with the frozen build and kept in large_probe-<arm>.jsonl; training columns from the arm's session logs.
 R-mxrv's numbers come from its own large_probe.jsonl and checkpoints (experiments/20261201-mxrv-5x3x3-elite).
 """
@@ -12,7 +12,7 @@ X = os.path.dirname(os.path.abspath(__file__))
 MX = os.path.join(X, "..", "20261201-mxrv-5x3x3-elite")
 M = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/Models/")
 ARM = sys.argv[1]
-OFFSET = {"a": 420000, "b": 0}[ARM]
+OFFSET = 0   # both arms log R-mxrv's trainer step (a continues R-mxrv's clock from 420,000)
 STEM = f"20261204-engram-poc-{ARM}-latest"
 MX_STEM = "20261201-mxrv-elite-unlik-latest"
 LOGS = {"a": [], "b": ["dcm_log_20261204-173723.txt"]}[ARM]   # session logs of the arm's segments, in order
@@ -57,15 +57,17 @@ def large_probe(s):
 v = lambda x, f: format(x, f) if x is not None else ""
 MXP = probes(os.path.join(MX, "large_probe.jsonl"))
 F = log_lines()
-cols = ["step", "R-mxrv step", "wide pElo", "R-mxrv wide", "large pElo", "R-mxrv large", "Δ large", "large NLL",
-        "R-mxrv large NLL", "loss", "pLoss", "vLoss", "pD", "gNorm", "LR", "ms/step"]
+A = f"POC-{ARM.upper()}"
+cols = ["trainer step", f"wide pElo {A}", "wide pElo R-mxrv", f"large pElo {A}", "large pElo R-mxrv",
+        f"large pElo Δ ({A} − R-mxrv)", f"large NLL {A}", "large NLL R-mxrv",
+        f"{A} loss", f"{A} policy loss", f"{A} value loss", f"{A} pD", f"{A} gNorm", "LR", f"{A} ms/step"]
 print("| " + " | ".join(cols) + " |"); print("|" + "---:|" * len(cols))
 for s in sorted(k for k in F if LO <= k <= HI):
     f, w, p = F[s], wide(f"{M}{STEM}-step{s}.safetensors"), large_probe(s)
     ms = s + OFFSET
     mw, mp = wide(f"{M}{MX_STEM}-step{ms}.safetensors"), MXP.get(ms)
     d = p["pElo"] - mp["pElo"] if p and mp else None
-    row = [f"{s:,}", f"{ms:,}", v(w and w[0], ".1f"), v(mw and mw[0], ".1f"), v(p and p["pElo"], ".1f"),
+    row = [f"{s:,}", v(w and w[0], ".1f"), v(mw and mw[0], ".1f"), v(p and p["pElo"], ".1f"),
            v(mp and mp["pElo"], ".1f"), v(d, "+.1f"), v(p and p["nll"], ".4f"), v(mp and mp["nll"], ".4f"),
            f["loss"], f["pLoss"], f["vLoss"], f["pD"], f["gNorm"], f["lr"], f"{float(f['ms']):.0f}"]
     print("| " + " | ".join(row) + " |")

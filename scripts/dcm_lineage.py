@@ -330,6 +330,12 @@ class DerivedSegment:
         # record's history); None for segment 0. Two segments naming one parent are a
         # fork of the lineage run.
         self.parent_segment_id = parent_segment_id
+        # The furthest trainer step any scanned record shows this segment reaching,
+        # on the `cumstep_base` axis (from the run's segment 0); None when no record
+        # states one. A child that departs below it resumed from a checkpoint inside
+        # this segment, which kept training past it: a fork even with one child
+        # (`DerivedRun.is_fork_point`).
+        self.last_trainer_step = None
 
     def __repr__(self):
         return f"DerivedSegment({self.segment_index}, {self.fields}, unrecorded={self.unrecorded})"
@@ -355,6 +361,20 @@ class DerivedRun:
     def children(self, segment_id):
         """The segments that resumed from `segment_id`: more than one is a fork."""
         return [s for s in self.segments if s.parent_segment_id == segment_id]
+
+    def is_fork_point(self, child):
+        """Whether `child` starts a chain of its own: its parent has another
+        child, or the parent segment itself trained past the step `child` departed
+        from (a resume of a checkpoint inside a segment that kept running, such as
+        a graft of R-mxrv's step-420,000 save continued while R-mxrv trained on)."""
+        if child.parent_segment_id is None:
+            return False
+        if len(self.children(child.parent_segment_id)) >= 2:
+            return True
+        parents = [s for s in self.segments if s.fields.get("segment_id") == child.parent_segment_id]
+        departure = child.fields.get("cumstep_base")
+        return (len(parents) == 1 and parents[0].last_trainer_step is not None and departure is not None
+                and parents[0].last_trainer_step > departure)
 
 
 # A session folder's name ends with this (CheckpointPaths.makeSessionDirectoryName);
@@ -627,6 +647,21 @@ def derive_runs(recorded):
                 segments[summary["segment_id"]] = DerivedSegment(
                     summary["segment_index"], fields, unrecorded, [], "history",
                     _parent_in(file.record, summary["segment_index"]))
+        # Each segment's furthest trainer step: its own files' clocks and every
+        # record's summary of it (another chain may have seen it run further).
+        if run_origin is not None:
+            for file in files:
+                own = file.record["run"]["segment_id"]
+                candidates = [(own, file.record["steps"]["cum_trainer_step"])]
+                candidates += [(summary["segment_id"], summary.get("end_trainer_step"))
+                               for summary in file.record["segments"]]
+                for segment_id, step in candidates:
+                    segment = segments.get(segment_id)
+                    if segment is None or step is None:
+                        continue
+                    relative = step - run_origin
+                    if segment.last_trainer_step is None or relative > segment.last_trainer_step:
+                        segment.last_trainer_step = relative
         path_kinds = sorted({f.record["invocation"]["path_kind"] for f in files})
         continues = any(f.record["run"]["continues_unrecorded_history"] for f in files)
         ordered_segments = sorted(segments.values(),

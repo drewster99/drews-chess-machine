@@ -127,6 +127,17 @@ DrewsChessMachine --new-model --architecture my-engram.json --out-model engram.s
 DrewsChessMachine --derive-model --from trained.safetensors --graft-to my-engram.json --seed 20261204 --out grafted.safetensors
 ```
 
+**Fork an Engram model from a training checkpoint, as a continuation** (owner decision 2026-12-04). Graft a trainer-state file (a corpus-replay or train-vs-UCI checkpoint, with velocity) onto an architecture that is the source's plus Engram branches and nothing else. The output is a trainer-state file: every copied tensor's fp32 master, batch-norm statistics and velocity bit-exact, the branch tensors drawn as above with zero velocity, and the source's trainer clock, schedule, gradient-norm history and lineage record (run, corpus position, sampler and dropout streams) carried. Continue it with `--resume-exact --accept-inexact graft`: trainer steps, the LR schedule and momentum continue, the buffer is rebuilt from the saved corpus position, and the run trains on the same batches the source's run trains on from that step (the `[BATCH-HASH]` lines match), so the branch is the only difference. Use a new `--out-model` stem. Any other architecture change, or a `--graft-map`, refuses a trainer-state file. Details: `documentation/deriving-models.md` "Grafting Engram onto a trainer-state file".
+
+```sh
+DrewsChessMachine --derive-model --from Models/20261201-mxrv-elite-unlik-latest-step420000.safetensors \
+  --graft-to experiments/20261204-engram-poc/arch-poc-a.json --seed 7039237889981393104 \
+  --out Models/20261204-engram-poc-a-graft.safetensors
+DrewsChessMachine --replay-corpus 20260704-215145-op24Gp --start-model Models/20261204-engram-poc-a-graft.safetensors \
+  --resume-exact --accept-inexact graft --parameters experiments/20261201-mxrv-5x3x3-elite/parameters.json \
+  --out-model Models/20261204-engram-poc-a-latest.safetensors --epochs 7 --enumerate-checkpoints …
+```
+
 **A runnable example**, end to end (`APP` is the app binary, for example `…/DrewsChessMachine.app/Contents/MacOS/DrewsChessMachine`; run it in an empty folder). It mints a plain model of the default preset, takes the architecture the app describes, adds a small branch (3 heads of 2¹⁶ rows × 16, hash seed left out so it derives from the init seed), mints an Engram model from it, and grafts the plain model onto it:
 
 ```sh

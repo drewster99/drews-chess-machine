@@ -36,6 +36,22 @@
 //  lineage or derivation history shows training, not only one whose
 //  `training_step` does (`ModelDerivation.requireUntrainedSource`).
 //
+//  Trainer-state sources (owner decision 2026-12-04, which replaced "a
+//  graft refuses a trainer-state file"). A graft whose target is the
+//  source's architecture plus added Engram branches — nothing else changed,
+//  no `--graft-map` — may take a trainer-state file and continue it: every
+//  copied tensor keeps its fp32 master (the file's base tensor), BN
+//  statistics and `opt.<name>.velocity` bit-exact; the new branch tensors
+//  are drawn as any graft draws them (the file stores what the seeded
+//  build's variables hold, which is what a fresh trainer seeds its masters
+//  from) with zero velocity; and the trainer clock, schedule, gradient-norm
+//  history and the source's lineage record (run, segment, corpus position,
+//  random streams, dropout state) are carried as a precision derive of a
+//  trainer-state file carries them. `--resume-exact` then continues the run
+//  as its next segment and reports the added branches as the `graft` gap
+//  (`TrainerStateCapture`). Any other target change refuses such a source:
+//  velocity accumulated for one function means nothing for another.
+//
 //  Guardrails: the source must be a plain model file that the full loader
 //  accepts; the target must validate; a `--graft-map` entry must name a real
 //  source tensor and a real target tensor of the same on-disk shape; a
@@ -292,6 +308,27 @@ extension ModelDerivation {
                     "run_seed_stream_derivation": streamDerivation]
         }
     }
+    /// The Engram branches `target` adds to `source` when that is the only
+    /// difference: `target` with those branches removed equals `source`
+    /// (every other field, and every branch the source has, unchanged and in
+    /// order), and at least one is added. nil otherwise. The one rule for
+    /// which architecture change a trainer state survives besides precision:
+    /// the added branches' tensors are new trainables, and every other
+    /// tensor keeps its name, shape and role, so its velocity still belongs
+    /// to it. Used by the graft of a trainer-state file and by the resume
+    /// that continues one (`TrainerStateCapture`).
+    static func engramBranchesAdded(to source: NetworkArchitecture, in target: NetworkArchitecture) -> [String]? {
+        let sourceNames = Set((source.engram?.branches ?? []).map(\.name))
+        let targetBranches = target.engram?.branches ?? []
+        let added = targetBranches.filter { !sourceNames.contains($0.name) }
+        guard !added.isEmpty else { return nil }
+        let kept = targetBranches.filter { sourceNames.contains($0.name) }
+        var withoutAdded = target
+        withoutAdded.engram = kept.isEmpty ? nil : EngramConfiguration(branches: kept)
+        guard withoutAdded == source else { return nil }
+        return added.map(\.name)
+    }
+
     /// `per_tensor_init` value of an initialized tensor the builder sets to
     /// a fixed value (biases, BN, ReZero α, priors) rather than drawing.
     static let builderConstantInit = "builder_constant"
@@ -363,7 +400,29 @@ extension ModelDerivation {
         let initialized: [String]
         let dropped: [String]
         let sourceArchitectureFormat: ArchitectureFormat.DecodeFormat
+        /// A trainer-state source's carried trainer state: the velocity
+        /// tensors copied and those started at zero. nil for a plain source.
+        let trainerState: GraftedTrainerState?
     }
+
+    /// The optimizer state a graft of a trainer-state file wrote.
+    struct GraftedTrainerState: Sendable, Equatable {
+        /// The Engram branches the target added.
+        let addedEngramBranches: [String]
+        /// `opt.<name>.velocity` tensors copied bit-exact from the source.
+        let copiedVelocity: [String]
+        /// `opt.<name>.velocity` tensors of the new trainables, all zero.
+        let zeroVelocity: [String]
+        /// The trainer clock carried.
+        let trainerCompletedSteps: Int
+    }
+
+    /// The graft-record argument naming the Engram branches a graft of a
+    /// trainer-state file added (comma-separated).
+    static let graftAddedEngramBranchesArgument = "added_engram_branches"
+    /// The argument stating how a graft of a trainer-state file set the
+    /// optimizer velocity.
+    static let graftVelocityArgument = "velocity"
 
     /// Graft the model in `sourceData` onto `fresh.architecture`. Pure: no
     /// file, log or GPU work of its own (`fresh` was built beforehand; the
@@ -386,11 +445,32 @@ extension ModelDerivation {
         renamedTo newName: String?,
         testSetEvaluation: ModelTestSetEvaluation
     ) throws -> GraftResult {
-        let (sourceTensors, sourceMetadata) = try SafetensorsFile.decode(sourceData)
-        let parentModelID = try requirePlainModelSource(tensors: sourceTensors, metadata: sourceMetadata,
-                                                        sourceName: sourceName)
-        // The full loader must accept the source (plan, dims, value-head marker).
+        let (allSourceTensors, sourceMetadata) = try SafetensorsFile.decode(sourceData)
+        let parentModelID = try requireModelID(metadata: sourceMetadata, sourceName: sourceName)
+        // A trainer-state source is taken only for a target that adds Engram
+        // branches and changes nothing else (checked once the target's hash
+        // seeds are settled, below).
+        let sourceTrainerStateEvidence = trainerStateEvidence(tensors: allSourceTensors, metadata: sourceMetadata)
+        if let sourceTrainerStateEvidence, !map.entries.isEmpty {
+            throw DeriveError.sourceHasOptimizerState(
+                source: sourceName,
+                detail: "\(sourceTrainerStateEvidence); a graft of a trainer-state file takes no --graft-map: every "
+                    + "tensor keeps its name, so its velocity still belongs to it")
+        }
+        // The full loader must accept the source (plan, dims, value-head
+        // marker, trainer schedule and history).
         let sourceDecoded = try SafetensorsModelIO.decode(sourceData, valueHead: .asStored, source: sourceName)
+        let sourceLineage = try SafetensorsModelIO.lineage(
+            fromMetadata: sourceMetadata, formatVersion: sourceDecoded.architectureFormat.formatVersion)
+        // The velocity tensors of a trainer-state source travel by trainable
+        // name, not through the routing below.
+        let sourceVelocityNames = sourceTrainerStateEvidence == nil ? Set<String>() : Set(
+            sourceDecoded.architecture.trainableTensorPlan().map { SafetensorsModelIO.velocityTensorName(forTrainable: $0.name) })
+        let sourceTensors = allSourceTensors.filter { !sourceVelocityNames.contains($0.name) }
+        var sourceVelocity: [String: SafetensorsTensor] = [:]
+        for tensor in allSourceTensors where sourceVelocityNames.contains(tensor.name) {
+            sourceVelocity[tensor.name] = tensor
+        }
 
         let freshTarget = fresh.architecture
         do {
@@ -456,6 +536,31 @@ extension ModelDerivation {
             fresh: fresh, sourceArchitecture: sourceDecoded.architecture,
             copiedFrom: sourceForTarget.compactMapValues { $0.first?.name })
 
+        // A trainer-state source: the target must be the source plus Engram
+        // branches, so every source tensor lands on itself, and the source
+        // must be resumable (schedule and lineage record).
+        let carried: CarriedSourceTrainerState?
+        let addedEngramBranches: [String]
+        if let sourceTrainerStateEvidence {
+            guard let added = engramBranchesAdded(to: sourceDecoded.architecture, in: target) else {
+                throw DeriveError.sourceHasOptimizerState(
+                    source: sourceName,
+                    detail: "\(sourceTrainerStateEvidence); a graft takes a trainer-state file only when the target "
+                        + "architecture is the source's plus added Engram branches and nothing else changes — any other "
+                        + "change alters what the saved velocity was accumulated for")
+            }
+            guard dropped.isEmpty else {
+                throw DeriveError.sourceHasOptimizerState(
+                    source: sourceName,
+                    detail: "\(sourceTrainerStateEvidence); the graft would drop \(dropped.joined(separator: ", "))")
+            }
+            carried = try CarriedSourceTrainerState(of: sourceDecoded, lineage: sourceLineage, sourceName: sourceName)
+            addedEngramBranches = added
+        } else {
+            carried = nil
+            addedEngramBranches = []
+        }
+
         // Assemble the output in plan order.
         var outputTensors: [SafetensorsTensor] = []
         outputTensors.reserveCapacity(plan.count)
@@ -490,8 +595,46 @@ extension ModelDerivation {
             }
         }
 
-        // The record. The source's training step is stated here because the
-        // output does not carry it (see the file header).
+        // A trainer-state source's velocity, in the target's trainable order:
+        // each copied trainable's from the source bit-exact, each new one's
+        // zero (a fresh trainer's velocity). Every source velocity tensor
+        // must find its trainable in the target, unchanged in size.
+        var velocityTensors: [SafetensorsTensor] = []
+        var copiedVelocity: [String] = []
+        var zeroVelocity: [String] = []
+        if carried != nil {
+            let initializedNames = Set(initialized)
+            for spec in freshTarget.trainableTensorPlan() {
+                let name = SafetensorsModelIO.velocityTensorName(forTrainable: spec.name)
+                if let source = sourceVelocity[name] {
+                    guard source.data.count == spec.elementCount else {
+                        throw DeriveError.trainerStateLayoutChanged(
+                            detail: "'\(name)' holds \(source.data.count) values; the target trainable has \(spec.elementCount)")
+                    }
+                    velocityTensors.append(SafetensorsTensor(name: name, shape: [spec.elementCount], data: source.data))
+                    copiedVelocity.append(name)
+                } else {
+                    // Only a tensor the graft drew starts with no momentum; a
+                    // copied tensor without velocity would lose the saved
+                    // run's optimizer state silently.
+                    guard initializedNames.contains(spec.name) else {
+                        throw DeriveError.trainerStateLayoutChanged(
+                            detail: "the source has no '\(name)' for '\(spec.name)', which the graft copied")
+                    }
+                    velocityTensors.append(SafetensorsTensor(
+                        name: name, shape: [spec.elementCount], data: [Float](repeating: 0, count: spec.elementCount)))
+                    zeroVelocity.append(name)
+                }
+            }
+            let unplaced = Set(sourceVelocity.keys).subtracting(copiedVelocity)
+            guard unplaced.isEmpty else {
+                throw DeriveError.trainerStateLayoutChanged(
+                    detail: "the target has no trainable for \(unplaced.sorted().joined(separator: ", "))")
+            }
+        }
+
+        // The record. The source's training step is stated here because a
+        // graft of a plain source does not carry it (see the file header).
         var arguments: [String: String] = [
             "target": targetLabel,
 
@@ -504,6 +647,11 @@ extension ModelDerivation {
         if !map.entries.isEmpty { arguments["graft_map"] = map.recordedText }
         if let step = sourceMetadata[SafetensorsModelIO.Key.trainingStep] {
             arguments[graftSourceTrainingStepArgument] = step
+        }
+        if carried != nil {
+            arguments[graftAddedEngramBranchesArgument] = addedEngramBranches.joined(separator: ",")
+            arguments[graftVelocityArgument] = "copied for every copied trainable; zero for the "
+                + "\(zeroVelocity.count) new trainable(s)"
         }
         var operation = OperationRecord(
             operation: graftOperationName, arguments: arguments,
@@ -521,31 +669,52 @@ extension ModelDerivation {
             sourceFormatVersion: sourceDecoded.architectureFormat.formatVersion,
             createdAtUnix: createdAtUnix,
             build: build,
-            operations: [operation])
+            operations: [operation],
+            trainerState: try carried.map { carried in
+                CarriedTrainerState(
+                    segmentID: carried.record.run.segmentID,
+                    trainerCompletedSteps: carried.schedule.completedTrainSteps,
+                    sourceArchitecture: String(decoding: try JSONEncoder().encode(sourceDecoded.architecture), as: UTF8.self),
+                    sourceArchitectureFormatVersion: ArchitectureFormat.currentVersion)
+            })
 
-        // Lineage: a new derived run continuing the source's totals. The
+        // Lineage: for a plain source, a new derived run continuing the
+        // source's totals; for a trainer-state source, the source's record
+        // (below). The
         // source's step is its step reading, under its own format and
         // writer (the record's `source_training_step` above stays the value
         // as the source stated it; the decode above already put a pre-v11
         // source's legacy entry on its format's log).
         let sourceStepReading = sourceDecoded.file.trainingStepReading
-        let sourceLineage = try SafetensorsModelIO.lineage(
-            fromMetadata: sourceMetadata, formatVersion: sourceDecoded.architectureFormat.formatVersion)
-        let sourceParent = LineageTracker.ParentFile(
-            modelID: parentModelID,
-            contentSHA256: sourceMetadata[SafetensorsFile.contentHashKey],
-            trainerCompletedSteps: sourceStepReading.trainerStepOrStatedStep,
-            lineage: sourceLineage,
-            derivationHistory: try LineageTracker.ParentFile.derivationHistory(lineage: sourceLineage, metadata: sourceMetadata))
-        let lineage = try LineageTracker.untrainedCopyRecord(
-            source: sourceParent, derivation: record,
-            sourceArchitecture: try LineageRecord.AncestorRun.ArchitectureAtDeparture.ifChanged(
-                from: sourceDecoded.architecture, to: target, sourceMetadata: sourceMetadata,
-                sourceFormatVersion: sourceDecoded.architectureFormat.formatVersion, sourceName: sourceName),
-            naming: try ModelNaming.ofGraft(of: sourceLineage.record?.modelNaming ?? .unrecorded,
-                                            targetPreset: targetPreset, renamedTo: newName),
-            pathKind: .derive, argv: invocationArguments,
-            at: Date(timeIntervalSince1970: TimeInterval(createdAtUnix)))
+        let lineage: LineageRecord
+        if let carried {
+            // The output holds the source's trainer state, so it carries the
+            // source's record — run, segment, clock, corpus position,
+            // streams, build, device and fingerprint — and `--resume-exact`
+            // continues that run as its next segment, the added branches
+            // reported as the `graft` gap. Only the derivation history and
+            // the naming change (as for a precision derive of a trainer file).
+            lineage = try carried.record.carryingTrainerState(
+                through: record,
+                naming: try ModelNaming.ofGraft(of: carried.record.modelNaming, targetPreset: targetPreset,
+                                                renamedTo: newName))
+        } else {
+            let sourceParent = LineageTracker.ParentFile(
+                modelID: parentModelID,
+                contentSHA256: sourceMetadata[SafetensorsFile.contentHashKey],
+                trainerCompletedSteps: sourceStepReading.trainerStepOrStatedStep,
+                lineage: sourceLineage,
+                derivationHistory: try LineageTracker.ParentFile.derivationHistory(lineage: sourceLineage, metadata: sourceMetadata))
+            lineage = try LineageTracker.untrainedCopyRecord(
+                source: sourceParent, derivation: record,
+                sourceArchitecture: try LineageRecord.AncestorRun.ArchitectureAtDeparture.ifChanged(
+                    from: sourceDecoded.architecture, to: target, sourceMetadata: sourceMetadata,
+                    sourceFormatVersion: sourceDecoded.architectureFormat.formatVersion, sourceName: sourceName),
+                naming: try ModelNaming.ofGraft(of: sourceLineage.record?.modelNaming ?? .unrecorded,
+                                                targetPreset: targetPreset, renamedTo: newName),
+                pathKind: .derive, argv: invocationArguments,
+                at: Date(timeIntervalSince1970: TimeInterval(createdAtUnix)))
+        }
 
         // Metadata is built, not copied: a graft's file states only what is
         // true of the grafted weights. The value-head marker travels with the
@@ -558,16 +727,32 @@ extension ModelDerivation {
             SafetensorsModelIO.Key.creator: creator,
             SafetensorsModelIO.Key.parentModelID: parentModelID,
             SafetensorsModelIO.Key.notes: graftNotes(record: record, targetLabel: targetLabel, copied: copied.count,
-                                                     initialized: initialized.count, dropped: dropped.count),
+                                                     initialized: initialized.count, dropped: dropped.count)
+                + (record.trainerState.map {
+                    "; trainer state carried (lineage segment \($0.segmentID), trainer step \($0.trainerCompletedSteps))"
+                } ?? ""),
             SafetensorsModelIO.Key.architecture: String(decoding: try JSONEncoder().encode(target), as: UTF8.self),
         ]
         if let marker = sourceMetadata[ValueHeadRecentering.metadataKey] {
             metadata[ValueHeadRecentering.metadataKey] = marker
         }
         for (key, value) in try lineage.metadataEntries() { metadata[key] = value }
-        metadata = try ModelTestSetResultsField.metadata(metadata, addingResultsFor: outputTensors, evaluation: testSetEvaluation)
+        if let carried {
+            // The trainer clock is the file's `training_step` (format v11),
+            // checked with the schedule and history by the one check every
+            // trainer-file writer runs.
+            let clock = carried.schedule.completedTrainSteps
+            metadata[SafetensorsModelIO.Key.trainingStep] = String(clock)
+            for (key, value) in try SafetensorsModelIO.trainerStateMetadataEntries(
+                schedule: carried.schedule, gradNormHistory: carried.gradNormHistory,
+                trainingStep: clock, lineage: lineage) {
+                metadata[key] = value
+            }
+        }
+        let writtenTensors = outputTensors + velocityTensors
+        metadata = try ModelTestSetResultsField.metadata(metadata, addingResultsFor: writtenTensors, evaluation: testSetEvaluation)
 
-        let data = try SafetensorsFile.encode(tensors: outputTensors, metadata: metadata)
+        let data = try SafetensorsFile.encode(tensors: writtenTensors, metadata: metadata)
 
         // The output must load back as the target, and every copied tensor
         // must be bit-identical in the written file.
@@ -576,16 +761,22 @@ extension ModelDerivation {
             guard reloaded.architecture == target else {
                 throw DeriveError.outputFailedVerification(detail: "embedded architecture differs from the target")
             }
+            guard reloaded.hasVelocity == (carried != nil),
+                  reloaded.file.metadata.trainerSchedule == carried?.schedule else {
+                throw DeriveError.outputFailedVerification(detail: "the trainer state did not load back as written")
+            }
         } catch let error as DeriveError {
             throw error
         } catch {
             throw DeriveError.outputFailedVerification(detail: String(describing: error))
         }
-        let (writtenTensors, _) = try SafetensorsFile.decode(data)
+        let (reread, _) = try SafetensorsFile.decode(data)
         var writtenByName: [String: SafetensorsTensor] = [:]
-        for tensor in writtenTensors { writtenByName[tensor.name] = tensor }
-        for name in copied {
-            guard let written = writtenByName[name], let source = sourceForTarget[name]?.first,
+        for tensor in reread { writtenByName[tensor.name] = tensor }
+        var copiedSources: [(name: String, source: SafetensorsTensor?)] = copied.map { ($0, sourceForTarget[$0]?.first) }
+        copiedSources += copiedVelocity.map { ($0, sourceVelocity[$0]) }
+        for (name, source) in copiedSources {
+            guard let written = writtenByName[name], let source,
                   written.shape == source.shape, written.data.count == source.data.count,
                   zip(written.data, source.data).allSatisfy({ $0.bitPattern == $1.bitPattern }) else {
                 throw GraftError.copiedTensorChangedInOutput(name: name)
@@ -601,7 +792,11 @@ extension ModelDerivation {
             copied: copied,
             initialized: initialized,
             dropped: dropped,
-            sourceArchitectureFormat: sourceDecoded.architectureFormat)
+            sourceArchitectureFormat: sourceDecoded.architectureFormat,
+            trainerState: carried.map {
+                GraftedTrainerState(addedEngramBranches: addedEngramBranches, copiedVelocity: copiedVelocity,
+                                    zeroVelocity: zeroVelocity, trainerCompletedSteps: $0.schedule.completedTrainSteps)
+            })
     }
 
     /// The `notes` line of a grafted file.

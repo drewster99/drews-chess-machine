@@ -85,6 +85,14 @@ enum ResumeGap: String, CaseIterable, Sendable {
     /// The checkpoint's `policy_tail_precision` is not the one its trainer
     /// state was captured under (a derive, as for `computeDataType`).
     case policyTailPrecision = "policy_tail_precision"
+    /// The checkpoint is a graft of a trainer-state file
+    /// (`--derive-model --graft-to` adding Engram branches; owner decision
+    /// 2026-12-04): the trainer state of every copied tensor, the clock,
+    /// schedule, streams and corpus position are the source's and restore
+    /// exactly, but the network has tensors the saved run never had (drawn
+    /// fresh, velocity zero), so the trajectory is not the saved run's.
+    /// Raised whenever a graft carried the trainer state since its capture.
+    case graft
 
     /// The token logged and recorded for this gap.
     var token: String { rawValue }
@@ -216,8 +224,26 @@ extension ResumeGap {
             writtenBy: record, runningBuild: runningBuild, runningDevice: runningDevice,
             runningFingerprint: try await BehaviorFingerprint.compute(for: .init(arch: capture.architecture)))
         let precision = precisionGaps(capture: capture, runningArchitecture: fileArchitecture)
-        return EnvironmentComparison(gaps: environment.gaps + precision.gaps,
-                                     logLines: environment.logLines + precision.logLines)
+        let graft = graftGaps(capture: capture)
+        return EnvironmentComparison(gaps: environment.gaps + precision.gaps + graft.gaps,
+                                     logLines: environment.logLines + precision.logLines + graft.logLines)
+    }
+
+    /// `graft` when a graft of a trainer-state file added Engram branches
+    /// since the trainer state was captured, with one `[RESUME]` line naming
+    /// the branches and the graft(s). No gap and no line otherwise.
+    static func graftGaps(capture: TrainerStateCapture) -> EnvironmentComparison {
+        guard !capture.graftedEngramBranches.isEmpty else {
+            return EnvironmentComparison(gaps: [], logLines: [])
+        }
+        let grafts = capture.derivations
+            .filter { $0.operations.contains { $0.operation == ModelDerivation.graftOperationName } }
+            .map(\.modelID).joined(separator: ", ")
+        return EnvironmentComparison(gaps: [.graft], logLines: [
+            "[RESUME] \(ResumeGap.graft.token): the trainer state was captured without Engram branch(es) "
+                + "\(capture.graftedEngramBranches.joined(separator: ", ")), which graft \(grafts) added (their tensors "
+                + "start as drawn, their velocity zero); every other tensor's trainer state is restored as saved",
+        ])
     }
 
     /// `computeDataType` / `policyTailPrecision` when the architecture a
@@ -264,6 +290,12 @@ extension ResumeGap {
 /// With no such entry, the file is a training save and its own architecture
 /// is the captured one.
 ///
+/// A graft of a trainer-state file (`--derive-model --graft-to` adding
+/// Engram branches, owner decision 2026-12-04) carries the record the same
+/// way, so the same rule finds the architecture before the graft; the
+/// branches it added are reported as the `graft` gap (`graftGaps`), and the
+/// fingerprint is still computed for the captured (pre-graft) architecture.
+///
 /// The captured architecture is what the behavior fingerprint is computed
 /// for (the record's fingerprint was computed for it), so `build` / `os` /
 /// `device` keep meaning "this build computes what the saved build computed
@@ -274,11 +306,18 @@ struct TrainerStateCapture: Equatable, Sendable {
     /// The trainer-state derives since the capture, oldest first; empty for
     /// a training save.
     let derivations: [ModelDerivation.DerivationRecord]
+    /// The Engram branches a graft of a trainer-state file added since the
+    /// capture (owner decision 2026-12-04), in the file's branch order;
+    /// empty when no graft did.
+    let graftedEngramBranches: [String]
 
     enum CaptureError: Error, Equatable, LocalizedError {
         case clockMismatch(derive: String, recorded: Int, recordClock: Int?)
         case unreadableArchitecture(derive: String, detail: String)
         case changedBeyondPrecision(derive: String)
+        /// A graft entry that carried trainer state does not match the
+        /// architectures around it, or does not declare what it added.
+        case graftTransitionInconsistent(derive: String, detail: String)
 
         var errorDescription: String? {
             switch self {
@@ -290,8 +329,10 @@ struct TrainerStateCapture: Equatable, Sendable {
                 return "derivation \(derive): the architecture its trainer state was captured under is unreadable: \(detail)"
             case .changedBeyondPrecision(let derive):
                 return "derivation \(derive): the architecture the trainer state was captured under differs from this "
-                    + "file's in more than compute_data_type and policy_tail_precision; the trainer state does not "
-                    + "belong to this architecture"
+                    + "file's in more than compute_data_type and policy_tail_precision (and, after a graft of a "
+                    + "trainer-state file, added Engram branches); the trainer state does not belong to this architecture"
+            case .graftTransitionInconsistent(let derive, let detail):
+                return "derivation \(derive): \(detail); the file is inconsistent and cannot be resumed exactly"
             }
         }
     }
@@ -300,39 +341,76 @@ struct TrainerStateCapture: Equatable, Sendable {
     /// whose lineage record is `record`. Throws — never reads as "no gap" —
     /// when a matching entry disagrees with the record's clock, its
     /// architecture is unreadable, or it differs from the file's in anything
-    /// but the precision fields (no derive that carries trainer state can
-    /// change anything else).
+    /// but the precision fields and, when one of the entries is a graft,
+    /// added Engram branches (no derive that carries trainer state can
+    /// change anything else: `ModelDerivation.engramBranchesAdded`).
     init(fileArchitecture: NetworkArchitecture, record: LineageRecord) throws {
         let since: [(derivation: ModelDerivation.DerivationRecord, state: ModelDerivation.CarriedTrainerState)] =
             record.derivationHistory.compactMap { derivation in
                 guard let state = derivation.trainerState, state.segmentID == record.run.segmentID else { return nil }
                 return (derivation, state)
             }
-        guard let first = since.first else {
+        guard !since.isEmpty else {
             self.architecture = fileArchitecture
             self.derivations = []
+            self.graftedEngramBranches = []
             return
         }
         for (derivation, state) in since where state.trainerCompletedSteps != record.steps.cumTrainerStep {
             throw CaptureError.clockMismatch(derive: derivation.modelID, recorded: state.trainerCompletedSteps,
                                              recordClock: record.steps.cumTrainerStep)
         }
-        let captured: NetworkArchitecture
-        do {
-            captured = try first.state.decodedSourceArchitecture()
-        } catch {
-            throw CaptureError.unreadableArchitecture(derive: first.derivation.modelID, detail: String(describing: error))
+        // Walk the derives oldest first: each one's recorded source
+        // architecture leads to the next one's, and the last one's to this
+        // file's. A precision derive may change only the precision fields; a
+        // graft only adds exactly the Engram branches it declares
+        // (`added_engram_branches`). An entry that breaks the chain is
+        // refused — never read as "no gap", and never as authority for a
+        // change it did not declare.
+        var sources: [NetworkArchitecture] = []
+        for (derivation, state) in since {
+            do {
+                sources.append(try state.decodedSourceArchitecture())
+            } catch {
+                throw CaptureError.unreadableArchitecture(derive: derivation.modelID, detail: String(describing: error))
+            }
         }
-        let capturedAtFilePrecision: NetworkArchitecture
-        do {
-            capturedAtFilePrecision = try captured.withComputeDataType(
-                fileArchitecture.computeDataType, tail: fileArchitecture.policyTailPrecision)
-        } catch {
-            throw CaptureError.changedBeyondPrecision(derive: first.derivation.modelID)
+        var grafted: [String] = []
+        for (index, entry) in since.enumerated() {
+            let source = sources[index]
+            let next = index + 1 < sources.count ? sources[index + 1] : fileArchitecture
+            let graftOperations = entry.derivation.operations.filter { $0.operation == ModelDerivation.graftOperationName }
+            if graftOperations.isEmpty {
+                let sourceAtNextPrecision: NetworkArchitecture
+                do {
+                    sourceAtNextPrecision = try source.withComputeDataType(
+                        next.computeDataType, tail: next.policyTailPrecision)
+                } catch {
+                    throw CaptureError.changedBeyondPrecision(derive: entry.derivation.modelID)
+                }
+                guard sourceAtNextPrecision == next else {
+                    throw CaptureError.changedBeyondPrecision(derive: entry.derivation.modelID)
+                }
+                continue
+            }
+            guard graftOperations.count == entry.derivation.operations.count, graftOperations.count == 1,
+                  let declaredText = graftOperations[0].arguments[ModelDerivation.graftAddedEngramBranchesArgument] else {
+                throw CaptureError.graftTransitionInconsistent(
+                    derive: entry.derivation.modelID,
+                    detail: "a graft that carried trainer state must be the derivation's one operation and declare "
+                        + "\(ModelDerivation.graftAddedEngramBranchesArgument)")
+            }
+            let declared = declaredText.split(separator: ",").map(String.init)
+            guard let added = ModelDerivation.engramBranchesAdded(to: source, in: next), added == declared else {
+                throw CaptureError.graftTransitionInconsistent(
+                    derive: entry.derivation.modelID,
+                    detail: "it declares added Engram branch(es) [\(declared.joined(separator: ", "))], but the "
+                        + "architecture after it is not its source plus exactly those branches")
+            }
+            grafted += added
         }
-        guard capturedAtFilePrecision == fileArchitecture else {
-            throw CaptureError.changedBeyondPrecision(derive: first.derivation.modelID)
-        }
+        let captured = sources[0]
+        self.graftedEngramBranches = grafted
         self.architecture = captured
         self.derivations = since.map(\.derivation)
     }

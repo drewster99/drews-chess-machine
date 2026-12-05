@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Engram proof of concept (owner 2026-12-04): R-mxrv's architecture plus one Engram branch after block 0,
 # 3 heads x 2^20 rows x 4 (table std 0.5), on R-mxrv's corpus, parameters and run seed, alongside R-mxrv.
-#   a: graft of R-mxrv's step-420,000 checkpoint, value_init zero (outputs start identical to R-mxrv at 420k)
+#   a: graft of R-mxrv's step-420,000 trainer checkpoint, value_init zero, continued as an exact resume (gap: graft)
 #   b: graft of R-mxrv's step-0 model (20261201-3-MxRV), value_init standard (memory engages from step 1)
 # Usage: launch.sh a|b. Makes the graft (refuses to overwrite), then trains 40,000 steps with enumerated checkpoints.
 set -eu
@@ -16,7 +16,10 @@ G="$M/20261204-engram-poc-$ARM-graft.safetensors"
 OUT="$M/20261204-engram-poc-$ARM-latest.safetensors"
 [[ -e $G ]] || "$BIN" --derive-model --from "$SRC" --graft-to $X/arch-poc-$ARM.json --seed $SEED --out "$G" \
   > $X/graft-$ARM.stdout 2>&1
-exec caffeinate -i "$BIN" --replay-corpus 20260704-215145-op24Gp --start-model "$G" --seed $SEED \
+# a continues R-mxrv's trainer state from 420,000 (clock, schedule, momentum, corpus position, RNG streams):
+# an exact resume whose only gap is the graft. b is a new run from the step-0 model under R-mxrv's seed.
+if [[ $ARM == a ]]; then START=(--resume-exact --accept-inexact graft); else START=(--seed $SEED); fi
+exec caffeinate -i "$BIN" --replay-corpus 20260704-215145-op24Gp --start-model "$G" "${START[@]}" \
   --parameters $X/../20261201-mxrv-5x3x3-elite/parameters.json \
   --out-model "$OUT" --epochs 7 --training-step-limit 40000 \
   --enumerate-checkpoints --output $X/results-$ARM-seg0.json > $X/train-$ARM-seg0.stdout 2>&1

@@ -344,8 +344,10 @@ final class DeriveTrainerStateTests: XCTestCase {
         }
     }
 
-    /// A graft still refuses a trainer-state file, whatever the derive
-    /// operations now accept.
+    /// `requirePlainModelSource` still refuses a trainer-state file. (Since
+    /// the owner decision of 2026-12-04 a graft no longer calls it: it takes
+    /// a trainer-state file when the target only adds Engram branches —
+    /// `GraftTrainerStateTests`.)
     func testAGraftStillRefusesATrainerStateFile() throws {
         let data = try Self.trainerFile(try Self.bf16Architecture())
         let (tensors, metadata) = try SafetensorsFile.decode(data)

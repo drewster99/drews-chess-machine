@@ -45,13 +45,16 @@ import Foundation
 ///     "positions": {source "test_sets"|"corpus", requested, used, note|null,
 ///                   test_sets | corpus_id, corpus_path, sample_seed, sample_stream,
 ///                   rng_stream_derivation, positions_per_game},
-///     "initial_values": {recorded: true, source "lineage_init_seed", init_seed (string), scheme}
+///     "initial_values": {recorded: true, source "lineage_init_seed", init_seed (string), scheme,
+///                        drawn_under_compute_dtype (string|null: the dtype the tables were drawn under, stated
+///                        when a derive that carried the run's trainer state followed the draw; null = the file's)}
 ///                     | {recorded: "per_table", source "graft", graft_model_id, source_model_id,
 ///                        init_seed (string|null), scheme|null}
 ///                     | {recorded: false, reason},
 ///     "branches": [ { name, insertion, gate_style,
 ///        "heads": [ { head, rows, width,
-///            initial_values: {recorded: true, init_seed (string)} | {recorded: false, reason},
+///            initial_values: {recorded: true, init_seed (string), drawn_under_compute_dtype (string|null)}
+///                            | {recorded: false, reason},
 ///            row_norm: {count, non_finite, mean, p10, p50, p90, p99, max},
 ///            drift: null | {never_moved_rows, never_moved_fraction,
 ///                           moved_norm_over_1pct_rows, moved_norm_over_1pct_fraction,
