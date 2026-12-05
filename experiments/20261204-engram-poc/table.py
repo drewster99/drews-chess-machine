@@ -32,6 +32,18 @@ def log_lines():
                 out[int(m.group(1))] = dict(re.findall(r"(\w+)=([-\d.e+]+)", l))
     return out
 
+def engram_lines():
+    out = {}
+    for log in LOGS:
+        for l in open(os.path.expanduser(f"~/Library/Logs/DrewsChessMachine/{log}"), errors="replace"):
+            if "[ENGRAM] step" in l and (m := re.search(r"trainerStep=(\d+)", l)) and int(m.group(1)) % 1000 == 0:
+                g = re.search(r"gate=mean:([-\d.e]+),std:([-\d.e]+)", l)
+                c = re.search(r"contrib=([-\d.e]+)", l)
+                mx = [float(x) for x in re.findall(r"/max:([-\d.e]+)", l)]
+                out[int(m.group(1))] = (g and float(g.group(1)), g and float(g.group(2)), c and float(c.group(1)),
+                                        max(mx) if mx else None)
+    return out
+
 def wide(fn):
     if not os.path.exists(fn): return None
     r = json.loads(dcm_arch.read_header(fn)[0]["__metadata__"]["dcm_test_set_results"])
@@ -61,16 +73,22 @@ v = lambda x, f: format(x, f) if x is not None else ""
 MXP = probes(os.path.join(MX, "large_probe.jsonl"))
 F = log_lines()
 A = f"POC-{ARM.upper()}"
-cols = ["trainer step", f"wide pElo {A}", "wide pElo R-mxrv", f"large pElo {A}", "large pElo R-mxrv",
-        f"large pElo Δ ({A} − R-mxrv)", f"large NLL {A}", "large NLL R-mxrv",
-        f"{A} loss", f"{A} policy loss", f"{A} value loss", f"{A} pD", f"{A} gNorm", "LR", f"{A} ms/step"]
+E = engram_lines()
+cols = ["trainer step", "LR",
+        f"large pElo {A}", "large pElo R-mxrv", "large pElo Δ", f"large NLL {A}", "large NLL R-mxrv",
+        f"wide pElo {A}", "wide pElo R-mxrv",
+        f"{A} loss", f"{A} policy loss", f"{A} value loss", f"{A} pD", f"{A} gNorm",
+        "gate α mean", "gate α std", "memory contribution", "max table row norm", f"{A} ms/step"]
 print("| " + " | ".join(cols) + " |"); print("|" + "---:|" * len(cols))
 for s in sorted(k for k in F if LO <= k <= HI):
     f, w, p = F[s], wide(f"{M}{STEM}-step{s}.safetensors"), large_probe(s)
     ms = s + OFFSET
     mw, mp = wide(f"{M}{MX_STEM}-step{ms}.safetensors"), MXP.get(ms)
     d = p["pElo"] - mp["pElo"] if p and mp else None
-    row = [f"{s:,}", v(w and w[0], ".1f"), v(mw and mw[0], ".1f"), v(p and p["pElo"], ".1f"),
-           v(mp and mp["pElo"], ".1f"), v(d, "+.1f"), v(p and p["nll"], ".4f"), v(mp and mp["nll"], ".4f"),
-           f["loss"], f["pLoss"], f["vLoss"], f["pD"], f["gNorm"], f["lr"], f"{float(f['ms']):.0f}"]
+    e = E.get(s, (None, None, None, None))
+    row = [f"{s:,}", f["lr"],
+           v(p and p["pElo"], ".1f"), v(mp and mp["pElo"], ".1f"), v(d, "+.1f"), v(p and p["nll"], ".4f"), v(mp and mp["nll"], ".4f"),
+           v(w and w[0], ".1f"), v(mw and mw[0], ".1f"),
+           f["loss"], f["pLoss"], f["vLoss"], f["pD"], f["gNorm"],
+           v(e[0], ".3f"), v(e[1], ".3f"), v(e[2], ".3f"), v(e[3], ".3f"), f"{float(f['ms']):.0f}"]
     print("| " + " | ".join(row) + " |")
