@@ -2066,9 +2066,10 @@ final class ChessTrainer: @unchecked Sendable {
         let realSlotMask: MPSGraphTensor
     }
     private var touchedRowTables: [TouchedRowTable] = []
-    /// Graph-order indices of the trainables trained without momentum (the
-    /// touched-rows tables), for the `[DYNAMICS]` reading.
-    private var momentumFreeTrainableIndices: Set<Int> = []
+    /// Per `[DYNAMICS]` layer, whether it trains with momentum (false for
+    /// the Engram tables without table momentum), computed once per graph
+    /// build (`TrainingDynamicsLayout.layerHasMomentum`).
+    private var dynamicsLayerHasMomentum: [Bool] = []
     /// Per-trainable-variable momentum velocity buffers, one per trainable
     /// `velocityLayout` keeps a velocity for (every trainable except, under
     /// `touched_rows`, the Engram tables), in trainable order. Each step's update is
@@ -2580,7 +2581,8 @@ final class ChessTrainer: @unchecked Sendable {
         // Derived from the architecture, so any model this app builds is
         // covered — groups, SE styles, head styles alike.
         let trainableTensorNames = arch.weightTensorPlan().prefix(net.trainableVariables.count).map(\.name)
-        self.dynamicsLog = TrainingDynamicsLog(layout: TrainingDynamicsLayout(tensorNames: Array(trainableTensorNames)))
+        let dynamicsLayout = TrainingDynamicsLayout(tensorNames: Array(trainableTensorNames))
+        self.dynamicsLog = TrainingDynamicsLog(layout: dynamicsLayout)
         self.engramTelemetry = try arch.engram.map { configuration in
             EngramTelemetryLog(window: try EngramTelemetryWindow(
                 configuration: configuration, trainableTensorNames: Array(trainableTensorNames)))
@@ -2614,7 +2616,8 @@ final class ChessTrainer: @unchecked Sendable {
         self.engramBranchStatisticsNames = net.engramBranchTensors.map(\.name)
         self.velocityVariables = built.velocityVariables
         self.touchedRowTables = built.touchedRowTables
-        self.momentumFreeTrainableIndices = built.momentumFreeTrainableIndices
+        self.dynamicsLayerHasMomentum = dynamicsLayout.layerHasMomentum(
+            momentumFreeTensors: built.momentumFreeTrainableIndices)
         self.velocityLoadPlaceholders = built.velocityLoadPlaceholders
         self.velocityLoadAssignOps = built.velocityLoadAssignOps
         self.velocityLoadStaging = built.velocityLoadStaging
@@ -2866,6 +2869,15 @@ final class ChessTrainer: @unchecked Sendable {
             return false
         }
         let previousLayout = velocityLayout
+        // The rebuild keeps the weights, so it keeps their identity: re-stamp
+        // it after the reset and load mark the weights replaced, or exports
+        // that attribute the weights (analysis, the Lichess bot's trainer
+        // snapshots) would refuse the trainer until another operation stamps
+        // it — and a Continue or Keep Trainer start stamps none.
+        // Only an identity that named these weights is re-stamped: a trainer
+        // already awaiting its identity keeps waiting (its `identifier`
+        // still names weights it replaced).
+        let identity = weightIdentityState.awaitingIdentity ? nil : identifier
         let state = try await exportTrainerWeights()
         let dropoutState = try await captureDropoutState()
         let stream = try await dropoutStreamState()
@@ -2877,6 +2889,7 @@ final class ChessTrainer: @unchecked Sendable {
         try await restoreDropoutState(dropoutState)
         try await restoreDropoutStreamState(stream)
         try await restoreGradNormHistory(history)
+        if let identity { identifier = identity }
         SessionLogger.shared.log(
             "[PARAM] engram table optimizer: trainer rebuilt \(previous.logFields) -> \(optimizer.logFields) (Engram "
             + "model; weights, masters, clock, dropout and gradient-norm history kept; velocity layout "
@@ -2919,7 +2932,8 @@ final class ChessTrainer: @unchecked Sendable {
         self.engramBranchStatisticsNames = net.engramBranchTensors.map(\.name)
         self.velocityVariables = built.velocityVariables
         self.touchedRowTables = built.touchedRowTables
-        self.momentumFreeTrainableIndices = built.momentumFreeTrainableIndices
+        self.dynamicsLayerHasMomentum = dynamicsLog.layout.layerHasMomentum(
+            momentumFreeTensors: built.momentumFreeTrainableIndices)
         self.velocityLoadPlaceholders = built.velocityLoadPlaceholders
         self.velocityLoadAssignOps = built.velocityLoadAssignOps
         self.velocityLoadStaging = built.velocityLoadStaging
@@ -8882,7 +8896,7 @@ final class ChessTrainer: @unchecked Sendable {
         do {
             if let dynamicsSums {
                 try dynamicsLog.record(trainerStep: landedTrainerStep, stepSums: dynamicsSums,
-                                       momentumFreeTensors: momentumFreeTrainableIndices)
+                                       layerHasMomentum: dynamicsLayerHasMomentum)
             }
             // The update landed: the batch's staged Engram lookups count now.
             // (The tables' gradient share is read at the step line from the

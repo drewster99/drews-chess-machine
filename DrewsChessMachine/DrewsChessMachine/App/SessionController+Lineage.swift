@@ -457,6 +457,17 @@ extension SessionController {
                         committedAtTrainerStep: clock, recordedUnix: now, id: id, old: .int(old), new: .int(new),
                         restampedFrom: nil))
                 }
+                let tableChanges: [(String, ParameterValue, ParameterValue)] = [
+                    (EngramTableUpdateParameter.id, .int(previous.engramTableOptimizer.update.rawValue),
+                     .int(current.engramTableOptimizer.update.rawValue)),
+                    (EngramTableMomentum.id, .bool(previous.engramTableOptimizer.momentum),
+                     .bool(current.engramTableOptimizer.momentum)),
+                ]
+                for (id, old, new) in tableChanges where old != new {
+                    tracker.journalParameterChange(LineageRecord.ParameterChange(
+                        committedAtTrainerStep: clock, recordedUnix: now, id: id, old: old, new: new,
+                        restampedFrom: nil))
+                }
             }
         }
         tracker.noteReplayRatioStart(LineageRecord.ReplayRatio.Start(
@@ -726,10 +737,21 @@ extension SessionController {
     @discardableResult
     func beginRunStartCapture(buffer: ReplayBuffer) -> RunStartParameterCapture {
         let params = TrainingParameters.shared
+        // The start validated this pair moments earlier on the main actor
+        // (`TrainerHyperparameters.validated` in `ensureTrainer` and the
+        // start's own configuration), with no suspension in between, so a
+        // refused pair here is a defect in the start path, not user input.
+        let tableOptimizer: EngramTableOptimizer
+        do {
+            tableOptimizer = try EngramTableOptimizer(update: params.engramTableUpdate, momentum: params.engramTableMomentum)
+        } catch {
+            preconditionFailure("beginRunStartCapture: the start did not validate the Engram table settings first: \(error)")
+        }
         let capture = RunStartParameterCapture(
             trainingBatchSize: params.trainingBatchSize,
             replayBufferMinPositionsBeforeTraining: params.replayBufferMinPositionsBeforeTraining,
-            replayBufferCapacity: buffer.capacity)
+            replayBufferCapacity: buffer.capacity,
+            engramTableOptimizer: tableOptimizer)
         runStartStateReplacedByLatestStart = ReplacedRunStartState(
             capture: runStartCapture, trainedPositions: runTrainedPositions, replayBuffer: replayBuffer)
         runStartCapture = capture
@@ -737,7 +759,9 @@ extension SessionController {
         SessionLogger.shared.log(
             "[PARAM] run-start capture: \(TrainingBatchSize.id)=\(capture.trainingBatchSize) "
                 + "\(ReplayBufferMinPositionsBeforeTraining.id)=\(capture.replayBufferMinPositionsBeforeTraining) "
-                + "\(ReplayBufferCapacity.id)=\(capture.replayBufferCapacity) (in force until the next Play-and-Train start)")
+                + "\(ReplayBufferCapacity.id)=\(capture.replayBufferCapacity) "
+                + "\(EngramTableUpdateParameter.id)=\(capture.engramTableOptimizer.update.logToken) "
+                + "\(EngramTableMomentum.id)=\(capture.engramTableOptimizer.momentum) (in force until the next Play-and-Train start)")
         return capture
     }
 
@@ -751,7 +775,20 @@ extension SessionController {
             SessionLogger.shared.log("[PARAM] error: a failed Play-and-Train start found no replaced run-start state to put back")
             return
         }
-        runStartCapture = replaced.capture
+        // A start that failed after rebuilding the trainer for its table
+        // optimizer leaves the trainer built for the new one: the capture put
+        // back describes the trainer actually kept, so later saves and
+        // records of the retained segment name the optimizer its next steps
+        // would train under.
+        if let restoredCapture = replaced.capture, let trainer,
+           trainer.engramTableOptimizer != restoredCapture.engramTableOptimizer {
+            runStartCapture = restoredCapture.with(engramTableOptimizer: trainer.engramTableOptimizer)
+            SessionLogger.shared.log(
+                "[PARAM] failed start: the trainer kept its rebuild for \(trainer.engramTableOptimizer.logFields); "
+                + "the restored run-start capture says so (was \(restoredCapture.engramTableOptimizer.logFields))")
+        } else {
+            runStartCapture = replaced.capture
+        }
         runTrainedPositions = replaced.trainedPositions
         replayBuffer = replaced.replayBuffer
         runStartStateReplacedByLatestStart = nil

@@ -2404,6 +2404,7 @@ public final class TrainingParameters {
     public func apply(_ values: [String: ParameterValue]) throws {
         try Self.validate(values)
         try checkRelativeGradientCapPair(afterApplying: values)
+        try checkEngramTableOptimizerPair(afterApplying: values)
         for (id, raw) in values {
             try applyOne(id: id, raw: raw)
         }
@@ -2436,6 +2437,18 @@ public final class TrainingParameters {
             throw RelativeGradientCapConfigurationError.minimumHistoryAboveWindow(
                 minimumHistorySteps: minimumHistory, windowSteps: window)
         }
+    }
+
+    /// `engram_table_update` touched rows requires `engram_table_momentum`
+    /// off (`EngramTableOptimizer`), over the values the singleton would hold
+    /// after `values` is applied (a file may set either key alone); refused
+    /// before anything is assigned, so a refused file leaves the settings as
+    /// they were.
+    private func checkEngramTableOptimizerPair(afterApplying values: [String: ParameterValue]) throws {
+        let update = try values[EngramTableUpdateParameter.id]
+            .map { EngramTableUpdate(persistedRawValue: try EngramTableUpdateParameter.decode($0)) } ?? engramTableUpdate
+        let momentum = try values[EngramTableMomentum.id].map(EngramTableMomentum.decode) ?? engramTableMomentum
+        _ = try EngramTableOptimizer(update: update, momentum: momentum)
     }
 
     private func applyOne(id: String, raw: ParameterValue) throws {

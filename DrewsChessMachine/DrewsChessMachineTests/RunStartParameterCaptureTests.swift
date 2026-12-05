@@ -38,7 +38,8 @@ final class RunStartParameterCaptureTests: XCTestCase {
             ReplayBufferCapacity.id: .int(1_000_000),
         ])
         let capture = RunStartParameterCapture(
-            trainingBatchSize: 1024, replayBufferMinPositionsBeforeTraining: 777, replayBufferCapacity: 123_456)
+            trainingBatchSize: 1024, replayBufferMinPositionsBeforeTraining: 777, replayBufferCapacity: 123_456,
+            engramTableOptimizer: .denseWithMomentum)
         let inForce = capture.inForce(over: snapshot)
         XCTAssertEqual(inForce.trainingBatchSize, 1024)
         XCTAssertEqual(inForce.replayBufferMinPositionsBeforeTraining, 777)
@@ -49,7 +50,7 @@ final class RunStartParameterCaptureTests: XCTestCase {
         for key in TrainingParameters.allKeys where !RunStartParameterCapture.capturedKeyIDs.contains(key.id) {
             XCTAssertEqual(after[key.id], before[key.id], "\(key.id) is not captured and is unchanged")
         }
-        XCTAssertEqual(RunStartParameterCapture.capturedKeyIDs.count, 3)
+        XCTAssertEqual(RunStartParameterCapture.capturedKeyIDs.count, 5)
     }
 
     func testCapturedKeysAreNotLiveTunable() {
@@ -57,7 +58,7 @@ final class RunStartParameterCaptureTests: XCTestCase {
             XCTAssertFalse(key.definition.liveTunable,
                            "\(key.id) is read once at the run's start, so the capture describes the whole run")
         }
-        XCTAssertEqual(TrainingParameters.allKeys.filter { RunStartParameterCapture.capturedKeyIDs.contains($0.id) }.count, 3,
+        XCTAssertEqual(TrainingParameters.allKeys.filter { RunStartParameterCapture.capturedKeyIDs.contains($0.id) }.count, 5,
                        "every captured id is a declared parameter")
     }
 

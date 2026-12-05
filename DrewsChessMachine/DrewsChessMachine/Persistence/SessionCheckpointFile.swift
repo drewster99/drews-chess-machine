@@ -1273,14 +1273,44 @@ extension SessionCheckpointState {
 // MARK: - Saved settings that cannot be resumed as found
 
 extension SessionCheckpointState {
+    /// Why the saved Engram table settings cannot be resumed as found, or nil
+    /// when they can (absent keys resolve to their pre-feature values, dense
+    /// with momentum). The one check `invalidSavedSettings` and the resume
+    /// (`SessionParameterResume.restoreEngramTableOptimizer`) share.
+    var engramTableOptimizerProblem: String? {
+        var update = EngramTableUpdate.dense
+        if let raw = engramTableUpdate {
+            guard let mode = EngramTableUpdate(rawValue: raw) else {
+                return "update \(raw) is not a known mode ("
+                    + EngramTableUpdate.allCases.map { "\($0.rawValue) \($0.logToken)" }.joined(separator: ", ") + ")"
+            }
+            update = mode
+        }
+        do {
+            _ = try EngramTableOptimizer(update: update, momentum: engramTableMomentum ?? true)
+        } catch {
+            return error.localizedDescription
+        }
+        return nil
+    }
+
+    /// Whether a saved arena auto interval can be resumed: positive, finite
+    /// and below 2⁶³ s, so its whole-second readers' `Int` conversion holds
+    /// it (`Double(Int.max)` is 2⁶³ exactly, so `<` is the exact bound).
+    static func isUsableArenaAutoInterval(_ seconds: Double) -> Bool {
+        seconds > 0 && seconds < Double(Int.max)
+    }
+
     /// Stable ids for the saved-setting groups `invalidSavedSettings(current:)`
     /// checks; the resume block names the same ids when it applies a
     /// replacement the user accepted.
     enum SavedSettingID {
         static let policyLabelSmoothing = "policy_label_smoothing"
         static let negativeAdvantagePolicyLoss = "negative_advantage_policy_loss"
+        static let engramTableOptimizer = "engram_table_optimizer"
         static let arenaPromotionCriterion = "arena_promotion_criterion"
         static let periodicAutosaveInterval = "periodic_autosave_interval_sec"
+        static let arenaAutoInterval = "arena_auto_interval_sec"
         static let trainingHealthActions = "training_health_actions"
     }
 
@@ -1333,6 +1363,21 @@ extension SessionCheckpointState {
             ))
         }
 
+        // Engram table optimizer: the saved update must name a mode, and the
+        // pair must be one a trainer can be built for (touched rows has no
+        // table momentum). A pre-feature session has neither key: dense with
+        // momentum.
+        if let problem = engramTableOptimizerProblem {
+            findings.append(InvalidStoredSetting(
+                id: SavedSettingID.engramTableOptimizer,
+                name: "Engram table update and table momentum",
+                found: "update \(engramTableUpdate.map(String.init) ?? "absent"), "
+                    + "momentum \(engramTableMomentum.map(String.init) ?? "absent")",
+                problem: problem,
+                replacement: "update \(current.engramTableUpdate.logToken), momentum \(current.engramTableMomentum)"
+            ))
+        }
+
         // Arena promotion criterion and its SPRT hypotheses — resolved once
         // (`savedArenaPromotionSet`), the same resolution
         // `restoreArenaPromotionCriterion` applies at resume.
@@ -1366,6 +1411,20 @@ extension SessionCheckpointState {
                 found: "\(interval) s",
                 problem: "an interval must be greater than zero",
                 replacement: "\(current.periodicAutosaveIntervalSec) s"
+            ))
+        }
+
+        // Arena auto interval: an out-of-range interval is a session's own value
+        // and resumes held (`restoreFromSession`), but it must still be a
+        // positive number of seconds an `Int` holds — the scheduler, the
+        // status line and the settings popover read it as whole seconds.
+        if let interval = arenaAutoIntervalSec, !Self.isUsableArenaAutoInterval(interval) {
+            findings.append(InvalidStoredSetting(
+                id: SavedSettingID.arenaAutoInterval,
+                name: "Arena auto interval",
+                found: "\(interval) s",
+                problem: "an interval must be a positive number of seconds below 2^63",
+                replacement: "\(current.arenaAutoIntervalSec) s"
             ))
         }
 

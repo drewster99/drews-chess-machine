@@ -672,18 +672,9 @@ extension SessionController {
             autoTrainStop: isAutoTrainRun
                 ? autoTrainTermination.map { TrainingHealthAutoTrainStop(termination: $0, runStart: runStart) }
                 : nil)
-        // Engram: this start's row-usage run, results.json's `engram` block,
-        // and each branch's `[ENGRAM] config` line (nothing but
-        // `engram.enabled=false` for a model without Engram). The config
-        // lines throw only for an architecture `validate()` would refuse;
-        // that is logged, and the telemetry runs regardless.
-        do {
-            for line in try EngramRunTelemetry.beginRun(trainer: trainer, path: "gui", recorder: recorder) {
-                SessionLogger.shared.log(line)
-            }
-        } catch {
-            SessionLogger.shared.log("\(EngramLog.tag) config lines unavailable: \(error.localizedDescription)")
-        }
+        // Engram's run start (`[ENGRAM] config`, results.json's `engram`
+        // block) is begun after the trainer is built for this start's table
+        // optimizer, below, so it reports the optimizer the run trains with.
         // GPU faults from this start on stop training (GPU fault forensics
         // plan, A5). A `--train` run records the monitor's availability now,
         // so a run with no fault still says whether faults were watched for.
@@ -971,13 +962,10 @@ extension SessionController {
             // the trainer is built for the setting in force at this start —
             // rebuilt in place, state kept, when it keeps its weights; built
             // for it by the reset when it loads new ones (plan S8).
-            let startTableSettings: (update: EngramTableUpdate, momentum: Bool) = await MainActor.run {
-                (TrainingParameters.shared.engramTableUpdate, TrainingParameters.shared.engramTableMomentum)
-            }
+            // The run-start capture's (validated) pair: the one value every
+            // record of this run reports as in force.
+            let startTableOptimizer = runCapture.engramTableOptimizer
             do {
-                // Refuses touched rows with table momentum on, by name.
-                let startTableOptimizer = try EngramTableOptimizer(
-                    update: startTableSettings.update, momentum: startTableSettings.momentum)
                 switch mode {
                 case .continueAfterStop, .newSessionKeepTrainer:
                     try await trainer.rebuild(forEngramTableOptimizer: startTableOptimizer)
@@ -1073,6 +1061,20 @@ extension SessionController {
                     }
                 }
                 try trainer.requireEngramTableOptimizer(startTableOptimizer)
+                // Engram: this start's row-usage run, results.json's `engram`
+                // block, and each branch's `[ENGRAM] config` line (nothing but
+                // `engram.enabled=false` for a model without Engram), now that
+                // the trainer is built for this start's table optimizer. The
+                // config lines throw only for an architecture `validate()`
+                // would refuse; that is logged, and the telemetry runs
+                // regardless.
+                do {
+                    for line in try EngramRunTelemetry.beginRun(trainer: trainer, path: "gui", recorder: recorder) {
+                        SessionLogger.shared.log(line)
+                    }
+                } catch {
+                    SessionLogger.shared.log("\(EngramLog.tag) config lines unavailable: \(error.localizedDescription)")
+                }
             } catch {
                 box.recordError("Reset failed: \(error.localizedDescription)")
                 await MainActor.run {

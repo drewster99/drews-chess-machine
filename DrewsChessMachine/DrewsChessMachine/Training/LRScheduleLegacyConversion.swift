@@ -145,7 +145,15 @@ extension LRMomentumCycle {
         if h == 0 {
             keyframes = [start(0)]
         } else {
-            let end = LRKeyframe(step: w + h, peak: endPeak, trough: endTrough, momentumAtPeak: endLow, momentumAtTrough: endHigh)
+            // A hand-edited or corrupt file can hold a warmup and horizon that
+            // each fit an Int while their sum does not: refused as a
+            // conversion error, never trapped on.
+            let (endStep, overflow) = w.addingReportingOverflow(h)
+            guard !overflow else {
+                throw LegacyLRScheduleConversionError(
+                    description: "the warmup (\(w) steps) plus the decay horizon (\(h) steps) overflows a step count")
+            }
+            let end = LRKeyframe(step: endStep, peak: endPeak, trough: endTrough, momentumAtPeak: endLow, momentumAtTrough: endHigh)
             keyframes = w == 0 ? [start(0), end] : [start(0), start(w), end]
         }
         let schedule = try LRKeyframeSchedule(keyframes: keyframes).validated()

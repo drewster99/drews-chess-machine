@@ -2,9 +2,11 @@ import Foundation
 
 /// The training parameters a GUI Play-and-Train run reads once, at its start,
 /// and trains under until the next start: the training batch size, the replay
-/// buffer's pre-train fill, and the replay buffer's capacity.
+/// buffer's pre-train fill, the replay buffer's capacity, and the Engram
+/// table optimizer (`engram_table_update`, `engram_table_momentum`: the
+/// graph the trainer is built for, `EngramTableOptimizer`).
 ///
-/// **Why this exists.** These three keys are not live-tunable: the trainer
+/// **Why this exists.** These keys are not live-tunable: the trainer
 /// steps at the batch size captured at the start, the training worker waits
 /// for the pre-train fill captured at the start, and the buffer keeps the
 /// capacity it was built with (a Continue reuses it). But the settings popover
@@ -18,10 +20,10 @@ import Foundation
 /// sample.
 ///
 /// One capture per start (`SessionController.beginRunStartCapture(buffer:)`)
-/// is the single source for those three values while the run's state is
+/// is the single source for those values while the run's state is
 /// described: every in-run reader takes it, and a saved record's parameter
 /// snapshot is `inForce(over:)` the singleton's — the singleton's other keys
-/// with these three replaced by what the run actually uses. There is no
+/// with these replaced by what the run actually uses. There is no
 /// fallback to the singleton: a reader that finds no capture inside a run is
 /// a bug and fails.
 ///
@@ -31,12 +33,30 @@ struct RunStartParameterCapture: Sendable, Equatable {
     let trainingBatchSize: Int
     let replayBufferMinPositionsBeforeTraining: Int
     let replayBufferCapacity: Int
+    /// The Engram table optimizer the start builds its trainer for (the
+    /// start rebuilds or resets the trainer to exactly this). Validated: a
+    /// start whose settings ask for touched rows with table momentum never
+    /// captures.
+    let engramTableOptimizer: EngramTableOptimizer
+
+    /// This capture with the trainer's built table optimizer in place of the
+    /// captured one: what a failed start that already rebuilt the trainer
+    /// puts back (`SessionController.restoreRunStartCaptureAfterFailedStart`).
+    func with(engramTableOptimizer optimizer: EngramTableOptimizer) -> RunStartParameterCapture {
+        RunStartParameterCapture(
+            trainingBatchSize: trainingBatchSize,
+            replayBufferMinPositionsBeforeTraining: replayBufferMinPositionsBeforeTraining,
+            replayBufferCapacity: replayBufferCapacity,
+            engramTableOptimizer: optimizer)
+    }
 
     /// The ids of the captured keys.
     static let capturedKeyIDs: Set<String> = [
         TrainingBatchSize.id,
         ReplayBufferMinPositionsBeforeTraining.id,
         ReplayBufferCapacity.id,
+        EngramTableUpdateParameter.id,
+        EngramTableMomentum.id,
     ]
 
     /// When an edit of a captured key takes effect — the one wording every
@@ -50,8 +70,8 @@ struct RunStartParameterCapture: Sendable, Equatable {
     /// captured fields.
     static let replayBufferCaption = "Capacity and pre-train fill apply \(nextStartPhrase)"
 
-    /// `snapshot` with the three captured keys replaced by the values this
-    /// run uses — the parameters in force. Every other key is `snapshot`'s.
+    /// `snapshot` with the captured keys replaced by the values this run
+    /// uses — the parameters in force. Every other key is `snapshot`'s.
     /// The captured values are written as they are: they were valid when the
     /// run started, and they are what it trains under.
     func inForce(over snapshot: TrainingParametersSnapshot) -> TrainingParametersSnapshot {
@@ -59,6 +79,8 @@ struct RunStartParameterCapture: Sendable, Equatable {
             .replacing(TrainingBatchSize.self, with: trainingBatchSize)
             .replacing(ReplayBufferMinPositionsBeforeTraining.self, with: replayBufferMinPositionsBeforeTraining)
             .replacing(ReplayBufferCapacity.self, with: replayBufferCapacity)
+            .replacing(EngramTableUpdateParameter.self, with: engramTableOptimizer.update.rawValue)
+            .replacing(EngramTableMomentum.self, with: engramTableOptimizer.momentum)
     }
 
     /// The `[PARAM]` line for a settings edit of the captured key `id` while

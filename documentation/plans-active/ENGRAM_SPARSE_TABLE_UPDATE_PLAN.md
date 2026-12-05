@@ -63,7 +63,7 @@ Rejected: (a) frozen momentum (stale velocity delivered in a burst at the next l
 
 **Other optimizer settings, unchanged meaning:** `engram_table_lr_multiplier` 0 freezes the tables; a promotion's `rewindToArenaStart` and `resetVelocitiesToZero` act on whole tensors (of the velocities that exist) as today.
 
-**As built — table momentum is its own switch (owner request 2026-12-05).** `engram_table_momentum` (Bool, default on, not live) turns table momentum off in either mode: off, the tables keep no velocity variable and step by `η·m·clip·g` (+ decay). `touched_rows` with it on is refused by name at every entry point (`EngramTableOptimizer`), never silently overridden. `dense` + momentum off equals `touched_rows` bit for bit with table decay off (tested); with decay on, dense also decays rows no step looked up.
+**As built — table momentum is its own switch (owner request 2026-12-05).** `engram_table_momentum` (Bool, default on, not live) turns table momentum off in either mode: off, the tables keep no velocity variable and step by `η·m·clip·g` (+ decay). `touched_rows` with it on is refused by name at every entry point (`EngramTableOptimizer`), never silently overridden. `dense` + momentum off equals `touched_rows` bit for bit with table decay off while the clip does not bind (tested; a binding clip's scale comes from norms reduced in different orders and can differ in its last bits); with decay on, dense also decays rows no step looked up.
 
 ### S3 — Where the per-row gradient comes from
 

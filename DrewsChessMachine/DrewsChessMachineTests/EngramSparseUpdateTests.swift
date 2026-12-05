@@ -426,12 +426,18 @@ final class EngramSparseUpdateTests: XCTestCase {
         let before = try await Self.state(trainer)
         let workingBefore = try await trainer.network.exportWeights()
         let clock = trainer.completedTrainSteps
+        let identity = ModelID(value: "20261205-1-RBLD")
+        trainer.identifier = identity
 
         let touchedOptimizer = try EngramTableOptimizer(update: .touchedRows, momentum: false)
         let rebuilt = try await trainer.rebuild(forEngramTableOptimizer: touchedOptimizer)
         XCTAssertTrue(rebuilt)
         XCTAssertEqual(trainer.engramTableUpdate, .touchedRows)
         XCTAssertEqual(trainer.completedTrainSteps, clock)
+        // The weights are the same, so their identity is re-stamped: exports
+        // that attribute the weights still accept the trainer.
+        XCTAssertEqual(trainer.identifier, identity)
+        XCTAssertFalse(trainer.weightIdentityState.awaitingIdentity)
         let after = try await Self.state(trainer)
         XCTAssertEqual(Self.differing(after.base, before.base, names: names), [])
         let workingAfter = try await trainer.network.exportWeights()
@@ -599,6 +605,150 @@ final class EngramSparseUpdateTests: XCTestCase {
         }
         for (trainable, velocity) in dropped.velocity {
             XCTAssertTrue(Self.bitIdentical(velocity, try XCTUnwrap(zeroed.velocity[trainable])))
+        }
+    }
+
+    // MARK: - Trainer files without table momentum (review fixes)
+
+    /// A trainer-state file of an Engram model whose tables have no
+    /// velocity (`everyTrainableExceptEngramTables`): the fixture file with
+    /// its table velocities removed, re-encoded.
+    private static func momentumFreeTrainerFile(_ arch: NetworkArchitecture) throws -> Data {
+        let dense = try DeriveTrainerStateTests.trainerFile(arch)
+        let (tensors, decodedMetadata) = try SafetensorsFile.decode(dense)
+        var metadata = decodedMetadata
+        metadata.removeValue(forKey: SafetensorsFile.contentHashKey)
+        let tableVelocities = Set(TrainerVelocityLayout.everyTrainable.velocityTensorNames(arch))
+            .subtracting(TrainerVelocityLayout.everyTrainableExceptEngramTables.velocityTensorNames(arch))
+        XCTAssertFalse(tableVelocities.isEmpty)
+        return try SafetensorsFile.encode(tensors: tensors.filter { !tableVelocities.contains($0.name) }, metadata: metadata)
+    }
+
+    private static func offThePool<T>(_ work: @Sendable @escaping () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async { continuation.resume(with: Result { try work() }) }
+        }
+    }
+
+    /// Protects: grafting another Engram branch onto a trainer file without
+    /// table momentum keeps that layout — no velocity for any table, copied
+    /// or new — and the output loads back with exactly that velocity set.
+    /// Fails if: the graft writes zero table velocities back into the file.
+    func testAGraftOntoAMomentumFreeTrainerFileKeepsItsLayout() async throws {
+        try requireMetal()
+        let sourceArch = try GraftTrainerStateTests.withEngram(try DeriveTrainerStateTests.bf16Architecture())
+            .resolvingEngramHashSeeds(initSeed: 5)
+        let source = try Self.momentumFreeTrainerFile(sourceArch)
+        let target = try GraftTrainerStateTests.withEngram(sourceArch, name: "engram1", insertion: .afterStem)
+        let result = try await Self.offThePool {
+            let fresh = try GraftFreshTarget.build(architecture: target, initSeed: 77)
+            return try ModelDerivation.graft(
+                sourceData: source, sourceName: "trainer.safetensors", fresh: fresh, targetLabel: "engram target",
+                targetPreset: nil, map: .empty, initSeedOrigin: .entered, newModelID: "20261205-5-GRMF",
+                createdAtUnix: 1_790_002_000, build: "test", invocationArguments: ["test"], renamedTo: nil)
+        }
+        let (written, _) = try SafetensorsFile.decode(result.data)
+        let velocityNames = Set(written.map(\.name).filter { $0.hasPrefix("opt.") })
+        XCTAssertEqual(velocityNames,
+                       Set(TrainerVelocityLayout.everyTrainableExceptEngramTables.velocityTensorNames(result.targetArchitecture)))
+        XCTAssertFalse(velocityNames.contains { $0.contains(".table") }, velocityNames.sorted().description)
+        let decoded = try SafetensorsModelIO.decode(result.data, valueHead: .asStored)
+        XCTAssertNoThrow(try LayerHealth.summarizeTrainerState(arch: result.targetArchitecture, trainerWeights: decoded.file.weights))
+    }
+
+    /// Protects: a trainer file whose velocity set is neither layout — an
+    /// unknown extra velocity, a missing one — or whose velocity has the
+    /// wrong size, is refused at load, never read as the nearest layout.
+    func testAnUnrecognizedVelocitySetIsRefused() throws {
+        let arch = try GraftTrainerStateTests.withEngram(try DeriveTrainerStateTests.bf16Architecture())
+            .resolvingEngramHashSeeds(initSeed: 5)
+        let dense = try DeriveTrainerStateTests.trainerFile(arch)
+        XCTAssertNoThrow(try SafetensorsModelIO.decode(dense, valueHead: .asStored))
+        XCTAssertNoThrow(try SafetensorsModelIO.decode(try Self.momentumFreeTrainerFile(arch), valueHead: .asStored))
+        let (tensors, decodedMetadata) = try SafetensorsFile.decode(dense)
+        var metadata = decodedMetadata
+        metadata.removeValue(forKey: SafetensorsFile.contentHashKey)
+        let extra = tensors + [SafetensorsTensor(name: "opt.bogus.velocity", shape: [3], data: [0, 0, 0])]
+        XCTAssertThrowsError(try SafetensorsModelIO.decode(
+            try SafetensorsFile.encode(tensors: extra, metadata: metadata), valueHead: .asStored))
+        let firstVelocity = try XCTUnwrap(tensors.firstIndex { $0.name.hasPrefix("opt.") })
+        var missing = tensors
+        missing.remove(at: firstVelocity)
+        XCTAssertThrowsError(try SafetensorsModelIO.decode(
+            try SafetensorsFile.encode(tensors: missing, metadata: metadata), valueHead: .asStored))
+        var resized = tensors
+        let short = resized[firstVelocity]
+        resized[firstVelocity] = SafetensorsTensor(name: short.name, shape: [short.data.count - 1],
+                                                   data: Array(short.data.dropLast()))
+        XCTAssertThrowsError(try SafetensorsModelIO.decode(
+            try SafetensorsFile.encode(tensors: resized, metadata: metadata), valueHead: .asStored))
+    }
+
+    /// Protects: over several touched-rows steps with table decay on, each
+    /// step changes exactly the rows that step looked up (recomputed here from
+    /// the step's own batch through the indexer, independently of the
+    /// trainer's compaction), comparing each step's before and after masters:
+    /// a row absent from the step — looked up by an earlier step or never —
+    /// keeps its bits, decay included, and every looked-up row moves (with
+    /// decay on its update is never exactly zero).
+    /// Fails if: a step decays or moves a row it did not look up, including
+    /// one an earlier step touched.
+    func testEachStepMovesExactlyItsOwnRows() async throws {
+        try requireMetal()
+        let arch = try Self.engramArchitecture()
+        let plan = arch.weightTensorPlan()
+        let trainer = try Self.makeTrainer(arch, .touchedRows, momentum: 0.9)
+        let buffer = RelativeGradientCapFixture.makeReplayBuffer(arch: arch)
+        var before = try await Self.state(trainer).base
+        for stepIndex in 1...4 {
+            try await Self.step(trainer, buffer)
+            let rows = try await Self.lastBatchRows(trainer)
+            let after = try await Self.state(trainer).base
+            for (head, table) in Self.tableTrainableIndices(arch).enumerated() {
+                let width = plan[table].shape[1]
+                var movedAbsent = 0, unmovedLooked = 0
+                for row in 0..<plan[table].shape[0] {
+                    let range = (row * width)..<((row + 1) * width)
+                    let moved = !Self.bitIdentical(Array(after[table][range]), Array(before[table][range]))
+                    if rows[head].contains(row) {
+                        if !moved { unmovedLooked += 1 }
+                    } else if moved {
+                        movedAbsent += 1
+                    }
+                }
+                XCTAssertEqual(movedAbsent, 0, "\(plan[table].name) step \(stepIndex): rows the step did not look up moved")
+                // Decay on: a looked-up row always moves (w·d ≠ 0 for these
+                // nonzero rows), whatever its gradient.
+                XCTAssertEqual(unmovedLooked, 0, "\(plan[table].name) step \(stepIndex): looked-up rows did not move")
+            }
+            before = after
+        }
+    }
+
+    /// Protects: a rebuild re-stamps only an identity that named the
+    /// trainer's weights; a trainer already awaiting its identity keeps
+    /// waiting (exports that attribute weights keep refusing it).
+    func testARebuildKeepsAnAwaitingIdentityAwaiting() async throws {
+        try requireMetal()
+        let trainer = try Self.makeTrainer(try Self.engramArchitecture(), .dense, momentum: 0.9)
+        trainer.identifier = ModelID(value: "20261205-2-STAL")
+        trainer.noteWeightsReplaced()
+        XCTAssertTrue(trainer.weightIdentityState.awaitingIdentity)
+        _ = try await trainer.rebuild(forEngramTableOptimizer: try EngramTableOptimizer(update: .touchedRows, momentum: false))
+        XCTAssertTrue(trainer.weightIdentityState.awaitingIdentity)
+    }
+
+    /// Protects: a legacy LR schedule whose warmup and decay horizon each fit
+    /// an Int but whose sum does not is a conversion error, not a trap.
+    func testALegacyScheduleWhoseEndStepOverflowsIsRefused() {
+        let legacy = LegacyLRSchedule(
+            lrEnabled: true, lrPeriodSteps: 1000, lrCount: 1, lrMin: 0.002, lrMax: 0.02, lrInvert: false,
+            momentumEnabled: false, momentumPeriodSteps: 1000, momentumCount: 1, momentumMin: 0.85,
+            momentumMax: 0.95, momentumInvert: false, lrPeakEnd: 0.02, lrTroughEnd: 0.002,
+            decayHorizonSteps: Int.max, momentumFollowsLRCycle: false, momentumFollowStartLow: 0.9,
+            momentumFollowStartHigh: 0.9, momentumFollowEndLow: 0.9, momentumFollowEndHigh: 0.9, lrWarmupSteps: 10)
+        XCTAssertThrowsError(try LRMomentumCycle.converting(legacy)) { error in
+            XCTAssertTrue(error is LegacyLRScheduleConversionError, "\(error)")
         }
     }
 }

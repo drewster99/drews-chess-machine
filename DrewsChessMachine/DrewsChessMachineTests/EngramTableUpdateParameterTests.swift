@@ -76,7 +76,19 @@ final class EngramTableUpdateParameterTests: XCTestCase {
             try XCTUnwrap(defaults.trainingParameters[EngramTableUpdateParameter.id])), 0)
 
         let p = TrainingParameters.shared
-        let edited = try CliTrainingConfig.load(from: try write(Data(#"{ "engram_table_update": 1 }"#.utf8)))
+        // Touched rows alone, over table momentum on, is refused before
+        // anything is assigned.
+        p.engramTableUpdate = .dense
+        p.engramTableMomentum = true
+        let alone = try CliTrainingConfig.load(from: try write(Data(#"{ "engram_table_update": 1 }"#.utf8)))
+        XCTAssertThrowsError(try p.apply(alone.trainingParameters)) { error in
+            XCTAssertEqual(error as? EngramTableOptimizer.ConfigurationError, .touchedRowsWithMomentum)
+        }
+        XCTAssertEqual(p.engramTableUpdate, .dense)
+        XCTAssertTrue(p.engramTableMomentum)
+
+        let edited = try CliTrainingConfig.load(from: try write(Data(
+            #"{ "engram_table_update": 1, "engram_table_momentum": false }"#.utf8)))
         try p.apply(edited.trainingParameters)
         XCTAssertEqual(p.engramTableUpdate, .touchedRows)
         XCTAssertEqual(p.snapshot().engramTableUpdate, .touchedRows)
@@ -126,20 +138,48 @@ final class EngramTableUpdateParameterTests: XCTestCase {
         XCTAssertTrue(diffLines().first?.contains("saved=absent") ?? false, logLines.joined(separator: "\n"))
     }
 
-    /// Protects: a session holding a raw value this build has no mode for is
-    /// logged and the setting kept, never trapped on.
-    func testAnUnknownSavedModeKeepsTheSetting() throws {
-        let decoded = try sessionState(extraFields: #""engramTableUpdate": 7,"#)
+    /// Protects: a saved pair that cannot be resumed — a mode this build
+    /// does not know, or touched rows with table momentum — is a load-review
+    /// finding (the load stops for the user), and a replacement the user
+    /// accepted keeps the current settings with a line saying so.
+    func testAnUnresumableSavedPairIsReviewedAtLoad() throws {
         let p = TrainingParameters.shared
         p.engramTableUpdate = .touchedRows
-        makeResume().applyGuiSession(decoded, acceptedReplacements: [])
-        XCTAssertEqual(p.engramTableUpdate, .touchedRows)
-        XCTAssertTrue(diffLines().first?.contains("not a mode this build knows") ?? false, logLines.joined(separator: "\n"))
+        p.engramTableMomentum = false
+        let current = p.snapshot()
+        for extra in [#""engramTableUpdate": 7,"#, #""engramTableUpdate": 1, "engramTableMomentum": true,"#] {
+            let decoded = try sessionState(extraFields: extra)
+            let findings = decoded.invalidSavedSettings(current: current)
+            XCTAssertEqual(findings.map(\.id), [SessionCheckpointState.SavedSettingID.engramTableOptimizer], extra)
+            logLines = []
+            makeResume().applyGuiSession(
+                decoded, acceptedReplacements: [SessionCheckpointState.SavedSettingID.engramTableOptimizer])
+            XCTAssertEqual(p.engramTableUpdate, .touchedRows)
+            XCTAssertFalse(p.engramTableMomentum)
+            XCTAssertTrue(diffLines().first?.contains("accepted by the user at load") ?? false, logLines.joined(separator: "\n"))
+        }
+        XCTAssertEqual(try sessionState(extraFields: "").invalidSavedSettings(current: current).map(\.id)
+            .filter { $0 == SessionCheckpointState.SavedSettingID.engramTableOptimizer }, [], "absent keys resume dense, on")
+    }
+
+    /// Protects: a run's in-force parameters carry the table optimizer its
+    /// start captured, not a setting edited during the run, and an edit of
+    /// either key is not journalled as an in-run change (it applies at the
+    /// next start).
+    func testTheRunStartCaptureHoldsTheTableOptimizer() throws {
+        let capture = RunStartParameterCapture(
+            trainingBatchSize: 4096, replayBufferMinPositionsBeforeTraining: 10, replayBufferCapacity: 100,
+            engramTableOptimizer: try EngramTableOptimizer(update: .touchedRows, momentum: false))
+        let inForce = capture.inForce(over: try TrainingParametersSnapshot.declaredDefaults(overriding: [:]))
+        XCTAssertEqual(inForce.engramTableUpdate, .touchedRows)
+        XCTAssertFalse(inForce.engramTableMomentum)
+        XCTAssertTrue(RunStartParameterCapture.capturedKeyIDs.contains(EngramTableUpdateParameter.id))
+        XCTAssertTrue(RunStartParameterCapture.capturedKeyIDs.contains(EngramTableMomentum.id))
     }
 
     /// Protects: the popover seeds the picker from the setting and Save
     /// writes it.
-    func testThePopoverSeedsAndSavesTheMode() {
+    func testThePopoverSeedsAndSavesTheMode() throws {
         let p = TrainingParameters.shared
         p.engramTableUpdate = .dense
         p.engramTableMomentum = true
@@ -181,5 +221,86 @@ final class EngramTableUpdateParameterTests: XCTestCase {
         XCTAssertNil(try EngramLog.parseConfigLine(Substring(older), malformed: malformed).tableUpdate)
         let unknown = line.replacingOccurrences(of: "table_update=touched_rows", with: "table_update=sparse")
         XCTAssertThrowsError(try EngramLog.parseConfigLine(Substring(unknown), malformed: malformed))
+    }
+
+    // MARK: - Review fixes (second pass)
+
+    /// Protects: a session that states only one of the pair (here momentum
+    /// on, over settings of touched rows with momentum off) resumes the
+    /// resolved pair — dense from the update's pre-feature value, momentum
+    /// on — held for the run, writing neither key to the settings, so
+    /// releasing the run's holds gives back the user's valid pair rather
+    /// than touched rows with momentum on.
+    /// Fails if: one key is persisted beside the user's other key.
+    func testASessionStatingOneKeyHoldsTheResolvedPair() throws {
+        let p = TrainingParameters.shared
+        p.engramTableUpdate = .dense
+        p.engramTableMomentum = false
+        p.engramTableUpdate = .touchedRows
+        let decoded = try sessionState(extraFields: #""engramTableMomentum": true,"#)
+        XCTAssertNil(decoded.engramTableOptimizerProblem)
+        makeResume().applyGuiSession(decoded, acceptedReplacements: [])
+        XCTAssertEqual(p.engramTableUpdate, .dense)
+        XCTAssertTrue(p.engramTableMomentum)
+        _ = try p.releaseRunHolds()
+        XCTAssertEqual(p.engramTableUpdate, .touchedRows)
+        XCTAssertFalse(p.engramTableMomentum)
+        XCTAssertNoThrow(try EngramTableOptimizer(update: p.engramTableUpdate, momentum: p.engramTableMomentum))
+    }
+
+    /// Protects: a session stating both keys restores both as settings,
+    /// whatever order the change needs (touched rows over dense with
+    /// momentum on).
+    func testASessionStatingBothKeysRestoresBoth() throws {
+        let p = TrainingParameters.shared
+        p.engramTableUpdate = .dense
+        p.engramTableMomentum = true
+        let decoded = try sessionState(extraFields: #""engramTableUpdate": 1, "engramTableMomentum": false,"#)
+        makeResume().applyGuiSession(decoded, acceptedReplacements: [])
+        XCTAssertEqual(p.engramTableUpdate, .touchedRows)
+        XCTAssertFalse(p.engramTableMomentum)
+        let released = try p.releaseRunHolds()
+        XCTAssertNil(released[EngramTableUpdateParameter.id], "not held: the session's setting")
+        XCTAssertNil(released[EngramTableMomentum.id], "not held: the session's setting")
+        XCTAssertEqual(p.engramTableUpdate, .touchedRows)
+        XCTAssertFalse(p.engramTableMomentum)
+    }
+
+    /// Protects: a start that fails after rebuilding the trainer for a new
+    /// table optimizer puts back a capture naming the optimizer the kept
+    /// trainer is built for, not the replaced capture's.
+    func testAFailedStartAfterARebuildKeepsTheTrainersOptimizerInTheCapture() async throws {
+        let harness = try GuiSaveHarness()
+        defer { XCTAssertNoThrow(try harness.removeSessionsDirectory()) }
+        let controller = harness.controller
+        let first = try XCTUnwrap(controller.runStartCapture)
+        XCTAssertEqual(first.engramTableOptimizer, .denseWithMomentum)
+        let p = TrainingParameters.shared
+        p.engramTableMomentum = false
+        p.engramTableUpdate = .touchedRows
+        controller.realTraining = false
+        let second = controller.beginRunStartCapture(buffer: harness.buffer)
+        try await harness.trainer.rebuild(forEngramTableOptimizer: second.engramTableOptimizer)
+        controller.restoreRunStartCaptureAfterFailedStart()
+        XCTAssertEqual(controller.runStartCapture, first.with(engramTableOptimizer: second.engramTableOptimizer))
+    }
+
+    /// Protects (a pre-existing crash Codex found while reviewing this
+    /// feature): a saved arena auto interval no `Int` holds is a load-review
+    /// finding, and the accepted replacement keeps the current interval —
+    /// never held and later trapped on by its whole-second readers.
+    func testAnArenaIntervalNoIntHoldsIsReviewedAtLoad() throws {
+        XCTAssertTrue(SessionCheckpointState.isUsableArenaAutoInterval(900))
+        XCTAssertFalse(SessionCheckpointState.isUsableArenaAutoInterval(Double(Int.max)))
+        XCTAssertFalse(SessionCheckpointState.isUsableArenaAutoInterval(0))
+        let p = TrainingParameters.shared
+        let current = p.arenaAutoIntervalSec
+        let decoded = try sessionState(extraFields: #""arenaAutoIntervalSec": 1e300,"#)
+        XCTAssertEqual(decoded.invalidSavedSettings(current: p.snapshot()).map(\.id),
+                       [SessionCheckpointState.SavedSettingID.arenaAutoInterval])
+        makeResume().applyGuiSession(decoded, acceptedReplacements: [SessionCheckpointState.SavedSettingID.arenaAutoInterval])
+        XCTAssertEqual(p.arenaAutoIntervalSec, current)
+        XCTAssertTrue(logLines.contains { $0.hasPrefix("[RESUME-DIFF] \(ArenaAutoIntervalSec.id):") && $0.contains("accepted by the user") },
+                      logLines.joined(separator: "\n"))
     }
 }

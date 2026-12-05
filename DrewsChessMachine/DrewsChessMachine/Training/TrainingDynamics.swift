@@ -95,6 +95,17 @@ struct TrainingDynamicsLayout: Sendable, Equatable {
         self.layerIndexOfTensor = layerIndexOfTensor
     }
 
+    /// Per layer, whether any of its tensors trains with momentum, given
+    /// the graph-order indices of the tensors that do not. Computed once per
+    /// training-graph build (the trainer keeps it), not per sampled step.
+    func layerHasMomentum(momentumFreeTensors: Set<Int>) -> [Bool] {
+        var hasMomentum = [Bool](repeating: false, count: layerNames.count)
+        for tensor in layerIndexOfTensor.indices where !momentumFreeTensors.contains(tensor) {
+            hasMomentum[layerIndexOfTensor[tensor]] = true
+        }
+        return hasMomentum
+    }
+
     static func layerName(ofTensor tensorName: String) -> String {
         for suffix in [".weight", ".bias"] where tensorName.hasSuffix(suffix) && tensorName.count > suffix.count {
             return String(tensorName.dropLast(suffix.count))
@@ -159,14 +170,19 @@ struct TrainingDynamicsSample: Sendable, Equatable {
     /// The reading of one step's per-tensor sums (`TrainingDynamicsSums`
     /// order, tensors in graph order), every tensor trained with momentum.
     init(trainerStep: Int, layout: TrainingDynamicsLayout, stepSums sums: [Float]) throws {
-        try self.init(trainerStep: trainerStep, layout: layout, stepSums: sums, momentumFreeTensors: [])
+        try self.init(trainerStep: trainerStep, layout: layout, stepSums: sums,
+                      layerHasMomentum: [Bool](repeating: true, count: layout.layerNames.count))
     }
 
-    /// The reading of one step's per-tensor sums; `momentumFreeTensors`
-    /// holds the graph-order indices of the tensors trained without momentum
-    /// (their velocity sums are zero and mean nothing).
+    /// The reading of one step's per-tensor sums; `layerHasMomentum` (one per
+    /// layer, `TrainingDynamicsLayout.layerHasMomentum`) is false for a layer
+    /// whose tensors train without momentum (their velocity sums are zero and
+    /// mean nothing).
     init(trainerStep: Int, layout: TrainingDynamicsLayout, stepSums sums: [Float],
-         momentumFreeTensors: Set<Int>) throws {
+         layerHasMomentum: [Bool]) throws {
+        guard layerHasMomentum.count == layout.layerNames.count else {
+            throw RecordError.wrongLength(expected: layout.layerNames.count, got: layerHasMomentum.count)
+        }
         let tensorCount = layout.layerIndexOfTensor.count
         let components = TrainingDynamicsSums.componentCount
         let expected = tensorCount * components
@@ -174,10 +190,6 @@ struct TrainingDynamicsSample: Sendable, Equatable {
             throw RecordError.wrongLength(expected: expected, got: sums.count)
         }
         var perLayer = [Double](repeating: 0, count: layout.layerNames.count * components)
-        var layerHasMomentum = [Bool](repeating: false, count: layout.layerNames.count)
-        for tensor in 0..<tensorCount where !momentumFreeTensors.contains(tensor) {
-            layerHasMomentum[layout.layerIndexOfTensor[tensor]] = true
-        }
         var layerFinite = [Bool](repeating: true, count: layout.layerNames.count)
         var whole = [Double](repeating: 0, count: components)
         var nonFinite = 0
@@ -273,14 +285,16 @@ final class TrainingDynamicsLog: @unchecked Sendable {
     /// Keeps one sampled step's reading as the latest. A wrong-length vector
     /// is a build/layout mismatch and throws.
     func record(trainerStep: Int, stepSums sums: [Float]) throws {
-        try record(trainerStep: trainerStep, stepSums: sums, momentumFreeTensors: [])
+        try record(trainerStep: trainerStep, stepSums: sums,
+                   layerHasMomentum: [Bool](repeating: true, count: layout.layerNames.count))
     }
 
-    /// `record(trainerStep:stepSums:)` for a trainer whose tensors at
-    /// `momentumFreeTensors` (graph order) train without momentum.
-    func record(trainerStep: Int, stepSums sums: [Float], momentumFreeTensors: Set<Int>) throws {
+    /// `record(trainerStep:stepSums:)` for a trainer whose layers' momentum
+    /// is `layerHasMomentum` (`TrainingDynamicsLayout.layerHasMomentum`,
+    /// computed once per graph build).
+    func record(trainerStep: Int, stepSums sums: [Float], layerHasMomentum: [Bool]) throws {
         let sample = try TrainingDynamicsSample(trainerStep: trainerStep, layout: layout, stepSums: sums,
-                                                momentumFreeTensors: momentumFreeTensors)
+                                                layerHasMomentum: layerHasMomentum)
         lock.withLock { state in
             if state.latest != nil { state.replacedUndrained += 1 }
             state.latest = sample

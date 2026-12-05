@@ -217,7 +217,8 @@ final class RunStartReadingsTests: XCTestCase {
         let second = controller.beginRunStartCapture(buffer: harness.buffer)
         XCTAssertEqual(second, RunStartParameterCapture(
             trainingBatchSize: 128, replayBufferMinPositionsBeforeTraining: 900,
-            replayBufferCapacity: harness.buffer.capacity),
+            replayBufferCapacity: harness.buffer.capacity,
+            engramTableOptimizer: .denseWithMomentum),
                        "batch and fill from the settings now; capacity from the reused buffer, not the setting")
         XCTAssertEqual(controller.runStartCapture, second)
         XCTAssertEqual(controller.runStartStateReplacedByLatestStart?.capture, first,
@@ -316,7 +317,8 @@ final class RunStartReadingsTests: XCTestCase {
     func testTheDeferredEditLineNamesTheValueTheActiveRunKeeps() {
         let model = TrainingSettingsPopoverModel(selfPlayDelayMaxMs: 1000, stepDelayMaxMs: 1000, maxSelfPlayWorkers: 8)
         let capture = RunStartParameterCapture(
-            trainingBatchSize: 4096, replayBufferMinPositionsBeforeTraining: 300, replayBufferCapacity: 1000)
+            trainingBatchSize: 4096, replayBufferMinPositionsBeforeTraining: 300, replayBufferCapacity: 1000,
+            engramTableOptimizer: .denseWithMomentum)
         model.runStartCaptureProvider = { capture }
         XCTAssertEqual(
             model.capturedKeyEditLogLine(id: TrainingBatchSize.id, old: 4096, new: 1024, inForce: \.trainingBatchSize),

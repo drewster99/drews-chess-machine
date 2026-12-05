@@ -255,12 +255,21 @@ extension SessionParameterResume {
         // 1, decay off) are what it ran with.
         restore(EngramTableLRMultiplier.self, saved: rs.engramTableLRMultiplier, into: \.engramTableLRMultiplier)
         restore(EngramTableWeightDecay.self, saved: rs.engramTableWeightDecay, into: \.engramTableWeightDecay)
-        restoreEngramTableUpdate(from: rs)
-        restore(EngramTableMomentum.self, saved: rs.engramTableMomentum, into: \.engramTableMomentum)
+        restoreEngramTableOptimizer(from: rs, acceptedReplacements: acceptedReplacements)
         restore(LRWarmupSteps.self, saved: rs.lrWarmupSteps, into: \.lrWarmupSteps)
         // Run-management knobs that once lived only in app settings.
         restore(ReplayBufferMinPositionsBeforeTraining.self, saved: rs.replayBufferMinPositionsBeforeTraining, into: \.replayBufferMinPositionsBeforeTraining)
-        restore(ArenaAutoIntervalSec.self, saved: rs.arenaAutoIntervalSec, into: \.arenaAutoIntervalSec)
+        // An unusable interval (not a positive whole-second count an `Int`
+        // holds) was reviewed at load; the user accepted the current one.
+        if let interval = rs.arenaAutoIntervalSec, !SessionCheckpointState.isUsableArenaAutoInterval(interval) {
+            logReplacedAtLoad(
+                ArenaAutoIntervalSec.self,
+                savedDescription: "\(interval)",
+                currentDescription: "\(parameters.arenaAutoIntervalSec)",
+                why: "is unusable (must be > 0 and below 2^63 s)")
+        } else {
+            restore(ArenaAutoIntervalSec.self, saved: rs.arenaAutoIntervalSec, into: \.arenaAutoIntervalSec)
+        }
         restore(ArenaConcurrency.self, saved: rs.arenaConcurrency, into: \.arenaConcurrency)
         restore(CandidateProbeIntervalSec.self, saved: rs.candidateProbeIntervalSec, into: \.candidateProbeIntervalSec)
         restore(LegalMassCollapseThreshold.self, saved: rs.legalMassCollapseThreshold, into: \.legalMassCollapseThreshold)
@@ -381,21 +390,49 @@ extension SessionParameterResume {
     /// resolves to the declared pre-feature value (`off`, held for this
     /// run). An unknown token reaches here only after the user reviewed it
     /// at load and accepted the current setting in its place.
-    /// `engram_table_update`, held on the settings as the enum. A session
-    /// written before it trained dense (`absentValue` pre-feature 0). A raw
-    /// value this build has no mode for (a newer build's session) is logged
-    /// and the current setting kept — never trapped on, never guessed.
-    func restoreEngramTableUpdate(from rs: SessionCheckpointState) {
+    /// `engram_table_update` and `engram_table_momentum`, restored as the
+    /// pair a trainer is built for. A session written before them trained
+    /// dense with table momentum (their pre-feature values). A saved pair
+    /// that cannot be resumed (an unknown mode, or touched rows with table
+    /// momentum) is reviewed at load (`invalidSavedSettings`); only a
+    /// replacement the user accepted reaches here, and keeps the current
+    /// settings.
+    func restoreEngramTableOptimizer(from rs: SessionCheckpointState, acceptedReplacements: Set<String>) {
         let p = parameters
-        if let raw = rs.engramTableUpdate, EngramTableUpdate(rawValue: raw) == nil {
+        if let problem = rs.engramTableOptimizerProblem {
+            guard acceptedReplacements.contains(SessionCheckpointState.SavedSettingID.engramTableOptimizer) else {
+                preconditionFailure("session load reviews the Engram table settings before resume; got \(problem)")
+            }
             logReplacedAtLoad(
                 EngramTableUpdateParameter.self,
-                savedDescription: "\(raw)",
+                savedDescription: rs.engramTableUpdate.map(String.init) ?? "absent",
                 currentDescription: p.engramTableUpdate.logToken,
-                why: "is not a mode this build knows")
+                why: problem)
+            logReplacedAtLoad(
+                EngramTableMomentum.self,
+                savedDescription: rs.engramTableMomentum.map(String.init) ?? "absent",
+                currentDescription: "\(p.engramTableMomentum)",
+                why: problem)
             return
         }
-        restore(
+        // The pair resolves as a unit (owner rule: a trainer is built for
+        // both, and touched rows requires momentum off). Each key resolves as
+        // usual — the session's value, or its pre-feature value (dense, on)
+        // when absent — and `engramTableOptimizerProblem` has already checked
+        // the resolved pair. When the session states both, both are restored
+        // as the session's settings. When it states only one (a partial or
+        // hand-edited file), the resolved pair is held for this run, neither
+        // key written to the settings: writing one would leave the user's
+        // other key beside it, and after the run's holds are released that
+        // can be a pair no trainer can be built for (touched rows with
+        // momentum on), which would refuse the next fresh start.
+        let holdPair = rs.engramTableUpdate == nil || rs.engramTableMomentum == nil
+        // Written in the order that never holds touched rows with momentum
+        // on, even between the two writes: momentum first when the session
+        // trains touched rows, the update first otherwise.
+        let momentumFirst = rs.engramTableUpdate == EngramTableUpdate.touchedRows.rawValue
+        let restoreUpdate = { [self] in
+        _ = restore(
             EngramTableUpdateParameter.self,
             saved: rs.engramTableUpdate,
             current: p.engramTableUpdate.rawValue,
@@ -403,15 +440,41 @@ extension SessionParameterResume {
             write: { rawValue, source in
                 let mode = EngramTableUpdate(persistedRawValue: rawValue)
                 switch source {
-                case .session:
+                case .session where !holdPair:
                     p.engramTableUpdate = mode
-                case .preFeature:
+                case .session, .preFeature:
                     p.holdForThisRun(EngramTableUpdateParameter.self) { p.engramTableUpdate = mode }
                 case .currentSetting, .notExact:
                     break
                 }
             }
         )
+        }
+        let restoreMomentum = { [self] in
+        _ = restore(
+            EngramTableMomentum.self,
+            saved: rs.engramTableMomentum,
+            current: p.engramTableMomentum,
+            describe: { "\($0)" },
+            write: { momentum, source in
+                switch source {
+                case .session where !holdPair:
+                    p.restoreFromSession(EngramTableMomentum.self, momentum, into: \.engramTableMomentum)
+                case .session, .preFeature:
+                    p.holdForThisRun(EngramTableMomentum.self, momentum, into: \.engramTableMomentum)
+                case .currentSetting, .notExact:
+                    break
+                }
+            }
+        )
+        }
+        if momentumFirst {
+            restoreMomentum()
+            restoreUpdate()
+        } else {
+            restoreUpdate()
+            restoreMomentum()
+        }
     }
 
     func restoreNegativeAdvantagePolicyLoss(from rs: SessionCheckpointState, acceptedReplacements: Set<String>) {

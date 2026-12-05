@@ -471,10 +471,11 @@ extension ModelDerivation {
         for tensor in allSourceTensors where sourceVelocityNames.contains(tensor.name) {
             sourceVelocity[tensor.name] = tensor
         }
-        // A source trained under `engram_table_update` touched rows carries
-        // no velocity for its Engram tables (`TrainerVelocityLayout`): that
-        // run's table momentum is zero, so the graft gives those tables zero
-        // velocity, as the dense form of the same state.
+        // A source trained without table momentum (`engram_table_momentum`
+        // off, which `touched_rows` requires) carries no velocity for its
+        // Engram tables (`TrainerVelocityLayout`). The output keeps that
+        // layout — no velocity for any table, copied or new — so a graft
+        // never writes table velocity back into a file whose run has none.
         let sourceHasNoTableVelocity = sourceTrainerStateEvidence != nil
             && TrainerVelocityLayout.hasEngramTables(sourceDecoded.architecture)
             && Set(sourceVelocity.keys) == Set(TrainerVelocityLayout.everyTrainableExceptEngramTables
@@ -612,7 +613,7 @@ extension ModelDerivation {
         var zeroVelocity: [String] = []
         if carried != nil {
             let initializedNames = Set(initialized)
-            for spec in freshTarget.trainableTensorPlan() {
+            for spec in freshTarget.trainableTensorPlan() where !(sourceHasNoTableVelocity && spec.kind == .embeddingTable) {
                 let name = SafetensorsModelIO.velocityTensorName(forTrainable: spec.name)
                 if let source = sourceVelocity[name] {
                     guard source.data.count == spec.elementCount else {
@@ -625,8 +626,7 @@ extension ModelDerivation {
                     // Only a tensor the graft drew starts with no momentum; a
                     // copied tensor without velocity would lose the saved
                     // run's optimizer state silently.
-                    guard initializedNames.contains(spec.name)
-                            || (sourceHasNoTableVelocity && spec.kind == .embeddingTable) else {
+                    guard initializedNames.contains(spec.name) else {
                         throw DeriveError.trainerStateLayoutChanged(
                             detail: "the source has no '\(name)' for '\(spec.name)', which the graft copied")
                     }
@@ -773,6 +773,19 @@ extension ModelDerivation {
             guard reloaded.hasVelocity == (carried != nil),
                   reloaded.file.metadata.trainerSchedule == carried?.schedule else {
                 throw DeriveError.outputFailedVerification(detail: "the trainer state did not load back as written")
+            }
+            // The output's velocity set is exactly the layout the source's
+            // run keeps (no table velocity when the source has none).
+            if carried != nil {
+                let expectedLayout: TrainerVelocityLayout = sourceHasNoTableVelocity
+                    ? .everyTrainableExceptEngramTables : .everyTrainable
+                let written = Set(velocityTensors.map(\.name))
+                guard written == Set(expectedLayout.velocityTensorNames(target)),
+                      reloaded.file.weights.count
+                        == SafetensorsModelIO.tensorNames(for: target, velocityLayout: expectedLayout).count else {
+                    throw DeriveError.outputFailedVerification(
+                        detail: "the velocity tensors are not the \(expectedLayout.logToken) layout")
+                }
             }
         } catch let error as DeriveError {
             throw error

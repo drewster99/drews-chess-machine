@@ -607,16 +607,20 @@ enum SafetensorsModelIO {
 
         let velocityNames = Set(tensorShapes.keys.filter { $0.hasPrefix("opt.") && $0.hasSuffix(".velocity") })
         let hasVelocity = !velocityNames.isEmpty
-        // A touched-rows trainer file has exactly the every-trainable set
-        // minus the Engram tables' (`TrainerVelocityLayout`); any other set
-        // is judged against the every-trainable layout, whose checks below
-        // refuse a missing tensor by name.
-        var velocityLayout: TrainerVelocityLayout? = hasVelocity ? .everyTrainable : nil
-        if hasVelocity, TrainerVelocityLayout.hasEngramTables(architecture),
-           velocityNames == Set(TrainerVelocityLayout.everyTrainableExceptEngramTables.velocityTensorNames(architecture)) {
-            velocityLayout = .everyTrainableExceptEngramTables
-        }
+        // A trainer file's velocity set must be exactly one layout's
+        // (`TrainerVelocityLayout`: every trainable, or every trainable but
+        // the Engram tables for a trainer without table momentum). Any other
+        // set — a velocity missing, or one no trainable has — is refused
+        // here, never read as the nearest layout with the odd tensor ignored.
+        let velocityLayout: TrainerVelocityLayout? = hasVelocity
+            ? try TrainerVelocityLayout(velocityTensorNames: velocityNames, architecture: architecture)
+            : nil
         let names = tensorNames(for: architecture, velocityLayout: velocityLayout)
+        let velocityElementCounts: [Int] = {
+            guard let velocityLayout else { return [] }
+            let trainables = architecture.trainableTensorPlan()
+            return velocityLayout.velocityTrainableIndices(architecture).map { trainables[$0].elementCount }
+        }()
         let plan = architecture.weightTensorPlan()
 
         // Pass 1 — element counts, across EVERY plan position before any
@@ -643,6 +647,15 @@ enum SafetensorsModelIO {
                 throw IOError.tensorShapeMismatch(
                     name: name, expected: plan[i].elementCount, got: elementCount(shape)
                 )
+            }
+        }
+        // A velocity tensor holds exactly its trainable's element count (it
+        // is stored flat, so only the count can be checked).
+        for (position, name) in names.dropFirst(plan.count).enumerated() {
+            guard let shape = tensorShapes[name] else { throw IOError.missingTensor(name) }
+            guard elementCount(shape) == velocityElementCounts[position] else {
+                throw IOError.tensorShapeMismatch(
+                    name: name, expected: velocityElementCounts[position], got: elementCount(shape))
             }
         }
         for (i, name) in names.enumerated() {
