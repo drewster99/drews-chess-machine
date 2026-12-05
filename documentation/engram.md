@@ -87,7 +87,7 @@ Example: one branch after the first block (`block_index` 0), three heads of 2²�
 | `hash.seed` | decimal string (`"0"` … `"18446744073709551615"`) | Required in a model file. An architecture file may leave it out (see Seeds); JSON `null` is refused. |
 | `hash.heads` | `[{"rows": 2…2³¹, power of two, "width": ≥ 1}, …]` | At least one. |
 | `table_init` | `{"style":"normal","std":s}` (s finite, > 0) or `{"style":"zero"}` | Plan decision E2: std = 1/√width, so a row starts at about unit length. |
-| `value_init` | `zero` or `standard` (He) | `zero` keeps step 0 identical to the plain network. |
+| `value_init` | `zero`, `standard` (He) or `{"style": "normal", "std": s}` (s finite, > 0) | `zero` keeps step 0 identical to the plain network. `normal` draws W_V at std s from the init seed by tensor name (owner request 2026-12-05: 0.01–0.02 starts the memory almost silent while the tables get a gradient from step 1). The two strings read as they always did; the object form makes builds from before it refuse the file instead of misreading it. Shown on the `[ARCH]` summary only for `normal`, and on `[ENGRAM] config`. |
 | `key_init` | `standard` (He) | |
 | `gate` | `key_value_dot` or `none` | |
 | `storage` | `model_compute_dtype` or `fp32` | The tables' type in the graph. See Limits for fp32. |
@@ -181,12 +181,20 @@ Several files give a trend table. A file without Engram is refused (exit 141).
 
 ## Training
 
-The optimizer (momentum SGD with decoupled weight decay) updates the tables like every other weight, densely, with two training parameters (Optimizer tab of the training settings; `parameters.json`):
+The optimizer (momentum SGD with decoupled weight decay) updates the tables with four training parameters (Optimizer tab of the training settings; `parameters.json`):
 
 | Parameter | Default | Range | Effect |
 |---|---|---|---|
-| `engram_table_lr_multiplier` | 1.0 | 0 … 100 | Scales the tables' whole step (momentum term and, if on, decay). 0 freezes them. Live. |
-| `engram_table_weight_decay` | off | on / off | Whether tables decay, at the shared `weight_decay` coefficient. Off because a dense update would shrink every row on every step, while a row gets a gradient only on the steps that look it up (its momentum keeps moving it for a while after). Live. |
+| `engram_table_lr_multiplier` | 1.0 | 0 … 100 | Scales the tables' whole step (gradient or momentum term and, if on, decay). 0 freezes them. Live. |
+| `engram_table_weight_decay` | off | on / off | Whether tables decay, at the shared `weight_decay` coefficient. Under `dense` every row decays every step, while a row gets a gradient only on the steps that look it up; under `touched_rows` a row decays only when looked up. Live. |
+| `engram_table_update` | 0 `dense` | 0 / 1 | `dense`: every row steps every step (today's graph op for op). `touched_rows`: only the rows the batch looked up step, through a compact per-row gradient and a scatter (`EngramTouchedRows`, plan `ENGRAM_SPARSE_TABLE_UPDATE_PLAN.md`); every other row stays bit for bit. Requires `engram_table_momentum` off (refused otherwise). Not live: a change applies at the next start (the GUI rebuilds its trainer with its state). |
+| `engram_table_momentum` | on | on / off | Off: the tables step by their clipped gradient alone (the update at μ = 0) and keep no velocity; every other tensor keeps momentum. A gradient's total movement of a row is then ≈ 1/(1−μ) times smaller at the same multiplier. Not live, like the update. |
+
+`dense` with momentum off trains exactly like `touched_rows` with table decay off (bit for bit on a bf16 model, tested); with decay on, dense also decays rows no step looked up.
+
+**Velocity layouts.** A trainer without table momentum keeps no `opt.<table>.velocity` tensors, in memory or in its trainer files (`TrainerVelocityLayout`, identified by the file's velocity names, or by an export's tensor count). A trainer state of the other layout loads with a logged conversion: table velocity dropped (into a trainer without table momentum) or started at zero (into one with it). That is a parameter change, not a resume gap: a step without table momentum is the step at zero table velocity, so zero is exactly that run's table momentum, and the dropped velocity is state the new setting does not use. A changed setting across a resume is logged like any parameter difference (`[RESUME-DIFF]` in the GUI, the parameter-difference lines on the command line).
+
+**`[DYNAMICS]` without table momentum.** A table layer prints `v:n/a,cos:n/a`; under `touched_rows` its `g` is over the looked-up rows (the dense gradient's only non-zero rows) and `dww` is the update over those rows against the whole table's ‖w‖. `vNorm` sums only the velocities that exist.
 
 Both have no effect on a model without Engram. The tables are part of the global gradient norm and its clip (plan decision E7); their share is logged. The projections decay like every convolution. A training step computes the indices once per batch and feeds them to both the value baseline and the step.
 
@@ -200,7 +208,7 @@ All in the session log (`~/Library/Logs/DrewsChessMachine/dcm_log_*.txt`); forma
 [ENGRAM] config (network build inference) branch=engram0 feature_set=patch3x3_square insertion=after_block:0 placement=after_output_norm trunk_channels=8 hash=splitmix64_bit_slice seed=18441558460866372677 words=1 heads=256x4@w0:0+8,128x2@w0:8+7 table_elements=1280 disk=0.0MB(5120B) graph_dtype=float32 graph=0.0MB(5120B) storage=model_compute_dtype table_init=normal(std=0.5) value_init=zero key_init=standard gate=key_value_dot rms_norm_epsilon=1e-06 contribution_epsilon=1e-06 table_gradients=not_bit_repeatable (…)
 ```
 
-`heads=` gives each head as `rows x width @w<word>:<bit offset>+<bits>`. `disk=` / `graph=` are base-2 megabytes with exact bytes. A run start adds `lr_multiplier=` and `table_weight_decay=`. `table_gradients=` states whether training steps repeat bit for bit (see Limits).
+`heads=` gives each head as `rows x width @w<word>:<bit offset>+<bits>`. `disk=` / `graph=` are base-2 megabytes with exact bytes. A run start adds `lr_multiplier=`, `table_weight_decay=`, `table_update=` (`dense` / `touched_rows`) and `table_momentum=` (`on` / `off`); lines written before those two fields existed parse with them not stated. `table_gradients=` states whether training steps repeat bit for bit (see Limits).
 
 **`[ENGRAM] step`** — one line per branch on every step line (the shared step-line cadence), after `[DYNAMICS]`, on every training path:
 
@@ -239,7 +247,7 @@ Exact raise and clear conditions: `documentation/training-health-alarms.md`, "Ru
 ## Persistence
 
 - **Model files.** Tables are ordinary safetensors tensors `<branch>.table<h>.weight`, stored F32 in every storage type (a bf16 table's values exactly); projections are `<branch>.value.weight` and `<branch>.key.weight`. Nothing else in the file format changed; save, load, verification, sessions, `--list-sessions` and test-set evaluation on save work unchanged.
-- **Trainer files** carry the tables' momentum as `opt.<branch>.table<h>.weight.velocity`, like every trainable, so an exact resume restores them.
+- **Trainer files** carry the tables' momentum as `opt.<branch>.table<h>.weight.velocity`, like every trainable, so an exact resume restores them — except a trainer without table momentum (`engram_table_momentum` off, which `touched_rows` requires), whose files have none (Training, "Velocity layouts").
 - **Format.** Engram needs architecture format v13. A file older than v13 that states a non-null `engram` is refused (a v12 build would ignore the key and build the plain network). Builds before v13 refuse every v13 file.
 - **Resume.** The architecture cannot change across a resume, and the hash seed lives in it, so Engram adds no resume gap.
 - **Memory.** A weight load stages each table in an array made for that load and released after it (`VariableLoadStaging`), not one kept for the network's life; every other variable keeps its resident staging array. At 3 × 2²¹ × 32 that saves 384 MiB per bf16 network and 2 × 768 MiB in the trainer.
@@ -250,7 +258,7 @@ Exact raise and clear conditions: `documentation/training-health-alarms.md`, "Ru
 - **fp32 tables are not bit-repeatable.** MPSGraph's fp32 gather gradient adds duplicate rows in no fixed order: in plan recheck R1 (macOS 27.2, M5 Max) bf16 tables repeated 20 of 20 runs, fp32 tables differed in 19 of 19. A branch whose tables train in fp32 (`storage: fp32`, or any fp32 model) says so on its config line (`table_gradients=not_bit_repeatable`), and its weights after an exact resume can differ from an uninterrupted run's (R1 measured the repeated gather gradient, not a whole run). fp16 tables were not measured.
 - **Core ML export and the graph audit** refuse Engram models (above).
 - **One feature set, one placement, one hash algorithm**; one branch per insertion point; no tables shared between branches; no per-branch training treatment yet.
-- **Dense updates.** Every table number is touched by every optimizer step (momentum, masters), whether or not its row was looked up; the `[DYNAMICS]` sums touch them only on the sampled step-line steps (since 2026-12-04).
+- **Dense updates** (`engram_table_update` `dense`, the default). Every table number is touched by every optimizer step (momentum, masters), whether or not its row was looked up; the `[DYNAMICS]` sums touch them only on the sampled step-line steps (since 2026-12-04). `touched_rows` touches only the looked-up rows (Training).
 
 ## Measured cost
 
@@ -299,7 +307,7 @@ The first test (plan "Phases", 8 and after) trains R-mxrv's architecture with on
 | Configuration, validation, size | `Network/EngramConfiguration.swift`, `Network/NetworkArchitecture.swift` (`validateEngram`, `engramTrunkChannels`, parameter count), `Network/ArchitectureFormat.swift` (v13), `Network/ModelSizeGuidance.swift` |
 | Keys, hash, indices | `Engram/EngramFeatureKeys.swift`, `Engram/EngramFeatureSets.swift`, `Engram/EngramHashLayout.swift`, `Engram/EngramBranchHasher.swift`, `Engram/EngramIndexer.swift` |
 | Graph | `Network/ChessNetwork.swift` (`engramBranch`, `engramGate`, index feeds), `Network/ForwardGraphOps.swift` (`gatherRows`, `InferenceGraphRecorder.refuseEngram`), `Network/WeightInitialization.swift` (table and projection init) |
-| Training | `Training/ChessTrainer.swift` (index feeds, table LR and decay, gate statistics, table reads), `Training/TrainingParameters.swift`, `Training/TrainerHyperparameters.swift` |
+| Training | `Training/ChessTrainer.swift` (index feeds, table LR and decay, the touched-rows graph and feeds, gate statistics, table reads), `Training/EngramTableUpdate.swift` (`EngramTableUpdate`, `EngramTableOptimizer`, `TrainerVelocityLayout`), `Engram/EngramTouchedRows.swift`, `Training/TrainingParameters.swift`, `Training/TrainerHyperparameters.swift` |
 | Telemetry and health | `Training/EngramLog.swift`, `Training/EngramLogParsing.swift`, `Training/EngramRunTelemetry.swift`, `Training/EngramTelemetry.swift`, `Training/EngramBranchStepStatistics.swift`, `Training/TrainingHealthEngramRules.swift` |
 | Persistence and memory | `Persistence/SafetensorsModelIO.swift`, `Persistence/ModelGraft.swift`, `Persistence/ModelDerivation.swift`, `Network/VariableLoadStaging.swift` |
 | Seeds | `Training/ModelInitSeedChoice.swift`, `App/NewModelCLI.swift`, `Persistence/LineageRecord.swift` (schema 7) |

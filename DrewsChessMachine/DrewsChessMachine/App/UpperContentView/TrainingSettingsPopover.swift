@@ -280,6 +280,9 @@ struct TrainingSettingsPopover: View {
                     dropoutRateText: $model.dropoutRateText,
                     engramTableLRMultiplierText: $model.engramTableLRMultiplierText,
                     engramTableWeightDecayValue: $model.engramTableWeightDecayValue,
+                    engramTableUpdateValue: $model.engramTableUpdateValue,
+                    engramTableMomentumValue: $model.engramTableMomentumValue,
+                    engramTableOptimizerError: model.engramTableOptimizerError,
                     policyLossWeightText: $model.policyLossWeightText,
                     valueLossWeightText: $model.valueLossWeightText,
                     valueLabelSmoothingText: $model.valueLabelSmoothingText,
@@ -810,6 +813,9 @@ private struct OptimizerTab: View {
     @Binding var dropoutRateText: String
     @Binding var engramTableLRMultiplierText: String
     @Binding var engramTableWeightDecayValue: Bool
+    @Binding var engramTableUpdateValue: EngramTableUpdate
+    @Binding var engramTableMomentumValue: Bool
+    let engramTableOptimizerError: Bool
     @Binding var policyLossWeightText: String
     @Binding var valueLossWeightText: String
     @Binding var valueLabelSmoothingText: String
@@ -1026,6 +1032,9 @@ private struct OptimizerTab: View {
                     EngramTableTrainingSection(
                         lrMultiplierText: $engramTableLRMultiplierText,
                         weightDecay: $engramTableWeightDecayValue,
+                        tableUpdate: $engramTableUpdateValue,
+                        tableMomentum: $engramTableMomentumValue,
+                        tableOptimizerError: engramTableOptimizerError,
                         lrMultiplierError: engramTableLRMultiplierError
                     )
                     PopoverRow(

@@ -1451,6 +1451,7 @@ enum NetworkArchitectureError: Error, CustomStringConvertible, Equatable {
     case engramHeadWidthNonPositive(branch: Int, name: String, head: Int, width: Int)
     /// `table_init` normal with a standard deviation that is not finite and > 0.
     case engramTableInitStdInvalid(branch: Int, name: String, std: Float)
+    case engramValueInitStdInvalid(branch: Int, name: String, std: Float)
     /// The heads' bit layout (`EngramHashLayout`) cannot be computed.
     case engramHashLayoutInvalid(branch: Int, name: String, EngramHashLayout.LayoutError)
     /// The branch's architecture file left its hash seed out and nothing
@@ -1483,6 +1484,8 @@ enum NetworkArchitectureError: Error, CustomStringConvertible, Equatable {
             return "engram branch \(branch) ('\(name)') head \(head) width must be positive (got \(width))"
         case .engramTableInitStdInvalid(let branch, let name, let std):
             return "engram branch \(branch) ('\(name)') table_init normal std must be finite and > 0 (got \(std))"
+        case .engramValueInitStdInvalid(let branch, let name, let std):
+            return "engram branch \(branch) ('\(name)') value_init normal std must be finite and > 0 (got \(std))"
         case .engramHashLayoutInvalid(let branch, let name, let layoutError):
             return "engram branch \(branch) ('\(name)'): \(layoutError.description)"
         case .engramHashSeedNotResolved(let branch, let name):
@@ -2518,6 +2521,14 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
             case .zero:
                 break
             }
+            switch branch.valueInit {
+            case .normal(let std):
+                guard std.isFinite, std > 0 else {
+                    throw NetworkArchitectureError.engramValueInitStdInvalid(branch: index, name: name, std: std)
+                }
+            case .zero, .standard:
+                break
+            }
             do {
                 _ = try branch.hash.layout()
             } catch let layoutError as EngramHashLayout.LayoutError {
@@ -2837,13 +2848,22 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
     /// which table row every position reads: two models alike in every other
     /// field but the seed are different networks, and an `[ARCH]` line that
     /// rendered them identically would hide that.
+    private static func isNormalValueInit(_ valueInit: EngramValueInit) -> Bool {
+        if case .normal = valueInit { return true }
+        return false
+    }
+
     var engramClause: String {
         guard let engram else { return "" }
         let branches = engram.branches.map { branch -> String in
             "\(branch.name)(\(branch.featureSet.rawValue) \(branch.insertion), "
                 + "hash \(branch.hash.algorithm.rawValue) seed \(branch.hash.seed), heads "
                 + Self.engramHeadsDescription(branch.hash.heads)
-                + ", gate \(branch.gate.rawValue), storage \(branch.storage.rawValue))"
+                + ", gate \(branch.gate.rawValue), storage \(branch.storage.rawValue)"
+                // Stated only for the drawn small-std form: the clause of
+                // every `zero` / `standard` model stays as it was.
+                + (Self.isNormalValueInit(branch.valueInit) ? ", value_init \(branch.valueInit.logToken)" : "")
+                + ")"
         }
         return " . engram " + branches.joined(separator: "; ")
     }

@@ -1260,6 +1260,9 @@ extension SessionController {
     ) throws -> SessionCheckpointState {
         let params = TrainingParameters.shared
         let runCapture = try requiredRunStartCapture(for: "the session state of this save")
+        guard let savingTrainer = trainer else {
+            throw LineageSegmentError.noSegment("the session state of this save (no trainer)")
+        }
         let trainedPositions = try trainedPositionsForSessionState(atSessionSteps: trainingStats?.steps ?? 0)
         let wasTraining = realTraining
         checkpoint?.closeActiveTrainingSegment(reason: "save")
@@ -1438,7 +1441,10 @@ extension SessionController {
             learningGraceSteps: params.trainingHealthLearningGraceSteps,
             actions: TrainingHealthActions { params[keyPath: TrainingParameters.trainingHealthActionKeyPath(for: $0)] })
         .withEngramTableSettings(
-            lrMultiplier: params.engramTableLRMultiplier, weightDecay: params.engramTableWeightDecay)
+            lrMultiplier: params.engramTableLRMultiplier, weightDecay: params.engramTableWeightDecay,
+            // The mode the saving trainer trains under (not live: an edit since
+            // its start applies at the next start, so the setting can differ).
+            tableUpdate: savingTrainer.engramTableUpdate, tableMomentum: savingTrainer.engramTableMomentum)
         .withTrainingSegments(segments)
         .withArchitecture(ArchitectureMetadata(describing: resolvedArch))
         .withProbeHistories(

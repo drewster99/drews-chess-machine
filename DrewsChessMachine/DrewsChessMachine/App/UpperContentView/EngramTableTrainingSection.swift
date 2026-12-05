@@ -4,8 +4,9 @@
 //
 //  How the optimizer treats Engram hash tables, on the settings popover's
 //  Optimizer tab under the Decay / Dropout rows: the tables' learning-rate
-//  multiplier and whether they take weight decay. Both are live (fed to the
-//  training graph every step) and inert on a model without Engram, so the
+//  multiplier and whether they take weight decay (both live: fed to the
+//  training graph every step), and which rows a step updates (not live:
+//  `EngramTableUpdateRow`, with the tables' momentum switch). All are inert on a model without Engram, so the
 //  rows are always shown: a value set now applies to the next Engram run.
 //  Values are transactional: the parent's Save validates and writes them.
 //
@@ -15,6 +16,9 @@ import SwiftUI
 struct EngramTableTrainingSection: View {
     @Binding var lrMultiplierText: String
     @Binding var weightDecay: Bool
+    @Binding var tableUpdate: EngramTableUpdate
+    @Binding var tableMomentum: Bool
+    let tableOptimizerError: Bool
     let lrMultiplierError: Bool
 
     var body: some View {
@@ -33,6 +37,7 @@ struct EngramTableTrainingSection: View {
                     .toggleStyle(.checkbox)
                 Spacer()
             }
+            EngramTableUpdateRow(selection: $tableUpdate, momentum: $tableMomentum, error: tableOptimizerError)
         }
     }
 }

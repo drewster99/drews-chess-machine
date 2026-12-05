@@ -148,9 +148,16 @@ enum SafetensorsModelIO {
     /// trainer file, one `opt.<trainableName>.velocity` per trainable (in
     /// trainable order) appended after the base tensors.
     static func tensorNames(for architecture: NetworkArchitecture, includesVelocity: Bool) -> [String] {
+        tensorNames(for: architecture, velocityLayout: includesVelocity ? .everyTrainable : nil)
+    }
+
+    /// Ordered tensor names: the base plan, then one
+    /// `opt.<trainableName>.velocity` per trainable `velocityLayout` keeps a
+    /// velocity for (nil: a model file, no velocity).
+    static func tensorNames(for architecture: NetworkArchitecture, velocityLayout: TrainerVelocityLayout?) -> [String] {
         var names = architecture.weightTensorPlan().map(\.name)
-        if includesVelocity {
-            names.append(contentsOf: architecture.trainableTensorPlan().map { velocityTensorName(forTrainable: $0.name) })
+        if let velocityLayout {
+            names.append(contentsOf: velocityLayout.velocityTensorNames(architecture))
         }
         return names
     }
@@ -228,16 +235,26 @@ enum SafetensorsModelIO {
         includesVelocity: Bool,
         lineage: LineageRecord
     ) throws -> PreparedModelFile {
-        let names = tensorNames(for: architecture, includesVelocity: includesVelocity)
+        // A trainer file's velocity layout is identified by its tensor count:
+        // a touched-rows trainer state carries none for the Engram tables
+        // (`TrainerVelocityLayout`); a count that is neither layout's is
+        // judged against the every-trainable one and refused below.
+        var velocityLayout: TrainerVelocityLayout? = includesVelocity ? .everyTrainable : nil
+        if includesVelocity, TrainerVelocityLayout.hasEngramTables(architecture),
+           weights.count == tensorNames(for: architecture, velocityLayout: .everyTrainableExceptEngramTables).count {
+            velocityLayout = .everyTrainableExceptEngramTables
+        }
+        let names = tensorNames(for: architecture, velocityLayout: velocityLayout)
         guard weights.count == names.count else {
             throw IOError.tensorCountMismatch(weights: weights.count, names: names.count)
         }
         let plan = architecture.weightTensorPlan()
+        let trainablePlan = architecture.trainableTensorPlan()
         // Each tensor's size against the plan: a short linear tensor would
         // trap in the torch-layout transpose and a long one be truncated,
         // and a velocity tensor (written 1-D) would never be checked at all.
         let expectedCounts = plan.map(\.elementCount)
-            + (includesVelocity ? architecture.trainableTensorPlan().map(\.elementCount) : [])
+            + (velocityLayout?.velocityTrainableIndices(architecture).map { trainablePlan[$0].elementCount } ?? [])
         for (i, w) in weights.enumerated() where w.count != expectedCounts[i] {
             throw IOError.tensorShapeMismatch(name: names[i], expected: expectedCounts[i], got: w.count)
         }
@@ -588,8 +605,18 @@ enum SafetensorsModelIO {
         let (architecture, architectureFormat) = try decodeArchitecture(
             fromMetadata: md, source: source, sessionTrainerPolicyTail: sessionTrainerPolicyTail)
 
-        let hasVelocity = tensorShapes.keys.contains { $0.hasPrefix("opt.") && $0.hasSuffix(".velocity") }
-        let names = tensorNames(for: architecture, includesVelocity: hasVelocity)
+        let velocityNames = Set(tensorShapes.keys.filter { $0.hasPrefix("opt.") && $0.hasSuffix(".velocity") })
+        let hasVelocity = !velocityNames.isEmpty
+        // A touched-rows trainer file has exactly the every-trainable set
+        // minus the Engram tables' (`TrainerVelocityLayout`); any other set
+        // is judged against the every-trainable layout, whose checks below
+        // refuse a missing tensor by name.
+        var velocityLayout: TrainerVelocityLayout? = hasVelocity ? .everyTrainable : nil
+        if hasVelocity, TrainerVelocityLayout.hasEngramTables(architecture),
+           velocityNames == Set(TrainerVelocityLayout.everyTrainableExceptEngramTables.velocityTensorNames(architecture)) {
+            velocityLayout = .everyTrainableExceptEngramTables
+        }
+        let names = tensorNames(for: architecture, velocityLayout: velocityLayout)
         let plan = architecture.weightTensorPlan()
 
         // Pass 1 — element counts, across EVERY plan position before any

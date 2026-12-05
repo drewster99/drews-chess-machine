@@ -431,6 +431,14 @@ struct SessionCheckpointState: Codable, Equatable {
     /// and train-vs-UCI saves.
     var engramTableLRMultiplier: Double? = nil
     var engramTableWeightDecay: Bool? = nil
+    /// `engram_table_update`'s raw value (0 dense, 1 touched rows): the mode
+    /// the saving trainer was built for. Optional: a session written before
+    /// it trained dense (its pre-feature value).
+    var engramTableUpdate: Int? = nil
+    /// `engram_table_momentum`: whether the saving trainer's tables kept
+    /// momentum. Optional: a session written before it trained with table
+    /// momentum (its pre-feature value).
+    var engramTableMomentum: Bool? = nil
     /// The Bool this setting replaced: whether the complement CE was on, in
     /// a session written before `negativeAdvantagePolicyLoss`. Read only:
     /// `decode` converts it (`convertLegacySignedAdvantageComplementCE`) and
@@ -954,10 +962,14 @@ struct SessionCheckpointState: Codable, Equatable {
 
     /// The Engram table treatment in effect at save time — the one writer of
     /// those fields, shared by the GUI save and the train-vs-UCI save.
-    func withEngramTableSettings(lrMultiplier: Double, weightDecay: Bool) -> SessionCheckpointState {
+    func withEngramTableSettings(
+        lrMultiplier: Double, weightDecay: Bool, tableUpdate: EngramTableUpdate, tableMomentum: Bool
+    ) -> SessionCheckpointState {
         var copy = self
         copy.engramTableLRMultiplier = lrMultiplier
         copy.engramTableWeightDecay = weightDecay
+        copy.engramTableUpdate = tableUpdate.rawValue
+        copy.engramTableMomentum = tableMomentum
         return copy
     }
 

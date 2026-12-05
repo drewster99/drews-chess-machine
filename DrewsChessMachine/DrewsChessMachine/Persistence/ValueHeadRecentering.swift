@@ -112,7 +112,12 @@ enum ValueHeadRecentering {
         if markedCentered { return .alreadyCentered }
         guard architecture.valueHeadStyle == .wdlSoftmax else { return .notApplicable }
 
-        let names = SafetensorsModelIO.tensorNames(for: architecture, includesVelocity: includesVelocity)
+        var names = SafetensorsModelIO.tensorNames(for: architecture, includesVelocity: includesVelocity)
+        // A trainer file of an Engram model saved under touched rows has no
+        // table velocity (`TrainerVelocityLayout`); its count says so.
+        if includesVelocity, names.count != weights.count, TrainerVelocityLayout.hasEngramTables(architecture) {
+            names = SafetensorsModelIO.tensorNames(for: architecture, velocityLayout: .everyTrainableExceptEngramTables)
+        }
         guard names.count == weights.count else {
             let base = SafetensorsModelIO.tensorNames(for: architecture, includesVelocity: false).count
             let withVelocity = SafetensorsModelIO.tensorNames(for: architecture, includesVelocity: true).count

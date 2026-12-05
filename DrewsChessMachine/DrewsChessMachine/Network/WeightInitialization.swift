@@ -175,6 +175,20 @@ enum WeightInitScheme {
         }
     }
 
+    /// An Engram value projection's initial fp32 values under `initSeed` and
+    /// `value_init: normal(std)`, in the on-disk layout: `std` × the tensor's
+    /// own standard normals (`tensorSeed(initSeed, name)`, drawn row-major
+    /// like every other tensor), so choosing this init changes no other
+    /// tensor's values.
+    static func engramValueNormalStoredValues(initSeed: UInt64, spec: WeightTensorSpec, std: Float) throws -> [Float] {
+        guard spec.kind == .conv else {
+            throw WeightInitError.notRandomlyInitialized(name: spec.name, kind: spec.kind)
+        }
+        var stored = standardNormals(seed: tensorSeed(initSeed: initSeed, tensorName: spec.name), count: spec.elementCount)
+        for index in stored.indices { stored[index] = std * stored[index] }
+        return stored
+    }
+
     /// The initial SE FC2 bias of a block of `group`: the γ half (all of it
     /// for `attenuate_only`, the first `C` elements for `scale_and_bias`) at
     /// the group's `seGammaBiasInit`, the β half at zero. `[expand]` in both
@@ -296,6 +310,9 @@ enum RandomTensorRole: String, Sendable, Equatable {
     /// An Engram table under `table_init: normal` — a draw at the branch's
     /// configured std (`WeightInitScheme.engramTableStoredValues`).
     case engramTableNormal = "engram_table_normal"
+    /// An Engram value projection under `value_init: normal` — a draw at the
+    /// branch's configured std (`WeightInitScheme.engramValueNormalStoredValues`).
+    case engramValueNormal = "engram_value_normal"
 
     init(_ distribution: WeightInitScheme.Distribution) {
         switch distribution {
@@ -310,7 +327,7 @@ enum RandomTensorRole: String, Sendable, Equatable {
     /// exactly without the model's own seed, so a new role must decide here.
     var isDrawnFromInitSeed: Bool {
         switch self {
-        case .heNormal, .glorotNormal, .glorotNormalZeroBeta, .engramTableNormal: return true
+        case .heNormal, .glorotNormal, .glorotNormalZeroBeta, .engramTableNormal, .engramValueNormal: return true
         case .identityLike, .zero: return false
         }
     }
@@ -447,6 +464,18 @@ final class TensorInitializer {
             let spec = try claim(name, nativeShape: nativeShape)
             randomTensorRoles[name] = .zero
             return ChessNetwork.zerosData(count: spec.elementCount, dataType: dataType)
+        case .normal(let std):
+            let spec = try claim(name, nativeShape: nativeShape)
+            randomTensorRoles[name] = .engramValueNormal
+            switch initialization {
+            case let .seeded(initSeed):
+                let stored = try WeightInitScheme.engramValueNormalStoredValues(initSeed: initSeed, spec: spec, std: std)
+                return ChessNetwork.makeWeightData(
+                    SafetensorsModelIO.fromTorchLayout(kind: spec.kind, nativeShape: spec.shape, torchData: stored),
+                    dataType: dataType)
+            case .overwrittenByLoad:
+                return ChessNetwork.zerosData(count: spec.elementCount, dataType: dataType)
+            }
         }
     }
 

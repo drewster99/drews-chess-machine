@@ -318,7 +318,15 @@ enum LayerHealth {
     ) throws -> LayerHealthSummary {
         let planCount = arch.weightTensorPlan().count
         let trainableCount = arch.trainableTensorPlan().count
-        guard trainerWeights.count == planCount + trainableCount else {
+        // Either velocity layout (`TrainerVelocityLayout`: a touched-rows
+        // trainer keeps none for the Engram tables).
+        let layout: TrainerVelocityLayout?
+        do {
+            layout = try TrainerVelocityLayout(trainerTensorCount: trainerWeights.count, architecture: arch)
+        } catch {
+            layout = nil
+        }
+        guard layout != nil else {
             throw LayerHealthError.tensorCountMismatch(
                 what: "trainer state (plan tensors + one velocity per trainable)",
                 expected: planCount + trainableCount,
@@ -327,7 +335,7 @@ enum LayerHealth {
         return try summarizePlanAligned(
             arch: arch,
             baseWeights: Array(trainerWeights.prefix(planCount)),
-            velocity: .trainerVelocity(Array(trainerWeights.suffix(trainableCount))))
+            velocity: .trainerVelocity(Array(trainerWeights.dropFirst(planCount))))
     }
 
     /// Summarize plan-aligned base weights (the layout `exportWeights()`
@@ -429,13 +437,23 @@ enum LayerHealth {
         let velocityNotIncludedReason: String?
         switch velocity {
         case .trainerVelocity(let values):
-            guard values.count == trainables.count else {
+            // One per trainable, or one per trainable except the Engram
+            // tables (a touched-rows trainer's layout, `TrainerVelocityLayout`).
+            let layout: TrainerVelocityLayout
+            if values.count == trainables.count {
+                layout = .everyTrainable
+            } else if TrainerVelocityLayout.hasEngramTables(arch),
+                      values.count == TrainerVelocityLayout.everyTrainableExceptEngramTables
+                        .velocityTrainableIndices(arch).count {
+                layout = .everyTrainableExceptEngramTables
+            } else {
                 throw LayerHealthError.tensorCountMismatch(
                     what: "velocity tensors (one per trainable)", expected: trainables.count, got: values.count)
             }
+            let velocitySpecs = layout.velocityTrainableIndices(arch).map { trainables[$0] }
             var byName: [String: [Float]] = [:]
-            byName.reserveCapacity(trainables.count)
-            for (spec, v) in zip(trainables, values) {
+            byName.reserveCapacity(velocitySpecs.count)
+            for (spec, v) in zip(velocitySpecs, values) {
                 guard v.count == spec.elementCount else {
                     throw LayerHealthError.tensorSizeMismatch(
                         name: SafetensorsModelIO.velocityTensorName(forTrainable: spec.name),

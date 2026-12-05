@@ -471,6 +471,14 @@ extension ModelDerivation {
         for tensor in allSourceTensors where sourceVelocityNames.contains(tensor.name) {
             sourceVelocity[tensor.name] = tensor
         }
+        // A source trained under `engram_table_update` touched rows carries
+        // no velocity for its Engram tables (`TrainerVelocityLayout`): that
+        // run's table momentum is zero, so the graft gives those tables zero
+        // velocity, as the dense form of the same state.
+        let sourceHasNoTableVelocity = sourceTrainerStateEvidence != nil
+            && TrainerVelocityLayout.hasEngramTables(sourceDecoded.architecture)
+            && Set(sourceVelocity.keys) == Set(TrainerVelocityLayout.everyTrainableExceptEngramTables
+                .velocityTensorNames(sourceDecoded.architecture))
 
         let freshTarget = fresh.architecture
         do {
@@ -617,7 +625,8 @@ extension ModelDerivation {
                     // Only a tensor the graft drew starts with no momentum; a
                     // copied tensor without velocity would lose the saved
                     // run's optimizer state silently.
-                    guard initializedNames.contains(spec.name) else {
+                    guard initializedNames.contains(spec.name)
+                            || (sourceHasNoTableVelocity && spec.kind == .embeddingTable) else {
                         throw DeriveError.trainerStateLayoutChanged(
                             detail: "the source has no '\(name)' for '\(spec.name)', which the graft copied")
                     }

@@ -73,6 +73,15 @@ enum TrainVariantBenchmarkCLI {
     static let secondsFlag = "--seconds-per-variant"
     static let warmupFlag = "--warmup"
     static let jsonOutFlag = "--json-out"
+    /// `--engram-table-update dense|touched_rows`: the Engram table update the
+    /// benchmarked trainer is built for (the `engram_table_update` parameter;
+    /// not otherwise read by this command, which takes no parameters file).
+    /// Absent: the parameter's declared default, stated on the launch line.
+    static let engramTableUpdateFlag = "--engram-table-update"
+    /// `--engram-table-momentum on|off`: `engram_table_momentum` for the
+    /// benchmarked trainer (absent: the declared default, on). Touched rows
+    /// requires off; the pair is refused otherwise.
+    static let engramTableMomentumFlag = "--engram-table-momentum"
 
     static let defaultBatchSize = 4096
     static let defaultSecondsPerVariant = 120.0
@@ -102,6 +111,8 @@ enum TrainVariantBenchmarkCLI {
         var secondsPerVariant = TrainVariantBenchmarkCLI.defaultSecondsPerVariant
         var warmupSteps = TrainVariantBenchmarkCLI.defaultWarmupSteps
         var jsonOutPath: String?
+        var engramTableUpdate = EngramTableUpdate(persistedRawValue: EngramTableUpdateParameter.declaredDefault)
+        var engramTableMomentum = EngramTableMomentum.declaredDefault
     }
 
     struct UsageError: Error, LocalizedError {
@@ -150,7 +161,8 @@ enum TrainVariantBenchmarkCLI {
     }
 
     static func parseOptions(_ rawArgs: [String]) throws -> Options {
-        let valueFlags: Set<String> = [architectureFlag, startModelFlag, batchFlag, secondsFlag, warmupFlag, jsonOutFlag]
+        let valueFlags: Set<String> = [architectureFlag, startModelFlag, batchFlag, secondsFlag, warmupFlag, jsonOutFlag,
+                                       engramTableUpdateFlag, engramTableMomentumFlag]
         var options = Options()
         var seen = Set<String>()
         var index = 0
@@ -194,6 +206,18 @@ enum TrainVariantBenchmarkCLI {
                 options.warmupSteps = n
             case jsonOutFlag:
                 options.jsonOutPath = value
+            case engramTableUpdateFlag:
+                guard let mode = EngramTableUpdate(logToken: value) else {
+                    throw UsageError(message: "\(engramTableUpdateFlag) requires one of "
+                                     + EngramTableUpdate.allCases.map(\.logToken).joined(separator: ", "))
+                }
+                options.engramTableUpdate = mode
+            case engramTableMomentumFlag:
+                switch value {
+                case "on": options.engramTableMomentum = true
+                case "off": options.engramTableMomentum = false
+                default: throw UsageError(message: "\(engramTableMomentumFlag) requires on or off")
+                }
             default:
                 preconditionFailure("TrainVariantBenchmarkCLI: unhandled value flag \(argument)")
             }
@@ -201,6 +225,11 @@ enum TrainVariantBenchmarkCLI {
         }
         if seen.contains(architectureFlag) && seen.contains(startModelFlag) {
             throw UsageError(message: "\(architectureFlag) and \(startModelFlag) cannot be combined; give one")
+        }
+        do {
+            _ = try EngramTableOptimizer(update: options.engramTableUpdate, momentum: options.engramTableMomentum)
+        } catch {
+            throw UsageError(message: error.localizedDescription)
         }
         return options
     }
@@ -214,7 +243,8 @@ enum TrainVariantBenchmarkCLI {
         SessionLogger.shared.log(
             "[BENCH] train-variant-benchmark launched build=\(BuildInfo.buildNumber) git=\(BuildInfo.gitHash)\(dirty) "
             + "batch=\(options.batchSize) secondsPerVariant=\(options.secondsPerVariant) warmup=\(options.warmupSteps) "
-            + "source=\(describe(options.source))"
+            + "source=\(describe(options.source)) engramTableUpdate=\(options.engramTableUpdate.logToken) "
+            + "engramTableMomentum=\(options.engramTableMomentum ? "on" : "off")"
         )
 
         // Refuse an existing output before minutes of measurement, not after.
@@ -303,7 +333,9 @@ enum TrainVariantBenchmarkCLI {
             // A throughput benchmark: no run, so no run seed.
             dropoutStream: DCMRandom.seededFromSystem(),
             arch: architecture,
-            initialization: startModelBaseWeights == nil ? .seeded(initSeed: drawnInitSeed) : .overwrittenByLoad
+            initialization: startModelBaseWeights == nil ? .seeded(initSeed: drawnInitSeed) : .overwrittenByLoad,
+            engramTableOptimizer: try EngramTableOptimizer(
+                update: options.engramTableUpdate, momentum: options.engramTableMomentum)
         )
         let baseCount = trainer.network.trainableVariables.count + trainer.network.bnRunningStatsVariables.count
         let startingWeights: [[Float]]
@@ -528,6 +560,8 @@ enum TrainVariantBenchmarkCLI {
             "policy_tail_precision": architecture.policyTailPrecision.rawValue,
             "batch_size": options.batchSize,
             "seconds_per_variant": options.secondsPerVariant,
+            "engram_table_update": options.engramTableUpdate.logToken,
+            "engram_table_momentum": options.engramTableMomentum,
             "training_executables": "one per batch size (diagnostics and KL stash always computed)",
             "variants": variants,
         ]

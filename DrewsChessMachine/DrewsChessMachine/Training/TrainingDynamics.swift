@@ -40,6 +40,14 @@ import os
 ///   Undefined (`-`) when the gradient or the incoming momentum is 0, or μ
 ///   is 0 (the sums carry μ·v_old; see `TrainingDynamicsSums`).
 ///
+/// A tensor trained without momentum — an Engram table with
+/// `engram_table_momentum` off, which `touched_rows` requires — has no
+/// velocity, so its layer prints `v:n/a,cos:n/a`, never a 0 standing in for
+/// a value that does not exist. Under touched rows its `g` is ‖g‖ over the
+/// looked-up rows (the dense gradient's only non-zero rows) and `dww` the
+/// update over those rows against the whole table's ‖w‖. In the whole-network (`all`)
+/// reading such a tensor's velocity is zero, which it is.
+///
 /// Why one step instead of every step (owner decision 2026-12-04): the six
 /// sums are five extra passes over every parameter, 10⁸ table numbers on
 /// the Engram experiment's model. Measured afterwards (2026-12-04, GPU
@@ -127,6 +135,9 @@ struct TrainingDynamicsSample: Sendable, Equatable {
         let relativeUpdate: Double?
         /// cos(g, v_old), clamped to [−1, 1]; nil when ‖g‖ or ‖v_old‖ is 0.
         let cosine: Double?
+        /// False for a layer whose every tensor trains without momentum:
+        /// `velocityNorm` and `cosine` do not apply (printed `n/a`).
+        let hasMomentum: Bool
     }
 
     /// The trainer step whose update these sums describe.
@@ -146,8 +157,16 @@ struct TrainingDynamicsSample: Sendable, Equatable {
     let tensorGradientSquared: [Float]
 
     /// The reading of one step's per-tensor sums (`TrainingDynamicsSums`
-    /// order, tensors in graph order).
+    /// order, tensors in graph order), every tensor trained with momentum.
     init(trainerStep: Int, layout: TrainingDynamicsLayout, stepSums sums: [Float]) throws {
+        try self.init(trainerStep: trainerStep, layout: layout, stepSums: sums, momentumFreeTensors: [])
+    }
+
+    /// The reading of one step's per-tensor sums; `momentumFreeTensors`
+    /// holds the graph-order indices of the tensors trained without momentum
+    /// (their velocity sums are zero and mean nothing).
+    init(trainerStep: Int, layout: TrainingDynamicsLayout, stepSums sums: [Float],
+         momentumFreeTensors: Set<Int>) throws {
         let tensorCount = layout.layerIndexOfTensor.count
         let components = TrainingDynamicsSums.componentCount
         let expected = tensorCount * components
@@ -155,6 +174,10 @@ struct TrainingDynamicsSample: Sendable, Equatable {
             throw RecordError.wrongLength(expected: expected, got: sums.count)
         }
         var perLayer = [Double](repeating: 0, count: layout.layerNames.count * components)
+        var layerHasMomentum = [Bool](repeating: false, count: layout.layerNames.count)
+        for tensor in 0..<tensorCount where !momentumFreeTensors.contains(tensor) {
+            layerHasMomentum[layout.layerIndexOfTensor[tensor]] = true
+        }
         var layerFinite = [Bool](repeating: true, count: layout.layerNames.count)
         var whole = [Double](repeating: 0, count: components)
         var nonFinite = 0
@@ -177,12 +200,13 @@ struct TrainingDynamicsSample: Sendable, Equatable {
         self.nonFiniteSums = nonFinite
         self.layers = layout.layerNames.indices.map { layer in
             guard layerFinite[layer] else { return nil }
-            return Self.reading(Array(perLayer[(layer * components)..<((layer + 1) * components)]))
+            return Self.reading(Array(perLayer[(layer * components)..<((layer + 1) * components)]),
+                                hasMomentum: layerHasMomentum[layer])
         }
-        self.network = nonFinite == 0 ? Self.reading(whole) : nil
+        self.network = nonFinite == 0 ? Self.reading(whole, hasMomentum: true) : nil
     }
 
-    private static func reading(_ s: [Double]) -> LayerReading {
+    private static func reading(_ s: [Double], hasMomentum: Bool) -> LayerReading {
         let gradientNorm = s[TrainingDynamicsSums.gradientSquared].squareRoot()
         let oldVelocityNorm = s[TrainingDynamicsSums.oldVelocitySquared].squareRoot()
         let weightNorm = s[TrainingDynamicsSums.weightSquared].squareRoot()
@@ -196,7 +220,8 @@ struct TrainingDynamicsSample: Sendable, Equatable {
             gradientNorm: gradientNorm,
             velocityNorm: s[TrainingDynamicsSums.newVelocitySquared].squareRoot(),
             relativeUpdate: weightNorm > 0 ? s[TrainingDynamicsSums.updateSquared].squareRoot() / weightNorm : nil,
-            cosine: cosine)
+            cosine: hasMomentum ? cosine : nil,
+            hasMomentum: hasMomentum)
     }
 
     /// The `[DYNAMICS]` line: `trainerStep=<N> nonFinite=<k>` then, for the
@@ -215,6 +240,9 @@ struct TrainingDynamicsSample: Sendable, Equatable {
     static func fields(_ reading: LayerReading?) -> String {
         guard let r = reading else { return "nonfinite" }
         func number(_ value: Double) -> String { String(format: "%.4g", value) }
+        guard r.hasMomentum else {
+            return "g:\(number(r.gradientNorm)),v:n/a,dww:\(r.relativeUpdate.map(number) ?? "-"),cos:n/a"
+        }
         return "g:\(number(r.gradientNorm)),v:\(number(r.velocityNorm))"
             + ",dww:\(r.relativeUpdate.map(number) ?? "-"),cos:\(r.cosine.map(number) ?? "-")"
     }
@@ -245,7 +273,14 @@ final class TrainingDynamicsLog: @unchecked Sendable {
     /// Keeps one sampled step's reading as the latest. A wrong-length vector
     /// is a build/layout mismatch and throws.
     func record(trainerStep: Int, stepSums sums: [Float]) throws {
-        let sample = try TrainingDynamicsSample(trainerStep: trainerStep, layout: layout, stepSums: sums)
+        try record(trainerStep: trainerStep, stepSums: sums, momentumFreeTensors: [])
+    }
+
+    /// `record(trainerStep:stepSums:)` for a trainer whose tensors at
+    /// `momentumFreeTensors` (graph order) train without momentum.
+    func record(trainerStep: Int, stepSums sums: [Float], momentumFreeTensors: Set<Int>) throws {
+        let sample = try TrainingDynamicsSample(trainerStep: trainerStep, layout: layout, stepSums: sums,
+                                                momentumFreeTensors: momentumFreeTensors)
         lock.withLock { state in
             if state.latest != nil { state.replacedUndrained += 1 }
             state.latest = sample
@@ -307,9 +342,26 @@ final class TrainingDynamicsLog: @unchecked Sendable {
 /// conditional's predicate; the two values it is ever fed are built once
 /// here, so a step binds one of two resident buffers and writes nothing.
 struct TrainingDynamicsGraph {
-    /// What the conditional reads for one trainable tensor: the update's
-    /// operands as the step computed them, before its assigns.
-    struct TensorInputs {
+    /// What the conditional reads for one trainable tensor, by how it trains.
+    enum TensorInputs {
+        case momentum(MomentumInputs)
+        case withoutMomentum(WithoutMomentumInputs)
+        case touchedRows(TouchedRowsInputs)
+    }
+
+    /// A tensor stepped whole without momentum (an Engram table under
+    /// `engram_table_momentum` off and `dense`).
+    struct WithoutMomentumInputs {
+        let gradient: MPSGraphTensor
+        /// Δw (fp32).
+        let update: MPSGraphTensor
+        /// Read inside the conditional it holds w_new.
+        let optWeightAfterStep: MPSGraphTensor
+    }
+
+    /// A tensor stepped whole with momentum: the update's operands as the
+    /// step computed them, before its assigns.
+    struct MomentumInputs {
         /// The gradient as the backward pass produced it (any dtype).
         let gradient: MPSGraphTensor
         /// μ·v_old, the momentum the step carries over (fp32).
@@ -321,6 +373,24 @@ struct TrainingDynamicsGraph {
         let optWeightAfterStep: MPSGraphTensor
         /// Σv_new² of this tensor, the scalar the global velocity norm sums.
         let newVelocitySquaredSum: MPSGraphTensor
+    }
+
+    /// An Engram table under `touched_rows` (no momentum): per padded slot
+    /// `[P, W]`, as the step computed them before its scatters.
+    struct TouchedRowsInputs {
+        /// Per unique row, the gradient the batch gave it (the dense
+        /// gradient's non-zero rows; padding slots hold zero).
+        let uniqueRowGradient: MPSGraphTensor
+        /// Δw per slot (fp32; padding slots repeat the last real row's).
+        let update: MPSGraphTensor
+        /// w_old and w_new per slot (fp32).
+        let oldRows: MPSGraphTensor
+        let newRows: MPSGraphTensor
+        /// `[P, 1]` fp32, 1 for a real slot, 0 for padding.
+        let realSlotMask: MPSGraphTensor
+        /// The whole updated weight (the fp32 master under reduced
+        /// precision); read inside the conditional it holds w_new.
+        let optWeightAfterStep: MPSGraphTensor
     }
 
     /// `[componentCount × trainables]`: the sums on a sampled step, zeros

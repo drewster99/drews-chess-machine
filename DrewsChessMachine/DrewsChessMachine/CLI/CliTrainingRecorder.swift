@@ -1057,6 +1057,9 @@ final class CliTrainingRecorder: @unchecked Sendable {
         /// that predates them; every production call site passes them.
         var engramTableLRMultiplier: Double? = nil
         var engramTableWeightDecay: Bool? = nil
+        /// `engram_table_update` as its log token (`dense` / `touched_rows`).
+        var engramTableUpdate: String? = nil
+        var engramTableMomentum: Bool? = nil
         /// The trainer architecture's policy-head tail precision
         /// (`PolicyTailPrecisionSetting` raw value; format v12 — before it
         /// the process-wide launch flag's value). Nil only on a construction
@@ -1189,6 +1192,8 @@ final class CliTrainingRecorder: @unchecked Sendable {
             case negativeAdvantagePolicyLoss = "negative_advantage_policy_loss"
             case engramTableLRMultiplier = "engram_table_lr_multiplier"
             case engramTableWeightDecay = "engram_table_weight_decay"
+            case engramTableUpdate = "engram_table_update"
+            case engramTableMomentum = "engram_table_momentum"
             case policyTailPrecision = "policy_tail_precision"
             case cumTrainerStep = "cum_trainer_step"
             case cumTrainStepSec = "cum_train_step_sec"
@@ -1579,6 +1584,8 @@ extension CliTrainingRecorder.StatsLine {
         negativeAdvantagePolicyLoss = hyperparameters.negativeAdvantagePolicyLoss.logToken
         engramTableLRMultiplier = Double(hyperparameters.engramTableLRMultiplier)
         engramTableWeightDecay = hyperparameters.engramTableWeightDecay
+        engramTableUpdate = hyperparameters.engramTableUpdate.logToken
+        engramTableMomentum = hyperparameters.engramTableMomentum
         self.policyTailPrecision = policyTailPrecision.rawValue
     }
 }

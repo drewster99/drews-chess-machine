@@ -259,6 +259,17 @@ final class ChessNetwork: @unchecked Sendable {
     /// reads them without the analysis-tap readbacks.
     struct EngramBranchTensors {
         let name: String
+        /// The branch's first plane of the `engram_indices` input: head h
+        /// reads plane `firstIndexPlane + h` (configuration order, which can
+        /// differ from the tower order the branches are built in).
+        let firstIndexPlane: Int
+        /// Each head's table variable, in head order (the trainables the
+        /// branch appended).
+        let tables: [MPSGraphTensor]
+        /// Each head's gathered rows, `[B·64, width]` in the table's dtype,
+        /// parallel to `tables`: what a `touched_rows` trainer differentiates
+        /// instead of the tables (`EngramTableUpdate.touchedRows`).
+        let headRows: [MPSGraphTensor]
         let trunk: MPSGraphTensor
         let gate: MPSGraphTensor?
         let contribution: MPSGraphTensor
@@ -3238,6 +3249,7 @@ final class ChessNetwork: @unchecked Sendable {
         let squares = NSNumber(value: EngramIndexer.squareCount)
 
         var headRows: [MPSGraphTensor] = []
+        var tables: [MPSGraphTensor] = []
         var joinedWidth = 0
         for (head, spec) in branch.hash.heads.enumerated() {
             let tableName = branch.tableTensorName(head: head)
@@ -3249,6 +3261,7 @@ final class ChessNetwork: @unchecked Sendable {
                 dataType: tableDataType,
                 name: "\(name)_table\(head)")
             trainables.append(table)
+            tables.append(table)
             shouldDecay.append(false)
             let plane = ops.sliceTensor(indices, dimension: 1, start: placed.firstHead + head, length: 1,
                                         name: "\(name)_head\(head)_indices")
@@ -3314,7 +3327,7 @@ final class ChessNetwork: @unchecked Sendable {
             gateTensor = gate
         }
         context.taps?.record("\(name)_contribution", contribution)
-        built.append(EngramBranchTensors(name: name, trunk: trunk, gate: gateTensor, contribution: contribution))
+        built.append(EngramBranchTensors(name: name, firstIndexPlane: placed.firstHead, tables: tables, headRows: headRows, trunk: trunk, gate: gateTensor, contribution: contribution))
         return ops.addition(trunk, contribution, name: "\(name)_output")
     }
 

@@ -701,7 +701,7 @@ public enum NegativeAdvantagePolicyLossParameter: TrainingParameterKey {}
 
 @TrainingParameter(
     name: "Engram Table LR Multiplier",
-    description: "Learning-rate multiplier for Engram hash tables only: each table's SGD step (momentum term and, when Engram Table Weight Decay is on, its decay term) uses learning rate × this value; every other trainable uses the learning rate unchanged. A table row moves only on the steps whose batch looks it up, so a multiplier above 1 lets rarely seen rows learn faster. 0 freezes the tables. No effect on a model without Engram. A change takes effect on the next training step.",
+    description: "Learning-rate multiplier for Engram hash tables only: each table's SGD step (momentum term and, when Engram Table Weight Decay is on, its decay term) uses learning rate × this value; every other trainable uses the learning rate unchanged. A table row gets a gradient only on the steps whose batch looks it up (under Engram Table Update dense its momentum keeps moving it for a while after; under touched rows it moves only on those steps), so a multiplier above 1 lets rarely seen rows learn faster. 0 freezes the tables. No effect on a model without Engram. A change takes effect on the next training step.",
     default: 1.0,
     range: 0.0...100.0,
     category: "Optimizer",
@@ -713,7 +713,7 @@ public enum EngramTableLRMultiplier: TrainingParameterKey {}
 
 @TrainingParameter(
     name: "Engram Table Weight Decay",
-    description: "Whether Engram hash tables take the (decoupled) weight decay every other decayed weight takes, at the same Weight Decay coefficient. Off by default: the update is dense, so decay shrinks every row on every step, while a rarely seen row gets a gradient only on the few steps that look it up, and decay would erase what it learned. No effect on a model without Engram. A change takes effect on the next training step.",
+    description: "Whether Engram hash tables take the (decoupled) weight decay every other decayed weight takes, at the same Weight Decay coefficient. Off by default. Under Engram Table Update dense, decay shrinks every row on every step, while a rarely seen row gets a gradient only on the few steps that look it up, so decay would erase what it learned; under touched rows a row decays only on the steps that look it up (decay in proportion to how often it is used). No effect on a model without Engram. A change takes effect on the next training step.",
     default: false,
     category: "Optimizer",
     id: "engram_table_weight_decay",
@@ -721,6 +721,29 @@ public enum EngramTableLRMultiplier: TrainingParameterKey {}
     absentValue: .preFeature(false)
 )
 public enum EngramTableWeightDecay: TrainingParameterKey {}
+
+@TrainingParameter(
+    name: "Engram Table Update",
+    description: "Which rows of the Engram hash tables a training step updates: 0 = dense (every row, every step: momentum keeps moving a row on the steps after its last lookup, and decay, when on, shrinks every row every step), 1 = touched rows (only the rows the step's batch looks up, each by learning rate × Engram Table LR Multiplier × its gradient, with no momentum: a row moves only on steps that look it up, by exactly what dense does at momentum 0; every other row stays bit for bit; with Engram Table Weight Decay on, a row decays only when looked up). Without momentum a looked-up row's total movement is about 1 / (1 − momentum) times smaller than dense's at the same multiplier. Touched rows requires Engram Table Momentum off (refused otherwise). Every other trainable keeps momentum in both modes. The mode decides which training graph the trainer builds: a change applies at the next Play-and-Train start (the trainer is rebuilt with its state) or the next command-line run. No effect on a model without Engram.",
+    default: 0,
+    range: 0...1,
+    category: "Optimizer",
+    id: "engram_table_update",
+    liveTunable: false,
+    absentValue: .preFeature(0)
+)
+public enum EngramTableUpdateParameter: TrainingParameterKey {}
+
+@TrainingParameter(
+    name: "Engram Table Momentum",
+    description: "Whether Engram hash tables keep momentum (on, default) or step without it (off: each table row steps by learning rate × Engram Table LR Multiplier × its clipped gradient, the update at momentum 0, and the tables keep no velocity). Every other trainable keeps momentum either way. Engram Table Update touched rows trains the tables without momentum, so it requires this off; the combination touched rows with momentum on is refused at a run start. Without momentum a gradient's total movement of a row is about 1 / (1 − momentum) times smaller than with it at the same multiplier. Decides the training graph: a change applies at the next Play-and-Train start (the trainer is rebuilt with its state; table velocity is dropped, or started at zero) or the next command-line run. No effect on a model without Engram.",
+    default: true,
+    category: "Optimizer",
+    id: "engram_table_momentum",
+    liveTunable: false,
+    absentValue: .preFeature(true)
+)
+public enum EngramTableMomentum: TrainingParameterKey {}
 
 @TrainingParameter(
     name: "LR Warmup Steps",
@@ -1821,6 +1844,10 @@ public extension TrainingParametersSnapshot {
     }
     var engramTableLRMultiplier: Double { value(for: EngramTableLRMultiplier.self) }
     var engramTableWeightDecay: Bool { value(for: EngramTableWeightDecay.self) }
+    var engramTableUpdate: EngramTableUpdate {
+        EngramTableUpdate(persistedRawValue: value(for: EngramTableUpdateParameter.self))
+    }
+    var engramTableMomentum: Bool { value(for: EngramTableMomentum.self) }
     var lrWarmupSteps: Int { value(for: LRWarmupSteps.self) }
     var drawPenalty: Double { value(for: DrawPenalty.self) }
     var selfPlayStartTau: Double { value(for: SelfPlayStartTau.self) }
@@ -2002,6 +2029,16 @@ public final class TrainingParameters {
     }
     public var engramTableLRMultiplier: Double { didSet { if !Self.commitAssignment(EngramTableLRMultiplier.self, value: engramTableLRMultiplier, oldValue: oldValue) { engramTableLRMultiplier = oldValue } } }
     public var engramTableWeightDecay: Bool { didSet { if !Self.commitAssignment(EngramTableWeightDecay.self, value: engramTableWeightDecay, oldValue: oldValue) { engramTableWeightDecay = oldValue } } }
+    /// Stored as the enum; the `didSet` unwraps it at the persistence
+    /// boundary, like `negativeAdvantagePolicyLoss`.
+    public var engramTableUpdate: EngramTableUpdate {
+        didSet {
+            if !Self.commitAssignment(EngramTableUpdateParameter.self, value: engramTableUpdate.rawValue, oldValue: oldValue.rawValue) {
+                engramTableUpdate = oldValue
+            }
+        }
+    }
+    public var engramTableMomentum: Bool { didSet { if !Self.commitAssignment(EngramTableMomentum.self, value: engramTableMomentum, oldValue: oldValue) { engramTableMomentum = oldValue } } }
     public var lrWarmupSteps: Int { didSet { if !Self.commitAssignment(LRWarmupSteps.self, value: lrWarmupSteps, oldValue: oldValue) { lrWarmupSteps = oldValue } } }
     public var drawPenalty: Double { didSet { if !Self.commitAssignment(DrawPenalty.self, value: drawPenalty, oldValue: oldValue) { drawPenalty = oldValue } } }
     public var selfPlayStartTau: Double { didSet { if !Self.commitAssignment(SelfPlayStartTau.self, value: selfPlayStartTau, oldValue: oldValue) { selfPlayStartTau = oldValue } } }
@@ -2144,6 +2181,8 @@ public final class TrainingParameters {
         )
         self.engramTableLRMultiplier = Self.read(EngramTableLRMultiplier.self)
         self.engramTableWeightDecay = Self.read(EngramTableWeightDecay.self)
+        self.engramTableUpdate = EngramTableUpdate(persistedRawValue: Self.read(EngramTableUpdateParameter.self))
+        self.engramTableMomentum = Self.read(EngramTableMomentum.self)
         self.lrWarmupSteps = Self.read(LRWarmupSteps.self)
         self.drawPenalty = Self.read(DrawPenalty.self)
         self.selfPlayStartTau = Self.read(SelfPlayStartTau.self)
@@ -2264,6 +2303,8 @@ public final class TrainingParameters {
         v[NegativeAdvantagePolicyLossParameter.id] = NegativeAdvantagePolicyLossParameter.encode(negativeAdvantagePolicyLoss.rawValue)
         v[EngramTableLRMultiplier.id] = EngramTableLRMultiplier.encode(engramTableLRMultiplier)
         v[EngramTableWeightDecay.id] = EngramTableWeightDecay.encode(engramTableWeightDecay)
+        v[EngramTableUpdateParameter.id] = EngramTableUpdateParameter.encode(engramTableUpdate.rawValue)
+        v[EngramTableMomentum.id] = EngramTableMomentum.encode(engramTableMomentum)
         v[LRWarmupSteps.id] = LRWarmupSteps.encode(lrWarmupSteps)
         v[DrawPenalty.id] = DrawPenalty.encode(drawPenalty)
         v[SelfPlayStartTau.id] = SelfPlayStartTau.encode(selfPlayStartTau)
@@ -2451,6 +2492,11 @@ public final class TrainingParameters {
             try EngramTableLRMultiplier.definition.validate(raw); engramTableLRMultiplier = try EngramTableLRMultiplier.decode(raw)
         case EngramTableWeightDecay.id:
             try EngramTableWeightDecay.definition.validate(raw); engramTableWeightDecay = try EngramTableWeightDecay.decode(raw)
+        case EngramTableUpdateParameter.id:
+            try EngramTableUpdateParameter.definition.validate(raw)
+            engramTableUpdate = EngramTableUpdate(persistedRawValue: try EngramTableUpdateParameter.decode(raw))
+        case EngramTableMomentum.id:
+            try EngramTableMomentum.definition.validate(raw); engramTableMomentum = try EngramTableMomentum.decode(raw)
         case LRWarmupSteps.id:
             try LRWarmupSteps.definition.validate(raw); lrWarmupSteps = try LRWarmupSteps.decode(raw)
         case DrawPenalty.id:
@@ -3297,6 +3343,8 @@ public final class TrainingParameters {
         NegativeAdvantagePolicyLossParameter.self,
         EngramTableLRMultiplier.self,
         EngramTableWeightDecay.self,
+        EngramTableUpdateParameter.self,
+        EngramTableMomentum.self,
         LRWarmupSteps.self,
         DrawPenalty.self,
         SelfPlayStartTau.self,

@@ -270,7 +270,10 @@ enum BehaviorFingerprint {
             executableOptimizationLevel: .level1,
             splitWorkingWeightSync: true,
             disableAutoLayoutConversion: false,
-            reducedPrecisionFastMathRaw: nil)
+            reducedPrecisionFastMathRaw: nil,
+            // The fingerprint measures build/OS/device behavior, not settings
+            // (plan S8): its recipe trains dense whatever the run's mode.
+            engramTableOptimizer: .denseWithMomentum)
         // Its own queue label, so its log lines ([PARAM] dropoutRate,
         // [GPU-ALLOC], [GPU-ERR]) are not read as the run trainer's: the
         // recipe trains at dropout 0.1 whatever the run's rate is.

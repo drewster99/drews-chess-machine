@@ -31,6 +31,13 @@ struct CrashDumpContext: Sendable {
     let batchTrainerStep: Int
     let learningRate: Double
     let momentum: Double
+    /// The Engram table update the trainer was built for: under
+    /// `touched_rows` the dump's `velocity.<i>` tensors skip the Engram
+    /// tables (`TrainerVelocityLayout`).
+    let engramTableUpdate: EngramTableUpdate
+    /// Whether the tables kept momentum: off, the `velocity.<i>` tensors
+    /// skip the Engram tables too.
+    let engramTableMomentum: Bool
     /// The run's `[RUN]` line (seed, parameters hash, build, device, lineage
     /// run and segment).
     let runProvenance: String?
@@ -231,6 +238,8 @@ enum CrashDumpWriter {
             },
             learningRate: context.learningRate,
             momentum: context.momentum,
+            engramTableUpdate: context.engramTableUpdate.logToken,
+            engramTableMomentum: context.engramTableMomentum,
             build: "\(BuildInfo.buildNumber) \(BuildInfo.gitHash)",
             runProvenance: context.runProvenance,
             recentBatchHashes: context.batchHashes.map { entries in
@@ -617,6 +626,10 @@ struct CrashDumpManifest: Encodable, Sendable {
     let batchHash: String?
     let learningRate: Double
     let momentum: Double
+    /// `engram_table_update`'s log token (`TrainerVelocityLayout` of the
+    /// velocity tensors).
+    let engramTableUpdate: String
+    let engramTableMomentum: Bool
     let build: String
     let runProvenance: String?
     /// Absent when they couldn't be read (`notes` says why).
@@ -639,6 +652,8 @@ struct CrashDumpManifest: Encodable, Sendable {
         case batchHash = "batch_hash"
         case learningRate = "learning_rate"
         case momentum
+        case engramTableUpdate = "engram_table_update"
+        case engramTableMomentum = "engram_table_momentum"
         case build
         case runProvenance = "run_provenance"
         case recentBatchHashes = "recent_batch_hashes"
@@ -753,6 +768,8 @@ extension CrashDumpWriter {
             batchTrainerStep: batchTrainerStep,
             learningRate: Double(trainer.effectiveLearningRate(forBatchSize: batchSize, completedSteps: completed)),
             momentum: Double(trainer.effectiveMomentum(completedSteps: completed)),
+            engramTableUpdate: trainer.engramTableUpdate,
+            engramTableMomentum: trainer.engramTableMomentum,
             runProvenance: runProvenance,
             batch: state.batch,
             batchHashes: state.batchHashes,

@@ -111,6 +111,7 @@ enum CommandLineHelp {
                                       Batch-size throughput sweep; print the table and exit.
       --train-variant-benchmark [--architecture <preset|file> | --start-model <file>] [--batch <n>]
                          [--seconds-per-variant <s>] [--warmup <n>] [--json-out <new file>]
+                         [--engram-table-update dense|touched_rows] [--engram-table-momentum on|off]
                                       Step time and device memory of each compiled training-step variant
                                       (plain, diagnostics, kl-stash, diagnostics+kl-stash), one after another
                                       on a throwaway trainer with random data (default: current preset, batch
@@ -118,6 +119,9 @@ enum CommandLineHelp {
                                       median/p10/p90 total and GPU ms, readback and KL-probe ms, and the
                                       allocation before compile, after compile and after the first step;
                                       one [BENCH] log line per variant. --json-out must not exist.
+                                      --engram-table-update / --engram-table-momentum build the trainer for
+                                      that Engram table update and table momentum (defaults: dense, on;
+                                      touched_rows requires momentum off).
       --analyze-replay-buffer <path>  Analyze a replay_buffer.bin (or a .dcmsession dir); print JSON,
                                       human summary to stderr, and exit.
       --probe-model <path> [--probe-set 200|wide|both | --probe-set-file <set.json>] [--probe-out <file>]

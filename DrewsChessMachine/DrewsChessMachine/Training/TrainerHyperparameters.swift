@@ -57,6 +57,16 @@ struct TrainerHyperparameters: Sendable, Equatable {
     /// (live: fed to the graph each step; inert without Engram tables).
     var engramTableLRMultiplier: Float
     var engramTableWeightDecay: Bool
+    /// Which table rows a step updates. Not live (plan S8): it decides the
+    /// graph a trainer is built for, so the convenience initializer builds
+    /// for it and `apply(to:)` leaves it alone — a running trainer keeps its
+    /// built mode until a start rebuilds it
+    /// (`ChessTrainer.rebuild(forEngramTableUpdate:)`), and each run start
+    /// checks it (`ChessTrainer.requireEngramTableUpdate`).
+    var engramTableUpdate: EngramTableUpdate
+    /// Whether the tables keep momentum (`engram_table_momentum`). Not live,
+    /// like `engramTableUpdate`; the two together are `engramTableOptimizer`.
+    var engramTableMomentum: Bool
     var sqrtBatchScalingForLR: Bool
     var lrWarmupSteps: Int
     var batchStatsInterval: Int
@@ -90,6 +100,8 @@ struct TrainerHyperparameters: Sendable, Equatable {
         negativeAdvantagePolicyLoss = parameters.negativeAdvantagePolicyLoss
         engramTableLRMultiplier = Float(parameters.engramTableLRMultiplier)
         engramTableWeightDecay = parameters.engramTableWeightDecay
+        engramTableUpdate = parameters.engramTableUpdate
+        engramTableMomentum = parameters.engramTableMomentum
         sqrtBatchScalingForLR = parameters.sqrtBatchScalingLR
         lrWarmupSteps = parameters.lrWarmupSteps
         batchStatsInterval = parameters.batchStatsInterval
@@ -104,7 +116,14 @@ struct TrainerHyperparameters: Sendable, Equatable {
     static func validated(_ parameters: TrainingParametersSnapshot) throws -> TrainerHyperparameters {
         let hyperparameters = TrainerHyperparameters(parameters)
         _ = try hyperparameters.relativeGradientCap.validated()
+        _ = try hyperparameters.engramTableOptimizer()
         return hyperparameters
+    }
+
+    /// The Engram table treatment these settings build, or the refusal of
+    /// `touched_rows` with table momentum on (`EngramTableOptimizer`).
+    func engramTableOptimizer() throws -> EngramTableOptimizer {
+        try EngramTableOptimizer(update: engramTableUpdate, momentum: engramTableMomentum)
     }
 
     /// Read back the configuration a trainer currently holds. Used by the
@@ -128,6 +147,8 @@ struct TrainerHyperparameters: Sendable, Equatable {
         negativeAdvantagePolicyLoss = trainer.negativeAdvantagePolicyLoss
         engramTableLRMultiplier = trainer.engramTableLRMultiplier
         engramTableWeightDecay = trainer.engramTableWeightDecay
+        engramTableUpdate = trainer.engramTableUpdate
+        engramTableMomentum = trainer.engramTableMomentum
         sqrtBatchScalingForLR = trainer.sqrtBatchScalingForLR
         lrWarmupSteps = trainer.lrWarmupSteps
         batchStatsInterval = trainer.batchStatsInterval
@@ -139,7 +160,9 @@ struct TrainerHyperparameters: Sendable, Equatable {
     /// Write every trainer-level parameter onto `trainer`. Idempotent, and
     /// safe on a running trainer: each property is individually lock-guarded
     /// or graph-variable backed inside `ChessTrainer` and is read by the next
-    /// training step.
+    /// training step. `engramTableUpdate` is the one exception: it is the
+    /// graph the trainer was built for, not a value it reads per step, so it
+    /// is not written here (see the field's doc).
     func apply(to trainer: ChessTrainer) {
         trainer.learningRate = learningRate
         trainer.entropyRegularizationCoeff = entropyRegularizationCoeff
@@ -202,7 +225,8 @@ extension ChessTrainer {
             sqrtBatchScalingForLR: hyperparameters.sqrtBatchScalingForLR,
             lrWarmupSteps: hyperparameters.lrWarmupSteps,
             arch: arch,
-            initialization: initialization
+            initialization: initialization,
+            engramTableOptimizer: try hyperparameters.engramTableOptimizer()
         )
         hyperparameters.apply(to: self)
     }

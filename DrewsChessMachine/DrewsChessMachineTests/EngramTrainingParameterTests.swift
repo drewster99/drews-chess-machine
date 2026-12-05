@@ -150,7 +150,7 @@ final class EngramTrainingParameterTests: XCTestCase {
     /// Fails if: a field is not encoded, decoded or restored.
     func testASessionSavesAndTheResumeRestoresBothSettings() throws {
         let saved = try sessionState(extraFields: "")
-            .withEngramTableSettings(lrMultiplier: 2.5, weightDecay: true)
+            .withEngramTableSettings(lrMultiplier: 2.5, weightDecay: true, tableUpdate: .dense, tableMomentum: true)
         let decoded = try SessionCheckpointState.decode(try saved.encode())
         XCTAssertEqual(decoded.engramTableLRMultiplier, 2.5)
         XCTAssertEqual(decoded.engramTableWeightDecay, true)

@@ -44,7 +44,13 @@
         "EngramHealthRuleTests",
         "EngramAnalyzerTests",
         "PendingValueBaselineTests",
-        "EngramSeedTests"
+        "EngramSeedTests",
+        "EngramSparseUpdateFeasibilityTests",
+        "EngramSparseUpdateFeasibilityAtScaleTests",
+        "EngramTouchedRowsTests",
+        "EngramSparseUpdateTests",
+        "EngramTableUpdateParameterTests",
+        "EngramValueInitTests"
       ]
     }
   ],

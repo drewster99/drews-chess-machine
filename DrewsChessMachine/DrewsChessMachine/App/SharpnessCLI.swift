@@ -625,6 +625,11 @@ enum SharpnessCLI {
             minimumHistorySteps: cap.minimumHistorySteps, floor: cap.floor)
         hyperparameters.batchStatsInterval = 0
         hyperparameters.klProbeInterval = 0
+        // The probe reads every trainable's gradient as its velocity, so it
+        // needs a velocity for every trainable: dense, whatever the file's
+        // run trained with (touched rows keeps no table velocity).
+        hyperparameters.engramTableUpdate = .dense
+        hyperparameters.engramTableMomentum = true
 
         let architecture: NetworkArchitecture
         switch options.compute {

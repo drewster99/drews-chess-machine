@@ -337,4 +337,4 @@ Paper reference for E3/E4 (arXiv 2601.07372 v1, section 2): k_t = W_K e_t, v_t =
 - More feature sets (king zone, 3×3 + pawn window, knight squares) — each sized with the frequency tooling first.
 - Two branches at one insertion point; tables shared between branches.
 - Other hash algorithms (each added as an enum case with its own tests).
-- Row-sparse optimiser updates, if the benchmark calls for them.
+- Row-sparse optimiser updates, if the benchmark calls for them. Plan (2026-12-04, draft for owner review): `documentation/plans-active/ENGRAM_SPARSE_TABLE_UPDATE_PLAN.md` (`engram_table_update`: `dense` | `touched_rows`).

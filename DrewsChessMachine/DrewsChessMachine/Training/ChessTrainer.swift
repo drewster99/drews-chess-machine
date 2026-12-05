@@ -35,6 +35,14 @@ enum ChessTrainerError: LocalizedError {
     /// The `[DYNAMICS]` conditional did not build as one output tensor — a
     /// graph-construction defect.
     case dynamicsGraphMalformed(String)
+    /// A run's `engram_table_update` setting differs from the mode the
+    /// trainer's graph was built for: a missed rebuild, which would
+    /// otherwise train silently under the other mode.
+    case engramTableOptimizerMismatch(built: EngramTableOptimizer, inForce: EngramTableOptimizer)
+    /// A `touched_rows` training graph could not be built as planned (a
+    /// table without its gathered rows, a missing compact gradient) — a
+    /// graph-construction defect.
+    case engramTouchedRowsGraph(String)
 
     var errorDescription: String? {
         switch self {
@@ -62,6 +70,11 @@ enum ChessTrainerError: LocalizedError {
             return "Engram table read: tensor missing from graph.run results: \(name)"
         case .dynamicsGraphMalformed(let detail):
             return "Training dynamics graph malformed: \(detail)"
+        case .engramTableOptimizerMismatch(let built, let inForce):
+            return "the Engram table settings are \(inForce.logFields) but the trainer was built for "
+                + "\(built.logFields); the trainer must be rebuilt for the settings before it trains"
+        case .engramTouchedRowsGraph(let detail):
+            return "Engram touched-rows training graph: \(detail)"
         }
     }
 }
@@ -2019,8 +2032,46 @@ final class ChessTrainer: @unchecked Sendable {
     /// head): the ranges the synthetic step draws its random indices from.
     /// Empty without Engram.
     private let engramIndexPlaneRowCounts: [Int]
-    /// Per-trainable-variable momentum velocity buffers, allocated parallel
-    /// to `network.trainableVariables`. Each step's update is
+
+    /// The Engram table treatment the training graph is built for
+    /// (`EngramTableOptimizer`: row update and table momentum; not live —
+    /// plan S8). Set at construction and by
+    /// `resetNetwork(initialization:engramTableOptimizer:)` /
+    /// `rebuild(forEngramTableOptimizer:)`, on `executionQueue`; read
+    /// anywhere. On a model without Engram tables every setting builds the
+    /// same graph.
+    var engramTableOptimizer: EngramTableOptimizer { _engramTableOptimizer.value }
+    private let _engramTableOptimizer: SyncBox<EngramTableOptimizer>
+    /// Which rows a step updates (`engramTableOptimizer.update`).
+    var engramTableUpdate: EngramTableUpdate { engramTableOptimizer.update }
+    /// Whether the tables keep momentum (`engramTableOptimizer.momentum`).
+    var engramTableMomentum: Bool { engramTableOptimizer.momentum }
+    /// Which trainables keep a velocity: the layout of `velocityVariables`
+    /// and of `exportTrainerWeights()`'s velocity part.
+    var velocityLayout: TrainerVelocityLayout {
+        TrainerVelocityLayout(tableOptimizer: engramTableOptimizer, architecture: arch)
+    }
+
+    /// One Engram table a `touched_rows` graph updates by row: its trainable
+    /// index, its `engram_indices` plane, and the four per-step inputs
+    /// `EngramTouchedRows` fills (unique rows `[P]`, each lookup's slot
+    /// `[B·64]`, each slot's gradient source `[P]`, the real-slot mask
+    /// `[P, 1]`). Empty in `dense` mode and on a model without tables.
+    struct TouchedRowTable {
+        let trainableIndex: Int
+        let indexPlane: Int
+        let uniqueRows: MPSGraphTensor
+        let slots: MPSGraphTensor
+        let sources: MPSGraphTensor
+        let realSlotMask: MPSGraphTensor
+    }
+    private var touchedRowTables: [TouchedRowTable] = []
+    /// Graph-order indices of the trainables trained without momentum (the
+    /// touched-rows tables), for the `[DYNAMICS]` reading.
+    private var momentumFreeTrainableIndices: Set<Int> = []
+    /// Per-trainable-variable momentum velocity buffers, one per trainable
+    /// `velocityLayout` keeps a velocity for (every trainable except, under
+    /// `touched_rows`, the Engram tables), in trainable order. Each step's update is
     /// `v_new = μ·v_old + clipped_grad` — weight decay does NOT enter the
     /// velocity; it is applied decoupled at the weight-update site (see the
     /// optimizer comment on the SGD-update loop). This list
@@ -2213,6 +2264,10 @@ final class ChessTrainer: @unchecked Sendable {
         /// `[batch, totalHeads, 8, 8]` Int32 Engram row indices, written by
         /// `buildFeeds` every step; nil for a network without Engram.
         let engramIndicesND: MPSNDArray?
+        /// The `touched_rows` inputs (`TouchedRowTable`), written by
+        /// `buildFeeds` from the same indices every step; nil in `dense`
+        /// mode and without Engram.
+        let touchedRows: TouchedRowBatchFeeds?
         let feedsDict: [MPSGraphTensor: MPSGraphTensorData]
 
         /// Reusable host-side bf16 staging for the four real-valued
@@ -2246,6 +2301,33 @@ final class ChessTrainer: @unchecked Sendable {
     /// explicitly freed when the owning `BatchFeeds` leaves the cache —
     /// on `resetNetwork`'s cache drop and on `deinit`. The ND arrays /
     /// tensor-data wrappers are ARC-managed and need no manual free.
+    /// One batch size's `touched_rows` inputs: the compactor (with its
+    /// reused scratch) and, per table, the arrays its four placeholders are
+    /// fed from.
+    private struct TouchedRowBatchFeeds {
+        struct TableFeed {
+            let table: TouchedRowTable
+            let uniqueRows: MPSNDArray
+            let slots: MPSNDArray
+            let sources: MPSNDArray
+            let realSlotMask: MPSNDArray
+        }
+        let compactor: EngramTouchedRows
+        let tables: [TableFeed]
+    }
+
+    /// Write all of `values` into `array` (sized for exactly them). The
+    /// touched-rows arrays always hold at least one element (a slot count
+    /// is at least 1, a batch at least 64 lookups).
+    private static func writeWholeArray<Element>(_ values: [Element], into array: MPSNDArray) {
+        values.withUnsafeBufferPointer { buffer in
+            guard let base = buffer.baseAddress, !buffer.isEmpty else {
+                preconditionFailure("a touched-rows feed array holds at least one element")
+            }
+            array.writeBytes(UnsafeMutableRawPointer(mutating: base), strideBytes: nil)
+        }
+    }
+
     private static func freeBatchFeedsStaging(_ feeds: BatchFeeds) {
         for staging in [feeds.boardStaging, feeds.zStaging, feeds.vBaselineStaging, feeds.legalMaskStaging] {
             if let staging {
@@ -2458,8 +2540,10 @@ final class ChessTrainer: @unchecked Sendable {
         executableOptimizationLevel: MPSGraphOptimization = .level1,
         splitWorkingWeightSync: Bool = true,
         disableAutoLayoutConversion: Bool = false,
-        reducedPrecisionFastMathRaw: UInt? = nil
+        reducedPrecisionFastMathRaw: UInt? = nil,
+        engramTableOptimizer: EngramTableOptimizer = .denseWithMomentum
     ) throws {
+        self._engramTableOptimizer = SyncBox(engramTableOptimizer)
         self.dropoutStream = dropoutStream
         self.learningRate = learningRate
         self.entropyRegularizationCoeff = entropyRegularizationCoeff
@@ -2502,7 +2586,8 @@ final class ChessTrainer: @unchecked Sendable {
                 configuration: configuration, trainableTensorNames: Array(trainableTensorNames)))
         }
         let built = try withLargeBuildStack {
-            try Self.buildTrainingOps(network: net, splitTrainableWorkingSync: splitWorkingWeightSync)
+            try Self.buildTrainingOps(network: net, splitTrainableWorkingSync: splitWorkingWeightSync,
+                                      engramTableOptimizer: engramTableOptimizer)
         }
         self.movePlayedPlaceholder = built.movePlayed
         self.zPlaceholder = built.z
@@ -2528,6 +2613,8 @@ final class ChessTrainer: @unchecked Sendable {
         self.engramBranchStatisticsTensor = built.engramBranchStatistics
         self.engramBranchStatisticsNames = net.engramBranchTensors.map(\.name)
         self.velocityVariables = built.velocityVariables
+        self.touchedRowTables = built.touchedRowTables
+        self.momentumFreeTrainableIndices = built.momentumFreeTrainableIndices
         self.velocityLoadPlaceholders = built.velocityLoadPlaceholders
         self.velocityLoadAssignOps = built.velocityLoadAssignOps
         self.velocityLoadStaging = built.velocityLoadStaging
@@ -2577,7 +2664,8 @@ final class ChessTrainer: @unchecked Sendable {
         // (no-op / empty unless splitWorkingWeightSync && bf16).
         if splitWorkingWeightSync {
             self.workingSyncOps = Self.buildWorkingSyncOps(
-                net: net, masterVariables: built.masterVariables, arch: arch)
+                net: net, masterVariables: built.masterVariables, arch: arch,
+                touchedRowTables: built.touchedRowTables)
         }
 
         // Scalar ND arrays for the hyperparameter feeds, reused every step.
@@ -2731,6 +2819,71 @@ final class ChessTrainer: @unchecked Sendable {
         }
     }
 
+    /// `resetNetwork(initialization:)` building the new training graph for
+    /// `engramTableOptimizer` (plan S8: the GUI's start paths, which reset and
+    /// then load anyway, build for the run's settings here).
+    func resetNetwork(initialization: WeightInitialization, engramTableOptimizer: EngramTableOptimizer) async throws {
+        noteWeightsReplaced()
+        let previous = self.engramTableOptimizer
+        try await enqueue {
+            self._engramTableOptimizer.value = engramTableOptimizer
+            try self.internalResetNetwork(initialization: initialization)
+        }
+        if previous != engramTableOptimizer, TrainerVelocityLayout.hasEngramTables(arch) {
+            SessionLogger.shared.log(
+                "[PARAM] engram table optimizer: trainer rebuilt \(previous.logFields) -> \(engramTableOptimizer.logFields) "
+                + "(Engram model; network reset for a load)")
+        }
+    }
+
+    /// Throws unless the trainer's graph is built for `inForce` — the check a
+    /// run start makes after building or rebuilding the trainer, so a missed
+    /// rebuild is a refused start, never training under other settings.
+    func requireEngramTableOptimizer(_ inForce: EngramTableOptimizer) throws {
+        let built = engramTableOptimizer
+        guard built == inForce else {
+            throw ChessTrainerError.engramTableOptimizerMismatch(built: built, inForce: inForce)
+        }
+    }
+
+    /// Rebuild the training graph for `optimizer`, keeping everything the
+    /// trainer holds: weights and fp32 masters, velocity (converted to the
+    /// new layout, `loadTrainerWeights`), the completed-step clock, the
+    /// gradient-norm history, the dropout Philox state and the dropout
+    /// stream. The GUI's continue-after-Stop and keep-trainer starts use it
+    /// when the settings changed since the trainer was built (plan S8). The
+    /// batch-hash chain and the advantage-power window restart, as on any
+    /// network reset. A no-op when the settings already match, or on a model
+    /// without Engram tables, whose graph they do not change (only the
+    /// recorded settings are updated). Caller MUST have paused training.
+    /// Returns whether the graph was rebuilt.
+    @discardableResult
+    func rebuild(forEngramTableOptimizer optimizer: EngramTableOptimizer) async throws -> Bool {
+        let previous = engramTableOptimizer
+        guard previous != optimizer else { return false }
+        guard TrainerVelocityLayout.hasEngramTables(arch) else {
+            try await enqueue { self._engramTableOptimizer.value = optimizer }
+            return false
+        }
+        let previousLayout = velocityLayout
+        let state = try await exportTrainerWeights()
+        let dropoutState = try await captureDropoutState()
+        let stream = try await dropoutStreamState()
+        let history = try await exportGradNormHistory()
+        let clock = completedTrainSteps
+        try await resetNetwork(initialization: .overwrittenByLoad, engramTableOptimizer: optimizer)
+        try await loadTrainerWeights(state)
+        completedTrainSteps = clock
+        try await restoreDropoutState(dropoutState)
+        try await restoreDropoutStreamState(stream)
+        try await restoreGradNormHistory(history)
+        SessionLogger.shared.log(
+            "[PARAM] engram table optimizer: trainer rebuilt \(previous.logFields) -> \(optimizer.logFields) (Engram "
+            + "model; weights, masters, clock, dropout and gradient-norm history kept; velocity layout "
+            + "\(previousLayout.logToken) -> \(velocityLayout.logToken))")
+        return true
+    }
+
     private func internalResetNetwork(initialization: WeightInitialization) throws {
         let net = try ChessNetwork(arch: arch, bnMode: .training, initialization: initialization,
                                    disableAutoLayoutConversion: disableAutoLayoutConversion,
@@ -2738,7 +2891,8 @@ final class ChessTrainer: @unchecked Sendable {
         net.commandQueue.label = "ChessTrainer.net(reset)"
         networkBox.value = net
         let built = try withLargeBuildStack {
-            try Self.buildTrainingOps(network: net, splitTrainableWorkingSync: self.splitWorkingWeightSync)
+            try Self.buildTrainingOps(network: net, splitTrainableWorkingSync: self.splitWorkingWeightSync,
+                                      engramTableOptimizer: self.engramTableOptimizer)
         }
         self.movePlayedPlaceholder = built.movePlayed
         self.zPlaceholder = built.z
@@ -2764,6 +2918,8 @@ final class ChessTrainer: @unchecked Sendable {
         self.engramBranchStatisticsTensor = built.engramBranchStatistics
         self.engramBranchStatisticsNames = net.engramBranchTensors.map(\.name)
         self.velocityVariables = built.velocityVariables
+        self.touchedRowTables = built.touchedRowTables
+        self.momentumFreeTrainableIndices = built.momentumFreeTrainableIndices
         self.velocityLoadPlaceholders = built.velocityLoadPlaceholders
         self.velocityLoadAssignOps = built.velocityLoadAssignOps
         self.velocityLoadStaging = built.velocityLoadStaging
@@ -2811,7 +2967,8 @@ final class ChessTrainer: @unchecked Sendable {
         // Rebuild the split working-sync ops against the fresh network (stale
         // ops from the previous net must not be reused).
         self.workingSyncOps = splitWorkingWeightSync
-            ? Self.buildWorkingSyncOps(net: net, masterVariables: built.masterVariables, arch: arch)
+            ? Self.buildWorkingSyncOps(net: net, masterVariables: built.masterVariables, arch: arch,
+                                       touchedRowTables: built.touchedRowTables)
             : []
         // Rebuild the scalar feeds against the new network's device so the
         // new graph's placeholders map to fresh wrappers. All fp32, as in the
@@ -2929,7 +3086,8 @@ final class ChessTrainer: @unchecked Sendable {
     /// step already updated) and casts it into the bf16 working variable, in a
     /// separate graph pass. Empty on `.float32` (no masters).
     private static func buildWorkingSyncOps(
-        net: ChessNetwork, masterVariables: [MPSGraphTensor], arch: NetworkArchitecture
+        net: ChessNetwork, masterVariables: [MPSGraphTensor], arch: NetworkArchitecture,
+        touchedRowTables: [TouchedRowTable]
     ) -> [MPSGraphOperation] {
         let dtype = ChessNetwork.mpsDataType(for: arch)
         guard dtype != .float32 else { return [] }
@@ -2942,7 +3100,22 @@ final class ChessTrainer: @unchecked Sendable {
         let working = net.trainableVariables + net.bnRunningStatsVariables
         var ops: [MPSGraphOperation] = []
         ops.reserveCapacity(working.count)
+        var touchedTableByTrainable: [Int: TouchedRowTable] = [:]
+        for table in touchedRowTables { touchedTableByTrainable[table.trainableIndex] = table }
         for i in 0..<working.count {
+            // A touched-rows table re-derives only the rows the step updated
+            // (the same unique rows the step scattered into its master; plan
+            // S6): the rest of its working copy already equals cast(master),
+            // since neither changed. Fed the step's unique rows.
+            if let table = touchedTableByTrainable[i] {
+                let rows = g.gather(withUpdatesTensor: masterVariables[i], indicesTensor: table.uniqueRows,
+                                    axis: 0, batchDimensions: 0, name: "split_working_touched_rows_\(i)")
+                let synced = g.cast(rows, to: working[i].dataType, name: "split_working_sync_\(i)")
+                let scattered = g.scatterWithData(working[i], updates: synced, indices: table.uniqueRows,
+                                                  axis: 0, mode: .set, name: "split_working_scatter_\(i)")
+                ops.append(g.assign(working[i], tensor: scattered, name: "split_working_assign_\(i)"))
+                continue
+            }
             // Each working variable in its own dtype: the compute dtype, or an
             // Engram table's storage dtype (an fp32 table in a bf16 model).
             let synced = g.cast(masterVariables[i], to: working[i].dataType, name: "split_working_sync_\(i)")
@@ -3052,6 +3225,93 @@ final class ChessTrainer: @unchecked Sendable {
     /// and momentum read before and after a step, at the decay boundary
     /// lr·d = 1 and at a momentum too small to survive v_new's rounding, and
     /// that a step computes the same weights whether it samples or not.
+    /// The per-table inputs of a `touched_rows` graph (`TouchedRowTable`),
+    /// one per Engram table trainable in trainable order; empty under
+    /// `dense` or without tables, in which case the graph gets no new input.
+    private static func makeTouchedRowTables(
+        network: ChessNetwork, engramTableFlags: [Bool], engramTableUpdate: EngramTableUpdate, graph: MPSGraph
+    ) throws -> [TouchedRowTable] {
+        guard engramTableUpdate == .touchedRows else { return [] }
+        var tables: [TouchedRowTable] = []
+        for branch in network.engramBranchTensors {
+            for (head, table) in branch.tables.enumerated() {
+                guard let index = network.trainableVariables.firstIndex(where: { $0 === table }),
+                      engramTableFlags[index] else {
+                    throw ChessTrainerError.engramTouchedRowsGraph(
+                        "\(branch.name) head \(head): the table is not an Engram table trainable")
+                }
+                let label = "\(branch.name)_table\(head)_touched"
+                tables.append(TouchedRowTable(
+                    trainableIndex: index,
+                    indexPlane: branch.firstIndexPlane + head,
+                    uniqueRows: graph.placeholder(shape: [-1], dataType: .int32, name: "\(label)_unique_rows"),
+                    slots: graph.placeholder(shape: [-1], dataType: .int32, name: "\(label)_slots"),
+                    sources: graph.placeholder(shape: [-1], dataType: .int32, name: "\(label)_sources"),
+                    realSlotMask: graph.placeholder(shape: [-1, 1], dataType: .float32, name: "\(label)_real_slot_mask")))
+            }
+        }
+        let flagged = engramTableFlags.filter { $0 }.count
+        guard tables.count == flagged else {
+            throw ChessTrainerError.engramTouchedRowsGraph(
+                "\(tables.count) branch tables for \(flagged) Engram table trainables")
+        }
+        return tables.sorted { $0.trainableIndex < $1.trainableIndex }
+    }
+
+    /// Each touched-rows table's gathered rows (the network's `gatherRows`
+    /// output), by trainable index.
+    private static func engramHeadRowsByTrainable(
+        network: ChessNetwork, tables: [TouchedRowTable]
+    ) throws -> [Int: MPSGraphTensor] {
+        var result: [Int: MPSGraphTensor] = [:]
+        for branch in network.engramBranchTensors {
+            guard branch.tables.count == branch.headRows.count else {
+                throw ChessTrainerError.engramTouchedRowsGraph("\(branch.name): tables and gathered rows differ in count")
+            }
+            for (table, rows) in zip(branch.tables, branch.headRows) {
+                if let index = network.trainableVariables.firstIndex(where: { $0 === table }),
+                   tables.contains(where: { $0.trainableIndex == index }) {
+                    result[index] = rows
+                }
+            }
+        }
+        guard result.count == tables.count else {
+            throw ChessTrainerError.engramTouchedRowsGraph("\(tables.count - result.count) tables without gathered rows")
+        }
+        return result
+    }
+
+    /// `dU`, `[P, width]` in the table's dtype: each unique row's gradient,
+    /// the sum of its lookups' `dRows` — a scatter-add of `dRows` by slot onto
+    /// zeros, in the table's dtype, the operation the dense table gradient
+    /// (MPSGraph's gather gradient) accumulates duplicates with, into P rows
+    /// instead of all rows. Phase 0 (`EngramSparseUpdateFeasibilityTests`)
+    /// measured it bit-equal to the dense gradient's rows for bf16 tables;
+    /// fp32 duplicate accumulation is unordered in both (plan R1). Padding
+    /// slots no lookup points to stay 0.
+    ///
+    /// Why not the plan's compact proxy (`∂/∂proxy` of
+    /// `Σ gather(gather(table, U), slots) ⊙ dRows`): the training graph's
+    /// slot count depends on the batch, so `U` is fed with a dynamic shape,
+    /// and with it MPSGraph aborts building that second gradient ("Couldn't
+    /// get gradient Tensor for tensor of op : mps_gather", measured
+    /// 2026-12-05 with a standalone probe; the phase-0 spike, with static
+    /// shapes, built it). The zeros take their shape from `U` at run time
+    /// (`shapeOf`), so nothing here needs a static shape.
+    private static func touchedRowGradient(
+        table: MPSGraphTensor, rowGradient: MPSGraphTensor, touched: TouchedRowTable, graph: MPSGraph
+    ) throws -> MPSGraphTensor {
+        guard let width = table.shape?.last else {
+            throw ChessTrainerError.engramTouchedRowsGraph("\(table.operation.name) has no static width")
+        }
+        let slotCount = graph.shapeOf(touched.uniqueRows, name: nil)
+        let widthTensor = graph.constant(Double(width.intValue), shape: [1], dataType: .int32)
+        let shape = graph.concatTensors([slotCount, widthTensor], dimension: 0, name: nil)
+        let zeros = graph.broadcast(graph.constant(0, dataType: rowGradient.dataType), shapeTensor: shape, name: nil)
+        return graph.scatterWithData(zeros, updates: rowGradient, indices: touched.slots,
+                                     axis: 0, mode: .add, name: nil)
+    }
+
     private static func buildTrainingDynamics(
         graph: MPSGraph,
         device: MTLDevice,
@@ -3068,17 +3328,55 @@ final class ChessTrainer: @unchecked Sendable {
             then: {
                 var sums: [MPSGraphTensor] = []
                 sums.reserveCapacity(count)
-                for input in inputs {
-                    let gradF = input.gradient.dataType == .float32
-                        ? input.gradient : graph.cast(input.gradient, to: .float32, name: nil)
-                    let oldWeight = graph.addition(input.optWeightAfterStep, input.update, name: nil)
-                    // `TrainingDynamicsSums` order.
-                    sums.append(flatSum(graph.square(with: gradF, name: nil)))
-                    sums.append(flatSum(graph.multiplication(gradF, input.scaledOldVelocity, name: nil)))
-                    sums.append(flatSum(graph.square(with: input.scaledOldVelocity, name: nil)))
-                    sums.append(input.newVelocitySquaredSum)
-                    sums.append(flatSum(graph.square(with: input.update, name: nil)))
-                    sums.append(flatSum(graph.square(with: oldWeight, name: nil)))
+                for tensorInputs in inputs {
+                    switch tensorInputs {
+                    case .momentum(let input):
+                        let gradF = input.gradient.dataType == .float32
+                            ? input.gradient : graph.cast(input.gradient, to: .float32, name: nil)
+                        let oldWeight = graph.addition(input.optWeightAfterStep, input.update, name: nil)
+                        // `TrainingDynamicsSums` order.
+                        sums.append(flatSum(graph.square(with: gradF, name: nil)))
+                        sums.append(flatSum(graph.multiplication(gradF, input.scaledOldVelocity, name: nil)))
+                        sums.append(flatSum(graph.square(with: input.scaledOldVelocity, name: nil)))
+                        sums.append(input.newVelocitySquaredSum)
+                        sums.append(flatSum(graph.square(with: input.update, name: nil)))
+                        sums.append(flatSum(graph.square(with: oldWeight, name: nil)))
+                    case .withoutMomentum(let input):
+                        // No momentum: the velocity sums are zero (printed
+                        // n/a, `TrainingDynamicsSample`).
+                        let gradF = input.gradient.dataType == .float32
+                            ? input.gradient : graph.cast(input.gradient, to: .float32, name: nil)
+                        let oldWeight = graph.addition(input.optWeightAfterStep, input.update, name: nil)
+                        let zero = graph.constant(0, shape: [1], dataType: .float32)
+                        sums.append(flatSum(graph.square(with: gradF, name: nil)))
+                        sums.append(zero)
+                        sums.append(zero)
+                        sums.append(zero)
+                        sums.append(flatSum(graph.square(with: input.update, name: nil)))
+                        sums.append(flatSum(graph.square(with: oldWeight, name: nil)))
+                    case .touchedRows(let input):
+                        // No momentum: the three velocity sums are zero (the
+                        // reading prints them n/a, `TrainingDynamicsSample`).
+                        // Δw and the row values over real slots only (padding
+                        // repeats the last row); Σw_old² over the whole table
+                        // = Σw_new² (the variable, which inside the region
+                        // holds the scattered values) − Σ_rows w_new² + Σ_rows w_old².
+                        let gradF = input.uniqueRowGradient.dataType == .float32
+                            ? input.uniqueRowGradient : graph.cast(input.uniqueRowGradient, to: .float32, name: nil)
+                        func maskedSum(_ t: MPSGraphTensor) -> MPSGraphTensor {
+                            flatSum(graph.multiplication(graph.square(with: t, name: nil), input.realSlotMask, name: nil))
+                        }
+                        let zero = graph.constant(0, shape: [1], dataType: .float32)
+                        sums.append(flatSum(graph.square(with: gradF, name: nil)))
+                        sums.append(zero)
+                        sums.append(zero)
+                        sums.append(zero)
+                        sums.append(maskedSum(input.update))
+                        let wholeNew = flatSum(graph.square(with: input.optWeightAfterStep, name: nil))
+                        sums.append(graph.addition(
+                            graph.subtraction(wholeNew, maskedSum(input.newRows), name: nil),
+                            maskedSum(input.oldRows), name: nil))
+                    }
                 }
                 return [graph.concatTensors(sums, dimension: 0, name: "parameter_dynamics")]
             },
@@ -3173,7 +3471,8 @@ final class ChessTrainer: @unchecked Sendable {
 
     private static func buildTrainingOps(
         network: ChessNetwork,
-        splitTrainableWorkingSync: Bool = false
+        splitTrainableWorkingSync: Bool,
+        engramTableOptimizer: EngramTableOptimizer
     ) throws -> (
         movePlayed: MPSGraphTensor,
         z: MPSGraphTensor,
@@ -3194,6 +3493,11 @@ final class ChessTrainer: @unchecked Sendable {
         momentum: MPSGraphTensor,
         negativeAdvantagePolicyLossSelector: MPSGraphTensor,
         velocityVariables: [MPSGraphTensor],
+        /// The tables updated by row (`touched_rows`); empty otherwise.
+        touchedRowTables: [TouchedRowTable],
+        /// The trainables trained without momentum (the Engram tables when
+        /// `engram_table_momentum` is off): no velocity variable.
+        momentumFreeTrainableIndices: Set<Int>,
         velocityLoadPlaceholders: [MPSGraphTensor],
         velocityLoadAssignOps: [MPSGraphOperation],
         velocityLoadStaging: [VariableLoadStaging],
@@ -4547,12 +4851,57 @@ final class ChessTrainer: @unchecked Sendable {
         )
 
         // --- Gradients w.r.t. trainable variables ---
-
+        //
+        // Under `touched_rows` (`EngramTableUpdate.touchedRows`, plan S3) each
+        // Engram table is replaced in the gradient list by its gathered rows,
+        // giving `dRows`, one row per lookup; the per-unique-row gradient `dU`
+        // is then MPSGraph's own gather gradient taken against a compact proxy
+        // (`touchedRowGradient`), so no `[rows, width]` table gradient exists.
+        // Under `dense` the list is the trainables, as it always was.
+        let touchedRowTables = try Self.makeTouchedRowTables(
+            network: network, engramTableFlags: engramTableFlags, engramTableUpdate: engramTableOptimizer.update, graph: graph)
+        var touchedTableByTrainable: [Int: TouchedRowTable] = [:]
+        for table in touchedRowTables { touchedTableByTrainable[table.trainableIndex] = table }
+        // Without table momentum (`engram_table_momentum` off, which
+        // `touched_rows` requires) the tables keep no velocity (owner request
+        // 2026-12-05; decision S2 for touched rows). Empty otherwise, so a
+        // dense run with momentum builds exactly its old graph.
+        let momentumFreeTrainableIndices: Set<Int> = engramTableOptimizer.momentum
+            ? [] : Set(engramTableFlags.indices.filter { engramTableFlags[$0] })
+        let headRowsByTrainable = try Self.engramHeadRowsByTrainable(network: network, tables: touchedRowTables)
+        let gradientSources: [MPSGraphTensor] = touchedRowTables.isEmpty
+            ? network.trainableVariables
+            : network.trainableVariables.enumerated().map { index, variable in
+                headRowsByTrainable[index] ?? variable
+            }
         let grads = graph.gradients(
             of: totalLossTensor,
-            with: network.trainableVariables,
+            with: gradientSources,
             name: "gradients"
         )
+        // Each trainable's gradient as the optimizer and the global norm use
+        // it: the variable's own gradient, or a touched-rows table's `dU`
+        // (`[P, width]`, zero on padding slots: the dense gradient's non-zero
+        // rows, so the norm sums the same values).
+        var tensorGradients: [MPSGraphTensor] = []
+        tensorGradients.reserveCapacity(network.trainableVariables.count)
+        for (i, variable) in network.trainableVariables.enumerated() {
+            if let table = touchedTableByTrainable[i] {
+                guard let headRows = headRowsByTrainable[i], let rowGradient = grads[headRows] else {
+                    throw ChessTrainerError.gradientMissing(
+                        variable.operation.name.isEmpty ? "trainable[\(i)] (gathered rows)" : "\(variable.operation.name) (gathered rows)")
+                }
+                tensorGradients.append(try Self.touchedRowGradient(
+                    table: variable, rowGradient: rowGradient, touched: table, graph: graph))
+            } else {
+                guard let grad = grads[variable] else {
+                    throw ChessTrainerError.gradientMissing(
+                        variable.operation.name.isEmpty ? "trainable[\(i)]" : variable.operation.name
+                    )
+                }
+                tensorGradients.append(grad)
+            }
+        }
 
         // --- Global L2 norm across all gradients ---
         //
@@ -4566,11 +4915,7 @@ final class ChessTrainer: @unchecked Sendable {
         var gradSumOfSquares: MPSGraphTensor?
         var firstGradVariableName: String?
         for (i, variable) in network.trainableVariables.enumerated() {
-            guard let grad = grads[variable] else {
-                throw ChessTrainerError.gradientMissing(
-                    variable.operation.name.isEmpty ? "trainable[\(i)]" : variable.operation.name
-                )
-            }
+            let grad = tensorGradients[i]
             if firstGradVariableName == nil {
                 firstGradVariableName = variable.operation.name
             }
@@ -4738,7 +5083,12 @@ final class ChessTrainer: @unchecked Sendable {
         // lead, running stats follow): decides each staging array's
         // residency (`VariableLoadStaging.residency(for:)`).
         let persistentKinds = network.arch.weightTensorPlan().map(\.kind)
-        for (i, variable) in network.trainableVariables.enumerated() {
+        // A touched-rows table has no momentum, so no velocity (owner
+        // decision S2): `velocities` holds one per remaining trainable, in
+        // trainable order, and `velocityPosition` finds a trainable's.
+        var velocityPosition: [Int: Int] = [:]
+        for (i, variable) in network.trainableVariables.enumerated() where !momentumFreeTrainableIndices.contains(i) {
+            velocityPosition[i] = velocities.count
             guard let shape = variable.shape else {
                 throw ChessTrainerError.gradientMissing(
                     "trainable[\(i)] has no static shape; cannot allocate velocity"
@@ -4861,15 +5211,77 @@ final class ChessTrainer: @unchecked Sendable {
             return (lrTensor, network.trainableShouldDecay[i] ? weightDecayTensor : nil)
         }
         for (i, variable) in network.trainableVariables.enumerated() {
-            guard let grad = grads[variable] else {
-                // Already checked in the norm-accumulation loop above,
-                // but re-guard here so a future refactor that splits
-                // the two loops can't silently drop a variable.
-                throw ChessTrainerError.gradientMissing(
-                    variable.operation.name.isEmpty ? "trainable[\(i)]" : variable.operation.name
-                )
+            let grad = tensorGradients[i]
+            if let table = touchedTableByTrainable[i] {
+                // Touched rows (plan S2, S5): per unique row, the dense update
+                // at μ = 0 in the same fp32 op order — lr·(clip·g), plus
+                // lr·(w·d) — on the rows the batch looked up, scattered into
+                // the update target; every other row is not written. Padded
+                // slots repeat the last real row and take its gradient
+                // (`sources`), so their writes carry the same bits.
+                let slotGradient = graph.gather(withUpdatesTensor: grad, indicesTensor: table.sources,
+                                                axis: 0, batchDimensions: 0, name: nil)
+                let gradF = slotGradient.dataType == .float32
+                    ? slotGradient : graph.cast(slotGradient, to: .float32, name: nil)
+                let optWeight = useMaster ? masterVariables[i] : variable
+                let clippedGrad = graph.multiplication(gradF, clipScale, name: nil)
+                let oldRows = graph.gather(withUpdatesTensor: optWeight, indicesTensor: table.uniqueRows,
+                                           axis: 0, batchDimensions: 0, name: nil)
+                let coefficients = stepCoefficients(index: i)
+                let momentumStep = graph.multiplication(coefficients.learningRate, clippedGrad, name: nil)
+                let totalStep: MPSGraphTensor
+                if let decay = coefficients.decay {
+                    let decayScaled = graph.multiplication(oldRows, decay, name: nil)
+                    let decayStep = graph.multiplication(coefficients.learningRate, decayScaled, name: nil)
+                    totalStep = graph.addition(momentumStep, decayStep, name: nil)
+                } else {
+                    totalStep = momentumStep
+                }
+                let newRows = graph.subtraction(oldRows, totalStep, name: nil)
+                ops.append(graph.assign(optWeight, tensor: graph.scatterWithData(
+                    optWeight, updates: newRows, indices: table.uniqueRows, axis: 0, mode: .set, name: nil), name: nil))
+                dynamicsInputs.append(.touchedRows(TrainingDynamicsGraph.TouchedRowsInputs(
+                    uniqueRowGradient: grad, update: totalStep, oldRows: oldRows, newRows: newRows,
+                    realSlotMask: table.realSlotMask, optWeightAfterStep: optWeight)))
+                if useMaster && !splitTrainableWorkingSync {
+                    // The fused working sync, for the updated rows only.
+                    ops.append(graph.assign(variable, tensor: graph.scatterWithData(
+                        variable, updates: graph.cast(newRows, to: variable.dataType, name: nil),
+                        indices: table.uniqueRows, axis: 0, mode: .set, name: nil), name: nil))
+                }
+                continue
             }
-            let velocity = velocities[i]
+            if momentumFreeTrainableIndices.contains(i) {
+                // A dense table without momentum: every row steps by
+                // lr·(clip·g) (+ lr·(w·d)), the dense update at μ = 0 in the
+                // same fp32 op order (`v_new = μ·v_old + g` is then `g`); a row
+                // the batch did not look up has g = 0.
+                let gradF = grad.dataType == .float32 ? grad : graph.cast(grad, to: .float32, name: nil)
+                let optWeight = useMaster ? masterVariables[i] : variable
+                let clippedGrad = graph.multiplication(gradF, clipScale, name: nil)
+                let coefficients = stepCoefficients(index: i)
+                let momentumStep = graph.multiplication(coefficients.learningRate, clippedGrad, name: nil)
+                let totalStep: MPSGraphTensor
+                if let decay = coefficients.decay {
+                    let decayScaled = graph.multiplication(optWeight, decay, name: nil)
+                    let decayStep = graph.multiplication(coefficients.learningRate, decayScaled, name: nil)
+                    totalStep = graph.addition(momentumStep, decayStep, name: nil)
+                } else {
+                    totalStep = momentumStep
+                }
+                let updated = graph.subtraction(optWeight, totalStep, name: nil)
+                ops.append(graph.assign(optWeight, tensor: updated, name: nil))
+                dynamicsInputs.append(.withoutMomentum(TrainingDynamicsGraph.WithoutMomentumInputs(
+                    gradient: grad, update: totalStep, optWeightAfterStep: optWeight)))
+                if useMaster && !splitTrainableWorkingSync {
+                    ops.append(graph.assign(variable, tensor: graph.cast(updated, to: variable.dataType, name: nil), name: nil))
+                }
+                continue
+            }
+            guard let position = velocityPosition[i] else {
+                preconditionFailure("every trainable trained with momentum has a velocity")
+            }
+            let velocity = velocities[position]
             // All optimizer math runs in fp32. Under bf16 the gradient is
             // bf16; cast it up. `clipScale` / `lrTensor` / `momentumTensor` /
             // `weightDecayTensor` are fp32 already (see above).
@@ -4923,9 +5335,9 @@ final class ChessTrainer: @unchecked Sendable {
             // weight variable for an old value: read inside an MPSGraph `if`
             // region a variable holds this step's assigned value (see
             // `buildTrainingDynamics`).
-            dynamicsInputs.append(TrainingDynamicsGraph.TensorInputs(
+            dynamicsInputs.append(.momentum(TrainingDynamicsGraph.MomentumInputs(
                 gradient: grad, scaledOldVelocity: scaledOldVelocity, update: totalStep,
-                optWeightAfterStep: optWeight, newVelocitySquaredSum: velScalar))
+                optWeightAfterStep: optWeight, newVelocitySquaredSum: velScalar)))
             if useMaster && !splitTrainableWorkingSync {
                 // Re-derive the bf16 working weight the forward graph reads.
                 // Skipped under the split experiment: the working sync runs as a
@@ -5011,6 +5423,8 @@ final class ChessTrainer: @unchecked Sendable {
             momentumTensor,
             negativeAdvantagePolicyLossSelectorTensor,
             velocities,
+            touchedRowTables,
+            momentumFreeTrainableIndices,
             velLoadPlaceholders, velLoadAssignOps, velLoadStaging,
             masterVariables, masterLoadPlaceholders, masterLoadAssignOps, masterLoadStaging, syncMastersOps,
             totalLossTensor, policyLoss, valueLoss,
@@ -6500,19 +6914,46 @@ final class ChessTrainer: @unchecked Sendable {
     /// flat `[[Float]]` array previously produced by
     /// `exportTrainerWeights()`.
     /// Caller MUST have paused training before calling.
+    ///
+    /// `weights` may carry either velocity layout (`TrainerVelocityLayout`,
+    /// identified by its tensor count): a state saved under the other
+    /// `engram_table_update` mode is converted to this trainer's — the
+    /// tables' velocity dropped (into `touched_rows`) or started at zero
+    /// (into `dense`), each logged — the faithful translation of the same
+    /// optimizer state (`TrainerVelocityLayout.converted`).
     func loadTrainerWeights(_ weights: [[Float]]) async throws {
         noteWeightsReplaced()
         let v1Count = trainerWeightCountV1
-        let v2Count = trainerWeightCountV2
-        guard weights.count == v2Count else {
+        let targetLayout = velocityLayout
+        let sourceLayout: TrainerVelocityLayout
+        do {
+            guard let layout = try TrainerVelocityLayout(trainerTensorCount: weights.count, architecture: arch) else {
+                throw ChessTrainerError.trainerWeightCountMismatch(
+                    expected: "\(trainerWeightCountV2) (full trainer state: \(v1Count) base + \(velocityVariables.count) velocity)",
+                    got: weights.count)
+            }
+            sourceLayout = layout
+        } catch let error as TrainerVelocityLayout.LayoutError {
             throw ChessTrainerError.trainerWeightCountMismatch(
-                expected: "\(v2Count) (full trainer state: \(v1Count) base + \(velocityVariables.count) velocity)",
-                got: weights.count
-            )
+                expected: "\(trainerWeightCountV2) (full trainer state: \(v1Count) base + \(velocityVariables.count) velocity): \(error)",
+                got: weights.count)
         }
 
         let baseWeights = Array(weights.prefix(v1Count))
-        let velocityWeights = Array(weights.suffix(velocityVariables.count))
+        let velocityWeights = try sourceLayout.converted(
+            Array(weights.suffix(weights.count - v1Count)), to: targetLayout, architecture: arch)
+        if sourceLayout != targetLayout {
+            switch targetLayout {
+            case .everyTrainableExceptEngramTables:
+                SessionLogger.shared.log(
+                    "[PARAM] engram table velocity: dropped (the trainer state has table velocity; this trainer is "
+                    + "built for \(engramTableOptimizer.logFields), which keeps none)")
+            case .everyTrainable:
+                SessionLogger.shared.log(
+                    "[PARAM] engram table velocity: starts at zero (the trainer state was saved without table "
+                    + "momentum, which keeps none; this trainer is built for \(engramTableOptimizer.logFields))")
+            }
+        }
         // The base portion is the fp32 masters under the mixed-precision path.
         // Restore them, then load the bf16 working weights as the rounded
         // masters (`loadWeights` narrows fp32→bf16), so the working/master
@@ -6947,15 +7388,19 @@ final class ChessTrainer: @unchecked Sendable {
                 // A trainer built for loaded weights holds zero velocity
                 // until its load, which would read as every unit dead.
                 try network.requireLoadedWeights("readTrainableVelocity")
-                // `velocityVariables` is one per trainable, in
-                // `trainableTensorPlan()` order (the order the saved
-                // velocity tensors are named in).
-                guard velocityVariables.count == trainableNames.count else {
+                // `velocityVariables` is one per trainable the layout keeps a
+                // velocity for, in `trainableTensorPlan()` order (the order
+                // the saved velocity tensors are named in).
+                let velocityIndices = velocityLayout.velocityTrainableIndices(arch)
+                guard velocityVariables.count == velocityIndices.count else {
                     throw ChessTrainerError.trainerWeightCountMismatch(
-                        expected: "\(trainableNames.count) velocity variables (trainableTensorPlan)",
+                        expected: "\(velocityIndices.count) velocity variables (\(velocityLayout.logToken))",
                         got: velocityVariables.count)
                 }
-                let variable = velocityVariables[index]
+                guard let position = velocityIndices.firstIndex(of: index) else {
+                    throw ChessTrainerError.velocityReadbackMissing("\(name) (no velocity under \(velocityLayout.logToken))")
+                }
+                let variable = velocityVariables[position]
                 let results = try GPUSubmission.runGraph(
                     network.graph,
                     on: network.commandQueue,
@@ -7373,12 +7818,25 @@ final class ChessTrainer: @unchecked Sendable {
     }
 
     private func buildFeeds(_ input: BatchFeedsInput) throws -> [MPSGraphTensor: MPSGraphTensorData] {
-        let cached = feedsForBatch(input.batchSize)
+        let cached = try feedsForBatch(input.batchSize)
         // Engram indices: the network's index input takes exactly the batch's
         // indices, and a network without Engram takes none.
         switch (cached.engramIndicesND, input.engramIndices) {
         case (let nd?, let indices?):
             nd.writeBytes(UnsafeMutableRawPointer(mutating: indices), strideBytes: nil)
+            // Under `touched_rows`, the compact form of the same indices
+            // (`EngramTouchedRows`; its named errors on a malformed index).
+            if let touched = cached.touchedRows {
+                let count = input.batchSize * engramIndexPlaneRowCounts.count * EngramIndexer.squareCount
+                try touched.compactor.compute(indices: UnsafeBufferPointer(start: indices, count: count))
+                for feed in touched.tables {
+                    let head = touched.compactor.heads[feed.table.indexPlane]
+                    Self.writeWholeArray(head.uniqueRows, into: feed.uniqueRows)
+                    Self.writeWholeArray(head.slots, into: feed.slots)
+                    Self.writeWholeArray(head.sources, into: feed.sources)
+                    Self.writeWholeArray(head.realSlotMask, into: feed.realSlotMask)
+                }
+            }
         case (nil, nil):
             break
         case (.some, nil):
@@ -7567,7 +8025,7 @@ final class ChessTrainer: @unchecked Sendable {
     /// this batch size; the wrappers and the feeds dict are built
     /// once per size and kept for the trainer's lifetime (or until
     /// `resetNetwork(initialization:)` clears the cache).
-    private func feedsForBatch(_ batchSize: Int) -> BatchFeeds {
+    private func feedsForBatch(_ batchSize: Int) throws -> BatchFeeds {
         if let existing = feedCache[batchSize] {
             return existing
         }
@@ -7680,6 +8138,32 @@ final class ChessTrainer: @unchecked Sendable {
             feedsDict[tableFeeds.lrMultiplierPlaceholder] = tableFeeds.lrMultiplierTensorData
             feedsDict[tableFeeds.weightDecayPlaceholder] = tableFeeds.weightDecayTensorData
         }
+        var touchedRows: TouchedRowBatchFeeds? = nil
+        if !touchedRowTables.isEmpty {
+            let compactor = try EngramTouchedRows(headRowCounts: engramIndexPlaneRowCounts, batchSize: batchSize)
+            func array(_ dataType: MPSDataType, _ shape: [Int], _ label: String) -> MPSNDArray {
+                let nd = MPSNDArray(device: mtlDevice, descriptor: MPSNDArrayDescriptor(
+                    dataType: dataType, shape: shape.map { NSNumber(value: $0) }))
+                nd.label = "trainer.feed.\(label)[\(batchSize)]"
+                return nd
+            }
+            var tables: [TouchedRowBatchFeeds.TableFeed] = []
+            for table in touchedRowTables {
+                let head = compactor.heads[table.indexPlane]
+                let feed = TouchedRowBatchFeeds.TableFeed(
+                    table: table,
+                    uniqueRows: array(.int32, [head.slotCount], "engramTouched\(table.indexPlane).uniqueRows"),
+                    slots: array(.int32, [compactor.lookupsPerHead], "engramTouched\(table.indexPlane).slots"),
+                    sources: array(.int32, [head.slotCount], "engramTouched\(table.indexPlane).sources"),
+                    realSlotMask: array(.float32, [head.slotCount, 1], "engramTouched\(table.indexPlane).realSlotMask"))
+                feedsDict[table.uniqueRows] = MPSGraphTensorData(feed.uniqueRows)
+                feedsDict[table.slots] = MPSGraphTensorData(feed.slots)
+                feedsDict[table.sources] = MPSGraphTensorData(feed.sources)
+                feedsDict[table.realSlotMask] = MPSGraphTensorData(feed.realSlotMask)
+                tables.append(feed)
+            }
+            touchedRows = TouchedRowBatchFeeds(compactor: compactor, tables: tables)
+        }
 
         // All four real-valued feeds are fp32 and narrowed to the compute
         // dtype on the GPU by an in-graph `cast` (board via
@@ -7704,6 +8188,7 @@ final class ChessTrainer: @unchecked Sendable {
             legalMaskND: legalMaskND,
             legalMaskTD: legalMaskTD,
             engramIndicesND: engramIndicesND,
+            touchedRows: touchedRows,
             feedsDict: feedsDict,
             boardStaging: boardStaging,
             zStaging: zStaging,
@@ -8284,10 +8769,20 @@ final class ChessTrainer: @unchecked Sendable {
         // SEPARATE GPU pass — its own command buffer, after the master writes
         // have fully completed (waitUntilCompleted above) — so the cast
         // temporary lives in a different allocation scope than the fused
-        // dual-write that stomps on the Xcode-27/macOS-27 beta stack. No feeds:
-        // the sync ops depend only on the master variables, not on any
-        // placeholder. Empty (skipped) under `.float32` and when the flag is off.
+        // dual-write that stomps on the Xcode-27/macOS-27 beta stack. The sync
+        // ops depend only on the master variables, except a touched-rows
+        // table's, which re-derives the step's unique rows and is fed them
+        // (the step's own arrays, so the pass syncs exactly the rows the step
+        // wrote). Empty (skipped) under `.float32` and when the flag is off.
         if !workingSyncOps.isEmpty {
+            var syncFeeds: [MPSGraphTensor: MPSGraphTensorData] = [:]
+            for table in touchedRowTables {
+                guard let uniqueRows = feeds[table.uniqueRows] else {
+                    try failAfterStepLanded(ChessTrainerError.engramTouchedRowsGraph(
+                        "the step's feeds hold no unique rows for trainable \(table.trainableIndex)"))
+                }
+                syncFeeds[table.uniqueRows] = uniqueRows
+            }
             // Non-empty targetTensors (read back one variable, ignored) avoids
             // any empty-target edge case; the real work is the targetOperations
             // (the working = cast(master) assigns).
@@ -8309,7 +8804,7 @@ final class ChessTrainer: @unchecked Sendable {
             network.weightAccessLock.wait()
             _ = network.graph.encode(
                 to: syncSubmission.commandBuffer,
-                feeds: [:],
+                feeds: syncFeeds,
                 targetTensors: [dummyTarget],
                 targetOperations: workingSyncOps,
                 executionDescriptor: syncSubmission.graphExecutionDescriptor
@@ -8386,7 +8881,8 @@ final class ChessTrainer: @unchecked Sendable {
         }
         do {
             if let dynamicsSums {
-                try dynamicsLog.record(trainerStep: landedTrainerStep, stepSums: dynamicsSums)
+                try dynamicsLog.record(trainerStep: landedTrainerStep, stepSums: dynamicsSums,
+                                       momentumFreeTensors: momentumFreeTrainableIndices)
             }
             // The update landed: the batch's staged Engram lookups count now.
             // (The tables' gradient share is read at the step line from the

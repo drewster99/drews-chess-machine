@@ -38,7 +38,7 @@ final class CrashDumpTests: XCTestCase {
         return CrashDumpContext(
             reason: reason, detail: "submission stage=training step first=error", pathKind: "replay",
             modelID: "20261009-2-14oI", trainerStep: 45_974, batchTrainerStep: 45_975,
-            learningRate: 0.001, momentum: 0.95, runProvenance: "[RUN] path=replay run=…",
+            learningRate: 0.001, momentum: 0.95, engramTableUpdate: .dense, engramTableMomentum: true, runProvenance: "[RUN] path=replay run=…",
             batch: batch,
             batchHashes: batchHashes,
             gradientNorms: nil,

@@ -32,6 +32,12 @@ extension EngramLog {
         /// Rows and width of each head, in head order (`heads=` field).
         let heads: [EngramHead]
         let tableInit: EngramTableInit
+        /// A run start's `table_update=`; nil when the line does not state it
+        /// (a network-build line, or a log written before the field existed:
+        /// not stated, never assumed `dense`).
+        let tableUpdate: EngramTableUpdate?
+        /// A run start's `table_momentum=`; nil when not stated (as above).
+        let tableMomentum: Bool?
 
         /// The starting row norm per head (`EngramStepObservation.initialRowNormScales`).
         var initialRowNormScales: [Double?] {
@@ -90,8 +96,23 @@ extension EngramLog {
         } else {
             throw malformed("[ENGRAM] config table_init=\(initText) is not normal(std=…) or zero")
         }
+        var tableUpdate: EngramTableUpdate? = nil
+        if let updateText = fields["table_update"] {
+            guard let mode = EngramTableUpdate(logToken: updateText) else {
+                throw malformed("[ENGRAM] config table_update=\(updateText) is not one this build knows")
+            }
+            tableUpdate = mode
+        }
+        var tableMomentum: Bool? = nil
+        if let momentumText = fields["table_momentum"] {
+            switch momentumText {
+            case "on": tableMomentum = true
+            case "off": tableMomentum = false
+            default: throw malformed("[ENGRAM] config table_momentum=\(momentumText) is not on or off")
+            }
+        }
         return ParsedConfig(event: event, branch: try field("branch"), featureSet: featureSet, heads: heads,
-                            tableInit: tableInit)
+                            tableInit: tableInit, tableUpdate: tableUpdate, tableMomentum: tableMomentum)
     }
 
     /// Parses an `[ENGRAM] step trainerStep=N branch=… …` line (the whole

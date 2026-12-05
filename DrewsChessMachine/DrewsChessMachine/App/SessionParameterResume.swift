@@ -255,6 +255,8 @@ extension SessionParameterResume {
         // 1, decay off) are what it ran with.
         restore(EngramTableLRMultiplier.self, saved: rs.engramTableLRMultiplier, into: \.engramTableLRMultiplier)
         restore(EngramTableWeightDecay.self, saved: rs.engramTableWeightDecay, into: \.engramTableWeightDecay)
+        restoreEngramTableUpdate(from: rs)
+        restore(EngramTableMomentum.self, saved: rs.engramTableMomentum, into: \.engramTableMomentum)
         restore(LRWarmupSteps.self, saved: rs.lrWarmupSteps, into: \.lrWarmupSteps)
         // Run-management knobs that once lived only in app settings.
         restore(ReplayBufferMinPositionsBeforeTraining.self, saved: rs.replayBufferMinPositionsBeforeTraining, into: \.replayBufferMinPositionsBeforeTraining)
@@ -379,6 +381,39 @@ extension SessionParameterResume {
     /// resolves to the declared pre-feature value (`off`, held for this
     /// run). An unknown token reaches here only after the user reviewed it
     /// at load and accepted the current setting in its place.
+    /// `engram_table_update`, held on the settings as the enum. A session
+    /// written before it trained dense (`absentValue` pre-feature 0). A raw
+    /// value this build has no mode for (a newer build's session) is logged
+    /// and the current setting kept — never trapped on, never guessed.
+    func restoreEngramTableUpdate(from rs: SessionCheckpointState) {
+        let p = parameters
+        if let raw = rs.engramTableUpdate, EngramTableUpdate(rawValue: raw) == nil {
+            logReplacedAtLoad(
+                EngramTableUpdateParameter.self,
+                savedDescription: "\(raw)",
+                currentDescription: p.engramTableUpdate.logToken,
+                why: "is not a mode this build knows")
+            return
+        }
+        restore(
+            EngramTableUpdateParameter.self,
+            saved: rs.engramTableUpdate,
+            current: p.engramTableUpdate.rawValue,
+            describe: { EngramTableUpdate(persistedRawValue: $0).logToken },
+            write: { rawValue, source in
+                let mode = EngramTableUpdate(persistedRawValue: rawValue)
+                switch source {
+                case .session:
+                    p.engramTableUpdate = mode
+                case .preFeature:
+                    p.holdForThisRun(EngramTableUpdateParameter.self) { p.engramTableUpdate = mode }
+                case .currentSetting, .notExact:
+                    break
+                }
+            }
+        )
+    }
+
     func restoreNegativeAdvantagePolicyLoss(from rs: SessionCheckpointState, acceptedReplacements: Set<String>) {
         let p = parameters
         if acceptedReplacements.contains(SessionCheckpointState.SavedSettingID.negativeAdvantagePolicyLoss) {

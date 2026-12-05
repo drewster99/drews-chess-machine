@@ -61,6 +61,11 @@ final class TrainingSettingsPopoverModel {
     /// validated on Save) and whether they take weight decay (a toggle).
     var engramTableLRMultiplierText = "" { didSet { engramTableLRMultiplierError = false } }
     var engramTableWeightDecayValue = false
+    var engramTableUpdateValue: EngramTableUpdate = .dense { didSet { engramTableOptimizerError = false } }
+    var engramTableMomentumValue = true { didSet { engramTableOptimizerError = false } }
+    /// Touched rows with table momentum on: refused at Save
+    /// (`EngramTableOptimizer.ConfigurationError`).
+    private(set) var engramTableOptimizerError = false
     var policyLossWeightText = "" { didSet { policyLossWeightError = false } }
     var valueLossWeightText = "" { didSet { valueLossWeightError = false } }
     var valueLabelSmoothingText = "" { didSet { valueLabelSmoothingError = false } }
@@ -535,6 +540,9 @@ final class TrainingSettingsPopoverModel {
         dropoutRateText = String(format: "%.2f", p.dropoutRate)
         engramTableLRMultiplierText = String(format: "%.2f", p.engramTableLRMultiplier)
         engramTableWeightDecayValue = p.engramTableWeightDecay
+        engramTableUpdateValue = p.engramTableUpdate
+        engramTableMomentumValue = p.engramTableMomentum
+        engramTableOptimizerError = false
         policyLossWeightText = String(format: "%.2f", p.policyLossWeight)
         valueLossWeightText = String(format: "%.2f", p.valueLossWeight)
         valueLabelSmoothingText = String(format: "%.3f", p.valueLabelSmoothingEpsilon)
@@ -1232,6 +1240,32 @@ final class TrainingSettingsPopoverModel {
                 "[PARAM] engramTableWeightDecay: \(p.engramTableWeightDecay) -> \(engramTableWeightDecayValue)"
             )
             p.engramTableWeightDecay = engramTableWeightDecayValue
+        }
+        // The pair is validated together (touched rows requires table
+        // momentum off) and written together. Not live: a running trainer
+        // keeps its build; the next start rebuilds it
+        // (`ChessTrainer.rebuild(forEngramTableOptimizer:)`).
+        do {
+            _ = try EngramTableOptimizer(update: engramTableUpdateValue, momentum: engramTableMomentumValue)
+            engramTableOptimizerError = false
+            if engramTableUpdateValue != p.engramTableUpdate {
+                SessionLogger.shared.log(
+                    "[PARAM] engramTableUpdate: \(p.engramTableUpdate.logToken) -> \(engramTableUpdateValue.logToken) "
+                    + "(applies at the next start)"
+                )
+                p.engramTableUpdate = engramTableUpdateValue
+            }
+            if engramTableMomentumValue != p.engramTableMomentum {
+                SessionLogger.shared.log(
+                    "[PARAM] engramTableMomentum: \(p.engramTableMomentum) -> \(engramTableMomentumValue) "
+                    + "(applies at the next start)"
+                )
+                p.engramTableMomentum = engramTableMomentumValue
+            }
+        } catch {
+            engramTableOptimizerError = true
+            anyError = true
+            SessionLogger.shared.log("[PARAM-REJECTED] Engram table settings: \(error.localizedDescription)")
         }
 
         // Policy loss weight — Double in the declared range.

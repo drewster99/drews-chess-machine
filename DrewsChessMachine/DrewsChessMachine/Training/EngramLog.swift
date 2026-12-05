@@ -72,7 +72,7 @@ enum EngramLog {
                 "graph=\(megabytes(graphBytes))(\(graphBytes)B)",
                 "storage=\(branch.storage.rawValue)",
                 "table_init=\(tableInitToken(branch.tableInit))",
-                "value_init=\(branch.valueInit.rawValue)",
+                "value_init=\(branch.valueInit.logToken)",
                 "key_init=\(branch.gate.hasKeyProjection ? branch.keyInit.rawValue : "none")",
                 "gate=\(branch.gate.rawValue)",
                 "rms_norm_epsilon=\(String(format: "%g", Double(ChessNetwork.engramGateRMSNormEpsilon)))",
@@ -81,6 +81,8 @@ enum EngramLog {
             if case .runStart(_, let training) = event {
                 fields.append("lr_multiplier=\(String(format: "%g", training.lrMultiplier))")
                 fields.append("table_weight_decay=\(training.tableWeightDecay ? "on" : "off")")
+                fields.append("table_update=\(training.tableUpdate.logToken)")
+                fields.append("table_momentum=\(training.tableMomentum ? "on" : "off")")
             }
             fields.append("table_gradients=\(repeatability(of: graphDataType))")
             return fields.joined(separator: " ")
@@ -229,10 +231,25 @@ enum EngramLog {
 struct EngramTableTraining: Sendable, Equatable, Encodable {
     let lrMultiplier: Double
     let tableWeightDecay: Bool
+    /// Which rows a step updates (`engram_table_update`): the mode the
+    /// trainer's graph is built for.
+    let tableUpdate: EngramTableUpdate
+    /// Whether the tables keep momentum (`engram_table_momentum`).
+    let tableMomentum: Bool
 
     enum CodingKeys: String, CodingKey {
         case lrMultiplier = "lr_multiplier"
         case tableWeightDecay = "table_weight_decay"
+        case tableUpdate = "table_update"
+        case tableMomentum = "table_momentum"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(lrMultiplier, forKey: .lrMultiplier)
+        try container.encode(tableWeightDecay, forKey: .tableWeightDecay)
+        try container.encode(tableUpdate.logToken, forKey: .tableUpdate)
+        try container.encode(tableMomentum, forKey: .tableMomentum)
     }
 }
 

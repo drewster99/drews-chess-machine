@@ -167,12 +167,96 @@ enum EngramHashAlgorithm: String, CaseIterable, Sendable, Hashable {
 
 /// Initial value of the value projection `<name>.value.weight` (a 1×1 conv
 /// Σwidth → trunk channels).
-enum EngramValueInit: String, CaseIterable, Sendable, Hashable {
+///
+/// JSON: the strings `"zero"` and `"standard"` (unchanged since format v13
+/// first shipped, so every existing file reads as before), or
+/// `{"style": "normal", "std": s}`. The object form is deliberate: a build
+/// that knows only the two strings fails to decode an object, so an older
+/// build refuses a file using `normal` instead of misreading it.
+enum EngramValueInit: Hashable, Sendable {
     /// All zeros: the network starts computing exactly what the same network
     /// without the branch computes (owner decision E3/E4).
     case zero
     /// He-normal, like every other convolution.
     case standard
+    /// Normal with standard deviation `std`, drawn from the init seed by the
+    /// tensor's name like every other draw
+    /// (`WeightInitScheme.engramValueNormalStoredValues`): a small std
+    /// (0.01–0.02, owner request 2026-12-05) starts the memory almost silent
+    /// while giving the tables a gradient from the first step, which a zero
+    /// projection does not (R3).
+    case normal(std: Float)
+
+    /// The string forms.
+    enum Token: String, CaseIterable, Sendable {
+        case zero
+        case standard
+    }
+
+    /// The object form's `style`.
+    enum Style: String, CaseIterable, Sendable {
+        case normal
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case style
+        case std
+    }
+
+    /// Summaries and log lines: `zero`, `standard`, `normal(std=<s>)`.
+    var logToken: String {
+        switch self {
+        case .zero: return Token.zero.rawValue
+        case .standard: return Token.standard.rawValue
+        case .normal(let std): return "normal(std=\(std))"
+        }
+    }
+}
+
+extension EngramValueInit: Codable {
+    init(from decoder: Decoder) throws {
+        let single = try decoder.singleValueContainer()
+        let text: String?
+        do {
+            text = try single.decode(String.self)
+        } catch DecodingError.typeMismatch {
+            text = nil
+        }
+        if let text {
+            guard let token = Token(rawValue: text) else {
+                throw DecodingError.dataCorruptedError(
+                    in: single,
+                    debugDescription: "Engram value_init '\(text)' is not one this build supports; supported: "
+                        + Token.allCases.map(\.rawValue).joined(separator: ", ")
+                        + ", or {\"style\": \"normal\", \"std\": s}")
+            }
+            switch token {
+            case .zero: self = .zero
+            case .standard: self = .standard
+            }
+            return
+        }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        switch try EngramConfiguration.decodeToken(Style.self, forKey: .style, in: c) {
+        case .normal:
+            self = .normal(std: try c.decode(Float.self, forKey: .std))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        switch self {
+        case .zero:
+            var single = encoder.singleValueContainer()
+            try single.encode(Token.zero.rawValue)
+        case .standard:
+            var single = encoder.singleValueContainer()
+            try single.encode(Token.standard.rawValue)
+        case .normal(let std):
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(Style.normal.rawValue, forKey: .style)
+            try c.encode(std, forKey: .std)
+        }
+    }
 }
 
 /// Initial value of the key projection `<name>.key.weight`.
@@ -578,7 +662,7 @@ struct EngramBranch: Codable, Hashable, Sendable {
         placement = try EngramConfiguration.decodeToken(EngramPlacement.self, forKey: .placement, in: c)
         hash = try EngramHash(from: try c.superDecoder(forKey: .hash), hashSeeds: hashSeeds)
         tableInit = try c.decode(EngramTableInit.self, forKey: .tableInit)
-        valueInit = try EngramConfiguration.decodeToken(EngramValueInit.self, forKey: .valueInit, in: c)
+        valueInit = try c.decode(EngramValueInit.self, forKey: .valueInit)
         keyInit = try EngramConfiguration.decodeToken(EngramKeyInit.self, forKey: .keyInit, in: c)
         gate = try EngramConfiguration.decodeToken(EngramGate.self, forKey: .gate, in: c)
         storage = try EngramConfiguration.decodeToken(EngramStorage.self, forKey: .storage, in: c)
@@ -596,7 +680,7 @@ struct EngramBranch: Codable, Hashable, Sendable {
         try c.encode(placement.rawValue, forKey: .placement)
         try hash.encode(to: c.superEncoder(forKey: .hash), hashSeeds: hashSeeds)
         try c.encode(tableInit, forKey: .tableInit)
-        try c.encode(valueInit.rawValue, forKey: .valueInit)
+        try c.encode(valueInit, forKey: .valueInit)
         try c.encode(keyInit.rawValue, forKey: .keyInit)
         try c.encode(gate.rawValue, forKey: .gate)
         try c.encode(storage.rawValue, forKey: .storage)

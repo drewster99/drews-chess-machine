@@ -966,13 +966,25 @@ extension SessionController {
             let resumedBufferURL: URL? = await MainActor.run {
                 pendingLoadedSession?.replayBufferURL
             }
+            // `engram_table_update` and `engram_table_momentum` are not live (they decide
+            // the training graph):
+            // the trainer is built for the setting in force at this start —
+            // rebuilt in place, state kept, when it keeps its weights; built
+            // for it by the reset when it loads new ones (plan S8).
+            let startTableSettings: (update: EngramTableUpdate, momentum: Bool) = await MainActor.run {
+                (TrainingParameters.shared.engramTableUpdate, TrainingParameters.shared.engramTableMomentum)
+            }
             do {
+                // Refuses touched rows with table momentum on, by name.
+                let startTableOptimizer = try EngramTableOptimizer(
+                    update: startTableSettings.update, momentum: startTableSettings.momentum)
                 switch mode {
                 case .continueAfterStop, .newSessionKeepTrainer:
-                    break
+                    try await trainer.rebuild(forEngramTableOptimizer: startTableOptimizer)
                 case .freshOrFromLoadedSession:
                     // Both branches below load the trainer's weights.
-                    try await trainer.resetNetwork(initialization: .overwrittenByLoad)
+                    try await trainer.resetNetwork(initialization: .overwrittenByLoad,
+                                                   engramTableOptimizer: startTableOptimizer)
                     if let trainerWeights = resumedTrainerWeights, let rs = resumeState {
                         // Session resume: the exact trainer state, through
                         // the same `restoreExactly` the CLI runners'
@@ -1022,7 +1034,8 @@ extension SessionController {
                         }
                     }
                 case .newSessionResetTrainerFromChampion:
-                    try await trainer.resetNetwork(initialization: .overwrittenByLoad)
+                    try await trainer.resetNetwork(initialization: .overwrittenByLoad,
+                                                   engramTableOptimizer: startTableOptimizer)
                     try await Task.detached(priority: .userInitiated) {
                         // User explicitly asked to discard trainer state
                         // and re-fork from champion. Velocity goes back
@@ -1059,6 +1072,7 @@ extension SessionController {
                         SessionLogger.shared.log("[RUN] dropout masks: stream dropout of run seed \(runSeed.masterSeed)")
                     }
                 }
+                try trainer.requireEngramTableOptimizer(startTableOptimizer)
             } catch {
                 box.recordError("Reset failed: \(error.localizedDescription)")
                 await MainActor.run {

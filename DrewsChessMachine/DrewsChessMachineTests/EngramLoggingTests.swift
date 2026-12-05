@@ -88,14 +88,14 @@ final class EngramLoggingTests: XCTestCase {
         let fp32Tables = try Self.architecture(dataType: .bFloat16, storage: .fp32)
         let lines = try EngramLog.configLines(
             architecture: fp32Tables,
-            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 2.5, tableWeightDecay: true)))
+            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 2.5, tableWeightDecay: true, tableUpdate: .dense, tableMomentum: true)))
         XCTAssertEqual(lines, [
             "[ENGRAM] config (run start replay) branch=engram0 feature_set=patch3x3_square insertion=after_block:0"
                 + " placement=after_output_norm trunk_channels=32 hash=splitmix64_bit_slice seed=7 words=1"
                 + " heads=65536x8@w0:0+16,32768x8@w0:16+15 table_elements=786432 disk=3.0MB(3145728B)"
                 + " graph_dtype=float32 graph=3.0MB(3145728B) storage=fp32 table_init=normal(std=0.35)"
                 + " value_init=zero key_init=standard gate=key_value_dot rms_norm_epsilon=1e-06"
-                + " contribution_epsilon=1e-06 lr_multiplier=2.5 table_weight_decay=on"
+                + " contribution_epsilon=1e-06 lr_multiplier=2.5 table_weight_decay=on table_update=dense table_momentum=on"
                 + " table_gradients=not_bit_repeatable (fp32 tables: MPSGraph's fp32 gather gradient differs run to run,"
                 + " so training steps with these tables are not bit-repeatable; plan R1)",
         ])
@@ -306,7 +306,7 @@ final class EngramLoggingTests: XCTestCase {
         let arch = try Self.architecture()
         let engram = try XCTUnwrap(arch.engram)
         let recorder = CliTrainingRecorder()
-        recorder.setEngram(.configured(engram, tableTraining: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false)))
+        recorder.setEngram(.configured(engram, tableTraining: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true)))
         let usage = (0..<2).map { _ in
             EngramBranchWindowReading.HeadUsage(rows: 1024, windowDistinctRows: 256, runDistinctRows: 512,
                                                 windowLookups: 4096, windowOutOfRangeLookups: 0)
@@ -326,7 +326,7 @@ final class EngramLoggingTests: XCTestCase {
         let configuration = try XCTUnwrap(block["configuration"] as? [String: Any])
         XCTAssertEqual((configuration["branches"] as? [[String: Any]])?.first?["name"] as? String, "engram0")
         XCTAssertEqual(block["table_training"] as? [String: AnyHashable],
-                       ["lr_multiplier": 1.0, "table_weight_decay": false])
+                       ["lr_multiplier": 1.0, "table_weight_decay": false, "table_update": "dense", "table_momentum": true])
         let latest = try XCTUnwrap(block["latest"] as? [String: Any])
         XCTAssertEqual(latest["trainer_step"] as? Int, 50)
         let branch = try XCTUnwrap((latest["branches"] as? [[String: Any]])?.first)
@@ -507,7 +507,7 @@ final class EngramLoggingTests: XCTestCase {
         let arch = try Self.architecture()
         let engram = try XCTUnwrap(arch.engram)
         let recorder = CliTrainingRecorder()
-        recorder.setEngram(.configured(engram, tableTraining: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false)))
+        recorder.setEngram(.configured(engram, tableTraining: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true)))
         let usage = (0..<2).map { _ in
             EngramBranchWindowReading.HeadUsage(rows: 1024, windowDistinctRows: 256, runDistinctRows: 512,
                                                 windowLookups: 4096, windowOutOfRangeLookups: 0)

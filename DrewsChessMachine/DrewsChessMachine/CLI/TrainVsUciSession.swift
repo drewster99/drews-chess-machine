@@ -234,7 +234,9 @@ enum TrainVsUciSession {
             learningGraceSteps: p.trainingHealthLearningGraceSteps,
             actions: TrainingHealthActions { p.trainingHealthAction(for: $0) })
         .withEngramTableSettings(
-            lrMultiplier: p.engramTableLRMultiplier, weightDecay: p.engramTableWeightDecay)
+            lrMultiplier: p.engramTableLRMultiplier, weightDecay: p.engramTableWeightDecay,
+            // The run's trainer is built from these same hyperparameters.
+            tableUpdate: hp.engramTableUpdate, tableMomentum: hp.engramTableMomentum)
         .withArchitecture(ArchitectureMetadata(describing: arch))
     }
 
