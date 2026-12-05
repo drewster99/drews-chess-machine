@@ -2445,6 +2445,19 @@
           "elapsed_base_sec": 227884.8696053028,
           "wall_base_sec": 254038.94629907608,
           "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261205-002505.txt",
+          "label": "exact resume at 440,982 after the Engram POC stop",
+          "model_id": "20261205-103-hWOT",
+          "lineage_run_id": "5D17A5D6-0557-4563-904B-F9E4FBF8CE11",
+          "segment_id": "6F5D3007-3822-4373-8875-E55765167387",
+          "date": "20261205",
+          "cumstep_base": 440982,
+          "games_base": 43269255,
+          "elapsed_base_sec": 270872.8461382389,
+          "wall_base_sec": 301175.4918500185,
+          "device": "M5 Max"
         }
       ]
     }
