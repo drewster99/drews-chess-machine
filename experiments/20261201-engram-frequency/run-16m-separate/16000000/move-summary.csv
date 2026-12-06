@@ -1,0 +1,4 @@
+variant,eligible_lookups,involved_lookups,involvement_rate,move_entropy_bits,conditional_entropy_bits,information_bits
+patch3x3,992804447,188284301,0.189648930,6.7663,3.1441,3.6222
+pawn_window5x5,979259896,396112037,0.404501439,8.5887,5.8472,2.7416
+knight_squares,1009272508,168273175,0.166727196,6.1408,2.8536,3.2873

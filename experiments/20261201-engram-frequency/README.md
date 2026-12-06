@@ -244,3 +244,16 @@ python3 scripts/engram_frequency_report.py <new folder>
 ```
 
 `run-1m-3m/manifest.json` records the corpus shards (seal SHA-256), the parameter snapshot, the model SHA-256 and the batch hashes to check a rerun against.
+
+## Seventh pass: separate tables vs the joint key (16M, 2026-12-05)
+
+Build DCM-2858-668db516; the 16M command with `--engram-sets patch3x3,pawn_window5x5,knight_squares`, output `run-16m-separate/`; 15,006 s (4 h 10 min), 18.5 GB maximum resident (25.8 GB peak footprint). Check: every row shared with `run-16m-heldout/` (`held-out.csv` 6 rows, `held-out-overlap.csv` 3 rows) is identical.
+
+Held-out choice bits per involved lookup, on the lookups where the joint key is eligible and involved (`held-out-separate.csv`):
+
+| other set | lookups | patch alone | other set alone (3×3-window moves) | separate: arithmetic | separate: geometric | separate: product | separate: best p1^a·p2^b | joint key |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| pawn_window5x5 | 60,484,846 | 0.4131 | 0.3109 | 0.5217 | 0.5496 | 0.2721 | 0.5496 (a 0.5, b 0.5) | 0.7277 |
+| knight_squares | 55,090,952 | 0.4368 | 0.1238 | 0.4641 | 0.4876 | 0.2301 | 0.5118 (a 0.75, b 0.25) | 0.7498 |
+
+Share of the joint key's gain over the patch that the best separate combination recovers: pawn window 43 % ((0.5496 − 0.4131) / (0.7277 − 0.4131)), knight squares 24 %. The remaining 57 % / 76 % is interaction that only a key over both carries. Limit: the combinations are fixed statistical mixes of two exact tables; a network summing two learned rows could, through its later layers, recover some of the interaction (not measured here).

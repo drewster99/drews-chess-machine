@@ -1,0 +1,416 @@
+[ENGRAM] corpus 20260704-215145-op24Gp: 42 sealed shard(s); seed 7039237889981393104; checkpoints 16000000 positions; out /Users/andrew/cursor/drews-chess-machine/experiments/20261201-engram-frequency/run-16m-separate
+[ENGRAM] prefilled 500072 positions from 6058 games
+[ENGRAM] pass 1 batch 50: 204800 positions counted
+[ENGRAM] pass 1 batch 100: 409600 positions counted
+[ENGRAM] pass 1 batch 150: 614400 positions counted
+[ENGRAM] pass 1 batch 200: 819200 positions counted
+[ENGRAM] pass 1 batch 250: 1024000 positions counted
+[ENGRAM] pass 1 batch 300: 1228800 positions counted
+[ENGRAM] pass 1 batch 350: 1433600 positions counted
+[ENGRAM] pass 1 batch 400: 1638400 positions counted
+[ENGRAM] pass 1 batch 450: 1843200 positions counted
+[ENGRAM] pass 1 batch 500: 2048000 positions counted
+[ENGRAM] pass 1 batch 550: 2252800 positions counted
+[ENGRAM] pass 1 batch 600: 2457600 positions counted
+[ENGRAM] pass 1 batch 650: 2662400 positions counted
+[ENGRAM] pass 1 batch 700: 2867200 positions counted
+[ENGRAM] pass 1 batch 750: 3072000 positions counted
+[ENGRAM] pass 1 batch 800: 3276800 positions counted
+[ENGRAM] pass 1 batch 850: 3481600 positions counted
+[ENGRAM] pass 1 batch 900: 3686400 positions counted
+[ENGRAM] pass 1 batch 950: 3891200 positions counted
+[ENGRAM] pass 1 batch 1000: 4096000 positions counted
+[ENGRAM] pass 1 batch 1050: 4300800 positions counted
+[ENGRAM] pass 1 batch 1100: 4505600 positions counted
+[ENGRAM] pass 1 batch 1150: 4710400 positions counted
+[ENGRAM] pass 1 batch 1200: 4915200 positions counted
+[ENGRAM] pass 1 batch 1250: 5120000 positions counted
+[ENGRAM] pass 1 batch 1300: 5324800 positions counted
+[ENGRAM] pass 1 batch 1350: 5529600 positions counted
+[ENGRAM] pass 1 batch 1400: 5734400 positions counted
+[ENGRAM] pass 1 batch 1450: 5939200 positions counted
+[ENGRAM] pass 1 batch 1500: 6144000 positions counted
+[ENGRAM] pass 1 batch 1550: 6348800 positions counted
+[ENGRAM] pass 1 batch 1600: 6553600 positions counted
+[ENGRAM] pass 1 batch 1650: 6758400 positions counted
+[ENGRAM] pass 1 batch 1700: 6963200 positions counted
+[ENGRAM] pass 1 batch 1750: 7168000 positions counted
+[ENGRAM] pass 1 batch 1800: 7372800 positions counted
+[ENGRAM] pass 1 batch 1850: 7577600 positions counted
+[ENGRAM] pass 1 batch 1900: 7782400 positions counted
+[ENGRAM] pass 1 batch 1950: 7987200 positions counted
+[ENGRAM] pass 1 batch 2000: 8192000 positions counted
+[ENGRAM] pass 1 batch 2050: 8396800 positions counted
+[ENGRAM] pass 1 batch 2100: 8601600 positions counted
+[ENGRAM] pass 1 batch 2150: 8806400 positions counted
+[ENGRAM] pass 1 batch 2200: 9011200 positions counted
+[ENGRAM] pass 1 batch 2250: 9216000 positions counted
+[ENGRAM] pass 1 batch 2300: 9420800 positions counted
+[ENGRAM] pass 1 batch 2350: 9625600 positions counted
+[ENGRAM] pass 1 batch 2400: 9830400 positions counted
+[ENGRAM] pass 1 batch 2450: 10035200 positions counted
+[ENGRAM] pass 1 batch 2500: 10240000 positions counted
+[ENGRAM] pass 1 batch 2550: 10444800 positions counted
+[ENGRAM] pass 1 batch 2600: 10649600 positions counted
+[ENGRAM] pass 1 batch 2650: 10854400 positions counted
+[ENGRAM] pass 1 batch 2700: 11059200 positions counted
+[ENGRAM] pass 1 batch 2750: 11264000 positions counted
+[ENGRAM] pass 1 batch 2800: 11468800 positions counted
+[ENGRAM] pass 1 batch 2850: 11673600 positions counted
+[ENGRAM] pass 1 batch 2900: 11878400 positions counted
+[ENGRAM] pass 1 batch 2950: 12083200 positions counted
+[ENGRAM] pass 1 batch 3000: 12288000 positions counted
+[ENGRAM] pass 1 batch 3050: 12492800 positions counted
+[ENGRAM] pass 1 batch 3100: 12697600 positions counted
+[ENGRAM] pass 1 batch 3150: 12902400 positions counted
+[ENGRAM] pass 1 batch 3200: 13107200 positions counted
+[ENGRAM] pass 1 batch 3250: 13312000 positions counted
+[ENGRAM] pass 1 batch 3300: 13516800 positions counted
+[ENGRAM] pass 1 batch 3350: 13721600 positions counted
+[ENGRAM] pass 1 batch 3400: 13926400 positions counted
+[ENGRAM] pass 1 batch 3450: 14131200 positions counted
+[ENGRAM] pass 1 batch 3500: 14336000 positions counted
+[ENGRAM] pass 1 batch 3550: 14540800 positions counted
+[ENGRAM] pass 1 batch 3600: 14745600 positions counted
+[ENGRAM] pass 1 batch 3650: 14950400 positions counted
+[ENGRAM] pass 1 batch 3700: 15155200 positions counted
+[ENGRAM] pass 1 batch 3750: 15360000 positions counted
+[ENGRAM] pass 1 batch 3800: 15564800 positions counted
+[ENGRAM] pass 1 batch 3850: 15769600 positions counted
+[ENGRAM] pass 1 batch 3900: 15974400 positions counted
+[ENGRAM] checkpoint 16000000 positions: patch3x3 distinct=4117355 pawn_window5x5 distinct=5140364 knight_squares distinct=1763765
+[ENGRAM] pass 2: move signal for patch3x3=253750 pawn_window5x5=357520 knight_squares=146054 patch3x3+pawn_window5x5=668053 patch3x3+knight_squares=658367
+[ENGRAM] pass 2 batch 50: 204800 positions
+[ENGRAM] pass 2 batch 100: 409600 positions
+[ENGRAM] pass 2 batch 150: 614400 positions
+[ENGRAM] pass 2 batch 200: 819200 positions
+[ENGRAM] pass 2 batch 250: 1024000 positions
+[ENGRAM] pass 2 batch 300: 1228800 positions
+[ENGRAM] pass 2 batch 350: 1433600 positions
+[ENGRAM] pass 2 batch 400: 1638400 positions
+[ENGRAM] pass 2 batch 450: 1843200 positions
+[ENGRAM] pass 2 batch 500: 2048000 positions
+[ENGRAM] pass 2 batch 550: 2252800 positions
+[ENGRAM] pass 2 batch 600: 2457600 positions
+[ENGRAM] pass 2 batch 650: 2662400 positions
+[ENGRAM] pass 2 batch 700: 2867200 positions
+[ENGRAM] pass 2 batch 750: 3072000 positions
+[ENGRAM] pass 2 batch 800: 3276800 positions
+[ENGRAM] pass 2 batch 850: 3481600 positions
+[ENGRAM] pass 2 batch 900: 3686400 positions
+[ENGRAM] pass 2 batch 950: 3891200 positions
+[ENGRAM] pass 2 batch 1000: 4096000 positions
+[ENGRAM] pass 2 batch 1050: 4300800 positions
+[ENGRAM] pass 2 batch 1100: 4505600 positions
+[ENGRAM] pass 2 batch 1150: 4710400 positions
+[ENGRAM] pass 2 batch 1200: 4915200 positions
+[ENGRAM] pass 2 batch 1250: 5120000 positions
+[ENGRAM] pass 2 batch 1300: 5324800 positions
+[ENGRAM] pass 2 batch 1350: 5529600 positions
+[ENGRAM] pass 2 batch 1400: 5734400 positions
+[ENGRAM] pass 2 batch 1450: 5939200 positions
+[ENGRAM] pass 2 batch 1500: 6144000 positions
+[ENGRAM] pass 2 batch 1550: 6348800 positions
+[ENGRAM] pass 2 batch 1600: 6553600 positions
+[ENGRAM] pass 2 batch 1650: 6758400 positions
+[ENGRAM] pass 2 batch 1700: 6963200 positions
+[ENGRAM] pass 2 batch 1750: 7168000 positions
+[ENGRAM] pass 2 batch 1800: 7372800 positions
+[ENGRAM] pass 2 batch 1850: 7577600 positions
+[ENGRAM] pass 2 batch 1900: 7782400 positions
+[ENGRAM] pass 2 batch 1950: 7987200 positions
+[ENGRAM] pass 2 batch 2000: 8192000 positions
+[ENGRAM] pass 2 batch 2050: 8396800 positions
+[ENGRAM] pass 2 batch 2100: 8601600 positions
+[ENGRAM] pass 2 batch 2150: 8806400 positions
+[ENGRAM] pass 2 batch 2200: 9011200 positions
+[ENGRAM] pass 2 batch 2250: 9216000 positions
+[ENGRAM] pass 2 batch 2300: 9420800 positions
+[ENGRAM] pass 2 batch 2350: 9625600 positions
+[ENGRAM] pass 2 batch 2400: 9830400 positions
+[ENGRAM] pass 2 batch 2450: 10035200 positions
+[ENGRAM] pass 2 batch 2500: 10240000 positions
+[ENGRAM] pass 2 batch 2550: 10444800 positions
+[ENGRAM] pass 2 batch 2600: 10649600 positions
+[ENGRAM] pass 2 batch 2650: 10854400 positions
+[ENGRAM] pass 2 batch 2700: 11059200 positions
+[ENGRAM] pass 2 batch 2750: 11264000 positions
+[ENGRAM] pass 2 batch 2800: 11468800 positions
+[ENGRAM] pass 2 batch 2850: 11673600 positions
+[ENGRAM] pass 2 batch 2900: 11878400 positions
+[ENGRAM] pass 2 batch 2950: 12083200 positions
+[ENGRAM] pass 2 batch 3000: 12288000 positions
+[ENGRAM] pass 2 batch 3050: 12492800 positions
+[ENGRAM] pass 2 batch 3100: 12697600 positions
+[ENGRAM] pass 2 batch 3150: 12902400 positions
+[ENGRAM] pass 2 batch 3200: 13107200 positions
+[ENGRAM] pass 2 batch 3250: 13312000 positions
+[ENGRAM] pass 2 batch 3300: 13516800 positions
+[ENGRAM] pass 2 batch 3350: 13721600 positions
+[ENGRAM] pass 2 batch 3400: 13926400 positions
+[ENGRAM] pass 2 batch 3450: 14131200 positions
+[ENGRAM] pass 2 batch 3500: 14336000 positions
+[ENGRAM] pass 2 batch 3550: 14540800 positions
+[ENGRAM] pass 2 batch 3600: 14745600 positions
+[ENGRAM] pass 2 batch 3650: 14950400 positions
+[ENGRAM] pass 2 batch 3700: 15155200 positions
+[ENGRAM] pass 2 batch 3750: 15360000 positions
+[ENGRAM] pass 2 batch 3800: 15564800 positions
+[ENGRAM] pass 2 batch 3850: 15769600 positions
+[ENGRAM] pass 2 batch 3900: 15974400 positions
+[ENGRAM] pass 3: legality baseline (choice bits)
+[ENGRAM] pass 3 batch 50: 204800 positions
+[ENGRAM] pass 3 batch 100: 409600 positions
+[ENGRAM] pass 3 batch 150: 614400 positions
+[ENGRAM] pass 3 batch 200: 819200 positions
+[ENGRAM] pass 3 batch 250: 1024000 positions
+[ENGRAM] pass 3 batch 300: 1228800 positions
+[ENGRAM] pass 3 batch 350: 1433600 positions
+[ENGRAM] pass 3 batch 400: 1638400 positions
+[ENGRAM] pass 3 batch 450: 1843200 positions
+[ENGRAM] pass 3 batch 500: 2048000 positions
+[ENGRAM] pass 3 batch 550: 2252800 positions
+[ENGRAM] pass 3 batch 600: 2457600 positions
+[ENGRAM] pass 3 batch 650: 2662400 positions
+[ENGRAM] pass 3 batch 700: 2867200 positions
+[ENGRAM] pass 3 batch 750: 3072000 positions
+[ENGRAM] pass 3 batch 800: 3276800 positions
+[ENGRAM] pass 3 batch 850: 3481600 positions
+[ENGRAM] pass 3 batch 900: 3686400 positions
+[ENGRAM] pass 3 batch 950: 3891200 positions
+[ENGRAM] pass 3 batch 1000: 4096000 positions
+[ENGRAM] pass 3 batch 1050: 4300800 positions
+[ENGRAM] pass 3 batch 1100: 4505600 positions
+[ENGRAM] pass 3 batch 1150: 4710400 positions
+[ENGRAM] pass 3 batch 1200: 4915200 positions
+[ENGRAM] pass 3 batch 1250: 5120000 positions
+[ENGRAM] pass 3 batch 1300: 5324800 positions
+[ENGRAM] pass 3 batch 1350: 5529600 positions
+[ENGRAM] pass 3 batch 1400: 5734400 positions
+[ENGRAM] pass 3 batch 1450: 5939200 positions
+[ENGRAM] pass 3 batch 1500: 6144000 positions
+[ENGRAM] pass 3 batch 1550: 6348800 positions
+[ENGRAM] pass 3 batch 1600: 6553600 positions
+[ENGRAM] pass 3 batch 1650: 6758400 positions
+[ENGRAM] pass 3 batch 1700: 6963200 positions
+[ENGRAM] pass 3 batch 1750: 7168000 positions
+[ENGRAM] pass 3 batch 1800: 7372800 positions
+[ENGRAM] pass 3 batch 1850: 7577600 positions
+[ENGRAM] pass 3 batch 1900: 7782400 positions
+[ENGRAM] pass 3 batch 1950: 7987200 positions
+[ENGRAM] pass 3 batch 2000: 8192000 positions
+[ENGRAM] pass 3 batch 2050: 8396800 positions
+[ENGRAM] pass 3 batch 2100: 8601600 positions
+[ENGRAM] pass 3 batch 2150: 8806400 positions
+[ENGRAM] pass 3 batch 2200: 9011200 positions
+[ENGRAM] pass 3 batch 2250: 9216000 positions
+[ENGRAM] pass 3 batch 2300: 9420800 positions
+[ENGRAM] pass 3 batch 2350: 9625600 positions
+[ENGRAM] pass 3 batch 2400: 9830400 positions
+[ENGRAM] pass 3 batch 2450: 10035200 positions
+[ENGRAM] pass 3 batch 2500: 10240000 positions
+[ENGRAM] pass 3 batch 2550: 10444800 positions
+[ENGRAM] pass 3 batch 2600: 10649600 positions
+[ENGRAM] pass 3 batch 2650: 10854400 positions
+[ENGRAM] pass 3 batch 2700: 11059200 positions
+[ENGRAM] pass 3 batch 2750: 11264000 positions
+[ENGRAM] pass 3 batch 2800: 11468800 positions
+[ENGRAM] pass 3 batch 2850: 11673600 positions
+[ENGRAM] pass 3 batch 2900: 11878400 positions
+[ENGRAM] pass 3 batch 2950: 12083200 positions
+[ENGRAM] pass 3 batch 3000: 12288000 positions
+[ENGRAM] pass 3 batch 3050: 12492800 positions
+[ENGRAM] pass 3 batch 3100: 12697600 positions
+[ENGRAM] pass 3 batch 3150: 12902400 positions
+[ENGRAM] pass 3 batch 3200: 13107200 positions
+[ENGRAM] pass 3 batch 3250: 13312000 positions
+[ENGRAM] pass 3 batch 3300: 13516800 positions
+[ENGRAM] pass 3 batch 3350: 13721600 positions
+[ENGRAM] pass 3 batch 3400: 13926400 positions
+[ENGRAM] pass 3 batch 3450: 14131200 positions
+[ENGRAM] pass 3 batch 3500: 14336000 positions
+[ENGRAM] pass 3 batch 3550: 14540800 positions
+[ENGRAM] pass 3 batch 3600: 14745600 positions
+[ENGRAM] pass 3 batch 3650: 14950400 positions
+[ENGRAM] pass 3 batch 3700: 15155200 positions
+[ENGRAM] pass 3 batch 3750: 15360000 positions
+[ENGRAM] pass 3 batch 3800: 15564800 positions
+[ENGRAM] pass 3 batch 3850: 15769600 positions
+[ENGRAM] pass 3 batch 3900: 15974400 positions
+[ENGRAM] pass 4: held-out fit (even-indexed positions)
+[ENGRAM] pass 4 batch 50: 204800 positions
+[ENGRAM] pass 4 batch 100: 409600 positions
+[ENGRAM] pass 4 batch 150: 614400 positions
+[ENGRAM] pass 4 batch 200: 819200 positions
+[ENGRAM] pass 4 batch 250: 1024000 positions
+[ENGRAM] pass 4 batch 300: 1228800 positions
+[ENGRAM] pass 4 batch 350: 1433600 positions
+[ENGRAM] pass 4 batch 400: 1638400 positions
+[ENGRAM] pass 4 batch 450: 1843200 positions
+[ENGRAM] pass 4 batch 500: 2048000 positions
+[ENGRAM] pass 4 batch 550: 2252800 positions
+[ENGRAM] pass 4 batch 600: 2457600 positions
+[ENGRAM] pass 4 batch 650: 2662400 positions
+[ENGRAM] pass 4 batch 700: 2867200 positions
+[ENGRAM] pass 4 batch 750: 3072000 positions
+[ENGRAM] pass 4 batch 800: 3276800 positions
+[ENGRAM] pass 4 batch 850: 3481600 positions
+[ENGRAM] pass 4 batch 900: 3686400 positions
+[ENGRAM] pass 4 batch 950: 3891200 positions
+[ENGRAM] pass 4 batch 1000: 4096000 positions
+[ENGRAM] pass 4 batch 1050: 4300800 positions
+[ENGRAM] pass 4 batch 1100: 4505600 positions
+[ENGRAM] pass 4 batch 1150: 4710400 positions
+[ENGRAM] pass 4 batch 1200: 4915200 positions
+[ENGRAM] pass 4 batch 1250: 5120000 positions
+[ENGRAM] pass 4 batch 1300: 5324800 positions
+[ENGRAM] pass 4 batch 1350: 5529600 positions
+[ENGRAM] pass 4 batch 1400: 5734400 positions
+[ENGRAM] pass 4 batch 1450: 5939200 positions
+[ENGRAM] pass 4 batch 1500: 6144000 positions
+[ENGRAM] pass 4 batch 1550: 6348800 positions
+[ENGRAM] pass 4 batch 1600: 6553600 positions
+[ENGRAM] pass 4 batch 1650: 6758400 positions
+[ENGRAM] pass 4 batch 1700: 6963200 positions
+[ENGRAM] pass 4 batch 1750: 7168000 positions
+[ENGRAM] pass 4 batch 1800: 7372800 positions
+[ENGRAM] pass 4 batch 1850: 7577600 positions
+[ENGRAM] pass 4 batch 1900: 7782400 positions
+[ENGRAM] pass 4 batch 1950: 7987200 positions
+[ENGRAM] pass 4 batch 2000: 8192000 positions
+[ENGRAM] pass 4 batch 2050: 8396800 positions
+[ENGRAM] pass 4 batch 2100: 8601600 positions
+[ENGRAM] pass 4 batch 2150: 8806400 positions
+[ENGRAM] pass 4 batch 2200: 9011200 positions
+[ENGRAM] pass 4 batch 2250: 9216000 positions
+[ENGRAM] pass 4 batch 2300: 9420800 positions
+[ENGRAM] pass 4 batch 2350: 9625600 positions
+[ENGRAM] pass 4 batch 2400: 9830400 positions
+[ENGRAM] pass 4 batch 2450: 10035200 positions
+[ENGRAM] pass 4 batch 2500: 10240000 positions
+[ENGRAM] pass 4 batch 2550: 10444800 positions
+[ENGRAM] pass 4 batch 2600: 10649600 positions
+[ENGRAM] pass 4 batch 2650: 10854400 positions
+[ENGRAM] pass 4 batch 2700: 11059200 positions
+[ENGRAM] pass 4 batch 2750: 11264000 positions
+[ENGRAM] pass 4 batch 2800: 11468800 positions
+[ENGRAM] pass 4 batch 2850: 11673600 positions
+[ENGRAM] pass 4 batch 2900: 11878400 positions
+[ENGRAM] pass 4 batch 2950: 12083200 positions
+[ENGRAM] pass 4 batch 3000: 12288000 positions
+[ENGRAM] pass 4 batch 3050: 12492800 positions
+[ENGRAM] pass 4 batch 3100: 12697600 positions
+[ENGRAM] pass 4 batch 3150: 12902400 positions
+[ENGRAM] pass 4 batch 3200: 13107200 positions
+[ENGRAM] pass 4 batch 3250: 13312000 positions
+[ENGRAM] pass 4 batch 3300: 13516800 positions
+[ENGRAM] pass 4 batch 3350: 13721600 positions
+[ENGRAM] pass 4 batch 3400: 13926400 positions
+[ENGRAM] pass 4 batch 3450: 14131200 positions
+[ENGRAM] pass 4 batch 3500: 14336000 positions
+[ENGRAM] pass 4 batch 3550: 14540800 positions
+[ENGRAM] pass 4 batch 3600: 14745600 positions
+[ENGRAM] pass 4 batch 3650: 14950400 positions
+[ENGRAM] pass 4 batch 3700: 15155200 positions
+[ENGRAM] pass 4 batch 3750: 15360000 positions
+[ENGRAM] pass 4 batch 3800: 15564800 positions
+[ENGRAM] pass 4 batch 3850: 15769600 positions
+[ENGRAM] pass 4 batch 3900: 15974400 positions
+[ENGRAM] pass 5: held-out scoring (odd-indexed positions)
+[ENGRAM] pass 5 batch 50: 204800 positions
+[ENGRAM] pass 5 batch 100: 409600 positions
+[ENGRAM] pass 5 batch 150: 614400 positions
+[ENGRAM] pass 5 batch 200: 819200 positions
+[ENGRAM] pass 5 batch 250: 1024000 positions
+[ENGRAM] pass 5 batch 300: 1228800 positions
+[ENGRAM] pass 5 batch 350: 1433600 positions
+[ENGRAM] pass 5 batch 400: 1638400 positions
+[ENGRAM] pass 5 batch 450: 1843200 positions
+[ENGRAM] pass 5 batch 500: 2048000 positions
+[ENGRAM] pass 5 batch 550: 2252800 positions
+[ENGRAM] pass 5 batch 600: 2457600 positions
+[ENGRAM] pass 5 batch 650: 2662400 positions
+[ENGRAM] pass 5 batch 700: 2867200 positions
+[ENGRAM] pass 5 batch 750: 3072000 positions
+[ENGRAM] pass 5 batch 800: 3276800 positions
+[ENGRAM] pass 5 batch 850: 3481600 positions
+[ENGRAM] pass 5 batch 900: 3686400 positions
+[ENGRAM] pass 5 batch 950: 3891200 positions
+[ENGRAM] pass 5 batch 1000: 4096000 positions
+[ENGRAM] pass 5 batch 1050: 4300800 positions
+[ENGRAM] pass 5 batch 1100: 4505600 positions
+[ENGRAM] pass 5 batch 1150: 4710400 positions
+[ENGRAM] pass 5 batch 1200: 4915200 positions
+[ENGRAM] pass 5 batch 1250: 5120000 positions
+[ENGRAM] pass 5 batch 1300: 5324800 positions
+[ENGRAM] pass 5 batch 1350: 5529600 positions
+[ENGRAM] pass 5 batch 1400: 5734400 positions
+[ENGRAM] pass 5 batch 1450: 5939200 positions
+[ENGRAM] pass 5 batch 1500: 6144000 positions
+[ENGRAM] pass 5 batch 1550: 6348800 positions
+[ENGRAM] pass 5 batch 1600: 6553600 positions
+[ENGRAM] pass 5 batch 1650: 6758400 positions
+[ENGRAM] pass 5 batch 1700: 6963200 positions
+[ENGRAM] pass 5 batch 1750: 7168000 positions
+[ENGRAM] pass 5 batch 1800: 7372800 positions
+[ENGRAM] pass 5 batch 1850: 7577600 positions
+[ENGRAM] pass 5 batch 1900: 7782400 positions
+[ENGRAM] pass 5 batch 1950: 7987200 positions
+[ENGRAM] pass 5 batch 2000: 8192000 positions
+[ENGRAM] pass 5 batch 2050: 8396800 positions
+[ENGRAM] pass 5 batch 2100: 8601600 positions
+[ENGRAM] pass 5 batch 2150: 8806400 positions
+[ENGRAM] pass 5 batch 2200: 9011200 positions
+[ENGRAM] pass 5 batch 2250: 9216000 positions
+[ENGRAM] pass 5 batch 2300: 9420800 positions
+[ENGRAM] pass 5 batch 2350: 9625600 positions
+[ENGRAM] pass 5 batch 2400: 9830400 positions
+[ENGRAM] pass 5 batch 2450: 10035200 positions
+[ENGRAM] pass 5 batch 2500: 10240000 positions
+[ENGRAM] pass 5 batch 2550: 10444800 positions
+[ENGRAM] pass 5 batch 2600: 10649600 positions
+[ENGRAM] pass 5 batch 2650: 10854400 positions
+[ENGRAM] pass 5 batch 2700: 11059200 positions
+[ENGRAM] pass 5 batch 2750: 11264000 positions
+[ENGRAM] pass 5 batch 2800: 11468800 positions
+[ENGRAM] pass 5 batch 2850: 11673600 positions
+[ENGRAM] pass 5 batch 2900: 11878400 positions
+[ENGRAM] pass 5 batch 2950: 12083200 positions
+[ENGRAM] pass 5 batch 3000: 12288000 positions
+[ENGRAM] pass 5 batch 3050: 12492800 positions
+[ENGRAM] pass 5 batch 3100: 12697600 positions
+[ENGRAM] pass 5 batch 3150: 12902400 positions
+[ENGRAM] pass 5 batch 3200: 13107200 positions
+[ENGRAM] pass 5 batch 3250: 13312000 positions
+[ENGRAM] pass 5 batch 3300: 13516800 positions
+[ENGRAM] pass 5 batch 3350: 13721600 positions
+[ENGRAM] pass 5 batch 3400: 13926400 positions
+[ENGRAM] pass 5 batch 3450: 14131200 positions
+[ENGRAM] pass 5 batch 3500: 14336000 positions
+[ENGRAM] pass 5 batch 3550: 14540800 positions
+[ENGRAM] pass 5 batch 3600: 14745600 positions
+[ENGRAM] pass 5 batch 3650: 14950400 positions
+[ENGRAM] pass 5 batch 3700: 15155200 positions
+[ENGRAM] pass 5 batch 3750: 15360000 positions
+[ENGRAM] pass 5 batch 3800: 15564800 positions
+[ENGRAM] pass 5 batch 3850: 15769600 positions
+[ENGRAM] pass 5 batch 3900: 15974400 positions
+[ENGRAM] done in 15003 s: /Users/andrew/cursor/drews-chess-machine/experiments/20261201-engram-frequency/run-16m-separate
+    15005.95 real     13960.38 user       704.00 sys
+         19839270912  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+            79217021  page reclaims
+                 291  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 347  voluntary context switches
+             6189263  involuntary context switches
+      73924454799778  instructions retired
+      37508061299179  cycles elapsed
+         27728548216  peak memory footprint

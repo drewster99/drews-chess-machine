@@ -1,0 +1,3 @@
+set,matched_lookups,patch_bits_per_involved,other_window_bits_per_involved,arithmetic_bits_per_involved,geometric_bits_per_involved,product_bits_per_involved,best_loglinear_a,best_loglinear_b,best_loglinear_bits_per_involved,joint_bits_per_involved,best_loglinear_selection
+pawn_window5x5,60484846,0.413083,0.310908,0.521729,0.549568,0.272098,0.5,0.5,0.549568,0.727676,best of 81 grid pairs chosen on the scored lookups
+knight_squares,55090952,0.436824,0.123824,0.464087,0.487562,0.230143,0.75,0.25,0.511823,0.749810,best of 81 grid pairs chosen on the scored lookups

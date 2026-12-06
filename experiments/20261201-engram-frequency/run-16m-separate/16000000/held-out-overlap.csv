@@ -1,0 +1,3 @@
+comparison,method,matched_lookups,set_bits_per_involved,patch_bits_per_involved_matched,added_bits_per_involved,patch_bits_per_involved_all
+patch3x3+pawn_window5x5,joint key,60484846,0.727676,0.413083,0.314593,0.350556
+patch3x3+knight_squares,joint key,55090952,0.749810,0.436824,0.312986,0.350556

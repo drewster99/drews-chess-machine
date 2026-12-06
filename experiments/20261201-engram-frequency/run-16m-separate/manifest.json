@@ -1,0 +1,593 @@
+{
+  "argv" : [
+    "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/FrozenBuilds\/DCM-2858-668db516.app\/Contents\/MacOS\/DrewsChessMachine",
+    "--engram-frequency",
+    "20260704-215145-op24Gp",
+    "--engram-parameters",
+    "experiments\/20261201-mxrv-5x3x3-elite\/parameters.json",
+    "--engram-model",
+    "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Models\/20261201-041023-20261201-3-MxRV-manual.safetensors",
+    "--engram-seed",
+    "7039237889981393104",
+    "--engram-positions",
+    "16000000",
+    "--engram-sets",
+    "patch3x3,pawn_window5x5,knight_squares",
+    "--engram-out",
+    "experiments\/20261201-engram-frequency\/run-16m-separate"
+  ],
+  "batch_hashes" : [
+    {
+      "batch_hash" : "1a4b858f03230ea79406d8fe67f12ffef00d82e9e343a7c3a8014f3d2745ba43",
+      "trainer_step" : 100
+    },
+    {
+      "batch_hash" : "fa8ee883bee2063f97c9da6a4a14885de43bb114f8dd763531b4272555e38d4f",
+      "trainer_step" : 200
+    },
+    {
+      "batch_hash" : "b3917d42c472ad498908fa12cf3c9aec55d1776482facff61eed4e49d9f77fec",
+      "trainer_step" : 300
+    },
+    {
+      "batch_hash" : "77b18642d34b5dc52a4d6896f973dba15ac5bbb0ee5fd76a9bd18362dc4362f6",
+      "trainer_step" : 400
+    },
+    {
+      "batch_hash" : "f2f56ecfb257d821db489157efb4e13298f3862a9e296ead299db8cd020eadcc",
+      "trainer_step" : 500
+    },
+    {
+      "batch_hash" : "c9f88926c3892adc63890ca99c3805e9374139836b09ec902b39e1af0dada015",
+      "trainer_step" : 600
+    },
+    {
+      "batch_hash" : "dc958ff18dd60ab83945568a69e7a295e3ed021dc47e8e5ee89e4e36dca27255",
+      "trainer_step" : 700
+    },
+    {
+      "batch_hash" : "5cf1bd24ec23473d8b2d48c06ff11b05984f9683bfa30585015b15e7c83cee13",
+      "trainer_step" : 800
+    },
+    {
+      "batch_hash" : "152ee67d0443ce9291f481739359b6b9b3cf8bcb33c94ab504d722dab006505d",
+      "trainer_step" : 900
+    },
+    {
+      "batch_hash" : "70bced7447e642a359974c720dc8734d79b485e5c87ef8bbfbf9e2d8e0cb6eed",
+      "trainer_step" : 1000
+    },
+    {
+      "batch_hash" : "50976a27c8f81062627150312fb5976565393ee81cff5fe4934f3f72f27f6fd2",
+      "trainer_step" : 1100
+    },
+    {
+      "batch_hash" : "f221634ac3486011f47cb556d6e5172a31e3d00f3cba9a322ef8d4192789a76f",
+      "trainer_step" : 1200
+    },
+    {
+      "batch_hash" : "9d351214c9f25f68ca8b564c4e12075535ccdd60b1dccf94d723f17768d75a36",
+      "trainer_step" : 1300
+    },
+    {
+      "batch_hash" : "c11b518b3a10ba3cc03e00728c59ab3861a1507c64313e99f6373a4bcb1b7701",
+      "trainer_step" : 1400
+    },
+    {
+      "batch_hash" : "e99456449db74902428cedc3cb29fce5ece991d6ffe303cc6bbb43b791f56ea0",
+      "trainer_step" : 1500
+    },
+    {
+      "batch_hash" : "7d5e048d4bc39fb541612f780cc6b017c6678c41be72a09e889a222124ec148d",
+      "trainer_step" : 1600
+    },
+    {
+      "batch_hash" : "d5e8501f1b305faa2650ae1541d387b98e097c320d0a88fe325f392e85319e47",
+      "trainer_step" : 1700
+    },
+    {
+      "batch_hash" : "c4f01ea23a3a5ebb09f8b3194f6ec6b9371ba01db06f052d6025987b55e9ee6f",
+      "trainer_step" : 1800
+    },
+    {
+      "batch_hash" : "394aa313d754e56bd2408935a9207c8687c4a7608a736e5744e3f847f9316e1d",
+      "trainer_step" : 1900
+    },
+    {
+      "batch_hash" : "d0479122108cd9a87de3e02421eae5844a02e3d00563fd32e64e14a1e0aedd35",
+      "trainer_step" : 2000
+    },
+    {
+      "batch_hash" : "f4a89570ddaac32a86e80efcc8b92ba0f39d0ef3326ca9821b45a685482b2e54",
+      "trainer_step" : 2100
+    },
+    {
+      "batch_hash" : "015ad3614cd6f1d8ebf860100cb46c11d3c38d9c6606d15e47002fa4e1668007",
+      "trainer_step" : 2200
+    },
+    {
+      "batch_hash" : "b25ca5107db156b83c772a917860b2985ff6bcf6e8a19e19b4f7d62a746ad05a",
+      "trainer_step" : 2300
+    },
+    {
+      "batch_hash" : "f177da2ef248d2768e1c62f32620c9561caa3bb7f885d07d332efcc58f6780e7",
+      "trainer_step" : 2400
+    },
+    {
+      "batch_hash" : "b6746ea00b143493081c7055813e9d4da5f35eaced1142adbbb8980011e0ed8f",
+      "trainer_step" : 2500
+    },
+    {
+      "batch_hash" : "91778417603a18764259916a6d18dacc998d4b8f289a16e5d1a724f0defcf207",
+      "trainer_step" : 2600
+    },
+    {
+      "batch_hash" : "3555b46afc280d55b9438d96c511a07249697743235a1e4b478d1a744d2c2b95",
+      "trainer_step" : 2700
+    },
+    {
+      "batch_hash" : "9e490dd3e328b8f41d56deb435a4f3f98a9ad27d4915641d5a3f361f87fc319a",
+      "trainer_step" : 2800
+    },
+    {
+      "batch_hash" : "d090542c6faa7df632d4532019b8fd83df4ccc04bb5ddaac1c24767bcf4f671a",
+      "trainer_step" : 2900
+    },
+    {
+      "batch_hash" : "dd766f046575b8fb6d07c54734fb02f42f0c6ca875ea92097af6818c4172b510",
+      "trainer_step" : 3000
+    },
+    {
+      "batch_hash" : "4074a94b61506926c8c34f94d5f97fdf10afeddc03496519917d47304f0308db",
+      "trainer_step" : 3100
+    },
+    {
+      "batch_hash" : "e7ac5907f717bd9ecbef298c4a82e1d018dc28bde7de1a4abeffcec410f7ff05",
+      "trainer_step" : 3200
+    },
+    {
+      "batch_hash" : "db3bc72b84c380e031c84601ffdeff6be2099b988f4ff8082ede04c21582f4c2",
+      "trainer_step" : 3300
+    },
+    {
+      "batch_hash" : "65d4ec92e4db894fe46bf94df1228c8e551bde3844a1afb42642d3891e15c572",
+      "trainer_step" : 3400
+    },
+    {
+      "batch_hash" : "918457d7d72f47f47ca415ea01bf0883f9ba77f7e0bd0f0af0711200203a4333",
+      "trainer_step" : 3500
+    },
+    {
+      "batch_hash" : "6f5542ab69cdeac81e4e4b71326313050c515873041ccca4736aac3dc9fe717a",
+      "trainer_step" : 3600
+    },
+    {
+      "batch_hash" : "0c57211f31f6787c8a6456df30209a18ce21dd79684b3fae6fdaa49eb0544260",
+      "trainer_step" : 3700
+    },
+    {
+      "batch_hash" : "1134756840e0b6e45ff1bfad19cbcaabfe5abc9c1f4312e6a455120f0fb6222b",
+      "trainer_step" : 3800
+    },
+    {
+      "batch_hash" : "42fe7f60745e6c10a9580d804edce985ae5d621dddc28a4158ba9d276b05669b",
+      "trainer_step" : 3900
+    }
+  ],
+  "build" : {
+    "build_number" : 2858,
+    "configuration" : "Release",
+    "git_diff_sha256" : null,
+    "git_dirty" : false,
+    "git_hash" : "668db516"
+  },
+  "checkpoint_records" : [
+    {
+      "batches_sampled" : 3907,
+      "games_fed" : 409252,
+      "positions" : 16000000,
+      "positions_fed" : 33830038,
+      "statistics_seconds" : 4.0300000000000002
+    }
+  ],
+  "checkpoints" : [
+    16000000
+  ],
+  "command" : "engram-frequency",
+  "corpus" : {
+    "corpus_id" : "20260704-215145-op24Gp",
+    "ignored_open_shards" : [
+
+    ],
+    "path" : "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Corpora\/20260704-215145-op24Gp",
+    "shards" : [
+      {
+        "file" : "shard-00000.dcmgames",
+        "games" : 372372,
+        "plies" : 30761515,
+        "seal_sha256" : "0ef581937990ef44d10b24d026ddbbb42f245fb33acc3264d2f259bd5a157e15"
+      },
+      {
+        "file" : "shard-00001.dcmgames",
+        "games" : 369291,
+        "plies" : 30784680,
+        "seal_sha256" : "6e93fa1237366c0f6d3a826db9218affaae15561208b5b397188b88e37047b56"
+      },
+      {
+        "file" : "shard-00002.dcmgames",
+        "games" : 368840,
+        "plies" : 30788075,
+        "seal_sha256" : "5951b46f21ea8531439c20fb69dfafd020cb57ca83722a3f75ef9f8898c2c954"
+      },
+      {
+        "file" : "shard-00003.dcmgames",
+        "games" : 369225,
+        "plies" : 30785154,
+        "seal_sha256" : "b62b49ff1c3ca762f76db7b67df7ec774c443947a4b504ad4d49e790c6108027"
+      },
+      {
+        "file" : "shard-00004.dcmgames",
+        "games" : 371280,
+        "plies" : 30769738,
+        "seal_sha256" : "98c8e5177e38c88be37bbee60bdd3207e7eac7df05d9a3b6e72974327cc7b478"
+      },
+      {
+        "file" : "shard-00005.dcmgames",
+        "games" : 370954,
+        "plies" : 30772176,
+        "seal_sha256" : "696a273a95b7925050ccf9a8f49e7c105a0d5ee62515146df80ee288d84b6beb"
+      },
+      {
+        "file" : "shard-00006.dcmgames",
+        "games" : 366609,
+        "plies" : 30804743,
+        "seal_sha256" : "b6c8441444317f5cae33407840274a3dcd5a1f0c625d6b58552039ec3fd2730f"
+      },
+      {
+        "file" : "shard-00007.dcmgames",
+        "games" : 361386,
+        "plies" : 30843932,
+        "seal_sha256" : "bd25d0b3219562c59e978359abf093785d6375e374bf51fcbf2269588c6376a3"
+      },
+      {
+        "file" : "shard-00008.dcmgames",
+        "games" : 358047,
+        "plies" : 30869011,
+        "seal_sha256" : "809f104025524d516bdbb6db6e25facd2d5a45d6b1aca69384c371c12ccb9263"
+      },
+      {
+        "file" : "shard-00009.dcmgames",
+        "games" : 346273,
+        "plies" : 30957315,
+        "seal_sha256" : "8ddba4a32807186933cbbd9f8648d4ec6319d1304b38651e108a0f2aa6d6a89e"
+      },
+      {
+        "file" : "shard-00010.dcmgames",
+        "games" : 345561,
+        "plies" : 30962648,
+        "seal_sha256" : "9c7d3c7cea040113929d134dd6aff94ebdf73321c1eeae59b45826dc0d3db5c4"
+      },
+      {
+        "file" : "shard-00011.dcmgames",
+        "games" : 347385,
+        "plies" : 30948928,
+        "seal_sha256" : "7674831bd6d277fa4481acc06f095baa9ab792978132482e9e0e101190667bb9"
+      },
+      {
+        "file" : "shard-00012.dcmgames",
+        "games" : 364397,
+        "plies" : 30821359,
+        "seal_sha256" : "3818ede36a2e2a56bce5a2c63257ba7073cdddd995b0de464b12eba3400274b3"
+      },
+      {
+        "file" : "shard-00013.dcmgames",
+        "games" : 367169,
+        "plies" : 30800552,
+        "seal_sha256" : "ba506946d1c8bfa28ed2426fbee8b4ed23da9dd8ec9c7a5805c70b1f3de21937"
+      },
+      {
+        "file" : "shard-00014.dcmgames",
+        "games" : 362427,
+        "plies" : 30836151,
+        "seal_sha256" : "b6ae01f18d0eb65e22212b9799cbfef4ed0583f04154f7d3130e8873847e3787"
+      },
+      {
+        "file" : "shard-00015.dcmgames",
+        "games" : 355904,
+        "plies" : 30885122,
+        "seal_sha256" : "9cf84ec2de830ab791ef6c246b5ae6b6befd9d57a2edc9cc48a401fb6ac7c282"
+      },
+      {
+        "file" : "shard-00016.dcmgames",
+        "games" : 356299,
+        "plies" : 30882134,
+        "seal_sha256" : "4e348b58f9359f55b64a209d7b50d0013408a508541099fad77dc5bf35289cf7"
+      },
+      {
+        "file" : "shard-00017.dcmgames",
+        "games" : 358930,
+        "plies" : 30862405,
+        "seal_sha256" : "692978b09bc1fc5aa32dab9de9617411cb896b8134651261b98f0e79ceecaf6c"
+      },
+      {
+        "file" : "shard-00018.dcmgames",
+        "games" : 359867,
+        "plies" : 30855323,
+        "seal_sha256" : "c08524cc088e467b50c8813ac4b3848785eceae98e64c43d3f1cae2764a17126"
+      },
+      {
+        "file" : "shard-00019.dcmgames",
+        "games" : 355812,
+        "plies" : 30885839,
+        "seal_sha256" : "1db650e4bc6527f877a27e8744760f4b14e93cfd51f855964911ea0964cc0068"
+      },
+      {
+        "file" : "shard-00020.dcmgames",
+        "games" : 348999,
+        "plies" : 30936822,
+        "seal_sha256" : "973d32d523af9191b32f06c4088eeb3f32496cffa129a9c587bbaaf1b3de04be"
+      },
+      {
+        "file" : "shard-00021.dcmgames",
+        "games" : 347386,
+        "plies" : 30948974,
+        "seal_sha256" : "2c01436b6ef6dd35ad58170402d1252b37f04e5e9f62000481747163891bf0ed"
+      },
+      {
+        "file" : "shard-00022.dcmgames",
+        "games" : 348540,
+        "plies" : 30940362,
+        "seal_sha256" : "61529058291f31165cf4f93d400aff2690c9df9ed0822076adcc1e012a82c267"
+      },
+      {
+        "file" : "shard-00023.dcmgames",
+        "games" : 350190,
+        "plies" : 30927984,
+        "seal_sha256" : "bda2be48afb7db351265079183eca9652de1bcc70083ada0b02b8b1cd7246943"
+      },
+      {
+        "file" : "shard-00024.dcmgames",
+        "games" : 353816,
+        "plies" : 30900719,
+        "seal_sha256" : "3249d37c7231edf9e6188c38b0bf0d5ec4088c0d0ece1a8fd2da8137786081c4"
+      },
+      {
+        "file" : "shard-00025.dcmgames",
+        "games" : 351740,
+        "plies" : 30916343,
+        "seal_sha256" : "3fe65b90a7466ceb47d3d47a7b591450130ed5dc75268fa04b13ee35578055f5"
+      },
+      {
+        "file" : "shard-00026.dcmgames",
+        "games" : 352372,
+        "plies" : 30911562,
+        "seal_sha256" : "08f9bbfabfe4be90f14624c4310db628480316bac53ac86a87f7083eb1f50903"
+      },
+      {
+        "file" : "shard-00027.dcmgames",
+        "games" : 355560,
+        "plies" : 30887707,
+        "seal_sha256" : "1a1d9b23073264f0a73bed3d0a2a3b541bf6105e04923fd108f054cfac07d1d6"
+      },
+      {
+        "file" : "shard-00028.dcmgames",
+        "games" : 356305,
+        "plies" : 30882048,
+        "seal_sha256" : "2c2708123760a75ffb52e66c32e34e8cbf078b8dacd2f1eddd68166e3081371b"
+      },
+      {
+        "file" : "shard-00029.dcmgames",
+        "games" : 357214,
+        "plies" : 30875211,
+        "seal_sha256" : "73a94f95a5aa85987e2fb4b8e6e4668390fa57b3fd080d148c5a6e898c77dd98"
+      },
+      {
+        "file" : "shard-00030.dcmgames",
+        "games" : 353066,
+        "plies" : 30906397,
+        "seal_sha256" : "93c0d6cccf507a4e56d20ddb758e5084ee1f9c7a3c49799964f832b936ab8aaa"
+      },
+      {
+        "file" : "shard-00031.dcmgames",
+        "games" : 349978,
+        "plies" : 30929488,
+        "seal_sha256" : "51c924b853455eabb23687f295179e1528a882b91359ff5fd498f2f1e0f99c3f"
+      },
+      {
+        "file" : "shard-00032.dcmgames",
+        "games" : 352610,
+        "plies" : 30909806,
+        "seal_sha256" : "5c23eaf989fbcec7420fa5cc55ca8c899f82e40da01d51d5f0715326cfbde597"
+      },
+      {
+        "file" : "shard-00033.dcmgames",
+        "games" : 348545,
+        "plies" : 30940278,
+        "seal_sha256" : "c06353a636e8e02bf5e17e9158f4c1cfc93883739289b15715388ecfd172e5e2"
+      },
+      {
+        "file" : "shard-00034.dcmgames",
+        "games" : 342132,
+        "plies" : 30988432,
+        "seal_sha256" : "42357bce8f764793f193d38bd3789682250c956f0101fd82c3e40fecbf6453df"
+      },
+      {
+        "file" : "shard-00035.dcmgames",
+        "games" : 336570,
+        "plies" : 31030133,
+        "seal_sha256" : "8bd11760f058c0f34d61105ddfe8c07d66457e48f8f6c63b5a4b5cdd5f9fdab8"
+      },
+      {
+        "file" : "shard-00036.dcmgames",
+        "games" : 339580,
+        "plies" : 31007756,
+        "seal_sha256" : "44ce41f19d75f8221accb86040c1b71c97c44dc231d1f1fc1ec4ba61a8ecde7e"
+      },
+      {
+        "file" : "shard-00037.dcmgames",
+        "games" : 343259,
+        "plies" : 30979879,
+        "seal_sha256" : "7cf3b7227a424b30cdefb8d51e43fd5275885d6c2ebf675a34233951ce2fba9f"
+      },
+      {
+        "file" : "shard-00038.dcmgames",
+        "games" : 347530,
+        "plies" : 30947958,
+        "seal_sha256" : "97f23868fa369c79bfa145d7c01b0d9de82da6470eda6cfc9c13024c6192995b"
+      },
+      {
+        "file" : "shard-00039.dcmgames",
+        "games" : 346859,
+        "plies" : 30952967,
+        "seal_sha256" : "9046b0dfdda2130ec4d0fd64da53e9b27b59c84189278a85875f9044eca8e11f"
+      },
+      {
+        "file" : "shard-00040.dcmgames",
+        "games" : 348941,
+        "plies" : 30937279,
+        "seal_sha256" : "6c6ae94354e457dac5ac513bfb5ed35fad81180ad6684ff8a3aafcd54c1bc244"
+      },
+      {
+        "file" : "shard-00041.dcmgames",
+        "games" : 59933,
+        "plies" : 5327891,
+        "seal_sha256" : "4c737bd89ba975127eaae7bdf92a476c96d06bdf721359dfe08dfd52d7911b37"
+      }
+    ]
+  },
+  "elapsed_seconds" : 15003.275,
+  "feed" : {
+    "batch_size" : 4096,
+    "batches_sampled" : 3907,
+    "buffer_capacity" : 1000000,
+    "games_fed" : 409252,
+    "games_rejected" : 0,
+    "games_skipped" : 0,
+    "last_epoch" : 0,
+    "min_prefill" : 500000,
+    "next_game_within_epoch" : 409252,
+    "positions_fed" : 33830038,
+    "positions_fed_per_step" : 8533,
+    "replay_ratio_target" : 0.47999999999999998
+  },
+  "model" : {
+    "file" : "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Models\/20261201-041023-20261201-3-MxRV-manual.safetensors",
+    "file_sha256" : "abb8368894c624e8236fbb9b6d4d54ecfc26573db286677de38bfb200f421695",
+    "input_encoding" : "basic25"
+  },
+  "outcomes" : {
+    "decisive_positions" : 14487429,
+    "outcome_sum" : 86291,
+    "positions" : 16000000
+  },
+  "parameters" : {
+    "file" : "\/Users\/andrew\/cursor\/drews-chess-machine\/experiments\/20261201-mxrv-5x3x3-elite\/parameters.json",
+    "file_sha256" : "0457899a1ac73dd435d780957ee605cd33b4574b470c4966e9fed58a4da9ed17",
+    "keys_from_declared_defaults" : [
+      "engram_table_lr_multiplier",
+      "engram_table_momentum",
+      "engram_table_update",
+      "engram_table_weight_decay",
+      "random_seed",
+      "random_seed_mode",
+      "training_health_action_engram_gradient_dominance",
+      "training_health_action_engram_index_anomaly",
+      "training_health_action_engram_memory_dominant",
+      "training_health_action_engram_memory_ignored",
+      "training_health_action_engram_table_runaway"
+    ],
+    "snapshot_json" : "{\"arena_auto_interval_sec\":400,\"arena_concurrency\":400,\"arena_games_per_tournament\":400,\"arena_promote_threshold\":0.53000000000000003,\"arena_promotion_criterion\":1,\"arena_sprt_alpha\":0.050000000000000003,\"arena_sprt_beta\":0.050000000000000003,\"arena_sprt_elo0\":0,\"arena_sprt_elo1\":10,\"arena_sprt_max_games\":20000,\"arena_sprt_min_games\":32,\"arena_start_tau\":0.59999999999999998,\"arena_target_tau\":0.20000000000000001,\"arena_tau_decay_per_ply\":0.02,\"automatic_save_pruning_enabled\":false,\"batch_stats_interval\":10,\"candidate_probe_interval_sec\":15,\"draw_penalty\":0,\"draw_watch_p_draw_threshold\":0.98499999999999999,\"draw_watch_streak_length\":8,\"draw_watch_terminate_games\":false,\"dropout_rate\":0,\"engram_table_lr_multiplier\":1,\"engram_table_momentum\":true,\"engram_table_update\":0,\"engram_table_weight_decay\":false,\"entropy_bonus\":0,\"grad_clip_max_norm\":15,\"illegal_mass_weight\":1,\"kl_probe_interval\":100,\"learning_rate\":0.002,\"legal_mass_collapse_grace_seconds\":600,\"legal_mass_collapse_no_improvement_probes\":8,\"legal_mass_collapse_threshold\":0.98999999999999999,\"lr_cycle_count\":0,\"lr_cycle_enabled\":true,\"lr_cycle_invert\":false,\"lr_cycle_keyframes\":[{\"momentum_at_peak\":0.90000000000000002,\"momentum_at_trough\":0.90000000000000002,\"peak\":0.02,\"step\":0,\"trough\":0.002}],\"lr_cycle_period_steps\":10000,\"lr_warmup_steps\":1000,\"max_draw_percent_per_batch\":100,\"max_periodic_autosaves_kept\":3,\"max_plies_from_any_one_game\":10,\"momentum_coeff\":0.90000000000000002,\"momentum_cycle_count\":0,\"momentum_cycle_enabled\":false,\"momentum_cycle_invert\":false,\"momentum_cycle_max\":0.90000000000000002,\"momentum_cycle_min\":0.75,\"momentum_cycle_period_steps\":1000,\"momentum_follows_lr_cycle\":false,\"negative_advantage_policy_loss\":2,\"periodic_autosave_interval_sec\":21600,\"policy_label_smoothing_epsilon\":0.10000000000000001,\"policy_label_smoothing_mode\":0,\"policy_label_smoothing_per_move\":0.0033,\"policy_label_smoothing_per_move_cap\":0.5,\"policy_loss_weight\":1,\"record_self_play_games\":false,\"relative_grad_clip_floor\":0.75,\"relative_grad_clip_min_history_steps\":100,\"relative_grad_clip_mode\":2,\"relative_grad_clip_multiple\":3,\"relative_grad_clip_window_steps\":1000,\"replay_buffer_capacity\":1000000,\"replay_buffer_min_positions_before_training\":500000,\"replay_buffer_stratify_by_material\":false,\"replay_ratio_auto_adjust\":true,\"replay_ratio_target\":0.47999999999999998,\"self_play_concurrency\":250,\"self_play_delay_ms\":0,\"self_play_draw_keep_fraction\":1,\"self_play_max_plies_per_game\":450,\"self_play_start_tau\":1,\"self_play_target_tau\":0.29999999999999999,\"self_play_tau_decay_per_ply\":0.02,\"session_save_include_replay_buffer\":false,\"sqrt_batch_scaling_lr\":false,\"step_line_interval_sec\":180,\"target_sampled_game_length_plies\":999,\"training_batch_size\":4096,\"training_health_action_bn_running_variance_jump\":0,\"training_health_action_bn_running_variance_runaway\":0,\"training_health_action_dead_channels\":0,\"training_health_action_divergence\":0,\"training_health_action_engram_gradient_dominance\":0,\"training_health_action_engram_index_anomaly\":0,\"training_health_action_engram_memory_dominant\":0,\"training_health_action_engram_memory_ignored\":0,\"training_health_action_engram_table_runaway\":0,\"training_health_action_gradient_collapse\":0,\"training_health_action_gradient_spike\":0,\"training_health_action_illegal_mass\":0,\"training_health_action_legal_mass_stall\":0,\"training_health_action_loss_spike\":0,\"training_health_action_non_finite\":0,\"training_health_action_policy_offset_drift\":0,\"training_health_action_value_draw_saturation\":0,\"training_health_action_value_fc1_zero_velocity\":0,\"training_health_action_value_saturation\":0,\"training_health_alarms_enabled\":true,\"training_health_check_interval_steps\":1000,\"training_health_learning_grace_steps\":1000,\"training_step_delay_ms\":0,\"value_label_smoothing_epsilon\":0.012999999999999999,\"value_loss_weight\":1,\"weight_decay\":0.00029999999999999997}",
+    "snapshot_sha256" : "05bf459ad47dc5d146c0d61533a45e7182a0f6491332359d4cee61a22386e6d2"
+  },
+  "relevance" : {
+    "capacity" : null,
+    "choice_pass_involved_lookups" : 983888262,
+    "choice_pass_played_not_legal" : 0,
+    "eligible_patterns_by_stream" : {
+      "knight_squares" : 146054,
+      "patch3x3" : 253750,
+      "patch3x3+knight_squares" : 658367,
+      "patch3x3+pawn_window5x5" : 668053,
+      "pawn_window5x5" : 357520
+    },
+    "held_out" : {
+      "fit_positions" : 8000000,
+      "passes_batch_hashes_equal" : true,
+      "played_not_legal" : 0,
+      "pseudocount" : 0.5,
+      "scored_involved_lookups" : 491902990,
+      "scored_positions" : 8000000,
+      "separate" : {
+        "best_log_linear_selection" : "best of the 81 grid pairs, chosen on the scored lookups themselves (2 parameters; optimism negligible at tens of millions of matched lookups, not on a small run)",
+        "combinations" : {
+          "arithmetic" : "q ∝ (p1 + p2) \/ 2",
+          "geometric" : "q ∝ (p1·p2)^0.5 (log-linear a = b = 0.5)",
+          "log_linear" : "q ∝ p1^a · p2^b, each normalised over the legal codes",
+          "product" : "q ∝ p1·p2 (log-linear a = b = 1)"
+        },
+        "comparisons" : [
+          {
+            "joint_stream" : "patch3x3+pawn_window5x5",
+            "set" : "pawn_window5x5",
+            "window_stream" : "pawn_window5x5@patch3x3_window"
+          },
+          {
+            "joint_stream" : "patch3x3+knight_squares",
+            "set" : "knight_squares",
+            "window_stream" : "knight_squares@patch3x3_window"
+          }
+        ],
+        "file" : "held-out-separate.csv",
+        "log_linear_exponents" : [
+          0,
+          0.25,
+          0.5,
+          0.75,
+          1,
+          1.25,
+          1.5,
+          1.75,
+          2
+        ],
+        "lookups" : "the joint key's matched lookups (joint key eligible and involved)",
+        "played_not_legal_includes_window_streams" : true,
+        "window_stream_eligibility" : "the set's own eligible patterns (same key per square)",
+        "window_stream_scored_lookups" : {
+          "knight_squares@patch3x3_window" : 99500675,
+          "pawn_window5x5@patch3x3_window" : 94285123
+        },
+        "window_streams_in_sample_passes" : false
+      },
+      "split" : "fit on even-indexed sampled positions (pass 4), score odd-indexed (pass 5)"
+    },
+    "joint_keys" : [
+      "patch3x3+pawn_window5x5",
+      "patch3x3+knight_squares"
+    ],
+    "listed_patterns" : 1000,
+    "minimum_count" : 100,
+    "move_signal_checkpoint" : 16000000,
+    "move_signal_passes_batch_hashes_equal" : true,
+    "nontrivial_min_pieces" : 2
+  },
+  "rng_stream" : "sampler (DCMRandomStreams, master seed above)",
+  "schema" : 7,
+  "seed" : "7039237889981393104",
+  "variants" : [
+    {
+      "key_bits" : 35,
+      "keys_per_position" : 64,
+      "name" : "patch3x3"
+    },
+    {
+      "key_bits" : 50,
+      "keys_per_position" : 64,
+      "name" : "pawn_window5x5"
+    },
+    {
+      "key_bits" : 31,
+      "keys_per_position" : 64,
+      "name" : "knight_squares"
+    }
+  ]
+}

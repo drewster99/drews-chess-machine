@@ -1,0 +1,8 @@
+stream,scored_involved_lookups,held_out_choice_bits,held_out_choice_bits_per_involved
+patch3x3,94144451,33002936,0.350556
+pawn_window5x5,198046904,-5132014,-0.025913
+knight_squares,84135837,18818044,0.223663
+patch3x3+pawn_window5x5,60484846,44013358,0.727676
+patch3x3+knight_squares,55090952,41307764,0.749810
+pawn_window5x5@patch3x3_window,94285123,11093762,0.117662
+knight_squares@patch3x3_window,99500675,-16110940,-0.161918
