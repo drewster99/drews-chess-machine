@@ -107,7 +107,7 @@ Pre-flight like `--describe-model` (no GUI, no GPU), dispatched right after `Inf
 
 ## Phases (each builds and commits on its own)
 
-### Phase 1 — Description and layout model (pure logic)
+### Phase 1 — Description and layout model (pure logic) — done
 
 - `NetworkArchitecture`: `checkedGroupBlocksParameterCount(groupIndex:localBlocks:)` (used by `checkedParameterCountBreakdown`), `checkedEngramParameterCount(branch:)` (used by the aggregate), `groupBlockRanges` (expanded-block range per group).
 - `Network/ArchitectureDescription.swift`, `Network/ArchitectureLayout.swift`.

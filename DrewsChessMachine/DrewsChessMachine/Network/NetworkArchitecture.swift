@@ -2605,19 +2605,36 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         var tables = 0
         var value = 0
         var key = 0
-        for (index, branch) in engram.branches.enumerated() {
-            let channels = try engramTrunkChannels(at: branch.insertion, branch: index, name: branch.name)
-            let joinedWidth = try Self.checkedSum(branch.heads.map(\.width), quantity: quantity)
-            for head in branch.heads {
-                tables = try Self.checkedSum(
-                    [tables, Self.checkedProduct([head.rows, head.width], quantity: quantity)], quantity: quantity)
-            }
-            let projection = try Self.checkedProduct([channels, joinedWidth], quantity: quantity)
-            value = try Self.checkedSum([value, projection], quantity: quantity)
-            if branch.gate.hasKeyProjection {
-                key = try Self.checkedSum([key, projection], quantity: quantity)
-            }
+        for index in engram.branches.indices {
+            let branchCount = try checkedEngramParameterCount(branch: index)
+            tables = try Self.checkedSum([tables, branchCount.tables], quantity: quantity)
+            value = try Self.checkedSum([value, branchCount.value], quantity: quantity)
+            key = try Self.checkedSum([key, branchCount.key], quantity: quantity)
         }
+        return EngramParameterCount(
+            tables: tables, value: value, key: key,
+            total: try Self.checkedSum([tables, value, key], quantity: quantity))
+    }
+
+    /// One branch's share of `checkedEngramParameterCount()` (branch `index`
+    /// of `engram`, which must exist): its heads' tables, its value
+    /// projection and, when its gate reads one, its key projection — the one
+    /// per-branch formula the total and the structure view share.
+    func checkedEngramParameterCount(branch index: Int) throws -> EngramParameterCount {
+        guard let engram else {
+            preconditionFailure("checkedEngramParameterCount(branch:) on an architecture without Engram")
+        }
+        let quantity = "the parameter count"
+        let branch = engram.branches[index]
+        let channels = try engramTrunkChannels(at: branch.insertion, branch: index, name: branch.name)
+        let joinedWidth = try Self.checkedSum(branch.heads.map(\.width), quantity: quantity)
+        var tables = 0
+        for head in branch.heads {
+            tables = try Self.checkedSum(
+                [tables, Self.checkedProduct([head.rows, head.width], quantity: quantity)], quantity: quantity)
+        }
+        let value = try Self.checkedProduct([channels, joinedWidth], quantity: quantity)
+        let key = branch.gate.hasKeyProjection ? value : 0
         return EngramParameterCount(
             tables: tables, value: value, key: key,
             total: try Self.checkedSum([tables, value, key], quantity: quantity))
@@ -2691,56 +2708,17 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         func product(_ factors: Int...) throws -> Int { try Self.checkedProduct(factors, quantity: quantity) }
         func sum(_ terms: Int...) throws -> Int { try Self.checkedSum(terms, quantity: quantity) }
 
-        /// One block of `spec` reading `inCEff` channels: block `i`'s conv1
-        /// maps `inC → outC`, BN1 is sized by the block input (pre-act) or the
-        /// conv1 output (post-act), everything after runs at `outC`, and a
-        /// width transition adds the 1×1 skip projection.
-        func blockCount(inputChannels inCEff: Int, spec: BlockGroup) throws -> Int {
-            let outC = spec.channels
-            let conv1 = try product(outC, inCEff, spec.conv1KernelSize, spec.conv1KernelSize)
-            let conv2 = try product(outC, outC, spec.conv2KernelSize, spec.conv2KernelSize)
-            let bn1 = try product(4, spec.activationStyle == .pre ? inCEff : outC)
-            let bn2 = try product(4, outC)
-            let seReduced = spec.seStyle == .none ? 0 : outC / spec.seReductionRatio
-            let se: Int
-            switch spec.seStyle {
-            case .none:
-                se = 0
-            case .attenuateOnly:
-                se = try sum(product(outC, seReduced), seReduced, product(seReduced, outC), outC)
-            case .scaleAndBias:
-                se = try sum(product(outC, seReduced), seReduced, product(seReduced, 2, outC), product(2, outC))
-            }
-            let rezero = spec.useRezero ? 1 : 0
-            let proj = try inCEff != outC ? product(inCEff, outC) : 0
-            // Optional output LayerNorm: per-channel γ + β (no running stats).
-            let outNorm = try spec.resolvedOutputNorm == .layerNorm ? product(2, outC) : 0
-            return try sum(conv1, conv2, bn1, bn2, se, rezero, proj, outNorm)
-        }
-
         let c0 = stemOutputChannels
         // Stem: conv (bias-free) + BN.
         let stem = try sum(product(inputPlanes, c0, stemConvKernelSize, stemConvKernelSize), product(4, c0))
 
-        // Tower. The final-block feature skip (`+ source` on the last block's
-        // input under a routed concatDirect skip) widens only the last block
-        // of the last group.
-        let finalExtra = finalBlockSkipExtraInputChannels
+        // Tower, group by group (`checkedGroupBlocksParameterCount`, the one
+        // per-block formula; the final-block feature skip widens only the
+        // last block of the last group).
         var perGroup: [Int] = []
         perGroup.reserveCapacity(blockGroups.count)
-        var inC = c0
         for (index, group) in blockGroups.enumerated() {
-            let isLastGroup = index == blockGroups.count - 1
-            let outC = group.channels
-            let firstInput = try sum(inC, isLastGroup && group.count == 1 ? finalExtra : 0)
-            var groupTotal = try blockCount(inputChannels: firstInput, spec: group)
-            if group.count >= 2 {
-                let interior = try product(group.count - 2, blockCount(inputChannels: outC, spec: group))
-                let lastInput = try sum(outC, isLastGroup ? finalExtra : 0)
-                groupTotal = try sum(groupTotal, interior, blockCount(inputChannels: lastInput, spec: group))
-            }
-            perGroup.append(groupTotal)
-            inC = outC
+            perGroup.append(try checkedGroupBlocksParameterCount(groupIndex: index, localBlocks: 0..<group.count))
         }
 
         let cT = towerOutputChannels
@@ -2786,6 +2764,94 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
             stem: stem, perGroup: perGroup, towerEndBN: towerEndBN,
             featureSkip: featureSkip, policy: policy, value: value, engram: engramCount, total: total
         )
+    }
+
+    /// The persistent-tensor element count of blocks `localBlocks` (0-based
+    /// within the group) of group `groupIndex` — the one per-block formula
+    /// behind `checkedParameterCountBreakdown()`'s per-group counts and the
+    /// structure view's group parts (a group split where an Engram branch is
+    /// inserted inside it). A group's first block reads the previous
+    /// group's width (the stem's for group 0), every later block its own;
+    /// the tower's last block also reads the final-block feature skip
+    /// (`finalBlockSkipExtraInputChannels`). Blocks with the same input are
+    /// counted once and multiplied, so the cost is constant in the range's
+    /// length. Requires the checks `validate()` makes before the size
+    /// (positive widths, kernels, counts and SE ratios); `localBlocks` must
+    /// lie inside the group. Throws `arithmeticOverflow`.
+    func checkedGroupBlocksParameterCount(groupIndex: Int, localBlocks: Range<Int>) throws -> Int {
+        let quantity = "the parameter count"
+        let group = blockGroups[groupIndex]
+        precondition(localBlocks.lowerBound >= 0 && localBlocks.upperBound <= group.count,
+                     "checkedGroupBlocksParameterCount: blocks \(localBlocks) outside group \(groupIndex) of \(group.count)")
+        guard !localBlocks.isEmpty else { return 0 }
+        let groupInput = groupIndex == 0 ? stemOutputChannels : blockGroups[groupIndex - 1].channels
+        let lastBlock = group.count - 1
+        let extraOnLast = groupIndex == blockGroups.count - 1 ? finalBlockSkipExtraInputChannels : 0
+        func input(ofLocalBlock block: Int) throws -> Int {
+            try Self.checkedSum([block == 0 ? groupInput : group.channels, block == lastBlock ? extraOnLast : 0],
+                                quantity: quantity)
+        }
+        // The range's first and last blocks may have their own inputs; every
+        // block strictly between them is an interior block (own width in,
+        // not the tower's last block).
+        var total = try checkedBlockParameterCount(inputChannels: input(ofLocalBlock: localBlocks.lowerBound), spec: group)
+        let last = localBlocks.upperBound - 1
+        if last > localBlocks.lowerBound {
+            let interiorCount = last - localBlocks.lowerBound - 1
+            if interiorCount > 0 {
+                let interior = try checkedBlockParameterCount(inputChannels: group.channels, spec: group)
+                total = try Self.checkedSum([total, Self.checkedProduct([interiorCount, interior], quantity: quantity)],
+                                            quantity: quantity)
+            }
+            total = try Self.checkedSum(
+                [total, checkedBlockParameterCount(inputChannels: input(ofLocalBlock: last), spec: group)],
+                quantity: quantity)
+        }
+        return total
+    }
+
+    /// One block of `spec` reading `inCEff` channels: conv1 maps
+    /// `inCEff → outC`, BN1 is sized by the block input (pre-act) or the
+    /// conv1 output (post-act), everything after runs at `outC`, and a width
+    /// transition adds the 1×1 skip projection.
+    private func checkedBlockParameterCount(inputChannels inCEff: Int, spec: BlockGroup) throws -> Int {
+        let quantity = "the parameter count"
+        func product(_ factors: Int...) throws -> Int { try Self.checkedProduct(factors, quantity: quantity) }
+        func sum(_ terms: Int...) throws -> Int { try Self.checkedSum(terms, quantity: quantity) }
+        let outC = spec.channels
+        let conv1 = try product(outC, inCEff, spec.conv1KernelSize, spec.conv1KernelSize)
+        let conv2 = try product(outC, outC, spec.conv2KernelSize, spec.conv2KernelSize)
+        let bn1 = try product(4, spec.activationStyle == .pre ? inCEff : outC)
+        let bn2 = try product(4, outC)
+        let seReduced = spec.seStyle == .none ? 0 : outC / spec.seReductionRatio
+        let se: Int
+        switch spec.seStyle {
+        case .none:
+            se = 0
+        case .attenuateOnly:
+            se = try sum(product(outC, seReduced), seReduced, product(seReduced, outC), outC)
+        case .scaleAndBias:
+            se = try sum(product(outC, seReduced), seReduced, product(seReduced, 2, outC), product(2, outC))
+        }
+        let rezero = spec.useRezero ? 1 : 0
+        let proj = try inCEff != outC ? product(inCEff, outC) : 0
+        // Optional output LayerNorm: per-channel γ + β (no running stats).
+        let outNorm = try spec.resolvedOutputNorm == .layerNorm ? product(2, outC) : 0
+        return try sum(conv1, conv2, bn1, bn2, se, rezero, proj, outNorm)
+    }
+
+    /// Each group's blocks as a range of `expandedBlocks` indices (the
+    /// indices an Engram `after_block` insertion names), in tower order.
+    /// Requires a validated tower shape.
+    var groupBlockRanges: [Range<Int>] {
+        var ranges: [Range<Int>] = []
+        ranges.reserveCapacity(blockGroups.count)
+        var first = 0
+        for group in blockGroups {
+            ranges.append(first..<(first + group.count))
+            first += group.count
+        }
+        return ranges
     }
 
     /// `terms` added up, or `arithmeticOverflow(quantity:)`.
