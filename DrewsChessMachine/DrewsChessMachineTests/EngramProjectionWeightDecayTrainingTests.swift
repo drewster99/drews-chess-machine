@@ -1,5 +1,6 @@
 import XCTest
 import Metal
+import MetalPerformanceShadersGraph
 @testable import DrewsChessMachine
 
 /// The Engram projections' weight-decay switches
