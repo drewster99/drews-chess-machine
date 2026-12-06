@@ -122,7 +122,7 @@ final class ModelHeaderStoreTests: XCTestCase {
         let first = await makeStore(persistent: true).refresh(.modelsAndSessions, qos: .userInitiated)
         XCTAssertEqual(try modelsScan(first).headersRead, 6)
         XCTAssertFalse(first.isRemembered)
-        try await waitForSavedCache(models: 6)
+        try await waitForSavedCache(models: 6, sessions: 1)
 
         // A new store is a new launch: it starts from the file.
         let logs = LogBox()
