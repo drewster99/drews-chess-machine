@@ -254,6 +254,20 @@ enum CommandLineHelp {
                                       and legacy resolutions applied), expanded blocks, weight plan,
                                       parameter count, lineage record, step reading, test-set results; or
                                       the reason a load would refuse it. Exit 1 when any is refused.
+      --model-structure <model file | preset | architecture JSON>
+                                      Print the network's structure as text: the source's facts (a model
+                                      file's ID, format, step, lineage and test-set summary, read like
+                                      --describe-model), then every section the architecture diagram
+                                      draws — input, stem, block groups (split where an Engram branch
+                                      joins), projections, heads, Engram branches with their feature sets,
+                                      tables, hash bit fields, projections and gate — each with its
+                                      parameter count, and the total. Exit 1 when the source is refused.
+      --model-structure-html <model file | preset | architecture JSON> --out <file.html> [--overwrite]
+                                      Write the same description as one self-contained HTML page (one
+                                      inline stylesheet and SVG; no script, no other file) with the
+                                      architecture diagram the GUI draws, light and dark. Never replaces
+                                      anything at --out unless --overwrite (a regular file only). Exit 1
+                                      when the source is refused, 3 when the page was not written.
       --list-sessions [--sessions-dir <folder>] [--tail <n> | --all] [--json]
                                       List the saved sessions, oldest first (default: the last 20), as the
                                       Load Session picker reads them, with each trainer file's lineage

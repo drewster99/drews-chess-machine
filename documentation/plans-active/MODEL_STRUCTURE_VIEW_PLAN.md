@@ -124,13 +124,13 @@ Pre-flight like `--describe-model` (no GUI, no GPU), dispatched right after `Inf
 - Tests (`ArchitectureDiagramRenderTests`): hosts the view for a plain preset and a two-branch Engram architecture; the hosted fitting size equals the layout size plus the Σ line; renders without trap.
 - Validation: build; manual — About popover and Build New Model diagram for a preset look as before; an Engram preset shows the branch lane.
 
-### Phase 3 — Text CLI `--model-structure`
+### Phase 3 — Text CLI `--model-structure` — done (one commit with phase 4: the argument parser serves both commands)
 
 - `App/ModelStructureReport.swift`, `App/ModelStructureText.swift`, `App/ModelStructureCLI.swift` (argument parse shared with phase 4), dispatch in `DrewsChessMachineApp`, help text.
 - Tests (`ModelStructureTextTests`, `ModelStructureArgumentsTests`): text for a preset (sections in order, counts, total line); Engram architecture (branch detail, head table); model-file facts from a `ModelDescription` of a real file the app writes (`SafetensorsModelIO.encode` via `ModelTestSetFixtures`); argument refusals (missing source, two sources, unknown token, `--out` with text, `--overwrite` without HTML, non-`.html` out, repeated flag); source resolution (model file vs preset vs JSON path).
 - Validation: build; manual `--model-structure v4_5block_7x7`, `--model-structure <an Engram POC .safetensors>`.
 
-### Phase 4 — HTML CLI `--model-structure-html`
+### Phase 4 — HTML CLI `--model-structure-html` — done
 
 - `App/ModelStructureHTML.swift` + the write path in `ModelStructureCLI`.
 - Tests (`ModelStructureHTMLTests`, `ModelStructureHTMLWriteTests`): self-contained (no `src=`, no `<link`, no `<script`, no `http`), one `<svg>` with one `<rect>` per box and one `<polyline>` per connector, every section title present and escaped (`<`, `&`, `"`), light and dark variables present; write: new file created; existing file refused without `--overwrite` (exit-code mapping 3) and untouched; replaced with it; a folder at the path refused even with it.

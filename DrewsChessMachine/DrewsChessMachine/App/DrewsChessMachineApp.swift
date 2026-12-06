@@ -136,6 +136,13 @@ struct DrewsChessMachineApp: App {
         // launcher scripts print it before every launch.
         CommandLineVersion.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: --model-structure / --model-structure-html print or
+        // write a model file's, preset's or architecture file's structure
+        // (the diagram's sections, every parameter count, Engram detail)
+        // and exit; no GUI, no GPU. Before the other pre-flights, so a stray
+        // flag of theirs beside it is this command's usage error (exit 2).
+        ModelStructureCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: handle the two defaults-emitter flags BEFORE any
         // SwiftUI / AppKit / Metal initialization. They're sub-second
         // exits and never touch the singleton; the only user-visible

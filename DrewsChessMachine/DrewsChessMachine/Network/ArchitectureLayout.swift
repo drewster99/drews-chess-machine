@@ -150,6 +150,12 @@ struct ArchitectureLayout: Equatable, Sendable {
         /// A box's corner radius; a marker's is half its height (a capsule).
         static let boxCornerRadius: CGFloat = 6
         static let markerCornerRadius: CGFloat = (lineHeight + 2 * markerVerticalPadding) / 2
+        /// Above a box's first line (and below its last): a marker's and the
+        /// total line's padding, or a box's. Every renderer places lines
+        /// with this.
+        static func verticalPadding(for role: BoxRole) -> CGFloat {
+            role.isMarker || role == .total ? markerVerticalPadding : verticalPadding
+        }
         /// An arrowhead's length and the half-angle of its barbs.
         static let arrowLength: CGFloat = 6
         static let arrowSpread: CGFloat = .pi / 7
@@ -266,7 +272,7 @@ struct ArchitectureLayout: Equatable, Sendable {
         // The total, under everything.
         let totalLine = ArchitectureDescription.Line(text: description.totalLine, style: .title)
         let totalFrame = CGRect(x: 0, y: contentBottom + M.totalGap, width: M.trunkColumnWidth,
-                                height: M.lineHeight + 2 * M.markerVerticalPadding)
+                                height: M.lineHeight + 2 * M.verticalPadding(for: .total))
         boxes.append(Box(id: "total", role: .total, frame: totalFrame, lines: [totalLine]))
 
         let width = ordered.isEmpty ? M.trunkColumnWidth : columnX + M.engramWidth
@@ -291,7 +297,6 @@ struct ArchitectureLayout: Equatable, Sendable {
     }
 
     private static func height(of lines: [ArchitectureDescription.Line], role: BoxRole) -> CGFloat {
-        let padding = role.isMarker ? Metrics.markerVerticalPadding : Metrics.verticalPadding
-        return CGFloat(lines.count) * Metrics.lineHeight + 2 * padding
+        CGFloat(lines.count) * Metrics.lineHeight + 2 * Metrics.verticalPadding(for: role)
     }
 }
