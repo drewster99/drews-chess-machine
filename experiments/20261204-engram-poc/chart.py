@@ -58,8 +58,12 @@ for name, _, c, pts in series:
         svg.append(f'<circle cx="{sx(x):.1f}" cy="{sy(y):.1f}" r="4" fill="var({c})" stroke="var(--bg)" stroke-width="1.5">'
                    f'<title>{name} · step {x:,} · {y:.1f}</title></circle>')
 svg.append("</svg>")
+def last_text(name, pts):
+    if name == "R-mxrv":  # only R-mxrv's opening steps share the POCs' step range; the run itself went much further
+        return f"shown to step {pts[-1][0]:,} (the POCs' range); the run reached step 502,757"
+    return f"last: step {pts[-1][0]:,}, {pts[-1][1]:.1f}"
 legend = "".join(f'<li><span class="sw" style="background:var({c})"></span><b>{n}</b> {html.escape(d)} '
-                 f'<span class="last">last: step {pts[-1][0]:,}, {pts[-1][1]:.1f}</span></li>' for n, d, c, pts in series)
+                 f'<span class="last">{last_text(n, pts)}</span></li>' for n, d, c, pts in series)
 light = "--bg:#f7f8fa;--fg:#1b2230;--muted:#5d6676;--grid:#dde1e8;--c0:#1b2230;--c1:#2a6fdb;--c2:#e0662a;--c3:#8a4fd1;--c4:#13936b;--c5:#c2367a;--c6:#9a7a00"
 dark = "--bg:#12161d;--fg:#e6e9ef;--muted:#9aa3b2;--grid:#2a313d;--c0:#e6e9ef;--c1:#5b9bff;--c2:#ff8a4f;--c3:#b48cf2;--c4:#3cc495;--c5:#f06aa8;--c6:#e0c040;color-scheme:dark"
 page = f'''<title>Engram POCs vs R-mxrv</title>
