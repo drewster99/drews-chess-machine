@@ -222,7 +222,7 @@ final class EngramPersistenceTests: XCTestCase {
             let onDisk = Dictionary(uniqueKeysWithValues: tensors.map { ($0.name, $0) })
             let branch = try XCTUnwrap(arch.engram?.branches.first)
             let tableDataType = branch.storage.tableDataType(modelComputeDataType: arch.computeDataType)
-            for (head, spec) in branch.hash.heads.enumerated() {
+            for (head, spec) in branch.heads.enumerated() {
                 let name = branch.tableTensorName(head: head)
                 let tensor = try XCTUnwrap(onDisk[name], "\(label): \(name) on disk")
                 XCTAssertEqual(tensor.shape, [spec.rows, spec.width], "\(label): \(name)")
@@ -485,7 +485,7 @@ final class EngramPersistenceTests: XCTestCase {
         let arch = try Self.architecture(dataType: .bFloat16, [Self.branch(seed: 0)])
         let initSeed: UInt64 = 31
         let minted = try await Self.offThePool { try ChessMPSNetwork(.randomWeights(initSeed: initSeed), arch: arch) }
-        XCTAssertEqual(minted.network.arch.engram?.branches.first?.hash.seed, .stated(0), "a stated seed (0 included) is kept")
+        XCTAssertEqual(minted.network.arch.engram?.branches.first?.featureSets.first?.hash.seed, .stated(0), "a stated seed (0 included) is kept")
         let weights = try await minted.network.exportWeights()
         let plan = arch.weightTensorPlan()
         let index = try XCTUnwrap(plan.firstIndex { $0.name == "engram0.table1.weight" })
@@ -576,7 +576,7 @@ final class EngramPersistenceTests: XCTestCase {
                 try SafetensorsModelIO.decode(result.data, valueHead: .asStored, source: "graft")
             }
             XCTAssertEqual(decoded.architecture, targetArch, label)
-            let seed = try XCTUnwrap(decoded.architecture.engram?.branches.first?.hash.seed)
+            let seed = try XCTUnwrap(decoded.architecture.engram?.branches.first?.featureSets.first?.hash.seed)
             XCTAssertEqual(seed, .stated(statedSeed), "\(label): the stated hash seed wins")
             XCTAssertNotEqual(seed, .stated(EngramBranchHasher.branchSeed(initSeed: graftInitSeed, branchName: "engram0")))
 

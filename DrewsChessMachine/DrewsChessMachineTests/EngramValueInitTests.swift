@@ -23,9 +23,10 @@ final class EngramValueInitTests: XCTestCase {
 
     private static func branchJSON(_ valueInit: String) -> Data {
         Data("""
-        {"name": "engram0", "feature_set": "patch3x3_square",
+        {"name": "engram0",
+         "feature_sets": [{"feature_set": "patch3x3_square",
+                           "hash": {"algorithm": "splitmix64_bit_slice", "seed": "7", "heads": [{"rows": 256, "width": 4}]}}],
          "insertion": {"point": "after_block", "block_index": 0}, "placement": "after_output_norm",
-         "hash": {"algorithm": "splitmix64_bit_slice", "seed": "7", "heads": [{"rows": 256, "width": 4}]},
          "table_init": {"style": "normal", "std": 0.5}, "value_init": \(valueInit),
          "key_init": "standard", "gate": "key_value_dot", "storage": "model_compute_dtype"}
         """.utf8)

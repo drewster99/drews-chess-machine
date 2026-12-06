@@ -67,11 +67,36 @@ final class EngramJointKeys {
 
     static func windowStreamName(of set: EngramFeatureSet) -> String { "\(set.rawValue)@patch3x3_window" }
 
+    /// The pair at plan square `square`: the 3×3 patch without the square
+    /// (`EngramFeatureVariant.patch3x3`) and `other`'s key there. The one
+    /// definition of a joint key's parts: the counting passes below and the
+    /// network's joint feature sets (`EngramBranchFeatureSet.key`) both read
+    /// it, so the trained key is the measured one.
+    static func components(of other: EngramFeatureSet, _ codes: EngramSquareCodes, square: Int) -> Pair {
+        Pair(patch: EngramFeatureVariant.patch3x3.key(codes, square: square),
+             other: otherKey(other, codes, square: square))
+    }
+
+    /// The network's 64-bit key of a pair: `SplitMix64(patch) XOR other`.
+    ///
+    /// The counting passes give each pair a dense ID in first-seen order,
+    /// which depends on the stream and so cannot index a network's table;
+    /// the pair itself needs 85 bits (pawn window) or 66 (knight squares),
+    /// so no packing into 64 bits is exact. SplitMix64 is a bijection on 64
+    /// bits: two pairs with the same patch differ in `other` and never
+    /// collide, and two with different patches collide only when
+    /// SplitMix64(p₁) XOR SplitMix64(p₂) equals o₁ XOR o₂ — a 64-bit
+    /// coincidence (`other` < 2⁵⁰). The branch's hash then mixes this key
+    /// with its word seeds like any other (`EngramBranchHasher`).
+    @inline(__always)
+    static func trainingKey(_ pair: Pair) -> UInt64 {
+        DCMSplitMix64.mix(pair.patch) ^ pair.other
+    }
+
     /// Pass 1: count each square's pair, assigning IDs to new pairs.
     func count(_ codes: EngramSquareCodes, outcome: Int32) {
         for square in 0..<64 {
-            let pair = Pair(patch: EngramFeatureVariant.patch3x3.key(codes, square: square),
-                            other: Self.otherKey(other, codes, square: square))
+            let pair = Self.components(of: other, codes, square: square)
             let id: UInt64
             if let existing = ids[pair] {
                 id = existing
@@ -92,10 +117,39 @@ final class EngramJointKeys {
         let ids = self.ids
         return EngramKeyStream(name: name, regions: EngramFeatureSet.patch3x3.regions) { codes, body in
             for square in 0..<64 {
-                let pair = Pair(patch: EngramFeatureVariant.patch3x3.key(codes, square: square),
-                                other: Self.otherKey(other, codes, square: square))
+                let pair = Self.components(of: other, codes, square: square)
                 if let id = ids[pair] { body(id, square) }
             }
+        }
+    }
+}
+
+// MARK: - Network feature-set keys
+
+extension EngramBranchFeatureSet {
+    /// The frequency analysis's other set of a joint key; nil for a set that
+    /// is not a joint key.
+    var jointPartner: EngramFeatureSet? {
+        switch self {
+        case .patch3x3Square: return nil
+        case .patch3x3PawnWindow5x5: return .pawnWindow5x5
+        case .patch3x3KnightSquares: return .knightSquares
+        }
+    }
+
+    /// This feature set's key at plan square `square` — the one definition
+    /// the network's indexer (`EngramIndexer`) and the tools read, built from
+    /// the frequency analysis's own key code: `patch3x3_square` is
+    /// `EngramFeatureVariant.patch3x3Square`'s key, a joint set is
+    /// `EngramJointKeys.trainingKey` of `EngramJointKeys.components`.
+    func key(_ codes: EngramSquareCodes, square: Int) -> UInt64 {
+        switch (self, jointPartner) {
+        case (.patch3x3Square, _):
+            return EngramFeatureVariant.patch3x3Square.key(codes, square: square)
+        case (.patch3x3PawnWindow5x5, let partner?), (.patch3x3KnightSquares, let partner?):
+            return EngramJointKeys.trainingKey(EngramJointKeys.components(of: partner, codes, square: square))
+        case (.patch3x3PawnWindow5x5, nil), (.patch3x3KnightSquares, nil):
+            preconditionFailure("\(rawValue) is a joint key and names its partner set")
         }
     }
 }

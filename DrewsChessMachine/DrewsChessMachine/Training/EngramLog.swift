@@ -42,30 +42,46 @@ enum EngramLog {
     static func configLines(architecture arch: NetworkArchitecture, event: ConfigEvent) throws -> [String] {
         guard let engram = arch.engram else { return [] }
         return try engram.branches.enumerated().map { index, branch in
-            let layout = try branch.hash.layout()
+            let layouts = try branch.featureSets.map { try $0.hash.layout() }
             let trunkChannels = try arch.engramTrunkChannels(at: branch.insertion, branch: index, name: branch.name)
-            let heads = zip(branch.hash.heads, layout.heads).map { head, field in
-                "\(head.rows)x\(head.width)@w\(field.word):\(field.bitOffset)+\(field.bitCount)"
+            // Each head's word and bit offset are within its own feature
+            // set's hash words (`set_heads=` says which heads are whose).
+            let heads = zip(branch.featureSets, layouts).flatMap { entry, layout in
+                zip(entry.hash.heads, layout.heads).map { head, field in
+                    "\(head.rows)x\(head.width)@w\(field.word):\(field.bitOffset)+\(field.bitCount)"
+                }
             }.joined(separator: ",")
             let quantity = "an Engram table size"
             let elements = try NetworkArchitecture.checkedSum(
-                try branch.hash.heads.map { try NetworkArchitecture.checkedProduct([$0.rows, $0.width], quantity: quantity) },
+                try branch.heads.map { try NetworkArchitecture.checkedProduct([$0.rows, $0.width], quantity: quantity) },
                 quantity: quantity)
             let graphDataType = branch.storage.tableDataType(modelComputeDataType: arch.computeDataType)
             let diskBytes = try NetworkArchitecture.checkedProduct([elements, MemoryLayout<Float>.size], quantity: quantity)
             let graphBytes = try NetworkArchitecture.checkedProduct(
                 [elements, branch.storage.bytesPerTableElement(modelComputeDataType: arch.computeDataType)],
                 quantity: quantity)
+            // One feature set: the line of format v13, field for field.
+            // Several: `feature_set=`, `hash=`, `seed=` and `words=` list each
+            // set's value joined by `+`, and `set_heads=` gives each set's
+            // head count (absent: every head is the one set's).
+            func perSet(_ value: (EngramFeatureSetHash, EngramHashLayout) -> String) -> String {
+                zip(branch.featureSets, layouts).map { value($0.0, $0.1) }.joined(separator: setSeparator)
+            }
             var fields = [
                 "\(tag) config (\(event.label)) branch=\(branch.name)",
-                "feature_set=\(branch.featureSet.rawValue)",
+                "feature_set=\(perSet { entry, _ in entry.featureSet.rawValue })",
                 "insertion=\(insertionToken(branch.insertion))",
                 "placement=\(branch.placement.rawValue)",
                 "trunk_channels=\(trunkChannels)",
-                "hash=\(branch.hash.algorithm.rawValue)",
-                "seed=\(branch.hash.seed)",
-                "words=\(layout.wordCount)",
+                "hash=\(perSet { entry, _ in entry.hash.algorithm.rawValue })",
+                "seed=\(perSet { entry, _ in entry.hash.seed.description })",
+                "words=\(perSet { _, layout in String(layout.wordCount) })",
                 "heads=\(heads)",
+            ]
+            if branch.featureSets.count > 1 {
+                fields.append("set_heads=\(perSet { entry, _ in String(entry.hash.heads.count) })")
+            }
+            fields += [
                 "table_elements=\(elements)",
                 "disk=\(megabytes(diskBytes))(\(diskBytes)B)",
                 "graph_dtype=\(graphDataType.rawValue)",
@@ -110,6 +126,11 @@ enum EngramLog {
             return "unmeasured (fp16 tables were not measured in plan R1)"
         }
     }
+
+    /// Joins a multi-set branch's per-set values on its config line
+    /// (`feature_set=a+b`, `seed=…+…`, `set_heads=3+3`). No set name, seed or
+    /// count contains it.
+    static let setSeparator = "+"
 
     static func insertionToken(_ insertion: EngramInsertion) -> String {
         switch insertion {
@@ -225,7 +246,7 @@ enum EngramLog {
     static func provenanceField(_ engram: EngramConfiguration?) -> String {
         guard let engram else { return "engram=off" }
         let branches = engram.branches.map {
-            "\($0.name):\(NetworkArchitecture.engramHeadsDescription($0.hash.heads))"
+            "\($0.name):\(NetworkArchitecture.engramBranchHeadsDescription($0))"
         }.joined(separator: ";")
         return "engram=\(engram.branches.count)[\(branches)]"
     }

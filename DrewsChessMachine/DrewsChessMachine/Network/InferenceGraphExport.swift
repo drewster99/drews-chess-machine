@@ -173,41 +173,66 @@ struct ModelDescription {
     }
 
     /// Per Engram branch, what the architecture JSON leaves derived: the trunk
-    /// channels the projections map to, each head's bit field in the hash
-    /// words (`EngramHashLayout`, the indexer's own layout) and table size,
-    /// and the branch's table totals — bytes on disk (fp32, like every
-    /// tensor) and in the graph (the branch's storage dtype).
+    /// channels the projections map to, each feature set's hash (algorithm,
+    /// seed, word count, which heads are its), each head's feature set, bit
+    /// field in its set's hash words (`EngramHashLayout`, the indexer's own
+    /// layout) and table size, and the branch's table totals — bytes on disk
+    /// (fp32, like every tensor) and in the graph (the branch's storage
+    /// dtype). The branch-level `hash_algorithm` / `hash_seed` /
+    /// `hash_word_count` (format v13's one hash) are stated for a branch of
+    /// one feature set and JSON null for one of several (see `feature_sets`).
     private static func engramLayoutObject(_ engram: EngramConfiguration,
                                            architecture arch: NetworkArchitecture) throws -> [[String: Any]] {
         let quantity = "an Engram table size"
         let diskBytesPerElement = MemoryLayout<Float>.size
         return try engram.branches.enumerated().map { (index, branch) -> [String: Any] in
-            let layout = try branch.hash.layout()
             let graphDataType = branch.storage.tableDataType(modelComputeDataType: arch.computeDataType)
             let graphBytesPerElement = branch.storage.bytesPerTableElement(modelComputeDataType: arch.computeDataType)
             var branchElements = 0
             var heads: [[String: Any]] = []
-            for (head, (spec, field)) in zip(branch.hash.heads, layout.heads).enumerated() {
-                let elements = try NetworkArchitecture.checkedProduct([spec.rows, spec.width], quantity: quantity)
-                branchElements = try NetworkArchitecture.checkedSum([branchElements, elements], quantity: quantity)
-                heads.append([
-                    "head": head,
-                    "tensor": branch.tableTensorName(head: head),
-                    "rows": spec.rows,
-                    "width": spec.width,
-                    "word": field.word,
-                    "bit_offset": field.bitOffset,
-                    "bit_count": field.bitCount,
-                    "table_elements": elements,
+            var featureSets: [[String: Any]] = []
+            var head = 0
+            for entry in branch.featureSets {
+                let layout = try entry.hash.layout()
+                featureSets.append([
+                    "feature_set": entry.featureSet.rawValue,
+                    "hash_algorithm": entry.hash.algorithm.rawValue,
+                    "hash_seed": entry.hash.seed.description,
+                    "hash_word_count": layout.wordCount,
+                    "first_head": head,
+                    "head_count": entry.hash.heads.count,
                 ])
+                for (spec, field) in zip(entry.hash.heads, layout.heads) {
+                    let elements = try NetworkArchitecture.checkedProduct([spec.rows, spec.width], quantity: quantity)
+                    branchElements = try NetworkArchitecture.checkedSum([branchElements, elements], quantity: quantity)
+                    heads.append([
+                        "head": head,
+                        "feature_set": entry.featureSet.rawValue,
+                        "tensor": branch.tableTensorName(head: head),
+                        "rows": spec.rows,
+                        "width": spec.width,
+                        "word": field.word,
+                        "bit_offset": field.bitOffset,
+                        "bit_count": field.bitCount,
+                        "table_elements": elements,
+                    ])
+                    head += 1
+                }
+            }
+            let single: (hash: EngramHash, wordCount: Int)?
+            if branch.featureSets.count == 1, let only = branch.featureSets.first {
+                single = (only.hash, try only.hash.layout().wordCount)
+            } else {
+                single = nil
             }
             return [
                 "branch": branch.name,
                 "insertion": branch.insertion.description,
                 "trunk_channels": try arch.engramTrunkChannels(at: branch.insertion, branch: index, name: branch.name),
-                "hash_algorithm": branch.hash.algorithm.rawValue,
-                "hash_seed": branch.hash.seed.description,
-                "hash_word_count": layout.wordCount,
+                "hash_algorithm": single.map { $0.hash.algorithm.rawValue as Any } ?? NSNull(),
+                "hash_seed": single.map { $0.hash.seed.description as Any } ?? NSNull(),
+                "hash_word_count": single.map { $0.wordCount as Any } ?? NSNull(),
+                "feature_sets": featureSets,
                 "heads": heads,
                 "table_elements": branchElements,
                 "table_bytes_on_disk": try NetworkArchitecture.checkedProduct(

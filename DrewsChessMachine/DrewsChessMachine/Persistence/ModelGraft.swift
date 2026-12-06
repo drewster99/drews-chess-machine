@@ -211,7 +211,8 @@ extension ModelDerivation {
     /// (by name or `--graft-map`) must index them as the source did, or the
     /// trained rows would be read by other positions: the copied head's bit
     /// field (word, offset, width) must equal the source head's, under the
-    /// same feature set and algorithm, and the seed is the source branch's — taken when the target's
+    /// same feature set and algorithm, and the seed — per feature set, each
+    /// set having its own — is the source set's: taken when the target's
     /// architecture file left it out, refused when it states another. A branch
     /// with no copied table keeps the fresh target's seed (stated, or derived
     /// from the init seed). `copiedFrom` maps a target tensor to the source
@@ -225,63 +226,75 @@ extension ModelDerivation {
               freshBranches.count == configuration.branches.count else {
             throw GraftError.freshTargetMismatch(detail: "the built target's Engram branches differ from the stated target's")
         }
-        // Source table tensor name -> (branch, head).
-        var sourceTables: [String: (branch: EngramBranch, head: Int)] = [:]
+        // Source table tensor name -> (branch, feature set entry, head within it).
+        var sourceTables: [String: (branch: EngramBranch, entry: EngramFeatureSetHash, head: Int)] = [:]
         for branch in sourceArchitecture.engram?.branches ?? [] {
-            for head in branch.hash.heads.indices {
-                sourceTables[branch.tableTensorName(head: head)] = (branch, head)
+            for (globalHead, location) in branch.headLocations.enumerated() {
+                sourceTables[branch.tableTensorName(head: globalHead)] =
+                    (branch, branch.featureSets[location.featureSet], location.head)
             }
         }
         for index in configuration.branches.indices {
             let branch = configuration.branches[index]
-            var sources: [(branch: EngramBranch, seed: UInt64)] = []
-            for head in branch.hash.heads.indices {
-                guard let sourceName = copiedFrom[branch.tableTensorName(head: head)] else { continue }
-                guard let source = sourceTables[sourceName] else {
-                    throw GraftError.copiedTableIndexedDifferently(
-                        branch: branch.name, detail: "table \(head) is copied from '\(sourceName)', not a source Engram table")
+            let firstHeads = branch.firstHeadOfFeatureSet
+            // Each feature set has its own hash words and seed, so each is
+            // settled from its own copied heads.
+            for (setIndex, entry) in branch.featureSets.enumerated() {
+                var sources: [(branch: EngramBranch, seed: UInt64)] = []
+                for head in entry.hash.heads.indices {
+                    let globalHead = firstHeads[setIndex] + head
+                    guard let sourceName = copiedFrom[branch.tableTensorName(head: globalHead)] else { continue }
+                    guard let source = sourceTables[sourceName] else {
+                        throw GraftError.copiedTableIndexedDifferently(
+                            branch: branch.name,
+                            detail: "table \(globalHead) is copied from '\(sourceName)', not a source Engram table")
+                    }
+                    // The row a key selects is the head's bit field of its
+                    // set's hash word: the copy reads the table as trained
+                    // only when the field (word, offset, width) is the same —
+                    // a target that appends heads keeps the earlier heads'
+                    // fields — under the same keys (feature set) and
+                    // algorithm (the seed is settled below).
+                    let targetField = try entry.hash.layout().heads[head]
+                    let sourceField = try source.entry.hash.layout().heads[source.head]
+                    guard targetField.word == sourceField.word, targetField.bitOffset == sourceField.bitOffset,
+                          targetField.bitCount == sourceField.bitCount else {
+                        throw GraftError.copiedTableIndexedDifferently(
+                            branch: branch.name,
+                            detail: "table \(globalHead) takes bits \(targetField.bitOffset)+\(targetField.bitCount) of "
+                                + "hash word \(targetField.word), but source '\(sourceName)' was trained on bits "
+                                + "\(sourceField.bitOffset)+\(sourceField.bitCount) of word \(sourceField.word)")
+                    }
+                    guard source.entry.featureSet == entry.featureSet,
+                          source.entry.hash.algorithm == entry.hash.algorithm else {
+                        throw GraftError.copiedTableIndexedDifferently(
+                            branch: branch.name,
+                            detail: "table \(globalHead) (feature set \(entry.featureSet.rawValue)) is copied from "
+                                + "'\(sourceName)' of feature set \(source.entry.featureSet.rawValue) of source branch "
+                                + "'\(source.branch.name)'; its feature set or hash algorithm differs")
+                    }
+                    guard case .stated(let sourceSeed) = source.entry.hash.seed else {
+                        throw GraftError.freshTargetMismatch(detail: "source branch '\(source.branch.name)' states no hash seed")
+                    }
+                    sources.append((source.branch, sourceSeed))
                 }
-                // The row a key selects is the head's bit field of its hash
-                // word: the copy reads the table as trained only when the
-                // field (word, offset, width) is the same — a target that
-                // appends heads keeps the earlier heads' fields — under the
-                // same keys and algorithm (the seed is settled below).
-                let targetField = try branch.hash.layout().heads[head]
-                let sourceField = try source.branch.hash.layout().heads[source.head]
-                guard targetField.word == sourceField.word, targetField.bitOffset == sourceField.bitOffset,
-                      targetField.bitCount == sourceField.bitCount else {
-                    throw GraftError.copiedTableIndexedDifferently(
-                        branch: branch.name,
-                        detail: "table \(head) takes bits \(targetField.bitOffset)+\(targetField.bitCount) of hash word "
-                            + "\(targetField.word), but source '\(sourceName)' was trained on bits "
-                            + "\(sourceField.bitOffset)+\(sourceField.bitCount) of word \(sourceField.word)")
+                guard let first = sources.first else {
+                    configuration.branches[index].featureSets[setIndex].hash.seed =
+                        freshBranches[index].featureSets[setIndex].hash.seed
+                    continue
                 }
-                guard source.branch.featureSet == branch.featureSet,
-                      source.branch.hash.algorithm == branch.hash.algorithm else {
-                    throw GraftError.copiedTableIndexedDifferently(
-                        branch: branch.name,
-                        detail: "its feature set or hash algorithm differs from source branch '\(source.branch.name)'")
+                let seeds = Set(sources.map(\.seed))
+                guard seeds.count == 1 else {
+                    throw GraftError.copiedTablesFromDifferentHashSeeds(branch: branch.name, sourceSeeds: seeds.sorted())
                 }
-                guard case .stated(let sourceSeed) = source.branch.hash.seed else {
-                    throw GraftError.freshTargetMismatch(detail: "source branch '\(source.branch.name)' states no hash seed")
-                }
-                sources.append((source.branch, sourceSeed))
-            }
-            guard let first = sources.first else {
-                configuration.branches[index].hash.seed = freshBranches[index].hash.seed
-                continue
-            }
-            let seeds = Set(sources.map(\.seed))
-            guard seeds.count == 1 else {
-                throw GraftError.copiedTablesFromDifferentHashSeeds(branch: branch.name, sourceSeeds: seeds.sorted())
-            }
-            switch branch.hash.seed {
-            case .derivedFromModelInitSeed:
-                configuration.branches[index].hash.seed = .stated(first.seed)
-            case .stated(let targetSeed):
-                guard targetSeed == first.seed else {
-                    throw GraftError.copiedTableHashSeedDiffers(branch: branch.name, targetSeed: targetSeed,
-                                                                sourceBranch: first.branch.name, sourceSeed: first.seed)
+                switch entry.hash.seed {
+                case .derivedFromModelInitSeed:
+                    configuration.branches[index].featureSets[setIndex].hash.seed = .stated(first.seed)
+                case .stated(let targetSeed):
+                    guard targetSeed == first.seed else {
+                        throw GraftError.copiedTableHashSeedDiffers(branch: branch.name, targetSeed: targetSeed,
+                                                                    sourceBranch: first.branch.name, sourceSeed: first.seed)
+                    }
                 }
             }
         }

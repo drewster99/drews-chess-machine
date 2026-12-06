@@ -72,6 +72,18 @@ final class EngramConfigurationTests: XCTestCase {
         return top
     }
 
+    /// The architecture JSON of `arch` with its first branch's first
+    /// `feature_sets` entry edited (format v14: `{feature_set, hash}`).
+    private func objectEditingFirstFeatureSet(
+        _ arch: NetworkArchitecture, _ edit: (inout [String: Any]) throws -> Void
+    ) throws -> [String: Any] {
+        try objectEditingFirstBranch(arch) { branch in
+            var featureSets = try XCTUnwrap(branch["feature_sets"] as? [[String: Any]])
+            try edit(&featureSets[0])
+            branch["feature_sets"] = featureSets
+        }
+    }
+
     /// `object` decoded as a file of `version` states it.
     private func decode(_ object: [String: Any], version: Int)
         throws -> (NetworkArchitecture, ArchitectureFormat.DecodeFormat) {
@@ -135,9 +147,11 @@ final class EngramConfigurationTests: XCTestCase {
         let engram = try XCTUnwrap(top[Self.engramKey] as? [String: Any])
         XCTAssertEqual(Set(engram.keys), ["branches"])
         let branch = try XCTUnwrap((engram["branches"] as? [[String: Any]])?.first)
-        XCTAssertEqual(Set(branch.keys), ["name", "feature_set", "insertion", "placement", "hash", "table_init",
+        XCTAssertEqual(Set(branch.keys), ["name", "feature_sets", "insertion", "placement", "table_init",
                                           "value_init", "key_init", "gate", "storage"])
-        XCTAssertEqual(branch["feature_set"] as? String, "patch3x3_square")
+        let featureSet = try XCTUnwrap((branch["feature_sets"] as? [[String: Any]])?.first)
+        XCTAssertEqual(Set(featureSet.keys), ["feature_set", "hash"])
+        XCTAssertEqual(featureSet["feature_set"] as? String, "patch3x3_square")
         XCTAssertEqual(branch["placement"] as? String, "after_output_norm")
         XCTAssertEqual(branch["value_init"] as? String, "zero")
         XCTAssertEqual(branch["key_init"] as? String, "standard")
@@ -146,7 +160,7 @@ final class EngramConfigurationTests: XCTestCase {
         let insertion = try XCTUnwrap(branch["insertion"] as? [String: Any])
         XCTAssertEqual(insertion["point"] as? String, "after_block")
         XCTAssertEqual(insertion["block_index"] as? Int, 0)
-        let hash = try XCTUnwrap(branch["hash"] as? [String: Any])
+        let hash = try XCTUnwrap(featureSet["hash"] as? [String: Any])
         XCTAssertEqual(Set(hash.keys), ["algorithm", "seed", "heads"])
         XCTAssertEqual(hash["algorithm"] as? String, "splitmix64_bit_slice")
         let head = try XCTUnwrap((hash["heads"] as? [[String: Any]])?.first)
@@ -168,10 +182,12 @@ final class EngramConfigurationTests: XCTestCase {
     func testTheSeedIsADecimalStringExactAboveTwoToThe53() throws {
         for seed: UInt64 in [0, (1 << 53) + 1, .max] {
             let arch = Self.architecture([Self.branch(seed: seed)])
-            let hash = try XCTUnwrap(((try object(arch)[Self.engramKey] as? [String: Any])?["branches"]
-                as? [[String: Any]])?.first?["hash"] as? [String: Any])
+            let branch = try XCTUnwrap(((try object(arch)[Self.engramKey] as? [String: Any])?["branches"]
+                as? [[String: Any]])?.first)
+            let featureSet = try XCTUnwrap((branch["feature_sets"] as? [[String: Any]])?.first)
+            let hash = try XCTUnwrap(featureSet["hash"] as? [String: Any])
             XCTAssertEqual(hash["seed"] as? String, String(seed))
-            XCTAssertEqual(try decodeStrict(try object(arch)).engram?.branches.first?.hash.seed, .stated(seed))
+            XCTAssertEqual(try decodeStrict(try object(arch)).engram?.branches.first?.featureSets.first?.hash.seed, .stated(seed))
         }
     }
 
@@ -182,10 +198,10 @@ final class EngramConfigurationTests: XCTestCase {
         let arch = Self.architecture([Self.branch()])
         let badSeeds: [Any] = [5, "+5", "-0", "5x", "", "18446744073709551616"]
         for bad in badSeeds {
-            let edited = try objectEditingFirstBranch(arch) { branch in
-                var hash = try XCTUnwrap(branch["hash"] as? [String: Any])
+            let edited = try objectEditingFirstFeatureSet(arch) { entry in
+                var hash = try XCTUnwrap(entry["hash"] as? [String: Any])
                 hash["seed"] = bad
-                branch["hash"] = hash
+                entry["hash"] = hash
             }
             assertDataCorrupted(edited, mentioning: "seed")
         }
@@ -197,11 +213,17 @@ final class EngramConfigurationTests: XCTestCase {
     /// storage, insertion point or table-init style decodes.
     func testUnknownTokensAreRefusedNamingTheSupportedValues() throws {
         let arch = Self.architecture([Self.branch()])
-        for key in ["feature_set", "placement", "value_init", "key_init", "gate", "storage"] {
+        for key in ["placement", "value_init", "key_init", "gate", "storage"] {
             let edited = try objectEditingFirstBranch(arch) { $0[key] = "bogus" }
             assertDataCorrupted(edited, mentioning: "supported")
         }
-        for (nestedObject, key) in [("hash", "algorithm"), ("insertion", "point"), ("table_init", "style")] {
+        assertDataCorrupted(try objectEditingFirstFeatureSet(arch) { $0["feature_set"] = "bogus" }, mentioning: "supported")
+        assertDataCorrupted(try objectEditingFirstFeatureSet(arch) { entry in
+            var hash = try XCTUnwrap(entry["hash"] as? [String: Any])
+            hash["algorithm"] = "bogus"
+            entry["hash"] = hash
+        }, mentioning: "supported")
+        for (nestedObject, key) in [("insertion", "point"), ("table_init", "style")] {
             let edited = try objectEditingFirstBranch(arch) { branch in
                 var nested = try XCTUnwrap(branch[nestedObject] as? [String: Any])
                 nested[key] = "bogus"
@@ -236,9 +258,10 @@ final class EngramConfigurationTests: XCTestCase {
     /// Protects: the version constants of the gate.
     /// Fails if: the current version or the gate moves without this test.
     func testFormatV13IsCurrentAndGatesEngram() {
-        XCTAssertEqual(ArchitectureFormat.currentVersion, 13)
+        XCTAssertEqual(ArchitectureFormat.currentVersion, 14)
         XCTAssertEqual(ArchitectureFormat.engramRequiredFromVersion, 13)
-        XCTAssertEqual(SafetensorsModelIO.formatVersion, "13")
+        XCTAssertEqual(ArchitectureFormat.engramFeatureSetsRequiredFromVersion, 14)
+        XCTAssertEqual(SafetensorsModelIO.formatVersion, "14")
     }
 
     /// Protects: a file older than v13 has no `engram` key and reads as no
@@ -296,7 +319,7 @@ final class EngramConfigurationTests: XCTestCase {
             XCTAssertFalse(format.legacyLog.resolutions.contains { $0.hasPrefix(Self.engramKey) }, "v\(version)")
         }
         let withEngram = Self.architecture([Self.branch()])
-        let (decoded, format) = try decode(try object(withEngram), version: 13)
+        let (decoded, format) = try decode(try object(withEngram), version: ArchitectureFormat.currentVersion)
         XCTAssertEqual(decoded, withEngram)
         XCTAssertFalse(format.legacyLog.resolutions.contains { $0.hasPrefix(Self.engramKey) })
         for version in [3, 12] {

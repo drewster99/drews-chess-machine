@@ -43,7 +43,7 @@ final class EngramSeedTests: XCTestCase {
     private static let branchName = "engram0"
 
     private static func hashSeed(_ arch: NetworkArchitecture) throws -> EngramHashSeed {
-        try XCTUnwrap(arch.engram?.branches.first?.hash.seed)
+        try XCTUnwrap(arch.engram?.branches.first?.featureSets.first?.hash.seed)
     }
 
     /// A run seed as `RunRandomSeed.resolve` makes it.
@@ -92,9 +92,11 @@ final class EngramSeedTests: XCTestCase {
         var architecture = try XCTUnwrap(file["architecture"] as? [String: Any])
         var engram = try XCTUnwrap(architecture["engram"] as? [String: Any])
         var branches = try XCTUnwrap(engram["branches"] as? [[String: Any]])
-        var hash = try XCTUnwrap(branches[0]["hash"] as? [String: Any])
+        var featureSets = try XCTUnwrap(branches[0]["feature_sets"] as? [[String: Any]])
+        var hash = try XCTUnwrap(featureSets[0]["hash"] as? [String: Any])
         edit(&hash)
-        branches[0]["hash"] = hash
+        featureSets[0]["hash"] = hash
+        branches[0]["feature_sets"] = featureSets
         engram["branches"] = branches
         architecture["engram"] = engram
         file["architecture"] = architecture
@@ -342,8 +344,10 @@ final class EngramSeedTests: XCTestCase {
         let named = NamedArchitecture(label: "left out", architecture: try Self.architecture(seed: .derivedFromModelInitSeed))
         let data = try JSONEncoder().encode(named)
         let file = try Self.object(String(decoding: data, as: UTF8.self))
-        let hash = try XCTUnwrap((((file["architecture"] as? [String: Any])?["engram"] as? [String: Any])?["branches"]
-            as? [[String: Any]])?.first?["hash"] as? [String: Any])
+        let branch = try XCTUnwrap((((file["architecture"] as? [String: Any])?["engram"] as? [String: Any])?["branches"]
+            as? [[String: Any]])?.first)
+        let featureSet = try XCTUnwrap((branch["feature_sets"] as? [[String: Any]])?.first)
+        let hash = try XCTUnwrap(featureSet["hash"] as? [String: Any])
         XCTAssertNil(hash["seed"])
         let url = temporaryFolder.appendingPathComponent("left-out.json")
         try data.write(to: url)
@@ -374,10 +378,12 @@ final class EngramSeedTests: XCTestCase {
         var archObject = try Self.object(try XCTUnwrap(header[SafetensorsModelIO.Key.architecture]))
         var engram = try XCTUnwrap(archObject["engram"] as? [String: Any])
         var branches = try XCTUnwrap(engram["branches"] as? [[String: Any]])
-        var hash = try XCTUnwrap(branches[0]["hash"] as? [String: Any])
+        var featureSets = try XCTUnwrap(branches[0]["feature_sets"] as? [[String: Any]])
+        var hash = try XCTUnwrap(featureSets[0]["hash"] as? [String: Any])
         XCTAssertEqual(hash["seed"] as? String, "11")
         hash.removeValue(forKey: "seed")
-        branches[0]["hash"] = hash
+        featureSets[0]["hash"] = hash
+        branches[0]["feature_sets"] = featureSets
         engram["branches"] = branches
         archObject["engram"] = engram
         var edited = header

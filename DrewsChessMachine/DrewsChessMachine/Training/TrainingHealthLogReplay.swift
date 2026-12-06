@@ -911,7 +911,7 @@ enum TrainingHealthLogReplay {
             }
             group.branches[name] = EngramStepObservation.Branch(
                 window: step.window, tables: step.tables, initialRowNormScales: config.initialRowNormScales,
-                distinctKeysPerPosition: config.featureSet.distinctKeysPerPosition)
+                distinctKeysPerPositionByHead: config.distinctKeysPerPositionByHead)
             guard group.branches.count == engramRunBranches.count else {
                 pendingEngram = group
                 return

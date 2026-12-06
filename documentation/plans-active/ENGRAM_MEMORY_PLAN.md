@@ -330,11 +330,87 @@ Paper reference for E3/E4 (arXiv 2601.07372 v1, section 2): k_t = W_K e_t, v_t =
 10. Core ML export of Engram models: **refused for now**, later phase.
 11. `--new-model` / GUI init seeds: keep explicit-or-drawn-and-logged (**today's behaviour**), or derive them from the configured run seed too.
 
+## Multi-feature-set branch and joint keys (owner decisions 2026-12-05)
+
+### Owner decisions
+
+- **M1 One branch, several feature sets.** A branch keeps one insertion, one value projection W_V, one key projection W_K, one gate and one add into the trunk. It reads any number of feature sets; each set has its own hash heads. Per square the rows of every head of every set are gathered and joined into one vector e (Σwidth over all heads), then v = W_V·e, k = W_K·e, α as before, h + α·v. Not several branches, not several insertions.
+- **M2 Two trainable joint keys**, the ones the frequency tool measured (`EngramJointKeys`): `patch3x3_pawn_window5x5` (3×3 patch + 5×5 pawn window at the same square) and `patch3x3_knight_squares` (3×3 patch + the 8 knight-jump squares at the same square).
+- **M3 Seeds per feature set**, derived from the model init seed, the branch name and the feature set name; existing single-set branches derive exactly the seed they derive today.
+
+### Data model (format v14)
+
+A branch's `feature_set` and `hash` become one list, `feature_sets`, each entry a feature set with its own hash (algorithm, seed, heads):
+
+```json
+{"name": "engram0",
+ "feature_sets": [
+   {"feature_set": "patch3x3_square",
+    "hash": {"algorithm": "splitmix64_bit_slice", "seed": "…", "heads": [{"rows": 1048576, "width": 4}, …]}},
+   {"feature_set": "patch3x3_pawn_window5x5", "hash": {…}},
+   {"feature_set": "patch3x3_knight_squares", "hash": {…}}],
+ "insertion": {"point": "after_block", "block_index": 0}, "placement": "after_output_norm",
+ "table_init": …, "value_init": …, "key_init": "standard", "gate": "key_value_dot", "storage": "model_compute_dtype"}
+```
+
+- `ArchitectureFormat.currentVersion = 14`, `engramFeatureSetsRequiredFromVersion = 14`. A v14 branch must state `feature_sets` (at least one entry) and must not state the branch-level `feature_set` / `hash` (`retiredField`). A v13 branch must state `feature_set` + `hash` and reads as a one-entry list (recorded on the `[ARCH] legacy file` line); a v13 carrier stating `feature_sets` is refused (`fieldNewerThanFormat`), like every newer field. The writer always writes the list. Old files stay readable, never rewritten. Builds before v14 refuse every v14 file (all of them: the version is the carrier's, so a plain model minted by this build is v14 too).
+- Swift: `EngramBranch.featureSets: [EngramFeatureSetHash]` (`featureSet`, `hash: EngramHash`); `EngramBranch.heads` is every set's heads in set order (the global head order). The single-set initializer stays (one entry).
+- `validate()`: at least one feature set per branch, each with at least one head (rows supported by its algorithm, width ≥ 1, bit layout computable), no feature set twice in one branch (its seed and keys would repeat).
+
+### Keys
+
+- `patch3x3_square`: unchanged, `EngramFeatureVariant.patch3x3Square` (`patch | square << 35`).
+- Joint keys: the pair the frequency tool counted, `EngramJointKeys.components(of:codes:square:)` = (`EngramFeatureVariant.patch3x3` key — the patch **without** the square — and `EngramJointKeys.otherKey`: `EngramFeatureSet.pawnWindowKey` / `knightKey`). The tool gives each pair a dense ID; the network cannot (the ID depends on the stream), so the pair is folded into one 64-bit key: **key = SplitMix64(patch) XOR other**. SplitMix64 is a bijection on 64 bits, so two pairs with the same patch never collide (their others differ), and two pairs with different patches collide only when SplitMix64(p₁) XOR SplitMix64(p₂) equals o₁ XOR o₂ (o < 2⁵⁰ for the pawn window, < 2³¹ for knight squares): a 64-bit coincidence. The pair itself needs 85 / 66 bits, so no packing is exact. The branch then hashes the key like any other (`SplitMix64(key XOR wordSeed)`).
+- **No square in the joint keys** (decision M-K1): they are the measured keys (0.728 / 0.750 held-out choice bits at 16M), and the branch's `patch3x3_square` set already carries the square. Adding it would multiply the distinct keys by up to 64 and spread each pattern's lookups over 64 rows, which the measurement never sized.
+- One definition each: the indexer and the frequency tool both call `EngramJointKeys.components`; the trainable key is `EngramJointKeys.trainingKey(_:)`; `EngramBranchFeatureSet.key(_:square:)` is the one per-set key the indexer and tools read (the indexer keeps its flat inline form for `patch3x3_square`, pinned bit for bit by `EngramIndexerTests` as before).
+- Health rule 19's per-position key floor: 64 for `patch3x3_square`; 1 for the joint keys (two squares can share one: empty windows far from any pawn), so only its coverage test applies to them.
+
+### Seeds
+
+`EngramBranchHasher.hashSeed(initSeed:branchName:featureSet:)`: `patch3x3_square` keeps `childSeed(initSeed, "engram/<branch>/hash")` (today's, so every existing single-set branch derives the same seed); any other set `childSeed(initSeed, "engram/<branch>/<feature set>/hash")`. Each set's words, bit layout and heads are its own (`EngramHashLayout` per set), so a set's heads slice that set's words exactly as a single-set branch's do. A stated seed (0 included) is always kept.
+
+### Indices, graph, names
+
+- `engram_indices` `[N, totalHeads, 8, 8]`: branches in order, then each branch's sets in order, then each set's heads.
+- Graph: every head's rows gathered and concatenated in that order; W_V and W_K are `[C, Σwidth over every head of every set, 1, 1]`. A one-set branch builds op for op what it built before.
+- Tensors: `<branch>.table<h>.weight` with h the branch-global head index (set order, then head order); a one-set branch's names are unchanged. Velocity `opt.<branch>.table<h>.weight.velocity` likewise.
+
+### Everything else that follows
+
+- `[ENGRAM] config`: a one-set branch's line is unchanged; a multi-set branch writes `feature_set=<a>+<b>+…`, `seed=<a>+<b>+…`, `words=<a>+<b>+…`, `heads=` every head in global order (word and offset within its own set's words) and `set_heads=<n_a>+<n_b>+…`. The parser reads both.
+- `[ARCH]` summary: a one-set branch's clause is unchanged; a multi-set branch lists each set with its hash seed and heads.
+- `[RUN]` `engram=`: a one-set branch unchanged; sets joined by `/`.
+- `--describe-model` `engram_layout`: per branch `feature_sets` (feature set, algorithm, seed, words, first head, head count); per head `feature_set`; the branch-level `hash_algorithm` / `hash_seed` / `hash_word_count` stay for a one-set branch and are JSON null for a multi-set one.
+- Graft: per (feature set, head): a copied table must come from a source head of the same feature set and algorithm with the same bit field; each target set's seed is settled from its own copied heads (left out → the source's; stated and different → refused).
+- `--analyze-engram`: each head reports its feature set; the collision picture uses that set's keys; a joint key's patterns print as their 64-bit key in hex (the fold cannot be undone).
+- Touched rows, `[DYNAMICS]`, telemetry, rules 15–18: per global head, unchanged.
+- Core ML export and the graph audit still refuse Engram.
+
+### Validation
+
+- Keys: every set's key equals the frequency tool's component computation (`EngramJointKeys.components` + `trainingKey`) on random legal positions; the joint fold's bit definition pinned on hand values; determinism.
+- Indexer: shape and order for a 3-set branch (plane `firstHead + h` = reference rows of set s, head h through `EngramBranchHasher`); a one-set branch's indices unchanged.
+- `validate()` refusals: no feature sets, a set without heads, a duplicated set, unsupported rows / width in a set.
+- Format: v13 single-set JSON and model file read as a one-entry list (logged), build and index identically to the same branch written as v14; v13 carrier stating `feature_sets` refused; v14 stating `feature_set` / `hash` refused; v14 round trip.
+- Graph: a 3-set branch's e, W_V, W_K, gate shapes; forward pass equals a hand-computed reference on a tiny config.
+- Training: one step moves every set's tables.
+- Graft of a multi-set branch onto the step-0 plain tiny model; persistence round trip bit-exact; analyzer on a multi-set file.
+- Existing Engram tests stay green (format-forced edits listed in the commit).
+
+### Decisions made while implementing (noted for the owner)
+
+- M-K1: joint keys without the square (above).
+- M-K2: the fold is SplitMix64(patch) XOR other, not a 128-bit hash: the pair's collision probability is already 2⁻⁶⁴-scale and the branch hash mixes again.
+- M-F1: each set carries its own `hash` object (algorithm, seed, heads), so a set's layout is exactly a v13 branch's; the algorithm is per set.
+- M-F2: a duplicated feature set in one branch is refused.
+- M-N1: `patch3x3_square` keeps the legacy seed name in any branch, so adding sets beside it never changes its rows; a graft that copies its tables keeps working.
+- M-L1: a v13 Engram file's one-set read is recorded on the `[ARCH] legacy file` line, like every other version-gated reading.
+
 ## Later work (not in this plan)
 
 - GUI builder section (Build New Model), diagram, editor validation.
 - Core ML export: Int32 input, multiple inputs, gather op, exporter, parity.
-- More feature sets (king zone, 3×3 + pawn window, knight squares) — each sized with the frequency tooling first.
+- More feature sets (king zone) — sized with the frequency tooling first. (3×3 + pawn window and 3×3 + knight squares: done, "Multi-feature-set branch and joint keys".)
 - Two branches at one insertion point; tables shared between branches.
 - Other hash algorithms (each added as an enum case with its own tests).
 - Row-sparse optimiser updates, if the benchmark calls for them. Plan (2026-12-04, draft for owner review): `documentation/plans-active/ENGRAM_SPARSE_TABLE_UPDATE_PLAN.md` (`engram_table_update`: `dense` | `touched_rows`).

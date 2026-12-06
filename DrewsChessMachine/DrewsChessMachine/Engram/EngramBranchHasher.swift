@@ -2,8 +2,8 @@
 //  EngramBranchHasher.swift
 //  DrewsChessMachine
 //
-//  The seeded `splitmix64_bit_slice` hash of one Engram branch: a square's
-//  64-bit key → one row index per hash head (plan
+//  The seeded `splitmix64_bit_slice` hash of one feature set of an Engram
+//  branch: a square's 64-bit key → one row index per hash head of that set (plan
 //  `documentation/plans-active/ENGRAM_MEMORY_PLAN.md`, "Hash layout and
 //  seeds").
 //
@@ -117,6 +117,23 @@ struct EngramBranchHasher: Sendable, Equatable {
     /// init seed. A seed the file states (0 included) is kept as it is.
     static func branchSeed(initSeed: UInt64, branchName: String) -> UInt64 {
         DCMRandomStreams.childSeed(parent: initSeed, name: "engram/\(branchName)/hash")
+    }
+
+    /// The hash seed of feature set `featureSet` of a new branch named
+    /// `branchName` (owner decision M3, 2026-12-05): `patch3x3_square` keeps
+    /// `branchSeed(initSeed:branchName:)`, the seed every branch derived
+    /// before a branch could read several sets — so an existing branch, and
+    /// a `patch3x3_square` set beside new ones, gets the rows it always got;
+    /// any other set `childSeed(initSeed, "engram/<branch>/<feature set>/hash")`.
+    /// A branch never reads one set twice (`validate()`), so its sets' seeds
+    /// differ.
+    static func hashSeed(initSeed: UInt64, branchName: String, featureSet: EngramBranchFeatureSet) -> UInt64 {
+        switch featureSet {
+        case .patch3x3Square:
+            return branchSeed(initSeed: initSeed, branchName: branchName)
+        case .patch3x3PawnWindow5x5, .patch3x3KnightSquares:
+            return DCMRandomStreams.childSeed(parent: initSeed, name: "engram/\(branchName)/\(featureSet.rawValue)/hash")
+        }
     }
 
     // The two steps of the algorithm, each written once. `EngramIndexer`'s

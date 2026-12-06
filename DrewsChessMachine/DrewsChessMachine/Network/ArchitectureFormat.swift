@@ -97,6 +97,12 @@
 //    the same file. The omission is gated on the carrier's version in both
 //    tower forms: the uniform-tower keys prove only that the architecture
 //    JSON is old in shape, not that the carrier predates v13.
+//  - v14: an Engram branch reads a list of feature sets, `feature_sets`
+//    (each `{feature_set, hash}`; owner decision 2026-12-05), replacing the
+//    branch-level `feature_set` + `hash`. A v13 branch reads as a one-entry
+//    list (recorded on the legacy log); a v13 carrier stating `feature_sets`
+//    (or a feature set added in v14) is refused, and a v14 branch stating the
+//    branch-level keys is refused (`retiredField`).
 //
 
 import Foundation
@@ -106,7 +112,7 @@ enum ArchitectureFormat {
     /// The version every writer stamps today. Safetensors write it as the
     /// string `dcm_format_version`; presets and `architecture.json` write it
     /// as the integer `format_version`.
-    static let currentVersion = 13
+    static let currentVersion = 14
 
     /// First version whose block groups must carry `se_beta_init`
     /// (`BlockGroup.seBetaInit`). Files older than this resolve a missing
@@ -188,6 +194,12 @@ enum ArchitectureFormat {
     /// this resolves a missing key to `null`, the only network that existed
     /// before it.
     static let engramRequiredFromVersion = 13
+
+    /// First version whose Engram branches state `feature_sets` (several
+    /// feature sets per branch, `EngramBranch.featureSets`) instead of the
+    /// branch-level `feature_set` + `hash`. A branch of an older file reads
+    /// as a one-entry list, the only form that existed before it.
+    static let engramFeatureSetsRequiredFromVersion = 14
 
     /// The version reported for a carrier that predates version markers
     /// entirely — a safetensors file with no `dcm_format_version`, or a
@@ -382,6 +394,11 @@ enum ArchitectureFormat {
         /// True when the file predates `engram`: the key may be absent (and
         /// resolves to `null`, no Engram), and may not state a configuration.
         var allowsMissingEngram: Bool { formatVersion < ArchitectureFormat.engramRequiredFromVersion }
+        /// True when an Engram branch is in its one-feature-set form
+        /// (`feature_set` + `hash`), read as a one-entry `feature_sets`.
+        var allowsSingleEngramFeatureSet: Bool {
+            formatVersion < ArchitectureFormat.engramFeatureSetsRequiredFromVersion
+        }
 
         /// The same file, re-stamped with the version a nested carrier
         /// declares (a preset's `format_version`), sharing the log.
@@ -587,7 +604,8 @@ enum ArchitectureFormat {
                     formatVersion: format.formatVersion,
                     source: format.source)
             }
-            return try EngramConfiguration(from: try container.superDecoder(forKey: key), hashSeeds: format.engramHashSeeds)
+            return try EngramConfiguration(from: try container.superDecoder(forKey: key), format: format,
+                                           hashSeeds: format.engramHashSeeds)
         }
         guard format.allowsMissingEngram else {
             throw FormatError.missingRequiredField(

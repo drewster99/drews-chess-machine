@@ -28,8 +28,10 @@ extension EngramLog {
         /// `network build <mode>`).
         let event: String
         let branch: String
-        let featureSet: EngramBranchFeatureSet
-        /// Rows and width of each head, in head order (`heads=` field).
+        /// The branch's feature sets with their head counts, in order
+        /// (`feature_set=` and, for several sets, `set_heads=`).
+        let featureSets: [(featureSet: EngramBranchFeatureSet, heads: Int)]
+        /// Rows and width of each head, in branch head order (`heads=` field).
         let heads: [EngramHead]
         let tableInit: EngramTableInit
         /// A run start's `table_update=`; nil when the line does not state it
@@ -42,6 +44,20 @@ extension EngramLog {
         /// The starting row norm per head (`EngramStepObservation.initialRowNormScales`).
         var initialRowNormScales: [Double?] {
             EngramStepObservation.initialRowNormScales(tableInit: tableInit, heads: heads)
+        }
+
+        /// Each head's per-position key floor
+        /// (`EngramStepObservation.distinctKeysPerPositionByHead`).
+        var distinctKeysPerPositionByHead: [Int] {
+            EngramStepObservation.distinctKeysPerPositionByHead(featureSets)
+        }
+
+        static func == (lhs: ParsedConfig, rhs: ParsedConfig) -> Bool {
+            lhs.event == rhs.event && lhs.branch == rhs.branch
+                && lhs.featureSets.map(\.featureSet) == rhs.featureSets.map(\.featureSet)
+                && lhs.featureSets.map(\.heads) == rhs.featureSets.map(\.heads)
+                && lhs.heads == rhs.heads && lhs.tableInit == rhs.tableInit
+                && lhs.tableUpdate == rhs.tableUpdate && lhs.tableMomentum == rhs.tableMomentum
         }
     }
 
@@ -72,9 +88,12 @@ extension EngramLog {
             guard let value = fields[key] else { throw malformed("[ENGRAM] config line without \(key)=") }
             return value
         }
-        let featureText = try field("feature_set")
-        guard let featureSet = EngramBranchFeatureSet(rawValue: featureText) else {
-            throw malformed("[ENGRAM] config feature_set=\(featureText) is not one this build knows")
+        var featureSetList: [EngramBranchFeatureSet] = []
+        for featureText in try field("feature_set").split(separator: Character(setSeparator), omittingEmptySubsequences: false) {
+            guard let featureSet = EngramBranchFeatureSet(rawValue: String(featureText)) else {
+                throw malformed("[ENGRAM] config feature_set=\(featureText) is not one this build knows")
+            }
+            featureSetList.append(featureSet)
         }
         var heads: [EngramHead] = []
         for item in try field("heads").split(separator: ",", omittingEmptySubsequences: false) {
@@ -86,6 +105,42 @@ extension EngramLog {
             }
             heads.append(EngramHead(rows: rows, width: width))
         }
+        // `set_heads=` exists exactly when the branch reads several sets;
+        // without it every head is the one set's (the line of format v13).
+        let setHeadCounts: [Int]
+        if let setHeadsText = fields["set_heads"] {
+            guard featureSetList.count > 1 else {
+                throw malformed("[ENGRAM] config set_heads=\(setHeadsText) on a branch of one feature set")
+            }
+            setHeadCounts = try setHeadsText.split(separator: Character(setSeparator), omittingEmptySubsequences: false)
+                .map { text in
+                    guard let count = Int(text), count > 0 else {
+                        throw malformed("[ENGRAM] config set_heads=\(setHeadsText) is not positive counts")
+                    }
+                    return count
+                }
+            // Each count against the heads still unassigned, so a damaged
+            // line cannot overflow a sum.
+            var unassigned = heads.count
+            var fits = true
+            for count in setHeadCounts {
+                guard count <= unassigned else {
+                    fits = false
+                    break
+                }
+                unassigned -= count
+            }
+            guard setHeadCounts.count == featureSetList.count, fits, unassigned == 0 else {
+                throw malformed("[ENGRAM] config set_heads=\(setHeadsText) does not split the \(heads.count) heads "
+                    + "among the \(featureSetList.count) feature sets")
+            }
+        } else {
+            guard featureSetList.count == 1 else {
+                throw malformed("[ENGRAM] config line of \(featureSetList.count) feature sets without set_heads=")
+            }
+            setHeadCounts = [heads.count]
+        }
+        let featureSets = zip(featureSetList, setHeadCounts).map { (featureSet: $0.0, heads: $0.1) }
         let initText = try field("table_init")
         let tableInit: EngramTableInit
         if initText == EngramTableInit.Style.zero.rawValue {
@@ -111,7 +166,7 @@ extension EngramLog {
             default: throw malformed("[ENGRAM] config table_momentum=\(momentumText) is not on or off")
             }
         }
-        return ParsedConfig(event: event, branch: try field("branch"), featureSet: featureSet, heads: heads,
+        return ParsedConfig(event: event, branch: try field("branch"), featureSets: featureSets, heads: heads,
                             tableInit: tableInit, tableUpdate: tableUpdate, tableMomentum: tableMomentum)
     }
 
@@ -326,5 +381,15 @@ extension EngramLog {
             window: EngramBranchWindowReading(branch: branch, heads: usages, distinctPositions: distinctPositions,
                                               gate: gate, gradientShare: share),
             tables: tables)
+    }
+}
+
+extension EngramLog.ParsedConfig {
+    /// The parsed config of a branch reading one feature set (every branch
+    /// before format v14): all of `heads` are that set's.
+    init(event: String, branch: String, featureSet: EngramBranchFeatureSet, heads: [EngramHead],
+         tableInit: EngramTableInit, tableUpdate: EngramTableUpdate?, tableMomentum: Bool?) {
+        self.init(event: event, branch: branch, featureSets: [(featureSet: featureSet, heads: heads.count)], heads: heads,
+                  tableInit: tableInit, tableUpdate: tableUpdate, tableMomentum: tableMomentum)
     }
 }

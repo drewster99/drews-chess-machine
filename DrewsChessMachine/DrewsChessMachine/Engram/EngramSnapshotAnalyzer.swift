@@ -143,7 +143,10 @@ struct EngramAnalysisPositions: Sendable {
 /// One model file's analysis.
 struct EngramFileReport: Sendable {
     struct Head: Sendable {
+        /// The branch-global head index (its table's `h`).
         let head: Int
+        /// The feature set whose keys this head's table is read by.
+        let featureSet: EngramBranchFeatureSet
         /// Where this table's initial values come from (drift is measured
         /// only when they were drawn under a known seed).
         let initialOrigin: EngramTableInitialOrigin
@@ -242,7 +245,13 @@ enum EngramSnapshotAnalyzer {
             try await onWorkQueue {
                 try engram.branches.enumerated().map { branchIndex, branch in
                     let firstHead = sample.branchFirstHeads[branchIndex]
-                    let heads = try branch.hash.heads.enumerated().map { head, spec -> EngramFileReport.Head in
+                    let branchHeads = branch.heads
+                    let locations = branch.headLocations
+                    let heads = try branchHeads.enumerated().map { head, spec -> EngramFileReport.Head in
+                        let featureSet = branch.featureSets[locations[head].featureSet].featureSet
+                        guard let keys = sample.keys[featureSet] else {
+                            preconditionFailure("the sample holds the keys of every feature set the indexer reads")
+                        }
                         let tableIndex = try index(branch.tableTensorName(head: head))
                         let origin = initialValues.origin(ofTable: branch.tableTensorName(head: head), storage: branch.storage)
                         let initial: [Float]?
@@ -266,11 +275,12 @@ enum EngramSnapshotAnalyzer {
                             }
                         }
                         let collisions = EngramCollisionPicture.build(
-                            rows: headRows, keys: sample.keys, topRows: topRows, patternsPerRow: patternsPerRow,
+                            rows: headRows, keys: keys, topRows: topRows, patternsPerRow: patternsPerRow,
                             rowsOfInterest: table.drift?.mostChanged.map(\.row) ?? [])
-                        return EngramFileReport.Head(head: head, initialOrigin: origin, table: table, collisions: collisions)
+                        return EngramFileReport.Head(head: head, featureSet: featureSet, initialOrigin: origin,
+                                                     table: table, collisions: collisions)
                     }
-                    let joinedWidth = branch.hash.heads.reduce(0) { $0 + $1.width }
+                    let joinedWidth = branchHeads.reduce(0) { $0 + $1.width }
                     let channels = plan[try index(branch.valueTensorName)].shape[0]
                     let value = try EngramSpectrum(rows: channels, columns: joinedWidth,
                                                    values: weights[try index(branch.valueTensorName)])
@@ -330,8 +340,9 @@ enum EngramSnapshotAnalyzer {
         let branchFirstHeads: [Int]
         /// `[positions, totalHeads, 64]` (the indexer's layout).
         var rows: [Int32] = []
-        /// `[positions, 64]`.
-        var keys: [UInt64] = []
+        /// Per feature set the indexer reads (`EngramIndexer.keySources`):
+        /// `[positions, 64]` keys.
+        var keys: [EngramBranchFeatureSet: [UInt64]] = [:]
         /// `[positions, 64]`, encoder square order (`EngramGateStatistics.positionContext`).
         var squareCodes: [UInt8] = []
         var phases: [Int] = []
@@ -344,7 +355,7 @@ enum EngramSnapshotAnalyzer {
     private struct Batch: Sendable {
         let planes: [Float]
         let rows: [Int32]
-        let keys: [UInt64]
+        let keys: [EngramBranchFeatureSet: [UInt64]]
         let squareCodes: [UInt8]
         let phases: [Int]
     }
@@ -364,6 +375,8 @@ enum EngramSnapshotAnalyzer {
         }
         var sample = Sample(positions: positions.count, totalHeads: indexer.totalHeads,
                             branchFirstHeads: indexer.branches.map(\.firstHead))
+        // Every feature set's key list exists, empty for an empty sample.
+        for featureSet in indexer.keySources { sample.keys[featureSet] = [] }
         let gated = engram.branches.filter { $0.gate.hasKeyProjection }.map(gateTapName)
         var network: ChessNetwork?
         if !gated.isEmpty, positions.count > 0 {
@@ -380,8 +393,11 @@ enum EngramSnapshotAnalyzer {
             let batch = try await onWorkQueue { () throws -> Batch in
                 let planes = positions.encoded(range, arch.inputEncoding)
                 var rows = [Int32](repeating: 0, count: try indexer.outputCount(positions: range.count))
-                var keys: [UInt64] = []
-                keys.reserveCapacity(range.count * EngramIndexer.squareCount)
+                var keys: [EngramBranchFeatureSet: [UInt64]] = [:]
+                for featureSet in indexer.keySources {
+                    keys[featureSet] = []
+                    keys[featureSet]?.reserveCapacity(range.count * EngramIndexer.squareCount)
+                }
                 var squareCodes: [UInt8] = []
                 squareCodes.reserveCapacity(range.count * EngramIndexer.squareCount)
                 var phases: [Int] = []
@@ -393,7 +409,9 @@ enum EngramSnapshotAnalyzer {
                     }
                     for position in 0..<range.count {
                         let one = UnsafeBufferPointer(rebasing: input[(position * stride)..<((position + 1) * stride)])
-                        keys += try indexer.squareKeys(ofPosition: one)
+                        for featureSet in indexer.keySources {
+                            keys[featureSet, default: []] += try indexer.squareKeys(ofPosition: one, featureSet: featureSet)
+                        }
                         let context = EngramGateStatistics.positionContext(planes: one)
                         squareCodes += context.squareCodes
                         phases.append(context.phase)
@@ -410,7 +428,9 @@ enum EngramSnapshotAnalyzer {
                 }
             }
             sample.rows += batch.rows
-            sample.keys += batch.keys
+            for (featureSet, keys) in batch.keys {
+                sample.keys[featureSet, default: []] += keys
+            }
             sample.squareCodes += batch.squareCodes
             sample.phases += batch.phases
             start = range.upperBound
@@ -548,7 +568,8 @@ extension EngramFileReport {
         var lines: [String] = []
         let b = branch.branch
         lines.append("   branch \(b.name)  \(EngramLog.insertionToken(b.insertion))  gate \(b.gate.rawValue)  "
-            + "heads \(NetworkArchitecture.engramHeadsDescription(b.hash.heads))")
+            + "feature sets \(b.featureSets.map(\.featureSet.rawValue).joined(separator: "+"))  "
+            + "heads \(NetworkArchitecture.engramBranchHeadsDescription(b))")
         lines.append("     head rows x width       norm mean / p50 / p90 / p99 / max        never moved  moved>1%   "
             + "drift p50 / max     sample rows  patterns  colliding rows  lookups in colliding rows")
         lines += branch.heads.map(headRow)
@@ -566,11 +587,12 @@ extension EngramFileReport {
             if let drift = head.table.drift {
                 for (changed, patterns) in zip(drift.mostChanged.prefix(shown), head.collisions.requested) {
                     lines.append("     head \(head.head) most changed: row \(changed.row) drift \(f(changed.drift)) "
-                        + "norm \(f(changed.initialNorm))->\(f(changed.norm)); \(patternsText(patterns))")
+                        + "norm \(f(changed.initialNorm))->\(f(changed.norm)); "
+                        + patternsText(patterns, featureSet: head.featureSet))
                 }
             }
             for row in head.collisions.mostShared.prefix(shown) {
-                lines.append("     head \(head.head) most shared: row \(row.row); \(patternsText(row))")
+                lines.append("     head \(head.head) most shared: row \(row.row); \(patternsText(row, featureSet: head.featureSet))")
             }
         }
         let spectra: [(String, EngramSpectrum)] = [("value", branch.value)] + (branch.key.map { [("key", $0)] } ?? [])
@@ -630,10 +652,11 @@ extension EngramFileReport {
             + "pElo \(set.pElo.logText)->\(other.pElo.logText) (\(eloText))  NLL \(nll)  top1 \(top1)  top5 \(top5)"
     }
 
-    private static func patternsText(_ row: EngramCollisionPicture.RowPatterns) -> String {
+    private static func patternsText(_ row: EngramCollisionPicture.RowPatterns,
+                                     featureSet: EngramBranchFeatureSet) -> String {
         guard row.lookups > 0 else { return "not reached by the sample" }
         return "\(row.lookups) lookups, \(row.distinctPatterns) patterns: "
-            + row.topPatterns.map { "\($0.text.text) x\($0.count)" }.joined(separator: ", ")
+            + row.topPatterns.map { "\($0.text(featureSet: featureSet).text) x\($0.count)" }.joined(separator: ", ")
     }
 
     /// One trend row per branch: the numbers that move over a run.
@@ -670,7 +693,8 @@ extension EngramFileReport {
 extension EngramFileReport.Head {
     var jsonObject: [String: Any] {
         let t = table
-        var object: [String: Any] = ["head": head, "rows": t.rows, "width": t.width, "row_norm": t.norms.jsonObject]
+        var object: [String: Any] = ["head": head, "feature_set": featureSet.rawValue, "rows": t.rows, "width": t.width,
+                                     "row_norm": t.norms.jsonObject]
         switch initialOrigin {
         case .drawn(let seed, let drawnUnder):
             object["initial_values"] = ["recorded": true, "init_seed": String(seed),
@@ -687,7 +711,7 @@ extension EngramFileReport.Head {
                 "distance": drift.distance.jsonObject,
                 "most_changed": zip(drift.mostChanged, collisions.requested).map { changed, patterns -> [String: Any] in
                     ["row": changed.row, "drift": changed.drift, "initial_norm": changed.initialNorm, "norm": changed.norm,
-                     "sample": Self.rowObject(patterns)]
+                     "sample": Self.rowObject(patterns, featureSet: featureSet)]
                 },
             ] as [String: Any]
         } else {
@@ -697,15 +721,17 @@ extension EngramFileReport.Head {
             "lookups": collisions.lookups, "rows_touched": collisions.rowsTouched,
             "distinct_patterns": collisions.distinctPatterns, "colliding_rows": collisions.collidingRows,
             "lookups_in_colliding_rows": collisions.lookupsInCollidingRows,
-            "most_shared": collisions.mostShared.map(Self.rowObject),
+            "most_shared": collisions.mostShared.map { Self.rowObject($0, featureSet: featureSet) },
         ] as [String: Any]
         return object
     }
 
-    static func rowObject(_ row: EngramCollisionPicture.RowPatterns) -> [String: Any] {
+    static func rowObject(_ row: EngramCollisionPicture.RowPatterns,
+                          featureSet: EngramBranchFeatureSet) -> [String: Any] {
         ["row": row.row, "lookups": row.lookups, "distinct_patterns": row.distinctPatterns,
          "top_patterns": row.topPatterns.map {
-             ["key": String($0.key), "centre": $0.text.centre, "window": $0.text.window, "count": $0.count] as [String: Any]
+             let text = $0.text(featureSet: featureSet)
+             return ["key": String($0.key), "centre": text.centre, "window": text.window, "count": $0.count] as [String: Any]
          }]
     }
 }

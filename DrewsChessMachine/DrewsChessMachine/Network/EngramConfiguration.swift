@@ -3,11 +3,12 @@
 //  DrewsChessMachine
 //
 //  The Engram memory branches of a network (`NetworkArchitecture.engram`,
-//  format v13; plan `documentation/plans-active/ENGRAM_MEMORY_PLAN.md`).
+//  format v13; several feature sets per branch from v14; plan
+//  `documentation/plans-active/ENGRAM_MEMORY_PLAN.md`).
 //
-//  Per board square, a pattern key (the branch's feature set) is hashed into
-//  one row of each of several learned tables (the hash heads); the rows are
-//  joined, projected to the trunk's channels by a 1×1 value projection, gated
+//  Per board square, each of the branch's feature sets gives one pattern key,
+//  hashed into one row of each of that set's learned tables (its hash
+//  heads); the rows of every head of every set are joined, projected to the trunk's channels by a 1×1 value projection, gated
 //  by the trunk's own state, and added to the trunk at the branch's insertion
 //  point. Everything that decides the graph and the rows a position reads is
 //  stored here, with the model, so every loader rebuilds the same network
@@ -45,19 +46,24 @@ struct EngramConfiguration: Codable, Hashable, Sendable {
         case branches
     }
 
-    /// Decodes under `EngramHashSeedRule.stated` (a model file's rule).
+    /// Decodes under the format the decoder carries
+    /// (`ArchitectureFormat.DecodeFormat.from`: strict current without one),
+    /// with `EngramHashSeedRule.stated` (a model file's rule).
     init(from decoder: Decoder) throws {
-        try self.init(from: decoder, hashSeeds: .stated)
+        let format = ArchitectureFormat.DecodeFormat.from(decoder)
+        try self.init(from: decoder, format: format, hashSeeds: .stated)
     }
 
-    /// Decodes the branches under `hashSeeds`: whether a branch may leave its
-    /// hash seed out (an architecture file) or must state it (a model file).
-    init(from decoder: Decoder, hashSeeds: EngramHashSeedRule) throws {
+    /// Decodes the branches of a carrier of `format` (which decides the
+    /// branch form: one feature set before v14, a list from v14) under
+    /// `hashSeeds`: whether a branch may leave its hash seeds out (an
+    /// architecture file) or must state them (a model file).
+    init(from decoder: Decoder, format: ArchitectureFormat.DecodeFormat, hashSeeds: EngramHashSeedRule) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         var list = try c.nestedUnkeyedContainer(forKey: .branches)
         var decoded: [EngramBranch] = []
         while !list.isAtEnd {
-            decoded.append(try EngramBranch(from: try list.superDecoder(), hashSeeds: hashSeeds))
+            decoded.append(try EngramBranch(from: try list.superDecoder(), format: format, hashSeeds: hashSeeds))
         }
         branches = decoded
     }
@@ -82,8 +88,10 @@ struct EngramConfiguration: Codable, Hashable, Sendable {
     /// architecture a network is built from or a model file is written with.
     var statesEveryHashSeed: Bool {
         branches.allSatisfy { branch in
-            if case .stated = branch.hash.seed { return true }
-            return false
+            branch.featureSets.allSatisfy { entry in
+                if case .stated = entry.hash.seed { return true }
+                return false
+            }
         }
     }
 
@@ -107,20 +115,44 @@ struct EngramConfiguration: Codable, Hashable, Sendable {
 // MARK: - Tokens
 
 /// The pattern each square's key is built from. Only what is built is listed
-/// (see the file header); every key is defined in `EngramFeatureVariant`.
+/// (see the file header); each key is defined once, from the frequency
+/// analysis's own key code (`EngramBranchFeatureSet.key(_:square:)`,
+/// `Engram/EngramKeyStreams.swift`).
 enum EngramBranchFeatureSet: String, CaseIterable, Sendable, Hashable {
     /// The 3×3 patch around the square plus the square itself: the 41-bit key
     /// `patch | square << 35` (`EngramFeatureVariant.patch3x3Square`).
     case patch3x3Square = "patch3x3_square"
+    /// The joint key the frequency analysis measured as
+    /// `patch3x3+pawn_window5x5` (`EngramJointKeys`): the 3×3 patch without
+    /// the square and the 5×5 pawn window at the same square, folded into one
+    /// 64-bit key (`EngramJointKeys.trainingKey`). Format v14.
+    case patch3x3PawnWindow5x5 = "patch3x3_pawn_window5x5"
+    /// The joint key `patch3x3+knight_squares`: the 3×3 patch without the
+    /// square and the 8 knight-jump squares around it, folded the same way.
+    /// Format v14.
+    case patch3x3KnightSquares = "patch3x3_knight_squares"
 
     /// The fewest distinct keys any one position gives a head: for
     /// `patch3x3_square` the square number is part of every key, so the 64
-    /// squares' keys always differ. The `engram_index_anomaly` health rule's
-    /// floor: a window that touched far fewer distinct rows than this can
-    /// only come from an indexing or hashing defect.
+    /// squares' keys always differ. A joint key carries no square, so two
+    /// squares can share one (empty windows far from any pawn): only one key
+    /// is certain. The `engram_index_anomaly` health rule's floor: a window
+    /// that touched far fewer distinct rows than this can only come from an
+    /// indexing or hashing defect.
     var distinctKeysPerPosition: Int {
         switch self {
         case .patch3x3Square: return 64
+        case .patch3x3PawnWindow5x5, .patch3x3KnightSquares: return 1
+        }
+    }
+
+    /// The first architecture format that can state this feature set: a
+    /// carrier older than it is refused if it names the set (a build of that
+    /// version does not know it).
+    var introducedInFormatVersion: Int {
+        switch self {
+        case .patch3x3Square: return ArchitectureFormat.engramRequiredFromVersion
+        case .patch3x3PawnWindow5x5, .patch3x3KnightSquares: return ArchitectureFormat.engramFeatureSetsRequiredFromVersion
         }
     }
 }
@@ -598,19 +630,58 @@ struct EngramHash: Codable, Hashable, Sendable {
     }
 }
 
+// MARK: - Feature set of a branch
+
+/// One feature set of a branch and the hash that turns its keys into rows:
+/// its own algorithm, seed and heads (so one set's bit layout is exactly a
+/// one-set branch's). JSON `{"feature_set": …, "hash": {…}}` (format v14).
+struct EngramFeatureSetHash: Hashable, Sendable {
+    var featureSet: EngramBranchFeatureSet
+    var hash: EngramHash
+
+    enum CodingKeys: String, CodingKey {
+        case featureSet = "feature_set"
+        case hash
+    }
+
+    init(featureSet: EngramBranchFeatureSet, hash: EngramHash) {
+        self.featureSet = featureSet
+        self.hash = hash
+    }
+
+    /// Decodes one entry of a v14 branch's `feature_sets`. A feature set
+    /// newer than the carrier's format is `fieldNewerThanFormat`.
+    init(from decoder: Decoder, format: ArchitectureFormat.DecodeFormat, hashSeeds: EngramHashSeedRule) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        featureSet = try EngramBranch.decodeFeatureSet(forKey: .featureSet, in: c, decoder: decoder, format: format)
+        hash = try EngramHash(from: try c.superDecoder(forKey: .hash), hashSeeds: hashSeeds)
+    }
+
+    func encode(to encoder: Encoder, hashSeeds: EngramHashSeedRule) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(featureSet.rawValue, forKey: .featureSet)
+        try hash.encode(to: c.superEncoder(forKey: .hash), hashSeeds: hashSeeds)
+    }
+}
+
 // MARK: - Branch
 
 /// One Engram branch. Its tensors (`NetworkArchitecture.weightTensorPlan()`)
-/// are named from `name`: `<name>.table<h>.weight` per head,
+/// are named from `name`: `<name>.table<h>.weight` per head, h the
+/// branch-global head index (`heads`: every feature set's heads, set order
+/// then head order, so a one-set branch's names are those of format v13),
 /// `<name>.value.weight`, and `<name>.key.weight` when the gate reads a key.
 struct EngramBranch: Codable, Hashable, Sendable {
     /// Tensor-name prefix: non-empty, `[a-z0-9_]`, unique, not a prefix the
     /// rest of the plan uses (`reservedNames`).
     var name: String
-    var featureSet: EngramBranchFeatureSet
+    /// The feature sets the branch reads, each with its hash heads (owner
+    /// decision M1, 2026-12-05): one insertion, one value and key projection
+    /// and one gate over the rows of all of them. At least one, no set twice
+    /// (`validate()`).
+    var featureSets: [EngramFeatureSetHash]
     var insertion: EngramInsertion
     var placement: EngramPlacement
-    var hash: EngramHash
     var tableInit: EngramTableInit
     var valueInit: EngramValueInit
     var keyInit: EngramKeyInit
@@ -624,10 +695,13 @@ struct EngramBranch: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case name
+        /// Format v13 only (retired in v14 by `featureSets`).
         case featureSet = "feature_set"
+        /// Format v13 only (retired in v14 by `featureSets`).
+        case hash
+        case featureSets = "feature_sets"
         case insertion
         case placement
-        case hash
         case tableInit = "table_init"
         case valueInit = "value_init"
         case keyInit = "key_init"
@@ -635,14 +709,13 @@ struct EngramBranch: Codable, Hashable, Sendable {
         case storage
     }
 
-    init(name: String, featureSet: EngramBranchFeatureSet, insertion: EngramInsertion, placement: EngramPlacement,
-         hash: EngramHash, tableInit: EngramTableInit, valueInit: EngramValueInit, keyInit: EngramKeyInit,
+    init(name: String, featureSets: [EngramFeatureSetHash], insertion: EngramInsertion, placement: EngramPlacement,
+         tableInit: EngramTableInit, valueInit: EngramValueInit, keyInit: EngramKeyInit,
          gate: EngramGate, storage: EngramStorage) {
         self.name = name
-        self.featureSet = featureSet
+        self.featureSets = featureSets
         self.insertion = insertion
         self.placement = placement
-        self.hash = hash
         self.tableInit = tableInit
         self.valueInit = valueInit
         self.keyInit = keyInit
@@ -650,17 +723,68 @@ struct EngramBranch: Codable, Hashable, Sendable {
         self.storage = storage
     }
 
-    init(from decoder: Decoder) throws {
-        try self.init(from: decoder, hashSeeds: .stated)
+    /// A branch reading one feature set (every branch before format v14).
+    init(name: String, featureSet: EngramBranchFeatureSet, insertion: EngramInsertion, placement: EngramPlacement,
+         hash: EngramHash, tableInit: EngramTableInit, valueInit: EngramValueInit, keyInit: EngramKeyInit,
+         gate: EngramGate, storage: EngramStorage) {
+        self.init(name: name, featureSets: [EngramFeatureSetHash(featureSet: featureSet, hash: hash)],
+                  insertion: insertion, placement: placement, tableInit: tableInit, valueInit: valueInit,
+                  keyInit: keyInit, gate: gate, storage: storage)
     }
 
-    init(from decoder: Decoder, hashSeeds: EngramHashSeedRule) throws {
+    /// Decodes under the format the decoder carries (strict current without
+    /// one), with `EngramHashSeedRule.stated`.
+    init(from decoder: Decoder) throws {
+        try self.init(from: decoder, format: ArchitectureFormat.DecodeFormat.from(decoder), hashSeeds: .stated)
+    }
+
+    /// The branch form follows the carrier's version:
+    /// - before `engramFeatureSetsRequiredFromVersion` (v13): `feature_set` +
+    ///   `hash`, read as a one-entry `featureSets` (recorded on the legacy
+    ///   log); a stated `feature_sets` is `fieldNewerThanFormat` (a v13
+    ///   build would not read it).
+    /// - from it: `feature_sets` is required, and the branch-level
+    ///   `feature_set` / `hash` are `retiredField` (a reader that still
+    ///   looked there would see one set where the file has several).
+    init(from decoder: Decoder, format: ArchitectureFormat.DecodeFormat, hashSeeds: EngramHashSeedRule) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        let location = ArchitectureFormat.location(of: decoder)
         name = try c.decode(String.self, forKey: .name)
-        featureSet = try EngramConfiguration.decodeToken(EngramBranchFeatureSet.self, forKey: .featureSet, in: c)
+        if format.allowsSingleEngramFeatureSet {
+            guard !c.contains(.featureSets) else {
+                throw ArchitectureFormat.FormatError.fieldNewerThanFormat(
+                    field: CodingKeys.featureSets.rawValue,
+                    introducedInVersion: ArchitectureFormat.engramFeatureSetsRequiredFromVersion,
+                    location: location, formatVersion: format.formatVersion, source: format.source)
+            }
+            let featureSet = try Self.decodeFeatureSet(forKey: .featureSet, in: c, decoder: decoder, format: format)
+            let hash = try EngramHash(from: try c.superDecoder(forKey: .hash), hashSeeds: hashSeeds)
+            featureSets = [EngramFeatureSetHash(featureSet: featureSet, hash: hash)]
+            format.legacyLog.record("\(location).\(CodingKeys.featureSets.rawValue) := [\(CodingKeys.featureSet.rawValue) "
+                + "+ \(CodingKeys.hash.rawValue)] (one feature set per branch before format "
+                + "v\(ArchitectureFormat.engramFeatureSetsRequiredFromVersion))")
+        } else {
+            for retired in [CodingKeys.featureSet, .hash] where c.contains(retired) {
+                throw ArchitectureFormat.FormatError.retiredField(
+                    field: retired.rawValue,
+                    retiredInVersion: ArchitectureFormat.engramFeatureSetsRequiredFromVersion,
+                    location: location, formatVersion: format.formatVersion, source: format.source,
+                    replacedBy: [CodingKeys.featureSets.rawValue])
+            }
+            guard c.contains(.featureSets) else {
+                throw ArchitectureFormat.FormatError.missingRequiredField(
+                    field: CodingKeys.featureSets.rawValue, location: location,
+                    formatVersion: format.formatVersion, source: format.source)
+            }
+            var list = try c.nestedUnkeyedContainer(forKey: .featureSets)
+            var decoded: [EngramFeatureSetHash] = []
+            while !list.isAtEnd {
+                decoded.append(try EngramFeatureSetHash(from: try list.superDecoder(), format: format, hashSeeds: hashSeeds))
+            }
+            featureSets = decoded
+        }
         insertion = try c.decode(EngramInsertion.self, forKey: .insertion)
         placement = try EngramConfiguration.decodeToken(EngramPlacement.self, forKey: .placement, in: c)
-        hash = try EngramHash(from: try c.superDecoder(forKey: .hash), hashSeeds: hashSeeds)
         tableInit = try c.decode(EngramTableInit.self, forKey: .tableInit)
         valueInit = try c.decode(EngramValueInit.self, forKey: .valueInit)
         keyInit = try EngramConfiguration.decodeToken(EngramKeyInit.self, forKey: .keyInit, in: c)
@@ -668,17 +792,38 @@ struct EngramBranch: Codable, Hashable, Sendable {
         storage = try EngramConfiguration.decodeToken(EngramStorage.self, forKey: .storage, in: c)
     }
 
+    /// Decodes a feature-set token, refusing one newer than the carrier's
+    /// format (`EngramBranchFeatureSet.introducedInFormatVersion`).
+    static func decodeFeatureSet<Key: CodingKey>(
+        forKey key: Key, in container: KeyedDecodingContainer<Key>, decoder: Decoder,
+        format: ArchitectureFormat.DecodeFormat
+    ) throws -> EngramBranchFeatureSet {
+        let featureSet = try EngramConfiguration.decodeToken(EngramBranchFeatureSet.self, forKey: key, in: container)
+        guard featureSet.introducedInFormatVersion <= format.formatVersion else {
+            throw ArchitectureFormat.FormatError.fieldNewerThanFormat(
+                field: "\(key.stringValue) \(featureSet.rawValue)",
+                introducedInVersion: featureSet.introducedInFormatVersion,
+                location: ArchitectureFormat.location(of: decoder), formatVersion: format.formatVersion,
+                source: format.source)
+        }
+        return featureSet
+    }
+
     func encode(to encoder: Encoder) throws {
         try encode(to: encoder, hashSeeds: .stated)
     }
 
+    /// Always the current (v14) form: `feature_sets`, never the branch-level
+    /// `feature_set` / `hash`.
     func encode(to encoder: Encoder, hashSeeds: EngramHashSeedRule) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(name, forKey: .name)
-        try c.encode(featureSet.rawValue, forKey: .featureSet)
+        var list = c.nestedUnkeyedContainer(forKey: .featureSets)
+        for entry in featureSets {
+            try entry.encode(to: list.superEncoder(), hashSeeds: hashSeeds)
+        }
         try c.encode(insertion, forKey: .insertion)
         try c.encode(placement.rawValue, forKey: .placement)
-        try hash.encode(to: c.superEncoder(forKey: .hash), hashSeeds: hashSeeds)
         try c.encode(tableInit, forKey: .tableInit)
         try c.encode(valueInit, forKey: .valueInit)
         try c.encode(keyInit.rawValue, forKey: .keyInit)
@@ -697,8 +842,36 @@ struct EngramBranch: Codable, Hashable, Sendable {
     private static let lowercaseLetters: ClosedRange<Unicode.Scalar> = "a"..."z"
     private static let digits: ClosedRange<Unicode.Scalar> = "0"..."9"
 
+    // MARK: Heads in branch order
+
+    /// Every feature set's heads, set order then head order: the branch's
+    /// global head order — its tables' `h`, its `engram_indices` planes, the
+    /// joined rows `e`.
+    var heads: [EngramHead] { featureSets.flatMap(\.hash.heads) }
+
+    /// The global head index of each feature set's head 0, parallel to
+    /// `featureSets`.
+    var firstHeadOfFeatureSet: [Int] {
+        var first: [Int] = []
+        var next = 0
+        for entry in featureSets {
+            first.append(next)
+            next += entry.hash.heads.count
+        }
+        return first
+    }
+
+    /// Feature-set index and head within that set of every global head, in
+    /// global head order.
+    var headLocations: [(featureSet: Int, head: Int)] {
+        featureSets.enumerated().flatMap { setIndex, entry in
+            entry.hash.heads.indices.map { (featureSet: setIndex, head: $0) }
+        }
+    }
+
     // Tensor names — the one definition shared by the weight plan, the
-    // parameter count's consumers and (from phase 3) the graph builder.
+    // parameter count's consumers and the graph builder. `head` is the
+    // branch-global head index.
 
     func tableTensorName(head: Int) -> String { "\(name).table\(head).weight" }
     var valueTensorName: String { "\(name).value.weight" }

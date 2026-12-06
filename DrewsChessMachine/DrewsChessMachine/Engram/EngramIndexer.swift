@@ -56,7 +56,8 @@ enum EngramIndexerError: Error, Equatable, CustomStringConvertible {
 /// Computes `engram_indices` for one network: for N positions, as contiguous
 /// fp32 planes in the network's input encoding (`[N, planeCount, 8, 8]`),
 /// the Int32 tensor `[N, totalHeads, 8, 8]` — every branch's heads, in branch
-/// order then head order, each an 8×8 plane in the encoder's square order
+/// order, then each branch's feature sets in order, then each set's heads
+/// (`EngramBranch.heads`, the branch-global head order), each an 8×8 plane in the encoder's square order
 /// (`row × 8 + col`, row 0 the encoder's top row), holding the row its head's
 /// table is read at for that square.
 ///
@@ -67,11 +68,14 @@ enum EngramIndexerError: Error, Equatable, CustomStringConvertible {
 /// means no caller, replay buffer, corpus or session format changes, and the
 /// key is by construction the one the frequency analysis counted.
 ///
-/// Key: `patch3x3_square` — `EngramFeatureVariant.patch3x3Square`'s key of
-/// the plan-frame square (plan square = (7 − row) × 8 + col; codes from
-/// `EngramSquareCodes`, off-board neighbours code 13). The arithmetic is
-/// repeated here in a flat, allocation-free form; `EngramIndexerTests` pins
-/// it to the analysis code bit for bit.
+/// Keys: each feature set's key of the plan-frame square (plan square =
+/// (7 − row) × 8 + col; codes from `EngramSquareCodes`, off-board neighbours
+/// code 13), computed once per position for every set any branch reads.
+/// `patch3x3_square` (`EngramFeatureVariant.patch3x3Square`) is repeated
+/// here in a flat, allocation-free form, which `EngramIndexerTests` pins to
+/// the analysis code bit for bit; every other set calls
+/// `EngramBranchFeatureSet.key(_:square:)`, the shared definition, on the
+/// position's square codes.
 ///
 /// Malformed planes (a piece value other than 0 or 1, two pieces on a square)
 /// throw `EngramIndexerError` naming the position and square instead of
@@ -87,12 +91,21 @@ enum EngramIndexerError: Error, Equatable, CustomStringConvertible {
 /// from a dispatch queue, never from inside a Swift `Task`, like other long
 /// synchronous work.
 struct EngramIndexer: Sendable {
+    /// One feature set of a branch: its hash and its place in the output.
+    struct FeatureSet: Sendable, Equatable {
+        let featureSet: EngramBranchFeatureSet
+        let hasher: EngramBranchHasher
+        /// Output head index of this set's head 0.
+        let firstHead: Int
+    }
+
     /// One branch's place in the output.
     struct Branch: Sendable, Equatable {
         let name: String
-        let hasher: EngramBranchHasher
-        /// Output head index of this branch's head 0.
+        /// Output head index of this branch's head 0 (its first set's).
         let firstHead: Int
+        /// The branch's feature sets, in its order.
+        let featureSets: [FeatureSet]
     }
 
     /// Positions per `concurrentPerform` iteration: enough work to amortize
@@ -107,14 +120,19 @@ struct EngramIndexer: Sendable {
     let branches: [Branch]
     /// Heads of all branches.
     let totalHeads: Int
+    /// The feature sets whose keys a position needs, each once, in the
+    /// order branches first read them.
+    let keySources: [EngramBranchFeatureSet]
 
     /// Input planes per position.
     var planeCount: Int { inputEncoding.planeCount }
 
-    // Flattened for the hot loop: every branch's words in one array (word i
-    // of the flat list is `DCMSplitMix64.mix(key ^ flatWordSeeds[i])`), and
+    // Flattened for the hot loop: every feature set's words in one array
+    // (word i of the flat list is `DCMSplitMix64.mix(key ^ flatWordSeeds[i])`
+    // with `key` the square's key of source `flatWordKeySources[i]`), and
     // every head's extraction from that flat list, in output head order.
     private let flatWordSeeds: [UInt64]
+    private let flatWordKeySources: [Int]
     private let flatHeadWords: [Int]
     private let flatHeadShifts: [UInt64]
     private let flatHeadMasks: [UInt64]
@@ -129,34 +147,47 @@ struct EngramIndexer: Sendable {
 
     init(inputEncoding: InputEncoding, configuration: EngramConfiguration) throws {
         var built: [Branch] = []
+        var sources: [EngramBranchFeatureSet] = []
         var wordSeeds: [UInt64] = []
+        var wordKeySources: [Int] = []
         var headWords: [Int] = []
         var headShifts: [UInt64] = []
         var headMasks: [UInt64] = []
         for branch in configuration.branches {
-            switch branch.featureSet {
-            case .patch3x3Square:
-                break
+            let branchFirstHead = headWords.count
+            var sets: [FeatureSet] = []
+            for entry in branch.featureSets {
+                let hasher: EngramBranchHasher
+                do {
+                    hasher = try EngramBranchHasher(hash: entry.hash)
+                } catch let error as EngramBranchHasher.HasherError {
+                    throw EngramIndexerError.branchHash(branch: branch.name, error)
+                }
+                let source: Int
+                if let existing = sources.firstIndex(of: entry.featureSet) {
+                    source = existing
+                } else {
+                    source = sources.count
+                    sources.append(entry.featureSet)
+                }
+                sets.append(FeatureSet(featureSet: entry.featureSet, hasher: hasher, firstHead: headWords.count))
+                let wordBase = wordSeeds.count
+                wordSeeds.append(contentsOf: hasher.wordSeeds)
+                wordKeySources.append(contentsOf: hasher.wordSeeds.map { _ in source })
+                for head in hasher.heads {
+                    headWords.append(wordBase + head.word)
+                    headShifts.append(head.shift)
+                    headMasks.append(head.mask)
+                }
             }
-            let hasher: EngramBranchHasher
-            do {
-                hasher = try EngramBranchHasher(hash: branch.hash)
-            } catch let error as EngramBranchHasher.HasherError {
-                throw EngramIndexerError.branchHash(branch: branch.name, error)
-            }
-            built.append(Branch(name: branch.name, hasher: hasher, firstHead: headWords.count))
-            let wordBase = wordSeeds.count
-            wordSeeds.append(contentsOf: hasher.wordSeeds)
-            for head in hasher.heads {
-                headWords.append(wordBase + head.word)
-                headShifts.append(head.shift)
-                headMasks.append(head.mask)
-            }
+            built.append(Branch(name: branch.name, firstHead: branchFirstHead, featureSets: sets))
         }
         self.inputEncoding = inputEncoding
         branches = built
         totalHeads = headWords.count
+        keySources = sources
         flatWordSeeds = wordSeeds
+        flatWordKeySources = wordKeySources
         flatHeadWords = headWords
         flatHeadShifts = headShifts
         flatHeadMasks = headMasks
@@ -230,18 +261,22 @@ struct EngramIndexer: Sendable {
 
         let chunkCount = (positions + Self.positionsPerChunk - 1) / Self.positionsPerChunk
         var chunkErrors = [EngramIndexerError?](repeating: nil, count: chunkCount)
+        let keySources = self.keySources
         flatWordSeeds.withUnsafeBufferPointer { wordSeeds in
-            flatHeadWords.withUnsafeBufferPointer { headWords in
-                flatHeadShifts.withUnsafeBufferPointer { headShifts in
-                    flatHeadMasks.withUnsafeBufferPointer { headMasks in
-                        chunkErrors.withUnsafeMutableBufferPointer { errors in
-                            let kernel = Kernel(
-                                positions: positions, planeStride: planeCount * Self.squareCount,
-                                totalHeads: totalHeads, planes: planeBase, indices: indexBase,
-                                wordSeeds: wordSeeds, headWords: headWords, headShifts: headShifts,
-                                headMasks: headMasks, placements: placements?.baseAddress, chunkErrors: errors)
-                            DispatchQueue.concurrentPerform(iterations: chunkCount) { chunk in
-                                kernel.run(chunk: chunk)
+            flatWordKeySources.withUnsafeBufferPointer { wordKeySources in
+                flatHeadWords.withUnsafeBufferPointer { headWords in
+                    flatHeadShifts.withUnsafeBufferPointer { headShifts in
+                        flatHeadMasks.withUnsafeBufferPointer { headMasks in
+                            chunkErrors.withUnsafeMutableBufferPointer { errors in
+                                let kernel = Kernel(
+                                    positions: positions, planeStride: planeCount * Self.squareCount,
+                                    totalHeads: totalHeads, planes: planeBase, indices: indexBase,
+                                    keySources: keySources, wordSeeds: wordSeeds, wordKeySources: wordKeySources,
+                                    headWords: headWords, headShifts: headShifts,
+                                    headMasks: headMasks, placements: placements?.baseAddress, chunkErrors: errors)
+                                DispatchQueue.concurrentPerform(iterations: chunkCount) { chunk in
+                                    kernel.run(chunk: chunk)
+                                }
                             }
                         }
                     }
@@ -257,6 +292,15 @@ struct EngramIndexer: Sendable {
     /// floats), in the encoder's square order — the keys `computeIndices`
     /// hashes, through the same code. Allocates; for tests and tools.
     func squareKeys(ofPosition planes: UnsafeBufferPointer<Float>) throws -> [UInt64] {
+        try squareKeys(ofPosition: planes, featureSet: .patch3x3Square)
+    }
+
+    /// The 64 keys of `featureSet` for one position, in the encoder's square
+    /// order, through the code `computeIndices` hashes them with — for any
+    /// set, read by a branch of this network or not. Allocates; for tests
+    /// and tools (the analyzer's collision picture).
+    func squareKeys(ofPosition planes: UnsafeBufferPointer<Float>,
+                    featureSet: EngramBranchFeatureSet) throws -> [UInt64] {
         let expected = try inputCount(positions: 1)
         guard planes.count == expected else {
             throw EngramIndexerError.inputCountMismatch(positions: 1, expected: expected, actual: planes.count)
@@ -271,7 +315,8 @@ struct EngramIndexer: Sendable {
                 guard let keyBase = keyBuffer.baseAddress, let gridBase = gridBuffer.baseAddress else {
                     preconditionFailure("non-empty key and grid arrays without a base address")
                 }
-                try Self.squareKeys(position: 0, planes: base, grid: gridBase, keys: keyBase)
+                try Self.readPosition(position: 0, planes: base, grid: gridBase)
+                Self.writeKeys(of: [featureSet], grid: gridBase, keys: keyBase)
             }
         }
         return keys
@@ -295,11 +340,10 @@ struct EngramIndexer: Sendable {
 
     /// Reads position `position`'s piece planes (at `planes`) into `grid`
     /// (whose border must hold the off-board code; the board area is
-    /// overwritten) and writes its 64 keys to `keys` in encoder square order.
+    /// overwritten).
     @inline(__always)
-    private static func squareKeys(
-        position: Int, planes: UnsafePointer<Float>, grid: UnsafeMutablePointer<UInt8>,
-        keys: UnsafeMutablePointer<UInt64>
+    private static func readPosition(
+        position: Int, planes: UnsafePointer<Float>, grid: UnsafeMutablePointer<UInt8>
     ) throws {
         // Board area to empty. The code a square gets is plane + 1 (1–6 my
         // P N B R Q K, 7–12 theirs), at plan rank 7 − encoder row.
@@ -326,6 +370,52 @@ struct EngramIndexer: Sendable {
                 grid[cell] = UInt8(plane + 1)
             }
         }
+    }
+
+    /// Writes the 64 keys of each of `sources` for the board in `grid` (as
+    /// `readPosition` left it) to `keys`: source s's keys at
+    /// `keys[s × 64 + encoder square]`. `patch3x3_square` through the flat
+    /// form below; every other set through `EngramBranchFeatureSet.key` on
+    /// the position's square codes (read from the grid once, only when such
+    /// a set is asked for).
+    @inline(__always)
+    private static func writeKeys(
+        of sources: [EngramBranchFeatureSet], grid: UnsafePointer<UInt8>, keys: UnsafeMutablePointer<UInt64>
+    ) {
+        var codes: EngramSquareCodes?
+        for (source, featureSet) in sources.enumerated() {
+            let out = keys + source * squareCount
+            switch featureSet {
+            case .patch3x3Square:
+                patch3x3SquareKeys(grid: grid, keys: out)
+            case .patch3x3PawnWindow5x5, .patch3x3KnightSquares:
+                let positionCodes = codes ?? squareCodes(grid: grid)
+                codes = positionCodes
+                for row in 0..<8 {
+                    for col in 0..<8 {
+                        out[row * 8 + col] = featureSet.key(positionCodes, square: (7 - row) * 8 + col)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The board in `grid` as `EngramSquareCodes` (plan square order).
+    private static func squareCodes(grid: UnsafePointer<UInt8>) -> EngramSquareCodes {
+        var codes = [UInt8](repeating: 0, count: squareCount)
+        for rank in 0..<8 {
+            for file in 0..<8 {
+                codes[rank * 8 + file] = grid[(rank + 1) * gridSide + file + 1]
+            }
+        }
+        return EngramSquareCodes(codes: codes)
+    }
+
+    /// The 64 `patch3x3_square` keys of the board in `grid`, in encoder
+    /// square order: `EngramFeatureVariant.patch3x3Square`'s arithmetic in
+    /// flat form.
+    @inline(__always)
+    private static func patch3x3SquareKeys(grid: UnsafePointer<UInt8>, keys: UnsafeMutablePointer<UInt64>) {
         let base = EngramSquareCodes.codeBase
         let squareShift = EngramFeatureVariant.patchBits
         for row in 0..<8 {
@@ -349,7 +439,7 @@ struct EngramIndexer: Sendable {
         }
     }
 
-    /// The placement fingerprint of the board in `grid` (as `squareKeys`
+    /// The placement fingerprint of the board in `grid` (as `readPosition`
     /// left it): each rank's eight square codes (one byte each, 0–12) read
     /// as one 64-bit word and folded through SplitMix64. The codes are the
     /// whole piece placement, so equal placements give equal fingerprints.
@@ -378,7 +468,9 @@ struct EngramIndexer: Sendable {
         let totalHeads: Int
         let planes: UnsafePointer<Float>
         let indices: UnsafeMutablePointer<Int32>
+        let keySources: [EngramBranchFeatureSet]
         let wordSeeds: UnsafeBufferPointer<UInt64>
+        let wordKeySources: UnsafeBufferPointer<Int>
         let headWords: UnsafeBufferPointer<Int>
         let headShifts: UnsafeBufferPointer<UInt64>
         let headMasks: UnsafeBufferPointer<UInt64>
@@ -390,8 +482,9 @@ struct EngramIndexer: Sendable {
             let first = chunk * EngramIndexer.positionsPerChunk
             let end = min(first + EngramIndexer.positionsPerChunk, positions)
             let wordCount = wordSeeds.count
+            let keyCount = max(keySources.count, 1) * EngramIndexer.squareCount
             withUnsafeTemporaryAllocation(of: UInt8.self, capacity: EngramIndexer.gridCount) { gridBuffer in
-                withUnsafeTemporaryAllocation(of: UInt64.self, capacity: EngramIndexer.squareCount) { keyBuffer in
+                withUnsafeTemporaryAllocation(of: UInt64.self, capacity: keyCount) { keyBuffer in
                     withUnsafeTemporaryAllocation(of: UInt64.self, capacity: max(wordCount, 1)) { wordBuffer in
                         guard let grid = gridBuffer.baseAddress, let keys = keyBuffer.baseAddress,
                               let words = wordBuffer.baseAddress else {
@@ -399,23 +492,24 @@ struct EngramIndexer: Sendable {
                         }
                         // Border once per chunk; `squareKeys` rewrites only the board area.
                         grid.initialize(repeating: EngramSquareCodes.offBoard, count: EngramIndexer.gridCount)
-                        keys.initialize(repeating: 0, count: EngramIndexer.squareCount)
+                        keys.initialize(repeating: 0, count: keyCount)
                         words.initialize(repeating: 0, count: max(wordCount, 1))
                         for position in first..<end {
                             do {
-                                try EngramIndexer.squareKeys(
-                                    position: position, planes: planes + position * planeStride, grid: grid, keys: keys)
+                                try EngramIndexer.readPosition(
+                                    position: position, planes: planes + position * planeStride, grid: grid)
                             } catch let error as EngramIndexerError {
                                 chunkErrors[chunk] = error
                                 return
                             } catch {
-                                preconditionFailure("EngramIndexer.squareKeys threw a non-indexer error: \(error)")
+                                preconditionFailure("EngramIndexer.readPosition threw a non-indexer error: \(error)")
                             }
+                            EngramIndexer.writeKeys(of: keySources, grid: grid, keys: keys)
                             placements?[position] = EngramIndexer.placementFingerprint(grid: grid)
                             let out = indices + position * totalHeads * EngramIndexer.squareCount
                             for square in 0..<EngramIndexer.squareCount {
-                                let key = keys[square]
                                 for w in 0..<wordCount {
+                                    let key = keys[wordKeySources[w] * EngramIndexer.squareCount + square]
                                     words[w] = EngramBranchHasher.hashWord(ofKey: key, wordSeed: wordSeeds[w])
                                 }
                                 for head in 0..<totalHeads {

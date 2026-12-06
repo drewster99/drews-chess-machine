@@ -441,7 +441,7 @@ final class EngramLoggingTests: XCTestCase {
         for probe in LichessProbeData.largeSet.prefix(count) { boards += BoardEncoder.encode(probe.state, encoding: arch.inputEncoding) }
         let taps = Dictionary(uniqueKeysWithValues: try await tapped.evaluateAnalysisTaps(boards: boards, count: count)
             .map { ($0.name, $0.values) })
-        let tables = try branchSpec.hash.heads.indices.map { head in
+        let tables = try branchSpec.heads.indices.map { head in
             trained[try XCTUnwrap(plan.firstIndex { $0.name == branchSpec.tableTensorName(head: head) })]
         }
         let indexer = try EngramIndexer(inputEncoding: arch.inputEncoding, configuration: try XCTUnwrap(arch.engram))
@@ -452,7 +452,7 @@ final class EngramLoggingTests: XCTestCase {
         for (tapName, projection) in [("engram0_value", trained[valueIndex]), ("engram0_key", trained[keyIndex])] {
             let tap = try XCTUnwrap(taps[tapName], tapName)
             let expected = Self.projectedRows(indices: indices, positions: count, tables: tables,
-                                              heads: branchSpec.hash.heads, projection: projection, channels: 32)
+                                              heads: branchSpec.heads, projection: projection, channels: 32)
             XCTAssertEqual(tap.count, expected.count, tapName)
             let scale = expected.map { abs($0) }.max() ?? 0
             let worst = zip(tap, expected).map { abs(Double($0) - $1) }.max() ?? .infinity

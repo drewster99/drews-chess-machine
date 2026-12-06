@@ -257,7 +257,7 @@ final class EngramIndexerTests: XCTestCase {
             for n in positions.indices {
                 let keys = try Self.analysisKeys(Array(planes[(n * stride)..<((n + 1) * stride)]))
                 for square in 0..<64 {
-                    let rows = try Self.referenceRows(branch.hash, key: keys[square])
+                    let rows = try Self.referenceRows(branch.featureSets[0].hash, key: keys[square])
                     for head in 0..<3 {
                         XCTAssertEqual(out[(n * 3 + head) * 64 + square], Int32(rows[head]), "n \(n) head \(head) sq \(square)")
                     }
@@ -295,7 +295,7 @@ final class EngramIndexerTests: XCTestCase {
         for n in 0..<positions {
             for square in 0..<64 {
                 let planSquare = (7 - square / 8) * 8 + square % 8
-                let rows = try Self.referenceRows(Self.branch(seed: 5).hash,
+                let rows = try Self.referenceRows(Self.branch(seed: 5).featureSets[0].hash,
                                                   key: EngramFeatureVariant.patch3x3Square.key(emptyCodes, square: planSquare))
                 for head in 0..<3 { XCTAssertEqual(out[(n * 3 + head) * 64 + square], Int32(rows[head])) }
             }

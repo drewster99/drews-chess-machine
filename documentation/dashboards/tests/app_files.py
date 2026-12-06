@@ -129,9 +129,11 @@ def _run_app(binary, *args):
 # default init and gate. No `seed` in `hash`: an architecture file may leave it out,
 # and the model's creation derives it from the init seed.
 ENGRAM_BRANCH = {
-    "name": "engram0", "feature_set": "patch3x3_square",
+    "name": "engram0",
+    "feature_sets": [{"feature_set": "patch3x3_square",
+                      "hash": {"algorithm": "splitmix64_bit_slice",
+                               "heads": [{"rows": 256, "width": 4}, {"rows": 128, "width": 2}]}}],
     "insertion": {"point": "after_block", "block_index": 0}, "placement": "after_output_norm",
-    "hash": {"algorithm": "splitmix64_bit_slice", "heads": [{"rows": 256, "width": 4}, {"rows": 128, "width": 2}]},
     "table_init": {"style": "normal", "std": 0.5}, "value_init": "zero", "key_init": "standard",
     "gate": "key_value_dot", "storage": "model_compute_dtype",
 }

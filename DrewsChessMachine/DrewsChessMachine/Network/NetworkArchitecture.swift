@@ -1443,11 +1443,17 @@ enum NetworkArchitectureError: Error, CustomStringConvertible, Equatable {
     case engramInsertionBlockOutOfRange(branch: Int, name: String, blockIndex: Int, blockCount: Int)
     /// Two branches at one insertion point (no order between them is defined yet).
     case engramInsertionPointShared(branch: Int, name: String, firstBranch: Int, insertion: EngramInsertion)
-    /// A branch with no hash heads.
+    /// A branch that reads no feature set.
+    case engramBranchWithoutFeatureSets(branch: Int, name: String)
+    /// A branch that reads one feature set twice (its seed and keys would
+    /// repeat).
+    case engramFeatureSetDuplicated(branch: Int, name: String, featureSet: EngramBranchFeatureSet)
+    /// A branch with a feature set that has no hash heads.
     case engramBranchWithoutHeads(branch: Int, name: String)
-    /// A head's row count the branch's hash algorithm cannot index.
+    /// A head's row count its feature set's hash algorithm cannot index
+    /// (`head`: the branch-global head index, the table's `h`).
     case engramHeadRowsUnsupported(branch: Int, name: String, head: Int, rows: Int, algorithm: EngramHashAlgorithm)
-    /// A head whose width is not positive.
+    /// A head whose width is not positive (`head`: branch-global).
     case engramHeadWidthNonPositive(branch: Int, name: String, head: Int, width: Int)
     /// `table_init` normal with a standard deviation that is not finite and > 0.
     case engramTableInitStdInvalid(branch: Int, name: String, std: Float)
@@ -1475,8 +1481,13 @@ enum NetworkArchitectureError: Error, CustomStringConvertible, Equatable {
         case .engramInsertionPointShared(let branch, let name, let firstBranch, let insertion):
             return "engram branch \(branch) ('\(name)') inserts at \(insertion), where engram branch \(firstBranch) "
                 + "already inserts; one branch per insertion point is supported"
+        case .engramBranchWithoutFeatureSets(let branch, let name):
+            return "engram branch \(branch) ('\(name)') reads no feature set; it needs at least one"
+        case .engramFeatureSetDuplicated(let branch, let name, let featureSet):
+            return "engram branch \(branch) ('\(name)') reads feature set '\(featureSet.rawValue)' twice; "
+                + "each feature set at most once per branch"
         case .engramBranchWithoutHeads(let branch, let name):
-            return "engram branch \(branch) ('\(name)') has no hash heads; it needs at least one"
+            return "engram branch \(branch) ('\(name)') has a feature set with no hash heads; each needs at least one"
         case .engramHeadRowsUnsupported(let branch, let name, let head, let rows, let algorithm):
             return "engram branch \(branch) ('\(name)') head \(head) has \(rows) rows; '\(algorithm.rawValue)' needs "
                 + "a power of two from \(algorithm.minimumRows) to \(algorithm.maximumRows)"
@@ -2130,7 +2141,8 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
 
     /// This architecture with every Engram hash seed its architecture file
     /// left out filled in from the model's init seed
-    /// (`EngramBranchHasher.branchSeed(initSeed:branchName:)`); a stated seed,
+    /// (`EngramBranchHasher.hashSeed(initSeed:branchName:featureSet:)`, per
+    /// feature set); a stated seed,
     /// 0 included, is kept. The one resolution every path that creates a
     /// model with fresh weights applies before it builds — `--new-model`,
     /// Build Network, a graft (`GraftFreshTarget.build`), a fresh corpus-replay
@@ -2139,10 +2151,13 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
     func resolvingEngramHashSeeds(initSeed: UInt64) -> NetworkArchitecture {
         guard var configuration = engram else { return self }
         for index in configuration.branches.indices {
-            if case .derivedFromModelInitSeed = configuration.branches[index].hash.seed {
-                let name = configuration.branches[index].name
-                configuration.branches[index].hash.seed =
-                    .stated(EngramBranchHasher.branchSeed(initSeed: initSeed, branchName: name))
+            let name = configuration.branches[index].name
+            for setIndex in configuration.branches[index].featureSets.indices {
+                let entry = configuration.branches[index].featureSets[setIndex]
+                if case .derivedFromModelInitSeed = entry.hash.seed {
+                    configuration.branches[index].featureSets[setIndex].hash.seed = .stated(
+                        EngramBranchHasher.hashSeed(initSeed: initSeed, branchName: name, featureSet: entry.featureSet))
+                }
             }
         }
         var resolved = self
@@ -2156,8 +2171,10 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
     func requireEngramHashSeedsStated() throws {
         guard let engram else { return }
         for (index, branch) in engram.branches.enumerated() {
-            if case .derivedFromModelInitSeed = branch.hash.seed {
-                throw NetworkArchitectureError.engramHashSeedNotResolved(branch: index, name: branch.name)
+            for entry in branch.featureSets {
+                if case .derivedFromModelInitSeed = entry.hash.seed {
+                    throw NetworkArchitectureError.engramHashSeedNotResolved(branch: index, name: branch.name)
+                }
             }
         }
     }
@@ -2500,17 +2517,29 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
                     branch: index, name: name, firstBranch: first, insertion: branch.insertion)
             }
             firstBranchInserting[branch.insertion] = index
-            guard !branch.hash.heads.isEmpty else {
-                throw NetworkArchitectureError.engramBranchWithoutHeads(branch: index, name: name)
+            guard !branch.featureSets.isEmpty else {
+                throw NetworkArchitectureError.engramBranchWithoutFeatureSets(branch: index, name: name)
             }
-            for (head, spec) in branch.hash.heads.enumerated() {
-                guard branch.hash.algorithm.supports(rows: spec.rows) else {
-                    throw NetworkArchitectureError.engramHeadRowsUnsupported(
-                        branch: index, name: name, head: head, rows: spec.rows, algorithm: branch.hash.algorithm)
+            var seenFeatureSets: Set<EngramBranchFeatureSet> = []
+            var globalHead = 0
+            for entry in branch.featureSets {
+                guard seenFeatureSets.insert(entry.featureSet).inserted else {
+                    throw NetworkArchitectureError.engramFeatureSetDuplicated(
+                        branch: index, name: name, featureSet: entry.featureSet)
                 }
-                guard spec.width > 0 else {
-                    throw NetworkArchitectureError.engramHeadWidthNonPositive(
-                        branch: index, name: name, head: head, width: spec.width)
+                guard !entry.hash.heads.isEmpty else {
+                    throw NetworkArchitectureError.engramBranchWithoutHeads(branch: index, name: name)
+                }
+                for spec in entry.hash.heads {
+                    guard entry.hash.algorithm.supports(rows: spec.rows) else {
+                        throw NetworkArchitectureError.engramHeadRowsUnsupported(
+                            branch: index, name: name, head: globalHead, rows: spec.rows, algorithm: entry.hash.algorithm)
+                    }
+                    guard spec.width > 0 else {
+                        throw NetworkArchitectureError.engramHeadWidthNonPositive(
+                            branch: index, name: name, head: globalHead, width: spec.width)
+                    }
+                    globalHead += 1
                 }
             }
             switch branch.tableInit {
@@ -2529,10 +2558,12 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
             case .zero, .standard:
                 break
             }
-            do {
-                _ = try branch.hash.layout()
-            } catch let layoutError as EngramHashLayout.LayoutError {
-                throw NetworkArchitectureError.engramHashLayoutInvalid(branch: index, name: name, layoutError)
+            for entry in branch.featureSets {
+                do {
+                    _ = try entry.hash.layout()
+                } catch let layoutError as EngramHashLayout.LayoutError {
+                    throw NetworkArchitectureError.engramHashLayoutInvalid(branch: index, name: name, layoutError)
+                }
             }
         }
     }
@@ -2576,8 +2607,8 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         var key = 0
         for (index, branch) in engram.branches.enumerated() {
             let channels = try engramTrunkChannels(at: branch.insertion, branch: index, name: branch.name)
-            let joinedWidth = try Self.checkedSum(branch.hash.heads.map(\.width), quantity: quantity)
-            for head in branch.hash.heads {
+            let joinedWidth = try Self.checkedSum(branch.heads.map(\.width), quantity: quantity)
+            for head in branch.heads {
                 tables = try Self.checkedSum(
                     [tables, Self.checkedProduct([head.rows, head.width], quantity: quantity)], quantity: quantity)
             }
@@ -2856,9 +2887,7 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
     var engramClause: String {
         guard let engram else { return "" }
         let branches = engram.branches.map { branch -> String in
-            "\(branch.name)(\(branch.featureSet.rawValue) \(branch.insertion), "
-                + "hash \(branch.hash.algorithm.rawValue) seed \(branch.hash.seed), heads "
-                + Self.engramHeadsDescription(branch.hash.heads)
+            "\(branch.name)(" + Self.engramFeatureSetsClause(branch)
                 + ", gate \(branch.gate.rawValue), storage \(branch.storage.rawValue)"
                 // Stated only for the drawn small-std form: the clause of
                 // every `zero` / `standard` model stays as it was.
@@ -2866,6 +2895,30 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
                 + ")"
         }
         return " . engram " + branches.joined(separator: "; ")
+    }
+
+    /// A branch's feature sets in its summary clause. One set (every branch
+    /// before format v14) reads as it always did,
+    /// `<set> <insertion>, hash <algorithm> seed <seed>, heads <heads>`;
+    /// several read `<insertion>, feature sets <set>{hash <algorithm> seed
+    /// <seed>, heads <heads>} <set>{…} …`, so each set's seed — which decides
+    /// its rows — is on the line.
+    static func engramFeatureSetsClause(_ branch: EngramBranch) -> String {
+        func hashText(_ hash: EngramHash) -> String {
+            "hash \(hash.algorithm.rawValue) seed \(hash.seed), heads \(engramHeadsDescription(hash.heads))"
+        }
+        if branch.featureSets.count == 1, let only = branch.featureSets.first {
+            return "\(only.featureSet.rawValue) \(branch.insertion), " + hashText(only.hash)
+        }
+        return "\(branch.insertion), feature sets "
+            + branch.featureSets.map { "\($0.featureSet.rawValue){\(hashText($0.hash))}" }.joined(separator: " ")
+    }
+
+    /// A branch's heads as its `[RUN]` / analyzer text: one feature set as
+    /// `engramHeadsDescription` of its heads (unchanged from format v13),
+    /// several as each set's description joined by `/`.
+    static func engramBranchHeadsDescription(_ branch: EngramBranch) -> String {
+        branch.featureSets.map { engramHeadsDescription($0.hash.heads) }.joined(separator: "/")
     }
 
     /// `heads` as `count×rows×width` runs, e.g. `2x4194304x32+1x2097152x16`.
@@ -3030,11 +3083,11 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
         func engramBranches(at insertion: EngramInsertion, channels: Int) {
             guard let engram else { return }
             for branch in engram.branches where branch.insertion == insertion {
-                for (head, spec) in branch.hash.heads.enumerated() {
+                for (head, spec) in branch.heads.enumerated() {
                     trainables.append(.init(name: branch.tableTensorName(head: head),
                                             shape: [spec.rows, spec.width], kind: .embeddingTable))
                 }
-                let joinedWidth = branch.hash.heads.reduce(0) { $0 + $1.width }
+                let joinedWidth = branch.heads.reduce(0) { $0 + $1.width }
                 trainables.append(.init(name: branch.valueTensorName, shape: [channels, joinedWidth, 1, 1], kind: .conv))
                 if branch.gate.hasKeyProjection {
                     trainables.append(.init(name: branch.keyTensorName, shape: [channels, joinedWidth, 1, 1], kind: .conv))

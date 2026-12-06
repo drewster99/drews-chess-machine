@@ -193,7 +193,7 @@ extension TrainingHealthEvaluator {
                 heads.append(HeadReading(
                     table: "\(branch.window.branch).table\(head)", usage: usage,
                     keyFloor: TrainingHealthThresholds.engramIndexAnomalyKeyFloorFraction
-                        * Double(min(branch.distinctKeysPerPosition, usage.rows)),
+                        * Double(min(branch.distinctKeysPerPositionByHead[head], usage.rows)),
                     possible: max(1, min(usage.rows, usage.windowLookups, branch.window.distinctPositions.keyBound))))
             }
         }

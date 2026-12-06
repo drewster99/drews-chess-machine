@@ -16,10 +16,10 @@ Engram (after the "conditional memory" paper, arXiv 2601.07372) adds a second ki
 |---|---|
 | **trunk** | The residual stream the blocks read and write; at a square it holds C numbers (the channels at that point of the tower). |
 | **branch** | One Engram memory: its tables, projections and gate, inserted at one point of the trunk. A model may have several branches, at different points. |
-| **feature set** | The rule that turns a position into one 64-bit **key** per square. Built: `patch3x3_square`. |
-| **head** | One hash table of a branch: `rows × width` learned numbers. A branch has one or more heads; each reads its own row for every key. |
+| **feature set** | The rule that turns a position into one 64-bit **key** per square. Built: `patch3x3_square`, and the joint keys `patch3x3_pawn_window5x5` and `patch3x3_knight_squares` (format v14). A branch reads one or more feature sets. |
+| **head** | One hash table of a branch: `rows × width` learned numbers. Each feature set of a branch has one or more heads; each reads its own row for every key of its set. |
 | **hash word** | A 64-bit SplitMix64 hash of the key. Each head's row index is a bit field of a word. |
-| **joined rows** `e` | The rows a square's key selects in each head, laid end to end: Σwidth numbers. |
+| **joined rows** `e` | The rows a square's keys select in every head of every feature set, laid end to end (set order, then head order): Σwidth numbers. |
 | **value / key projection** | Two 1×1 convolutions from Σwidth to C: value v = W_V·e, key k = W_K·e. |
 | **gate** α | A number in (0, 1) per square: how much of v the trunk takes. |
 | **contribution** | α·v, what the branch adds to the trunk. |
@@ -35,7 +35,7 @@ trunk h (C numbers) ◄── h + α·v ◄── gate α = σ(RMSNorm(h)·RMSNo
                                                        v = W_V·e ◄──────────┘ e = joined rows
 ```
 
-1. **Key.** `patch3x3_square` reads the 3×3 window around the square from the piece planes, in the side to move's frame. Each square is one of 14 codes: empty, the mover's P N B R Q K, the opponent's P N B R Q K, or off the board (window squares past an edge). The nine codes pack base 14 into 35 bits, and the square's own index (0–63) goes above them: `key = patch | square << 35`. Two identical windows on different squares are different keys. Code: `Engram/EngramFeatureKeys.swift` (`EngramSquareCodes`, `EngramFeatureVariant.patch3x3Square`).
+1. **Key.** Each feature set of the branch gives one key per square (several sets: see "Several feature sets in one branch" below). `patch3x3_square` reads the 3×3 window around the square from the piece planes, in the side to move's frame. Each square is one of 14 codes: empty, the mover's P N B R Q K, the opponent's P N B R Q K, or off the board (window squares past an edge). The nine codes pack base 14 into 35 bits, and the square's own index (0–63) goes above them: `key = patch | square << 35`. Two identical windows on different squares are different keys. Code: `Engram/EngramFeatureKeys.swift` (`EngramSquareCodes`, `EngramFeatureVariant.patch3x3Square`).
 2. **Hash.** Algorithm `splitmix64_bit_slice`: hash word w is `SplitMix64(key XOR wordSeed(w))`, with `wordSeed(w) = childSeed(seed, "engram.hash.word/<w>")`. Seed 0 is special: its word 0 is `SplitMix64(key)` exactly, the hash of the frequency study (`EngramRowHash`), so its collision numbers describe that branch. Code: `Engram/EngramBranchHasher.swift`.
 3. **Bit layout.** Heads take consecutive bit fields of word 0, `log2(rows)` bits each; a head that does not fit in the bits left starts at bit 0 of the next word (a field never spans two words). Examples: 3 heads of 2²¹ rows use bits 0–20, 21–41, 42–62 of one word; 3 heads of 2³¹ rows need two words. Rows must therefore be powers of two, from 2 to 2³¹ (MPSGraph gathers with 32-bit indices). The layout depends only on the row counts. Code: `Engram/EngramHashLayout.swift`.
 4. **Indices.** `EngramIndexer` (`Engram/EngramIndexer.swift`) computes every head's row for every square of a batch, as the Int32 network input `engram_indices` of shape `[batch, total heads, 8, 8]`. Callers never supply indices: they pass encoded planes as before, and the indices are computed from those planes where the planes are fed. `ChessNetwork`'s evaluation entry points compute them for each call (self-play, arena, Play Game, `--uci`, the Lichess bot, test-set evaluation and probes call them unchanged). The trainer computes a real batch's indices once and feeds the same array to that batch's value baseline and its training step. The random-data step of `--train-variant-benchmark` (whose random planes are not positions) draws each index uniformly from its head's rows instead. So no caller, replay buffer, corpus or session file changes. A plane value other than 0 or 1, or two pieces on one square, is an error, never a guess.
@@ -45,28 +45,45 @@ trunk h (C numbers) ◄── h + α·v ◄── gate α = σ(RMSNorm(h)·RMSNo
 
 **Starting identical to the plain network.** With `value_init: zero` (plan decision E3/E4; the field is required in every architecture, and `standard` is the other choice) W_V is exactly 0, so v = 0 and the network computes exactly what the same network without the branch computes, whatever the gate. On the first training step only W_V receives a gradient (the gate's, the key's and the tables' gradients all scale with W_V); from step 1 on everything trains. A graft onto a trained model therefore keeps its outputs only with `value_init: zero`; with `standard` the branch adds a random α·v from the start. With gate `none`, α = 1: v reaches the trunk at full strength, and the branch has no key tensor. A `zero` table init together with `value_init: zero` makes the branch permanently inert: e = 0 gives W_V no gradient, and W_V = 0 gives the tables none.
 
+### Several feature sets in one branch
+
+Owner decisions 2026-12-05 (plan "Multi-feature-set branch and joint keys"). A branch may read several feature sets: still **one** insertion, one value projection W_V, one key projection W_K, one gate and one add into the trunk. Each set has its own hash (algorithm, seed, heads, bit layout over its own hash words). Per square, the rows of every head of every set are joined into one e (set order, then head order), and v = W_V·e, k = W_K·e, α and h + α·v are as above. It is not several branches.
+
+The two joint keys are the pairs the frequency study measured (`EngramJointKeys`, 0.728 and 0.750 held-out choice bits per involved lookup at 16M positions, against 0.351 for the 3×3 patch alone):
+
+| Feature set | Pair | Key |
+|---|---|---|
+| `patch3x3_pawn_window5x5` | the 3×3 patch **without** the square (35 bits) and the 5×5 pawn window at the same square (50 bits, `EngramFeatureSet.pawnWindowKey`) | SplitMix64(patch) XOR pawn window |
+| `patch3x3_knight_squares` | the 3×3 patch without the square and the 8 knight-jump squares (31 bits, `EngramFeatureSet.knightKey`) | SplitMix64(patch) XOR knight squares |
+
+The pair needs 85 / 66 bits, so it is folded into 64 (`EngramJointKeys.trainingKey`): SplitMix64 is a bijection on 64 bits, so two pairs with the same patch never collide, and pairs with different patches collide only by a 64-bit coincidence. The branch then hashes the folded key like any other. The joint keys carry no square, as measured; the branch's `patch3x3_square` set already does. The component keys are the frequency study's own code (`EngramJointKeys.components`), shared, never copied. Health rule 19's per-position key floor is 64 for `patch3x3_square` and 1 for a joint key (two squares can share one).
+
 Graph code: `ChessNetwork.engramBranch` and `engramGate` (`Network/ChessNetwork.swift`). Every forward op goes through `ForwardGraphOps`, which adds `gatherRows` and the integer index placeholder for Engram.
 
 ## Configuration
 
-A branch lives in the model's architecture under the key `engram` (architecture format v13). `null` means no Engram. The data model is `EngramConfiguration` (`Network/EngramConfiguration.swift`); every token is decoded strictly, so a value this build does not know is an error naming the field and the values it supports.
+A branch lives in the model's architecture under the key `engram` (architecture format v13; `feature_sets` from v14). `null` means no Engram. The data model is `EngramConfiguration` (`Network/EngramConfiguration.swift`); every token is decoded strictly, so a value this build does not know is an error naming the field and the values it supports.
 
-Example: one branch after the first block (`block_index` 0), three heads of 2²⁰ rows × 32 (the size planned for the first experiment; plan decisions E1, E2, E8):
+Example: one branch after the first block (`block_index` 0) reading `patch3x3_square` with three heads of 2²⁰ rows × 32 (the size planned for the first experiment; plan decisions E1, E2, E8):
 
 ```json
 "engram": {
   "branches": [
     {
       "name": "engram0",
-      "feature_set": "patch3x3_square",
+      "feature_sets": [
+        {
+          "feature_set": "patch3x3_square",
+          "hash": {
+            "algorithm": "splitmix64_bit_slice",
+            "heads": [ { "rows": 1048576, "width": 32 },
+                       { "rows": 1048576, "width": 32 },
+                       { "rows": 1048576, "width": 32 } ]
+          }
+        }
+      ],
       "insertion": { "point": "after_block", "block_index": 0 },
       "placement": "after_output_norm",
-      "hash": {
-        "algorithm": "splitmix64_bit_slice",
-        "heads": [ { "rows": 1048576, "width": 32 },
-                   { "rows": 1048576, "width": 32 },
-                   { "rows": 1048576, "width": 32 } ]
-      },
       "table_init": { "style": "normal", "std": 0.17677669 },
       "value_init": "zero",
       "key_init": "standard",
@@ -80,26 +97,33 @@ Example: one branch after the first block (`block_index` 0), three heads of 2²�
 | Field | Values | Notes |
 |---|---|---|
 | `name` | `[a-z0-9_]+`, unique | Tensor-name prefix. Not `stem`, `blocks`, `tower_final_bn`, `feature_skip`, `policy`, `value`, `opt`. |
-| `feature_set` | `patch3x3_square` | The only one built. |
+| `feature_sets` | `[{"feature_set": …, "hash": {…}}, …]` | At least one; no feature set twice. Format v14; a v13 branch states `feature_set` + `hash` instead and reads as a one-entry list. |
+| `feature_sets[].feature_set` | `patch3x3_square`, `patch3x3_pawn_window5x5`, `patch3x3_knight_squares` | The joint keys need format v14. |
 | `insertion` | `{"point":"after_stem"}` or `{"point":"after_block","block_index":k}` | k is 0-based over the expanded tower. At most one branch per insertion point. |
 | `placement` | `after_output_norm` | The only one built. |
-| `hash.algorithm` | `splitmix64_bit_slice` | |
-| `hash.seed` | decimal string (`"0"` … `"18446744073709551615"`) | Required in a model file. An architecture file may leave it out (see Seeds); JSON `null` is refused. |
-| `hash.heads` | `[{"rows": 2…2³¹, power of two, "width": ≥ 1}, …]` | At least one. |
+| `feature_sets[].hash.algorithm` | `splitmix64_bit_slice` | |
+| `feature_sets[].hash.seed` | decimal string (`"0"` … `"18446744073709551615"`) | Required in a model file. An architecture file may leave it out (see Seeds); JSON `null` is refused. |
+| `feature_sets[].hash.heads` | `[{"rows": 2…2³¹, power of two, "width": ≥ 1}, …]` | At least one per set. |
 | `table_init` | `{"style":"normal","std":s}` (s finite, > 0) or `{"style":"zero"}` | Plan decision E2: std = 1/√width, so a row starts at about unit length. |
 | `value_init` | `zero`, `standard` (He) or `{"style": "normal", "std": s}` (s finite, > 0) | `zero` keeps step 0 identical to the plain network. `normal` draws W_V at std s from the init seed by tensor name (owner request 2026-12-05: 0.01–0.02 starts the memory almost silent while the tables get a gradient from step 1). The two strings read as they always did; the object form makes builds from before it refuse the file instead of misreading it. Shown on the `[ARCH]` summary only for `normal`, and on `[ENGRAM] config`. |
 | `key_init` | `standard` (He) | |
 | `gate` | `key_value_dot` or `none` | |
 | `storage` | `model_compute_dtype` or `fp32` | The tables' type in the graph. See Limits for fp32. |
 
-Rules checked by `NetworkArchitecture.validate()` (`validateEngram`): at least one branch and one head per branch; names well formed, unique, not reserved; insertion in range and unshared; rows supported by the algorithm; width ≥ 1; std finite and positive; the bit layout exists; every parameter count with overflow-checked arithmetic.
+Rules checked by `NetworkArchitecture.validate()` (`validateEngram`): at least one branch, at least one feature set per branch, no feature set twice in a branch, at least one head per set; names well formed, unique, not reserved; insertion in range and unshared; rows supported by the algorithm; width ≥ 1; std finite and positive; the bit layout exists; every parameter count with overflow-checked arithmetic.
 
-**Size.** A branch adds Σ(rows × width) table numbers and 2 × C × Σwidth projection weights (C × Σwidth with gate `none`). The example: 3 × 2²⁰ × 32 = 100,663,296 table numbers (192 MiB in bf16, 384 MiB in fp32). Size guidance (`ModelSizeGuidance`, the `[ARCH] size guidance` line) counts the tables toward the physical-memory refusal (training state) but not toward the batch-scaled recommendations, which model activation memory; it prints `dense_parameters=` and `table_parameters=` separately.
+**Size.** A branch adds Σ(rows × width) table numbers and 2 × C × Σwidth projection weights (Σ over every head of every set) (C × Σwidth with gate `none`). The example: 3 × 2²⁰ × 32 = 100,663,296 table numbers (192 MiB in bf16, 384 MiB in fp32). Size guidance (`ModelSizeGuidance`, the `[ARCH] size guidance` line) counts the tables toward the physical-memory refusal (training state) but not toward the batch-scaled recommendations, which model activation memory; it prints `dense_parameters=` and `table_parameters=` separately.
 
 **Summaries.** The architecture summary (`[ARCH]`, including `--new-model`'s; `[DERIVE]   architecture:`; `[REPLAY-ARCH]`; `[VS-UCI-ARCH]`) gains a clause only when a branch exists, so every plain preset's summary is unchanged:
 
 ```
 . engram engram0(patch3x3_square after_block 0, hash splitmix64_bit_slice seed 639904576997009260, heads 1x256x4+1x128x2, gate key_value_dot, storage model_compute_dtype)
+```
+
+A branch of several feature sets lists each with its seed and heads:
+
+```
+. engram engram0(after_block 0, feature sets patch3x3_square{hash splitmix64_bit_slice seed 7, heads 3x1048576x4} patch3x3_pawn_window5x5{hash splitmix64_bit_slice seed 11, heads 3x1048576x4} patch3x3_knight_squares{hash splitmix64_bit_slice seed 13, heads 3x1048576x4}, gate key_value_dot, storage model_compute_dtype)
 ```
 
 **GUI.** Build New Model has no Engram editor yet: it carries a loaded architecture's branches unchanged (dropping them would silently build a different network). Make Engram models with `--new-model` or a graft.
@@ -109,13 +133,13 @@ Rules checked by `NetworkArchitecture.validate()` (`validateEngram`): at least o
 Every Engram number derives from the run's overall seed (plan decision E11):
 
 - The model's **init seed** comes from the run seed: `childSeed(master, "init")` for `--new-model` and `--derive-model --graft-to` (`--seed <n>`, else the `random_seed_mode` / `random_seed` settings), GUI Build Network and fresh `--replay-corpus` / `--train-vs-uci` runs. `--init-seed <n>` (or the Build New Model init-seed field) names it directly instead and overrides the derivation (recorded as `entered`); `--seed` and `--init-seed` together are refused. A minted model's lineage record keeps the seed as `rng.init_seed` with its source `rng.init_seed_source` (lineage schema 7). A graft records them in its derivation operation instead (`init_seed`, `init_seed_origin` `run_seed` / `entered`, and for `run_seed` the master seed and how it was chosen); its own `rng.init_seed` is null.
-- A **hash seed** an architecture file leaves out is derived when the model is created: `childSeed(initSeed, "engram/<branch name>/hash")`, and written into the model's architecture. A seed the architecture states, `0` included, is always kept and overrides the derivation. A model file must state every hash seed (a missing one is a load error), so every loader — UCI, the Lichess bot, probes, test-set evaluation — rebuilds the same rows from the file alone, without the init seed.
+- A **hash seed** an architecture file leaves out is derived when the model is created, per feature set (`EngramBranchHasher.hashSeed`): `childSeed(initSeed, "engram/<branch name>/hash")` for `patch3x3_square` (the derivation every branch had before v14, so existing branches keep their rows) and `childSeed(initSeed, "engram/<branch name>/<feature set>/hash")` for any other set, and written into the model's architecture. A seed the architecture states, `0` included, is always kept and overrides the derivation. A model file must state every hash seed (a missing one is a load error), so every loader — UCI, the Lichess bot, probes, test-set evaluation — rebuilds the same rows from the file alone, without the init seed.
 - **Table values** come from the per-tensor scheme every weight uses, `childSeed(initSeed, "init/<tensor name>")`: adding a branch changes no other tensor's initial values.
-- A **graft** that copies a source branch's table keeps that branch's hash: a left-out target seed takes the source's, a different stated seed is refused, and each copied head's bit field (word, offset, width), feature set and algorithm must match.
+- A **graft** that copies a source branch's table keeps that table's hash, per feature set: a left-out target seed takes the source set's, a different stated seed is refused, and each copied head's bit field (word, offset, width), feature set and algorithm must match.
 
 ## Commands
 
-**Make an Engram model.** Write an architecture file (a preset JSON: `{"label": …, "format_version": 13, "architecture": {…, "engram": {…}}}`; `--describe-model` on any model prints an architecture to start from) and mint it:
+**Make an Engram model.** Write an architecture file (a preset JSON: `{"label": …, "format_version": 14, "architecture": {…, "engram": {…}}}`; `--describe-model` on any model prints an architecture to start from) and mint it:
 
 ```sh
 DrewsChessMachine --new-model --architecture my-engram.json --out-model engram.safetensors --seed 20261204
@@ -147,9 +171,10 @@ import json, sys
 description = json.loads(sys.stdin.read())["description"]
 architecture = description["architecture"]
 architecture["engram"] = {"branches": [{
-    "name": "engram0", "feature_set": "patch3x3_square",
+    "name": "engram0",
+    "feature_sets": [{"feature_set": "patch3x3_square",
+                      "hash": {"algorithm": "splitmix64_bit_slice", "heads": [{"rows": 65536, "width": 16}] * 3}}],
     "insertion": {"point": "after_block", "block_index": 0}, "placement": "after_output_norm",
-    "hash": {"algorithm": "splitmix64_bit_slice", "heads": [{"rows": 65536, "width": 16}] * 3},
     "table_init": {"style": "normal", "std": 0.25}, "value_init": "zero", "key_init": "standard",
     "gate": "key_value_dot", "storage": "model_compute_dtype"}]}
 json.dump({"label": "my-engram", "format_version": description["format_version"],
@@ -161,12 +186,13 @@ json.dump({"label": "my-engram", "format_version": description["format_version"]
 
 The derivation record lists `rewritten_tensors` and `per_tensor_init` (`engram_table_normal`, `zero`, `he_normal`). Other `--derive-model` operations keep the layout and work on Engram models (for example `--set-compute-dtype`); none adds, removes or reshapes a branch.
 
-**Inspect.** `--describe-model <file>` prints the resolved architecture, the weight plan (tables are kind `embeddingTable`, shape `[rows, width]`) and `engram_layout`: per branch its insertion, trunk channels, hash seed and word count, each head's `word` / `bit_offset` / `bit_count` / `rows` / `width` / `tensor`, and the table elements and bytes on disk and in the graph. The Python wrappers `scripts/dcm_arch.py` and `scripts/dcm_lineage.py` read Engram files through it unchanged.
+**Inspect.** `--describe-model <file>` prints the resolved architecture, the weight plan (tables are kind `embeddingTable`, shape `[rows, width]`) and `engram_layout`: per branch its insertion, trunk channels, `feature_sets` (each set's `feature_set`, `hash_algorithm`, `hash_seed`, `hash_word_count`, `first_head`, `head_count`), each head's `feature_set` / `word` / `bit_offset` / `bit_count` / `rows` / `width` / `tensor`, and the table elements and bytes on disk and in the graph. The branch-level `hash_algorithm` / `hash_seed` / `hash_word_count` are stated for a one-set branch and null for a branch of several sets. The Python wrappers `scripts/dcm_arch.py` and `scripts/dcm_lineage.py` read Engram files through it unchanged.
 
 **Train.** Every training path trains an Engram model: `--replay-corpus` and `--train-vs-uci` from `--start-model <minted or grafted file>` (their fresh-run `--preset` names built-in presets only, none of which has a branch), and the GUI from a loaded model or session. `--train-variant-benchmark --architecture <file>` times training steps with the branch.
 
 **Analyze a snapshot.** `--analyze-engram <files…> [--positions <n>] [--corpus <id or folder>] [--json-out <new file>]` (read only; `App/EngramAnalyzerCLI.swift`, JSON schema in its doc comment) reports, per branch and head:
 
+- the head's feature set (a joint key's patterns print as `joint:<16 hex>`, the folded key, which cannot be undone);
 - row-norm distribution, and drift from the initial rows. Drift needs the initial rows rebuilt exactly, under an init scheme this build draws (`dcm-init-1`): from the lineage record's init seed for a minted run, or, for a grafted lineage (its record has no init seed), from the newest graft operation's `init_seed` in `derivation_history` for each table that graft drew (`per_tensor_init`), table by table. A table the graft copied from its source, one a later derive rewrote, or every table after a later derive that changed the compute dtype or the branch is "unrecorded" with the reason, as is a file with neither record (a legacy file, no lineage record, a branch, derive or copy without a graft, or another scheme). When rebuilt: rows bit-identical to their initial values at this snapshot ("never moved", which says nothing about earlier snapshots), rows whose norm moved > 1%, and the farthest-moved rows;
 - the collision picture of a position sample: rows touched, distinct patterns, rows shared by several patterns, and the top patterns of the most-moved and most-shared rows, decoded as a 3×3 window. The sample is the bundled test sets' 4,635 positions, or one seeded position per game from `--corpus`; `--positions` caps it (default 20,000);
 - singular values and effective rank of the value and key projections;
@@ -210,7 +236,7 @@ All in the session log (`~/Library/Logs/DrewsChessMachine/dcm_log_*.txt`); forma
 [ENGRAM] config (network build inference) branch=engram0 feature_set=patch3x3_square insertion=after_block:0 placement=after_output_norm trunk_channels=8 hash=splitmix64_bit_slice seed=18441558460866372677 words=1 heads=256x4@w0:0+8,128x2@w0:8+7 table_elements=1280 disk=0.0MB(5120B) graph_dtype=float32 graph=0.0MB(5120B) storage=model_compute_dtype table_init=normal(std=0.5) value_init=zero key_init=standard gate=key_value_dot rms_norm_epsilon=1e-06 contribution_epsilon=1e-06 table_gradients=not_bit_repeatable (…)
 ```
 
-`heads=` gives each head as `rows x width @w<word>:<bit offset>+<bits>`. `disk=` / `graph=` are base-2 megabytes with exact bytes. A run start adds `lr_multiplier=`, `table_weight_decay=`, `table_update=` (`dense` / `touched_rows`), `table_momentum=` (`on` / `off`), `value_projection_weight_decay=` and `key_projection_weight_decay=` (`on` / `off`; the key field is stated on a gate-`none` branch too, where it has no effect); lines written before `table_update=` / `table_momentum=` existed parse with them not stated. The hyperparameter lines (`[REPLAY-HPARAMS]`, `[VS-UCI-HPARAMS]`, the GUI's `[STATS]`) carry `engramValueProjDecay=` / `engramKeyProjDecay=` beside `engramTableDecay=`. `table_gradients=` states whether training steps repeat bit for bit (see Limits).
+`heads=` gives each head as `rows x width @w<word>:<bit offset>+<bits>`. A branch of several feature sets writes `feature_set=`, `hash=`, `seed=` and `words=` as each set's value joined by `+` (`feature_set=patch3x3_square+patch3x3_pawn_window5x5`), every head in branch order in `heads=` (word and offset within its own set's words), and `set_heads=` with each set's head count (`set_heads=3+3+3`); a one-set branch's line is unchanged and has no `set_heads=`. `disk=` / `graph=` are base-2 megabytes with exact bytes. A run start adds `lr_multiplier=`, `table_weight_decay=`, `table_update=` (`dense` / `touched_rows`), `table_momentum=` (`on` / `off`), `value_projection_weight_decay=` and `key_projection_weight_decay=` (`on` / `off`; the key field is stated on a gate-`none` branch too, where it has no effect); lines written before `table_update=` / `table_momentum=` existed parse with them not stated. The hyperparameter lines (`[REPLAY-HPARAMS]`, `[VS-UCI-HPARAMS]`, the GUI's `[STATS]`) carry `engramValueProjDecay=` / `engramKeyProjDecay=` beside `engramTableDecay=`. `table_gradients=` states whether training steps repeat bit for bit (see Limits).
 
 **`[ENGRAM] step`** — one line per branch on every step line (the shared step-line cadence), after `[DYNAMICS]`, on every training path:
 
@@ -230,7 +256,7 @@ All in the session log (`~/Library/Logs/DrewsChessMachine/dcm_log_*.txt`); forma
 
 `--` means not measured in that window (for example no diagnostics step yet).
 
-**Elsewhere.** `[RUN]` carries `engram=off` or `engram=<branch count>[<name>:<heads>]`, for example `engram=1[engram0:3x1048576x32]`. `results.json` (CLI runs and `--train`) has an `engram` block: `enabled`, `configuration`, `table_training` (`lr_multiplier`, `table_weight_decay`, `table_update`, `table_momentum`, `value_projection_weight_decay`, `key_projection_weight_decay`), and `latest` (the last step line's per-head usage and norms, the gate statistics, and `table_gradient_share` with `table_gradient_share_trainer_step`; per head `window_rows_used_fraction` and `since_start_rows_used_fraction`). Tables also appear in `[DYNAMICS]`, `[GPU-ALLOC]` and `[MEM]` like any other weight.
+**Elsewhere.** `[RUN]` carries `engram=off` or `engram=<branch count>[<name>:<heads>]`, for example `engram=1[engram0:3x1048576x32]` (several feature sets: each set's heads joined by `/`, `engram0:3x1048576x4/3x1048576x4/3x1048576x4`). `results.json` (CLI runs and `--train`) has an `engram` block: `enabled`, `configuration`, `table_training` (`lr_multiplier`, `table_weight_decay`, `table_update`, `table_momentum`, `value_projection_weight_decay`, `key_projection_weight_decay`), and `latest` (the last step line's per-head usage and norms, the gate statistics, and `table_gradient_share` with `table_gradient_share_trainer_step`; per head `window_rows_used_fraction` and `since_start_rows_used_fraction`). Tables also appear in `[DYNAMICS]`, `[GPU-ALLOC]` and `[MEM]` like any other weight.
 
 ## Health rules
 
@@ -248,9 +274,9 @@ Exact raise and clear conditions: `documentation/training-health-alarms.md`, "Ru
 
 ## Persistence
 
-- **Model files.** Tables are ordinary safetensors tensors `<branch>.table<h>.weight`, stored F32 in every storage type (a bf16 table's values exactly); projections are `<branch>.value.weight` and `<branch>.key.weight`. Nothing else in the file format changed; save, load, verification, sessions, `--list-sessions` and test-set evaluation on save work unchanged.
+- **Model files.** Tables are ordinary safetensors tensors `<branch>.table<h>.weight`, h the branch-global head index (feature-set order, then head order; a one-set branch's names are those it always had), stored F32 in every storage type (a bf16 table's values exactly); projections are `<branch>.value.weight` and `<branch>.key.weight`. Nothing else in the file format changed; save, load, verification, sessions, `--list-sessions` and test-set evaluation on save work unchanged.
 - **Trainer files** carry the tables' momentum as `opt.<branch>.table<h>.weight.velocity`, like every trainable, so an exact resume restores them — except a trainer without table momentum (`engram_table_momentum` off, which `touched_rows` requires), whose files have none (Training, "Velocity layouts").
-- **Format.** Engram needs architecture format v13. A file older than v13 that states a non-null `engram` is refused (a v12 build would ignore the key and build the plain network). Builds before v13 refuse every v13 file.
+- **Format.** Engram needs architecture format v13; `feature_sets` (several feature sets, the joint keys) v14. A file older than v13 that states a non-null `engram` is refused (a v12 build would ignore the key and build the plain network). A v13 branch (`feature_set` + `hash`) reads as a one-entry `feature_sets`, logged on the `[ARCH] legacy file` line; a v13 file stating `feature_sets` or a joint key is refused, and a v14 branch stating the branch-level `feature_set` / `hash` is refused. Every writer writes v14. Builds before v13 refuse every v13 file, builds before v14 every v14 file (any model this build writes, plain ones included).
 - **Resume.** The architecture cannot change across a resume, and the hash seed lives in it, so Engram adds no resume gap.
 - **Memory.** A weight load stages each table in an array made for that load and released after it (`VariableLoadStaging`), not one kept for the network's life; every other variable keeps its resident staging array. At 3 × 2²¹ × 32 that saves 384 MiB per bf16 network and 2 × 768 MiB in the trainer.
 - **Legacy `.dcmmodel`** cannot hold Engram; its writer refuses any architecture that is not exactly its preset.
@@ -259,7 +285,7 @@ Exact raise and clear conditions: `documentation/training-health-alarms.md`, "Ru
 
 - **fp32 tables are not bit-repeatable.** MPSGraph's fp32 gather gradient adds duplicate rows in no fixed order: in plan recheck R1 (macOS 27.2, M5 Max) bf16 tables repeated 20 of 20 runs, fp32 tables differed in 19 of 19. A branch whose tables train in fp32 (`storage: fp32`, or any fp32 model) says so on its config line (`table_gradients=not_bit_repeatable`), and its weights after an exact resume can differ from an uninterrupted run's (R1 measured the repeated gather gradient, not a whole run). fp16 tables were not measured.
 - **Core ML export and the graph audit** refuse Engram models (above).
-- **One feature set, one placement, one hash algorithm**; one branch per insertion point; no tables shared between branches; no per-branch training treatment yet.
+- **Three feature sets** (`patch3x3_square` and the two joint keys), **one placement, one hash algorithm**; one branch per insertion point; no tables shared between branches; no per-branch training treatment yet.
 - **Dense updates** (`engram_table_update` `dense`, the default). Every table number is touched by every optimizer step (momentum, masters), whether or not its row was looked up; the `[DYNAMICS]` sums touch them only on the sampled step-line steps (since 2026-12-04). `touched_rows` touches only the looked-up rows (Training).
 
 ## Measured cost
@@ -298,7 +324,7 @@ The first test (plan "Phases", 8 and after) trains R-mxrv's architecture with on
    ```
 
    `ditto` keeps the bundle's code signature and extended attributes. The `--version` line must match step 3 and `cmp` must print nothing.
-5. Check that it reads an Engram file: `"$DEST/Contents/MacOS/DrewsChessMachine" --describe-model <absolute path of an Engram model>` prints `"format_version":13` and an `engram_layout`.
+5. Check that it reads an Engram file: `"$DEST/Contents/MacOS/DrewsChessMachine" --describe-model <absolute path of an Engram model>` prints the file's `"format_version"` (13 or 14) and an `engram_layout`.
 6. Commit the build stamp the build left (`build_counter.txt`, `BuildInfo.swift`) as "Build <N> (frozen as DCM-<N>-<git hash>): …", as earlier frozen builds were.
 7. Point the experiment's launch, tick and probe scripts (`BIN=`, `PROBE_BIN=`) at `$DEST/Contents/MacOS/DrewsChessMachine`, and mint the run's seed model and presets with that same build.
 
@@ -306,8 +332,8 @@ The first test (plan "Phases", 8 and after) trains R-mxrv's architecture with on
 
 | Area | Files |
 |---|---|
-| Configuration, validation, size | `Network/EngramConfiguration.swift`, `Network/NetworkArchitecture.swift` (`validateEngram`, `engramTrunkChannels`, parameter count), `Network/ArchitectureFormat.swift` (v13), `Network/ModelSizeGuidance.swift` |
-| Keys, hash, indices | `Engram/EngramFeatureKeys.swift`, `Engram/EngramFeatureSets.swift`, `Engram/EngramHashLayout.swift`, `Engram/EngramBranchHasher.swift`, `Engram/EngramIndexer.swift` |
+| Configuration, validation, size | `Network/EngramConfiguration.swift`, `Network/NetworkArchitecture.swift` (`validateEngram`, `engramTrunkChannels`, parameter count), `Network/ArchitectureFormat.swift` (v13, v14), `Network/ModelSizeGuidance.swift` |
+| Keys, hash, indices | `Engram/EngramFeatureKeys.swift`, `Engram/EngramFeatureSets.swift`, `Engram/EngramKeyStreams.swift` (joint keys, `EngramBranchFeatureSet.key`), `Engram/EngramHashLayout.swift`, `Engram/EngramBranchHasher.swift`, `Engram/EngramIndexer.swift` |
 | Graph | `Network/ChessNetwork.swift` (`engramBranch`, `engramGate`, index feeds), `Network/ForwardGraphOps.swift` (`gatherRows`, `InferenceGraphRecorder.refuseEngram`), `Network/WeightInitialization.swift` (table and projection init) |
 | Training | `Training/ChessTrainer.swift` (index feeds, table LR and decay, the touched-rows graph and feeds, gate statistics, table reads), `Training/EngramTableUpdate.swift` (`EngramTableUpdate`, `EngramTableOptimizer`, `TrainerVelocityLayout`), `Engram/EngramTouchedRows.swift`, `Training/TrainingParameters.swift`, `Training/TrainerHyperparameters.swift` |
 | Telemetry and health | `Training/EngramLog.swift`, `Training/EngramLogParsing.swift`, `Training/EngramRunTelemetry.swift`, `Training/EngramTelemetry.swift`, `Training/EngramBranchStepStatistics.swift`, `Training/TrainingHealthEngramRules.swift` |

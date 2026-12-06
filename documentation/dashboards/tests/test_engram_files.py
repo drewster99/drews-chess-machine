@@ -1,4 +1,4 @@
-"""The Python readers on Engram model files (architecture format v13 with an
+"""The Python readers on Engram model files (architecture format v14 with an
 `engram` branch, lineage schema 7), made by the app: `--new-model` from an
 architecture file that leaves the hash seed out, and a graft that adds Engram to a
 plain model (`app_files.engram_files()`).
@@ -50,9 +50,9 @@ class DescribeTests(unittest.TestCase):
 
     def test_the_minted_file_states_the_branch_and_a_resolved_hash_seed(self):
         description = dcm_arch.describe(app_files.engram_files()["minted"])
-        self.assertEqual(description["format_version"], 13)
+        self.assertEqual(description["format_version"], 14)
         (branch,) = description["architecture"]["engram"]["branches"]
-        seed = branch["hash"].pop("seed")
+        seed = branch["feature_sets"][0]["hash"].pop("seed")
         self.assertRegex(seed, r"^[0-9]+$", "a model file states its hash seed as a decimal string")
         self.assertEqual(branch, app_files.ENGRAM_BRANCH)
 
@@ -67,7 +67,7 @@ class DescribeTests(unittest.TestCase):
 
         def seed(name):
             (branch,) = dcm_arch.architecture(paths[name])["engram"]["branches"]
-            return branch["hash"]["seed"]
+            return branch["feature_sets"][0]["hash"]["seed"]
 
         self.assertEqual(seed("minted"), seed("minted_again"))
         self.assertNotEqual(seed("minted"), seed("minted_other"))
@@ -85,7 +85,7 @@ class DescribeTests(unittest.TestCase):
         self.assertEqual(layout["insertion"], "after_block 0")
         self.assertEqual(layout["trunk_channels"], TRUNK_CHANNELS)
         self.assertEqual(layout["hash_word_count"], 1)
-        self.assertEqual(layout["hash_seed"], description["architecture"]["engram"]["branches"][0]["hash"]["seed"])
+        self.assertEqual(layout["hash_seed"], description["architecture"]["engram"]["branches"][0]["feature_sets"][0]["hash"]["seed"])
         self.assertEqual(layout["table_elements"], TABLE_ELEMENTS)
         # An fp32 model with model-dtype storage: 4 bytes per element in the graph and on disk.
         self.assertEqual(layout["table_data_type_in_graph"], "float32")

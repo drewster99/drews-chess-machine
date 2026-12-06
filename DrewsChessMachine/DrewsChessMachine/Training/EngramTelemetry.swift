@@ -342,8 +342,8 @@ struct EngramTelemetryWindow: Sendable {
         var rowCounts: [Int] = []
         for branch in configuration.branches {
             let first = rowCounts.count
-            rowCounts.append(contentsOf: branch.hash.heads.map(\.rows))
-            let tables = try branch.hash.heads.indices.map { head -> Int in
+            rowCounts.append(contentsOf: branch.heads.map(\.rows))
+            let tables = try branch.heads.indices.map { head -> Int in
                 let name = branch.tableTensorName(head: head)
                 guard let index = indexByName[name] else { throw RecordError.tableTensorNotTrainable(name) }
                 return index
@@ -593,9 +593,9 @@ struct EngramStepObservation: Sendable, Equatable {
         /// std·√width, the expected norm of `width` normal draws); nil per
         /// head for a zero-initialized table, which has no starting scale.
         let initialRowNormScales: [Double?]
-        /// Distinct keys every position contributes to a head
-        /// (`EngramBranchFeatureSet.distinctKeysPerPosition`).
-        let distinctKeysPerPosition: Int
+        /// Distinct keys every position contributes to each head, in head
+        /// order: its feature set's `EngramBranchFeatureSet.distinctKeysPerPosition`.
+        let distinctKeysPerPositionByHead: [Int]
     }
 
     let trainerStep: Int
@@ -616,14 +616,25 @@ struct EngramStepObservation: Sendable, Equatable {
             Branch(
                 window: windows[index],
                 tables: tables?[index],
-                initialRowNormScales: Self.initialRowNormScales(tableInit: branch.tableInit, heads: branch.hash.heads),
-                distinctKeysPerPosition: branch.featureSet.distinctKeysPerPosition)
+                initialRowNormScales: Self.initialRowNormScales(tableInit: branch.tableInit, heads: branch.heads),
+                distinctKeysPerPositionByHead: Self.distinctKeysPerPositionByHead(branch.featureSets.map {
+                    (featureSet: $0.featureSet, heads: $0.hash.heads.count)
+                }))
         }
     }
 
     init(trainerStep: Int, branches: [Branch]) {
         self.trainerStep = trainerStep
         self.branches = branches
+    }
+
+    /// Each head's `distinctKeysPerPosition`, in branch head order, from its
+    /// feature sets in order with their head counts. The one expansion the
+    /// live step line and the offline log replay both use.
+    static func distinctKeysPerPositionByHead(
+        _ sets: [(featureSet: EngramBranchFeatureSet, heads: Int)]
+    ) -> [Int] {
+        sets.flatMap { Array(repeating: $0.featureSet.distinctKeysPerPosition, count: $0.heads) }
     }
 
     /// The row norm each head's rows start at under `tableInit`: std·√width
@@ -637,5 +648,16 @@ struct EngramStepObservation: Sendable, Equatable {
             case .zero: return nil
             }
         }
+    }
+}
+
+extension EngramStepObservation.Branch {
+    /// A branch whose every head has the same per-position key floor (a
+    /// one-feature-set branch): `distinctKeysPerPosition` for each of the
+    /// window's heads.
+    init(window: EngramBranchWindowReading, tables: EngramBranchTableState?, initialRowNormScales: [Double?],
+         distinctKeysPerPosition: Int) {
+        self.init(window: window, tables: tables, initialRowNormScales: initialRowNormScales,
+                  distinctKeysPerPositionByHead: Array(repeating: distinctKeysPerPosition, count: window.heads.count))
     }
 }

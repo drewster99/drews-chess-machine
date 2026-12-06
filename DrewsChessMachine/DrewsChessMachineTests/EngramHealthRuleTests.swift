@@ -186,7 +186,7 @@ final class EngramHealthRuleTests: XCTestCase {
                 EngramBranchTableState(branch: "engram1", heads: $0.heads, valueWeightNorm: $0.valueWeightNorm,
                                        keyWeightNorm: $0.keyWeightNorm)
             },
-            initialRowNormScales: branch.initialRowNormScales, distinctKeysPerPosition: branch.distinctKeysPerPosition)
+            initialRowNormScales: branch.initialRowNormScales, distinctKeysPerPositionByHead: branch.distinctKeysPerPositionByHead)
         let two = EngramStepObservation(trainerStep: 50, branches: [branch, renamed])
         let result = evaluator.evaluate(Self.engramObservation(two), config: config)
         let raise = try XCTUnwrap(Self.events(result, .engramTableRunaway).first)

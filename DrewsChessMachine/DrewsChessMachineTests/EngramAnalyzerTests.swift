@@ -469,7 +469,7 @@ final class EngramAnalyzerTests: XCTestCase {
         let config = try EngramLog.parseConfigLine(Substring(configLine), malformed: malformed)
         let branch = try XCTUnwrap(arch.engram?.branches.first)
         XCTAssertEqual(config, EngramLog.ParsedConfig(event: "run start replay", branch: "engram0", featureSet: .patch3x3Square,
-                                                      heads: branch.hash.heads, tableInit: branch.tableInit,
+                                                      heads: branch.heads, tableInit: branch.tableInit,
                                                       tableUpdate: .dense, tableMomentum: true))
 
         for tablesRead in [true, false] {
@@ -579,7 +579,7 @@ final class EngramAnalyzerTests: XCTestCase {
         // Live and offline agree on the sustained raise just above 1.0.
         var arch = try Self.plainArchitecture(dataType: .float32)
         var wideBranch = Self.branch()
-        wideBranch.hash = EngramHash(algorithm: .splitmix64BitSlice, seed: 7, heads: [EngramHead(rows: 1 << 20, width: 8)])
+        wideBranch.featureSets[0].hash = EngramHash(algorithm: .splitmix64BitSlice, seed: 7, heads: [EngramHead(rows: 1 << 20, width: 8)])
         arch.engram = EngramConfiguration(branches: [wideBranch])
         try arch.validate()
         var lines = try EngramLog.configLines(

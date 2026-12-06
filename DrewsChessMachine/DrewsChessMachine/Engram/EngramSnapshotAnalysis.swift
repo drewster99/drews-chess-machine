@@ -439,6 +439,24 @@ struct EngramPatternText: Sendable, Equatable {
         window = String(EngramFeatureVariant.patch3x3Square.readable(key).split(separator: " ")[0])
     }
 
+    /// A key of `featureSet` in readable form: a `patch3x3_square` key as
+    /// `init(key:)`; a joint key (`EngramJointKeys.trainingKey`, a fold that
+    /// cannot be undone) has no centre (`--`) and shows as `joint:<16 hex>`.
+    init(key: UInt64, featureSet: EngramBranchFeatureSet) {
+        switch featureSet {
+        case .patch3x3Square:
+            self.init(key: key)
+        case .patch3x3PawnWindow5x5, .patch3x3KnightSquares:
+            let hex = String(key, radix: 16)
+            self.init(centre: "--", window: "joint:" + String(repeating: "0", count: max(0, 16 - hex.count)) + hex)
+        }
+    }
+
+    private init(centre: String, window: String) {
+        self.centre = centre
+        self.window = window
+    }
+
     /// `a1`…`h8` of plan square `rank × 8 + file` (rank 0 the mover's back rank).
     static func squareName(planSquare: Int) -> String {
         let files = Array("abcdefgh")
@@ -460,7 +478,10 @@ struct EngramCollisionPicture: Sendable, Equatable {
     struct Pattern: Sendable, Equatable {
         let key: UInt64
         let count: Int
-        var text: EngramPatternText { EngramPatternText(key: key) }
+        /// The pattern as text, read as a key of `featureSet` (the head's).
+        func text(featureSet: EngramBranchFeatureSet) -> EngramPatternText {
+            EngramPatternText(key: key, featureSet: featureSet)
+        }
     }
 
     struct RowPatterns: Sendable, Equatable {

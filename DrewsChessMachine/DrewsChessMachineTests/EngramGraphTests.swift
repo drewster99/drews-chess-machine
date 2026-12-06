@@ -237,7 +237,7 @@ final class EngramGraphTests: XCTestCase {
 
         let weights = try await network.exportWeights()
         let branch = try XCTUnwrap(arch.engram?.branches[0])
-        let tables = try branch.hash.heads.indices.map {
+        let tables = try branch.heads.indices.map {
             weights[try Self.planIndex(branch.tableTensorName(head: $0), in: arch)]
         }
         let value = weights[try Self.planIndex(branch.valueTensorName, in: arch)]
@@ -246,7 +246,7 @@ final class EngramGraphTests: XCTestCase {
         try boards.withUnsafeBufferPointer { planes in
             try indices.withUnsafeMutableBufferPointer { try indexer.computeIndices(positions: count, planes: planes, into: $0) }
         }
-        let heads = branch.hash.heads
+        let heads = branch.heads
         let joinedWidth = heads.reduce(0) { $0 + $1.width }
         var worst = 0.0
         var scale = 0.0

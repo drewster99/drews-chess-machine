@@ -2603,7 +2603,7 @@ final class ChessTrainer: @unchecked Sendable {
         self.sqrtBatchScalingForLR = sqrtBatchScalingForLR
         self.lrWarmupSteps = lrWarmupSteps
         self.arch = arch
-        self.engramIndexPlaneRowCounts = arch.engram?.branches.flatMap { $0.hash.heads.map(\.rows) } ?? []
+        self.engramIndexPlaneRowCounts = arch.engram?.branches.flatMap { $0.heads.map(\.rows) } ?? []
         self.executableOptimizationLevel = executableOptimizationLevel
         self.splitWorkingWeightSync = splitWorkingWeightSync
         self.disableAutoLayoutConversion = disableAutoLayoutConversion
@@ -3239,11 +3239,11 @@ final class ChessTrainer: @unchecked Sendable {
                 shape: [1], name: nil)
         }
         return try engram.branches.map { branch in
-            let rowNorms = try branch.hash.heads.indices.map { head -> MPSGraphTensor in
+            let rowNorms = try branch.heads.indices.map { head -> MPSGraphTensor in
                 let table = try wideSource(branch.tableTensorName(head: head))
                 let squares = graph.reductionSum(with: graph.multiplication(table, table, name: nil), axis: 1, name: nil)
                 return graph.reshape(graph.squareRoot(with: squares, name: nil),
-                                     shape: [NSNumber(value: branch.hash.heads[head].rows)],
+                                     shape: [NSNumber(value: branch.heads[head].rows)],
                                      name: "\(branch.name)_table\(head)_row_norms")
             }
             return EngramTableStateTensors(

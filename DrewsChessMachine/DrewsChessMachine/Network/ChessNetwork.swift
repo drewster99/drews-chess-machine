@@ -3253,7 +3253,7 @@ final class ChessNetwork: @unchecked Sendable {
         var headRows: [MPSGraphTensor] = []
         var tables: [MPSGraphTensor] = []
         var joinedWidth = 0
-        for (head, spec) in branch.hash.heads.enumerated() {
+        for (head, spec) in branch.heads.enumerated() {
             let tableName = branch.tableTensorName(head: head)
             let table = ops.variable(
                 with: try context.initializer.engramTableData(
