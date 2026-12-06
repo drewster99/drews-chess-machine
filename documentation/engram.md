@@ -126,7 +126,7 @@ A branch of several feature sets lists each with its seed and heads:
 . engram engram0(after_block 0, feature sets patch3x3_square{hash splitmix64_bit_slice seed 7, heads 3x1048576x4} patch3x3_pawn_window5x5{hash splitmix64_bit_slice seed 11, heads 3x1048576x4} patch3x3_knight_squares{hash splitmix64_bit_slice seed 13, heads 3x1048576x4}, gate key_value_dot, storage model_compute_dtype)
 ```
 
-**GUI.** Build New Model has no Engram editor yet: it carries a loaded architecture's branches unchanged (dropping them would silently build a different network). Make Engram models with `--new-model` or a graft.
+**GUI.** Build New Model's Engram sections edit every field above: add or remove branches, feature sets (each pattern at most once per branch) and heads (rows from the algorithm's powers of two, width), the insertion point (after the stem or after a block; one the tower no longer has stays and is named by the validation line), placement, the hash algorithm and seed (derived from the init seed, or a stated decimal UInt64), table / value / key init, gate and storage. Everything is checked by `validate()`; Build and Save as Preset are disabled while anything is invalid. A new branch starts as the example above (seed derived). The diagram beside the form draws each branch beside the trunk, joined at its insertion point (`MODEL_STRUCTURE_VIEW_PLAN.md`).
 
 ## Seeds
 
@@ -143,6 +143,13 @@ Every Engram number derives from the run's overall seed (plan decision E11):
 
 ```sh
 DrewsChessMachine --new-model --architecture my-engram.json --out-model engram.safetensors --seed 20261204
+```
+
+**See a model's structure.** Text, or one self-contained HTML page with the same diagram the GUI draws (feature sets, tables with their hash bit fields, W_V / W_K, gate, the add into the trunk, every parameter count):
+
+```sh
+DrewsChessMachine --model-structure engram.safetensors
+DrewsChessMachine --model-structure-html my-engram.json --out my-engram.html
 ```
 
 **Add Engram to a trained model.** A graft builds the target architecture, copies every tensor whose name and shape match, and initialises the new ones (tables from the init seed, the value projection by `value_init`). With `value_init: zero` the result plays exactly like its source until it trains:

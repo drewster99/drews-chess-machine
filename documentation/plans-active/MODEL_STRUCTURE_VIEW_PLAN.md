@@ -1,6 +1,6 @@
 # Model structure view plan: one layout for the GUI diagram, the text description and a self-contained HTML page; a GUI Engram editor
 
-Status (2026-12-06): owner said "get it done" — implement every phase in order; open questions are decided below (Decisions) and reported. Phase status is marked in each phase heading.
+Status (2026-12-06): implemented, all six phases (commits `f3bf1c10`, `39ed8546`, `60aaa252` (phases 3–4), `580dfe64`, and the docs commit). Owner said "get it done": open questions were decided as listed under Decisions and reported. Tests written per phase, not yet run (the owner runs them).
 
 Paths are relative to `DrewsChessMachine/DrewsChessMachine/` unless they start with `DrewsChessMachine/`, `DrewsChessMachineTests/`, `documentation/` or `scripts/`.
 
@@ -155,7 +155,7 @@ Pre-flight like `--describe-model` (no GUI, no GPU), dispatched right after `Inf
 - Tests (`BuildNewModelEngramDraftTests`, `BuildNewModelEngramRenderTests`): load → architecture round trip for one- and multi-set branches (stated and derived seeds); add branch gives the documented configuration, unique name, valid; remove last branch → `engram == nil`; invalid seed text → `validationError` names it, `buildRequest == nil`; out-of-range insertion after removing a group is kept and named by `validationError`; add / remove feature set and head; render test hosting the screen with two branches, removing one (no trap, retained bindings write the orphan draft only).
 - Validation: build; manual — build an Engram model in the GUI, `[ARCH]` line shows the resolved seed; save as preset, reload, same architecture.
 
-### Phase 6 — Docs
+### Phase 6 — Docs — done
 
 - CLAUDE.md (Engram GUI editor; the two commands), `documentation/engram.md` (GUI, commands), CHANGELOG, this plan's status.
 

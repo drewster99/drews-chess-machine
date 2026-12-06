@@ -9,6 +9,12 @@ empirical outcome of a training run (no source change) are tagged `(FINDING)`.
 
 ---
 
+## 2026-12-06 14:20 — Model structure view: one layout for the diagram, `--model-structure` text and HTML; GUI Engram editor `f3bf1c10` `39ed8546` `60aaa252` `580dfe64`
+
+- `ArchitectureDescription` → `ArchitectureLayout` is the one source of every structure view's text, counts and geometry; the Build New Model / About diagram (SwiftUI), `--model-structure` (text) and `--model-structure-html --out <file.html> [--overwrite]` (one self-contained page: inline stylesheet and SVG, no script or URL, light and dark) all render it. Engram branches are drawn beside the trunk, joined at their insertion point; a group a branch joins inside is split with exact per-part counts (`checkedGroupBlocksParameterCount`). Projection markers now follow the final-block feature skip.
+- Build New Model edits Engram branches: branches, feature sets, heads, insertion, hash seed (derived or stated), inits, gate, storage, checked by `validate()`.
+- Plan and decisions: `documentation/plans-active/MODEL_STRUCTURE_VIEW_PLAN.md`.
+
 ## 2026-11-06 00:25 — Lichess bot: keep-going fill picks another bot after a daily-limit refusal `f06839fb`
 
 - A pick refused because that bot is at Lichess's bot-vs-bot daily limit no longer counts toward a keep-going fill's 5-misses give-up; the refused bot is passed over until its limit ends, so the fill picks again (00:08–00:09 on 2026-11-06, four such refusals in a row ended a 20-game fill at 3 games). A refusal whose end time is already past still counts as a miss. Plain challenge-count fills still end there with Lichess's reason.
