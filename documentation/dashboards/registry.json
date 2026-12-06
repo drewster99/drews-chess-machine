@@ -2458,6 +2458,12 @@
           "elapsed_base_sec": 270872.8461382389,
           "wall_base_sec": 301175.4918500185,
           "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261206-110019.txt",
+          "label": "exact resume at 502,757 after Engram POC-F reached 40k",
+          "date": "20261206",
+          "device": "M5 Max"
         }
       ]
     }
