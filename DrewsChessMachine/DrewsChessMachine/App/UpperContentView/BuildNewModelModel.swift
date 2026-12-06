@@ -106,10 +106,17 @@ final class BuildNewModelModel {
     /// Does not decide whether the compress fusion node is built
     /// (`featureSkipUsesCompressNode`), so it needs no site sync.
     var featureSkipToFinalBlock: Bool
-    /// The loaded architecture's Engram branches, carried unchanged: this
-    /// screen has no Engram editor yet (plan "Later work"), and dropping the
-    /// branches of a loaded preset would silently build a different network.
-    private(set) var engram: EngramConfiguration?
+    /// The Engram branches, edited branch by branch
+    /// (`MODEL_STRUCTURE_VIEW_PLAN.md` phase 5), one identity-addressed
+    /// draft per branch (see `BlockGroupDraft` for why). Changed only
+    /// through the Engram methods below and `load(_:)`.
+    private(set) var engramBranchDrafts: [EngramBranchDraft] = []
+
+    /// The architecture's `engram`: nil without branches (never an empty
+    /// list, which `validate()` refuses).
+    var engram: EngramConfiguration? {
+        engramBranchDrafts.isEmpty ? nil : EngramConfiguration(branches: engramBranchDrafts.map(\.branch))
+    }
 
     /// The preset last chosen in Start from (or last saved with Save as
     /// Preset), with its architecture: what the built model records as the
@@ -176,7 +183,7 @@ final class BuildNewModelModel {
         self.featureSkipToPolicyHead = a.featureSkipToPolicyHead
         self.featureSkipToValueHead = a.featureSkipToValueHead
         self.featureSkipToFinalBlock = a.featureSkipToFinalBlock
-        self.engram = a.engram
+        self.engramBranchDrafts = (a.engram?.branches ?? []).map(EngramBranchDraft.init)
         self.availablePresets = ArchitecturePresetStore.allPresets()
         self.blockGroupDrafts = a.blockGroups.map { makeDraft($0) }
     }
@@ -245,7 +252,7 @@ final class BuildNewModelModel {
         featureSkipToPolicyHead = a.featureSkipToPolicyHead
         featureSkipToValueHead = a.featureSkipToValueHead
         featureSkipToFinalBlock = a.featureSkipToFinalBlock
-        engram = a.engram
+        engramBranchDrafts = (a.engram?.branches ?? []).map(EngramBranchDraft.init)
         stemActivation = a.stemActivation
         towerEndActivation = a.towerEndActivation
         featureSkipActivation = a.featureSkipActivation
@@ -291,6 +298,50 @@ final class BuildNewModelModel {
         )
         composed.clearActivationSitesTheTopologyLacks()
         return composed
+    }
+
+    // MARK: Engram branches
+
+    /// Adds the documented first-experiment branch
+    /// (`EngramBranchDraft.documentedFirstBranch`) named `engram<k>` (the
+    /// first unused k) at `freeEngramInsertion`; nothing when there is no
+    /// free point.
+    func appendEngramBranch() {
+        guard let insertion = freeEngramInsertion else { return }
+        let names = Set(engramBranchDrafts.map(\.name))
+        let name = (0...).lazy.map { "engram\($0)" }.first { !names.contains($0) } ?? "engram"
+        engramBranchDrafts.append(EngramBranchDraft(
+            EngramBranchDraft.documentedFirstBranch(name: name, insertion: insertion)))
+    }
+
+    /// The first insertion point no branch uses (after block 0, 1, …, then
+    /// after the stem), or nil when every point is taken or the tower shape
+    /// is invalid — the Add button is disabled then, since a branch there
+    /// could only share a point (`validate()` refuses that).
+    var freeEngramInsertion: EngramInsertion? {
+        guard let totalBlocks else { return nil }
+        let used = Set(engramBranchDrafts.map(\.insertion))
+        let freeBlock = (0..<totalBlocks).lazy.map { EngramInsertion.afterBlock(index: $0) }.first { !used.contains($0) }
+        return freeBlock ?? (used.contains(.afterStem) ? nil : .afterStem)
+    }
+
+    func removeEngramBranch(_ draft: EngramBranchDraft) {
+        engramBranchDrafts.removeAll { $0 === draft }
+    }
+
+    /// Where `insertion` is in the current tower: `after stem`, `group g`
+    /// for a block inside it, or why it is not (out of range, or the tower
+    /// shape is invalid). The insertion field's caption; never moves the
+    /// insertion (`validationError` names a bad one).
+    func engramInsertionCaption(_ insertion: EngramInsertion) -> String {
+        guard case .afterBlock(let block) = insertion else { return "the stem's output" }
+        guard towerShapeError == nil else { return "tower shape invalid" }
+        let ranges = architecture.groupBlockRanges
+        if let group = ranges.firstIndex(where: { $0.contains(block) }) {
+            // 1-based, as the form's group headers number them.
+            return "block \(block) is in group \(group + 1)"
+        }
+        return "out of range: the tower has \(ranges.last?.upperBound ?? 0) blocks"
     }
 
     /// The picker's starting tail for `architecture`: its own on bf16 /
@@ -597,6 +648,11 @@ final class BuildNewModelModel {
     /// physical memory (`ModelSizeGuidance`) — the one size refusal. Every
     /// other size is allowed and annotated by `sizeGuidance`.
     var validationError: String? {
+        // A seed field that does not parse first: the architecture holds
+        // its last valid reading meanwhile (decision D9).
+        if let seedError = engramBranchDrafts.lazy.compactMap(\.seedError).first {
+            return seedError
+        }
         let arch = architecture
         do {
             try arch.validate()

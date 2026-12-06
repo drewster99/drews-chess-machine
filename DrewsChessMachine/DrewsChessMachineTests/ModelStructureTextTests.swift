@@ -72,7 +72,7 @@ final class ModelStructureTextTests: XCTestCase {
         guard rows.count == 3 else { return XCTFail("expected one row per head: \(rows)") }
         XCTAssertTrue(rows[2].contains("patch3x3_knight_squares"), rows[2])
         XCTAssertTrue(rows[2].contains("table2"), rows[2])
-        XCTAssertTrue(lines.contains("  engram engram0 · after block 1 (group 0)"))
+        XCTAssertTrue(lines.contains("  engram engram0 · after block 1 (group 1)"))
     }
 
     func testAMultiLineFactKeepsItsValueColumn() {

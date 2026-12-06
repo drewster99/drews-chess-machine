@@ -222,6 +222,8 @@ struct BuildNewModelView: View {
                         }
                     }
 
+                    EngramBranchListView(model: model)
+
                     Section("Precision") {
                         enumPicker("Compute dtype", $model.computeDataType, ComputeDataType.allCases)
                         PolicyTailPrecisionPicker(model: model)

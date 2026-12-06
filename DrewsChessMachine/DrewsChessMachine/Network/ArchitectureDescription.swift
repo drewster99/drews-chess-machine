@@ -415,13 +415,14 @@ private struct Builder {
             gateReadsTrunk: branch.gate.hasKeyProjection)
     }
 
-    /// `after stem` / `after block k (group g)`.
+    /// `after stem` / `after block k (group g)`: k 0-based (the file's
+    /// `block_index`), g 1-based as Build New Model numbers its groups.
     func insertionText(_ insertion: EngramInsertion) -> String {
         switch insertion {
         case .afterStem:
             return "after stem"
         case .afterBlock(let block):
-            let group = groupRanges.firstIndex { $0.contains(block) }.map { " (group \($0))" } ?? ""
+            let group = groupRanges.firstIndex { $0.contains(block) }.map { " (group \($0 + 1))" } ?? ""
             return "after block \(block)\(group)"
         }
     }

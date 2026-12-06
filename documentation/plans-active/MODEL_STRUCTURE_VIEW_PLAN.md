@@ -97,6 +97,19 @@ Pre-flight like `--describe-model` (no GUI, no GPU), dispatched right after `Inf
 - **D8** A new GUI branch starts from the engram.md first-experiment configuration with a derived seed.
 - **D9** An invalid seed text keeps the last valid reading inside `architecture` while `validationError` disables Build and Save and hides the diagram.
 - **D10** No change to file formats, `--describe-model` JSON, or any summary string (`architectureSummary` goldens unchanged).
+- **D11** Group numbers in captions and the diagram's Engram title are 1-based, as the form's group headers; block indices stay 0-based (the file's `block_index`). (Codex review, phase 5.)
+- **D12** Add Engram branch is disabled when no insertion point is free (every block and the stem taken), instead of adding a branch that could only share a point. (Codex review, phase 5.)
+- **D13** The editor's numeric fields (head width, block index, stds) behave like every other number field on the screen (`TextField(value:format:)`): an unparseable edit keeps the last parsed value. Not changed in this pass; the screen-wide behavior is one decision for the owner.
+- **D14** The insertion point is a point picker plus a block-index field (not a list of every block), so a deep tower never builds a huge picker.
+- **D15** Phases 3 and 4 were committed together: one argument parser serves both commands.
+
+## Review notes (Codex, per phase)
+
+- Phase 1: projection markers ignored the final-block feature skip (fixed: per-block input widths, group split before a widened last block); Engram connectors could share a vertical segment (fixed: one lane per branch).
+- Phase 2: long lines truncated without the full text (fixed: hover help on every line); refusal label colors and connector drawing moved to the style / layout (arrowheads now computed in the layout, shared with the SVG).
+- Phase 3: a FIFO at the source path could block (fixed: only a regular file is a model file, anything else but a folder is refused); dispatch moved before the other pre-flights (a stray flag is this command's usage error); empty source refused; multi-line fact values keep their column.
+- Phase 4: escaping now per Unicode scalar; `--overwrite` with nothing at the path uses the exclusive publish; the total line's padding is one shared metric. Not changed: `FileSafety.replaceRegularFile`'s documented race window between its last check and the rename (shared by every caller); a source swapped to a FIFO between the check and `ModelDescription`'s open.
+- Phase 5: D11, D12, D13 above; render tests now check which head remains and that a removed draft's writes change nothing.
 
 ## Non-goals
 
@@ -136,7 +149,7 @@ Pre-flight like `--describe-model` (no GUI, no GPU), dispatched right after `Inf
 - Tests (`ModelStructureHTMLTests`, `ModelStructureHTMLWriteTests`): self-contained (no `src=`, no `<link`, no `<script`, no `http`), one `<svg>` with one `<rect>` per box and one `<polyline>` per connector, every section title present and escaped (`<`, `&`, `"`), light and dark variables present; write: new file created; existing file refused without `--overwrite` (exit-code mapping 3) and untouched; replaced with it; a folder at the path refused even with it.
 - Validation: build; manual — open the page in Safari in light and dark mode.
 
-### Phase 5 — GUI Engram editor
+### Phase 5 — GUI Engram editor — done
 
 - Drafts, model wiring, views as in Design.
 - Tests (`BuildNewModelEngramDraftTests`, `BuildNewModelEngramRenderTests`): load → architecture round trip for one- and multi-set branches (stated and derived seeds); add branch gives the documented configuration, unique name, valid; remove last branch → `engram == nil`; invalid seed text → `validationError` names it, `buildRequest == nil`; out-of-range insertion after removing a group is kept and named by `validationError`; add / remove feature set and head; render test hosting the screen with two branches, removing one (no trap, retained bindings write the orphan draft only).
