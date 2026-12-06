@@ -64,6 +64,7 @@
         "LichessBotFollowLineageViewRenderTests",
         "LichessBotGoingOnlineAndSwitchControllerTests",
         "LichessBotModelLinePickerChoiceTests",
+        "LichessBotModelFileLoadTests",
         "ArchitectureDescriptionTests",
         "ArchitectureLayoutTests",
         "ArchitectureDiagramRenderTests",
