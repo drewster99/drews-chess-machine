@@ -63,7 +63,14 @@
         "ModelTrainingHistoryTests",
         "LichessBotFollowLineageViewRenderTests",
         "LichessBotGoingOnlineAndSwitchControllerTests",
-        "LichessBotModelLinePickerChoiceTests"
+        "LichessBotModelLinePickerChoiceTests",
+        "ArchitectureDescriptionTests",
+        "ArchitectureLayoutTests",
+        "ArchitectureDiagramRenderTests",
+        "ModelStructureTextTests",
+        "ModelStructureHTMLTests",
+        "BuildNewModelEngramDraftTests",
+        "BuildNewModelEngramRenderTests"
       ]
     }
   ],
