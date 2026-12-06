@@ -118,7 +118,7 @@ Pre-flight like `--describe-model` (no GUI, no GPU), dispatched right after `Inf
   - invalid architecture → `make(for:)` throws `validate()`'s error.
 - Validation: build clean (no new warnings).
 
-### Phase 2 — SwiftUI diagram from the layout
+### Phase 2 — SwiftUI diagram from the layout — done
 
 - Rewrite `ArchitectureDiagramView` over the layout; new `ArchitectureDiagramBoxView`, `ArchitectureDiagramConnectorsView`, `ArchitectureDiagramStyle`. Build New Model's diagram pane scrolls horizontally too.
 - Tests (`ArchitectureDiagramRenderTests`): hosts the view for a plain preset and a two-branch Engram architecture; the hosted fitting size equals the layout size plus the Σ line; renders without trap.

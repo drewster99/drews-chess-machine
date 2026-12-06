@@ -284,7 +284,9 @@ struct BuildNewModelView: View {
                 .padding([.horizontal, .top], 12)
                 .padding(.bottom, 6)
             if model.isValid {
-                ScrollView(.vertical) {
+                // Both ways: an Engram branch column widens the diagram
+                // past the pane.
+                ScrollView([.vertical, .horizontal]) {
                     ArchitectureDiagramView(architecture: model.architecture)
                         .padding(12)
                         .frame(maxWidth: .infinity)

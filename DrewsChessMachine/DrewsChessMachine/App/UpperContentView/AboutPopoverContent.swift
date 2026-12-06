@@ -45,9 +45,13 @@ struct AboutPopoverContent: View {
                 Divider()
                 // "What am I running" — same renderer as the Build-New-Model
                 // draft pane, fed from the LIVE network's embedded config.
-                ArchitectureDiagramView(architecture: arch)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity)
+                // Scrolls sideways: an Engram branch column makes the
+                // diagram wider than the popover.
+                ScrollView(.horizontal) {
+                    ArchitectureDiagramView(architecture: arch)
+                        .padding(.vertical, 4)
+                }
+                .frame(maxWidth: .infinity)
             }
             .padding(16)
         }

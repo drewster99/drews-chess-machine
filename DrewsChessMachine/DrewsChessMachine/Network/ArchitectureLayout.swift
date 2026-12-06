@@ -94,6 +94,29 @@ struct ArchitectureLayout: Equatable, Sendable {
         let role: ConnectorRole
         /// At least two points; drawn as straight segments.
         let points: [CGPoint]
+        /// The filled triangle at the last point, pointing along the last
+        /// segment (`Metrics.arrowLength`), when the role ends with an arrow;
+        /// empty otherwise.
+        let arrowhead: [CGPoint]
+
+        init(role: ConnectorRole, points: [CGPoint]) {
+            self.role = role
+            self.points = points
+            if role.endsWithArrow, points.count >= 2 {
+                arrowhead = Self.arrowhead(from: points[points.count - 2], tip: points[points.count - 1])
+            } else {
+                arrowhead = []
+            }
+        }
+
+        /// The triangle's three corners: the tip, then the two barbs.
+        static func arrowhead(from: CGPoint, tip: CGPoint) -> [CGPoint] {
+            let length = Metrics.arrowLength
+            let angle = atan2(tip.y - from.y, tip.x - from.x)
+            return [tip] + [angle - Metrics.arrowSpread, angle + Metrics.arrowSpread].map { barb in
+                CGPoint(x: tip.x - length * cos(barb), y: tip.y - length * sin(barb))
+            }
+        }
     }
 
     /// The fixed metrics every renderer draws with (monospaced text, so a
@@ -127,6 +150,9 @@ struct ArchitectureLayout: Equatable, Sendable {
         /// A box's corner radius; a marker's is half its height (a capsule).
         static let boxCornerRadius: CGFloat = 6
         static let markerCornerRadius: CGFloat = (lineHeight + 2 * markerVerticalPadding) / 2
+        /// An arrowhead's length and the half-angle of its barbs.
+        static let arrowLength: CGFloat = 6
+        static let arrowSpread: CGFloat = .pi / 7
         /// The trunk column: wide enough for the widest trunk box and for
         /// the two heads side by side.
         static let trunkColumnWidth: CGFloat = max(trunkMinimumWidth + trunkScaledWidth, 2 * headWidth + headGap)

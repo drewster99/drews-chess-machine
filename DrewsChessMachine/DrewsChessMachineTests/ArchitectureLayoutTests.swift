@@ -132,6 +132,21 @@ final class ArchitectureLayoutTests: XCTestCase {
         }
     }
 
+    /// Arrowed connectors carry a three-corner arrowhead whose tip is their
+    /// last point; the others carry none.
+    func testArrowheadsSitOnArrowedConnectorsOnly() throws {
+        for (name, layout) in try layouts() {
+            for connector in layout.connectors {
+                if connector.role.endsWithArrow {
+                    XCTAssertEqual(connector.arrowhead.count, 3, name)
+                    XCTAssertEqual(connector.arrowhead.first, connector.points.last, name)
+                } else {
+                    XCTAssertTrue(connector.arrowhead.isEmpty, name)
+                }
+            }
+        }
+    }
+
     func testWithoutEngramTheCanvasIsTheTrunkColumn() throws {
         let layout = try ArchitectureLayout.make(for: .preset(.v4_5block_7x7))
         XCTAssertEqual(layout.size.width, M.trunkColumnWidth, accuracy: 0.001)
