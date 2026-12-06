@@ -62,7 +62,8 @@
         "ModelTestSetSummaryTests",
         "ModelTrainingHistoryTests",
         "LichessBotFollowLineageViewRenderTests",
-        "LichessBotGoingOnlineAndSwitchControllerTests"
+        "LichessBotGoingOnlineAndSwitchControllerTests",
+        "LichessBotModelLinePickerChoiceTests"
       ]
     }
   ],
