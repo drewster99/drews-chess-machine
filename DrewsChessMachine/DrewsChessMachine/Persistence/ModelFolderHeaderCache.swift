@@ -324,7 +324,7 @@ struct ModelFolderHeaderCache: Sendable, Equatable, Codable {
     /// remembered. Any other error (the open or read failing, say for want
     /// of file descriptors) says nothing about the file and is reported
     /// without being remembered, so the next scan retries it.
-    private static func readStably(_ url: URL, statedBefore: ModelFileFingerprint,
+    static func readStably(_ url: URL, statedBefore: ModelFileFingerprint,
                                    reader: (URL) throws -> ModelFileEntry) -> (Outcome, ModelFileFingerprint?) {
         var before = statedBefore
         var outcome: Outcome = .unreadable(UnreadableModelFile(url: url, reason: "\(url.lastPathComponent) kept changing while it was read"))

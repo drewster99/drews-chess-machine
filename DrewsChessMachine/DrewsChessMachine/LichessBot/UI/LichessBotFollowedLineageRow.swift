@@ -111,7 +111,7 @@ enum LichessBotFollowedLineageResolution: Equatable {
     static func resolve(_ followed: LichessBotFollowedLineage, in directory: URL) async -> LichessBotFollowedLineageResolution {
         let scan: Result<ModelFolderScan, Error>
         do {
-            scan = .success(try await ModelHeaderStore.store(forModelsDirectory: directory).refresh(qos: .userInitiated).models.get())
+            scan = .success(try await ModelHeaderStore.store(forModelsDirectory: directory).refresh(.models, qos: .userInitiated).models.get())
         } catch {
             scan = .failure(error)
         }

@@ -198,6 +198,15 @@ enum ModelFileCatalogError: LocalizedError, Equatable {
 /// weights, so scanning thousands of files is cheap.
 enum ModelFileCatalog {
 
+    /// The version of what `entry(for:)` / `legacyEntry(for:)` put in an
+    /// entry. The persistent header cache (`ModelHeaderStore`) keeps
+    /// entries only while this matches the version they were stored at:
+    /// bump it whenever a change makes the reader produce a different entry
+    /// for the same file (a new rule for the step, the label, the lineage
+    /// facts, the test-set summary…). A change to the entry's shape that
+    /// the stored JSON no longer decodes into rebuilds the cache by itself.
+    static let readerVersion = 1
+
     struct Scan: Sendable {
         /// Newest activity first.
         let lines: [ModelLine]
@@ -250,10 +259,7 @@ enum ModelFileCatalog {
         guard let modelID = metadata["model_id"], !modelID.isEmpty else {
             throw ModelFileCatalogError.missingModelID(file: url.lastPathComponent)
         }
-        let values = try url.resourceValues(forKeys: [.contentModificationDateKey])
-        guard let modified = values.contentModificationDate else {
-            throw ModelFileCatalogError.notSafetensors(file: url.lastPathComponent, detail: "no modification date")
-        }
+        let modified = try currentModificationDate(of: url, missing: .notSafetensors(file: url.lastPathComponent, detail: "no modification date"))
         let name = url.lastPathComponent
         let label: String
         if metadata[SafetensorsModelIO.Key.architecture] != nil {
@@ -332,19 +338,21 @@ enum ModelFileCatalog {
     /// value head is decoded as stored: nothing here plays the weights.
     static func legacyEntry(for url: URL) throws -> ModelFileEntry {
         let name = url.lastPathComponent
+        // Reading the bytes can fail for reasons that say nothing about the
+        // file (descriptors exhausted, an I/O error); that error propagates
+        // as itself, so a cache does not remember it as the file's. Only a
+        // decode failure is the file's content.
+        let bytes = try CheckpointManager.readModelFileBytes(at: url)
         let file: ModelCheckpointFile
         do {
-            file = try ModelCheckpointFile.decode(try CheckpointManager.readModelFileBytes(at: url), valueHead: .asStored)
+            file = try ModelCheckpointFile.decode(bytes, valueHead: .asStored)
         } catch {
             throw ModelFileCatalogError.notLegacyModel(file: name, detail: error.localizedDescription)
         }
         guard !file.modelID.isEmpty else {
             throw ModelFileCatalogError.missingModelID(file: name)
         }
-        let values = try url.resourceValues(forKeys: [.contentModificationDateKey])
-        guard let modified = values.contentModificationDate else {
-            throw ModelFileCatalogError.notLegacyModel(file: name, detail: "no modification date")
-        }
+        let modified = try currentModificationDate(of: url, missing: .notLegacyModel(file: name, detail: "no modification date"))
         return ModelFileEntry(
             url: url,
             modelID: file.modelID,
@@ -363,6 +371,21 @@ enum ModelFileCatalog {
             testSets: .notRecorded,
             trainingHistory: file.trainingHistory
         )
+    }
+
+    /// The file's modification time now, from `stat`. A URL from a folder
+    /// listing carries the modification date the listing prefetched, which
+    /// is stale once the file is replaced after the listing, so URL
+    /// resource values are not used; the header cache then confirms the
+    /// file held still across the read (`ModelFolderHeaderCache`).
+    private static func currentModificationDate(of url: URL, missing: ModelFileCatalogError) throws -> Date {
+        // `FileSafety.resolvedItem` follows a symbolic link, as the header
+        // read and the cache's fingerprint do, so a link's entry carries its
+        // target's time.
+        guard let resolved = try FileSafety.resolvedItem(at: url) else {
+            throw missing
+        }
+        return resolved.modifiedAt
     }
 
     /// The `__metadata__` map from a safetensors header, reading only the

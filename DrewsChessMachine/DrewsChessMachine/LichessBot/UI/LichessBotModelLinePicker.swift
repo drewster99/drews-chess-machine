@@ -103,9 +103,7 @@ struct LichessBotModelLinePicker: View {
                     }
                 }
                 .keyboardShortcut(.defaultAction)
-                // Remembered rows may name a file that has since changed or
-                // gone: choose only from rows a scan confirmed.
-                .disabled(selectedEntry == nil || isConfirming)
+                .disabled(!Self.mayChoose(hasSelection: selectedEntry != nil, rowsAreConfirmed: !isConfirming))
             }
         }
         .padding(20)
@@ -129,7 +127,7 @@ struct LichessBotModelLinePicker: View {
             show(await LichessBotModelLinePickerRows.prepare(remembered))
         }
         isConfirming = tree != nil
-        let scanned = await store.refresh(qos: .userInitiated)
+        let scanned = await store.refresh(.modelsAndSessions, qos: .userInitiated)
         let rows = await LichessBotModelLinePickerRows.prepare(scanned)
         isConfirming = false
         show(rows)
@@ -153,6 +151,13 @@ struct LichessBotModelLinePicker: View {
             tree = content.tree
             showRows(of: content.tree)
         }
+    }
+
+    /// Whether Choose is enabled: a selected row, from rows a scan
+    /// confirmed. Remembered rows (shown while the scan runs) may name a
+    /// file that has since changed or gone.
+    nonisolated static func mayChoose(hasSelection: Bool, rowsAreConfirmed: Bool) -> Bool {
+        hasSelection && rowsAreConfirmed
     }
 
     /// How many branch tips the section above the tree lists.

@@ -32,14 +32,17 @@ struct LichessBotModelsFolderScanner: LichessBotModelFolderScanning {
 /// `Models/`), so a check joins a scan already running — the bot-start
 /// prefetch, a picker's — instead of reading the same headers beside it,
 /// and starts from the store's cache (kept across launches) rather than
-/// from nothing. `previous` is not used: the store holds the cache the
-/// last scan of the folder built, by any caller, and every file in it is
-/// checked against its fingerprint exactly as `previous` would be.
+/// from nothing. A check (Check Now included) never gets a listing taken
+/// before it asked (`ModelHeaderStore.refresh`). It scans `Models/` only:
+/// session champions are not followable. `previous` is not used: the store
+/// holds the cache the last scan of the folder built, by any caller, and
+/// every file in it is checked against its fingerprint exactly as
+/// `previous` would be.
 struct LichessBotSharedModelHeaderScanner: LichessBotModelFolderScanning {
     let store: ModelHeaderStore
 
     func scan(previous: ModelFolderHeaderCache) async throws -> ModelFolderScan {
-        try await store.refresh(qos: .utility).models.get()
+        try await store.refresh(.models, qos: .utility).models.get()
     }
 }
 
@@ -53,7 +56,7 @@ enum LichessBotModelHeaderPrefetch {
         Task.detached(priority: .utility) {
             SessionLogger.shared.log("[LICHESS-BOT] model header prefetch started: \(store.modelsDirectory.path)")
             let started = ContinuousClock.now
-            let snapshot = await store.refresh(qos: .utility)
+            let snapshot = await store.refresh(.modelsAndSessions, qos: .utility)
             let elapsed = ContinuousClock.now - started
             let milliseconds = Int((Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15).rounded())
             SessionLogger.shared.log("[LICHESS-BOT] model header prefetch finished in \(milliseconds) ms: \(summary(of: snapshot))")
