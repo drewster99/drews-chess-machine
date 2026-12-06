@@ -71,11 +71,13 @@ enum EngramIndexerError: Error, Equatable, CustomStringConvertible {
 /// Keys: each feature set's key of the plan-frame square (plan square =
 /// (7 − row) × 8 + col; codes from `EngramSquareCodes`, off-board neighbours
 /// code 13), computed once per position for every set any branch reads.
-/// `patch3x3_square` (`EngramFeatureVariant.patch3x3Square`) is repeated
-/// here in a flat, allocation-free form, which `EngramIndexerTests` pins to
-/// the analysis code bit for bit; every other set calls
-/// `EngramBranchFeatureSet.key(_:square:)`, the shared definition, on the
-/// position's square codes.
+/// Every set's arithmetic is repeated here in a flat, allocation-free form
+/// over a padded code grid (`writeKeys`): `patch3x3_square`
+/// (`EngramFeatureVariant.patch3x3Square`), and the joint keys from that
+/// key's patch and their partner sets' keys (`EngramJointKeys`).
+/// `EngramIndexerTests` and `EngramMultiFeatureSetTests` pin each to the
+/// analysis code — `EngramBranchFeatureSet.key(_:square:)`, the one
+/// definition — bit for bit.
 ///
 /// Malformed planes (a piece value other than 0 or 1, two pieces on a square)
 /// throw `EngramIndexerError` naming the position and square instead of
@@ -261,21 +263,22 @@ struct EngramIndexer: Sendable {
 
         let chunkCount = (positions + Self.positionsPerChunk - 1) / Self.positionsPerChunk
         var chunkErrors = [EngramIndexerError?](repeating: nil, count: chunkCount)
-        let keySources = self.keySources
-        flatWordSeeds.withUnsafeBufferPointer { wordSeeds in
-            flatWordKeySources.withUnsafeBufferPointer { wordKeySources in
-                flatHeadWords.withUnsafeBufferPointer { headWords in
-                    flatHeadShifts.withUnsafeBufferPointer { headShifts in
-                        flatHeadMasks.withUnsafeBufferPointer { headMasks in
-                            chunkErrors.withUnsafeMutableBufferPointer { errors in
-                                let kernel = Kernel(
-                                    positions: positions, planeStride: planeCount * Self.squareCount,
-                                    totalHeads: totalHeads, planes: planeBase, indices: indexBase,
-                                    keySources: keySources, wordSeeds: wordSeeds, wordKeySources: wordKeySources,
-                                    headWords: headWords, headShifts: headShifts,
-                                    headMasks: headMasks, placements: placements?.baseAddress, chunkErrors: errors)
-                                DispatchQueue.concurrentPerform(iterations: chunkCount) { chunk in
-                                    kernel.run(chunk: chunk)
+        keySources.withUnsafeBufferPointer { keySources in
+            flatWordSeeds.withUnsafeBufferPointer { wordSeeds in
+                flatWordKeySources.withUnsafeBufferPointer { wordKeySources in
+                    flatHeadWords.withUnsafeBufferPointer { headWords in
+                        flatHeadShifts.withUnsafeBufferPointer { headShifts in
+                            flatHeadMasks.withUnsafeBufferPointer { headMasks in
+                                chunkErrors.withUnsafeMutableBufferPointer { errors in
+                                    let kernel = Kernel(
+                                        positions: positions, planeStride: planeCount * Self.squareCount,
+                                        totalHeads: totalHeads, planes: planeBase, indices: indexBase,
+                                        keySources: keySources, wordSeeds: wordSeeds, wordKeySources: wordKeySources,
+                                        headWords: headWords, headShifts: headShifts,
+                                        headMasks: headMasks, placements: placements?.baseAddress, chunkErrors: errors)
+                                    DispatchQueue.concurrentPerform(iterations: chunkCount) { chunk in
+                                        kernel.run(chunk: chunk)
+                                    }
                                 }
                             }
                         }
@@ -308,32 +311,51 @@ struct EngramIndexer: Sendable {
         guard let base = planes.baseAddress else {
             preconditionFailure("a non-empty buffer of \(planes.count) floats without a base address")
         }
-        var keys = [UInt64](repeating: 0, count: Self.squareCount)
+        let sources = [featureSet]
+        var keys = [UInt64](repeating: 0, count: Self.keyBufferCount(sourceCount: sources.count))
         var grid = Self.emptyPaddedGrid()
         try keys.withUnsafeMutableBufferPointer { keyBuffer in
             try grid.withUnsafeMutableBufferPointer { gridBuffer in
-                guard let keyBase = keyBuffer.baseAddress, let gridBase = gridBuffer.baseAddress else {
-                    preconditionFailure("non-empty key and grid arrays without a base address")
+                try sources.withUnsafeBufferPointer { sourceBuffer in
+                    guard let keyBase = keyBuffer.baseAddress, let gridBase = gridBuffer.baseAddress else {
+                        preconditionFailure("non-empty key and grid arrays without a base address")
+                    }
+                    try Self.readPosition(position: 0, planes: base, grid: gridBase)
+                    Self.writeKeys(of: sourceBuffer, grid: gridBase, keys: keyBase)
                 }
-                try Self.readPosition(position: 0, planes: base, grid: gridBase)
-                Self.writeKeys(of: [featureSet], grid: gridBase, keys: keyBase)
             }
         }
-        return keys
+        return Array(keys.prefix(Self.squareCount))
     }
 
     // MARK: - Keys
 
-    /// Side of the padded code grid: the 8×8 board plus a one-square border
-    /// of off-board codes, so every 3×3 window is nine plain reads.
-    private static let gridSide = 10
-    private static let gridCount = gridSide * gridSide
+    /// Width of the off-board border around the board in the padded code
+    /// grid: 2, the farthest any feature set reads from its square (the 5×5
+    /// pawn window, the knight jumps), so every window is plain reads with
+    /// no bounds test.
+    private static var gridBorder: Int { 2 }
+    /// Side of the padded code grid: the 8×8 board and its border.
+    private static var gridSide: Int { 8 + 2 * gridBorder }
+    private static var gridCount: Int { gridSide * gridSide }
+
+    /// The grid cell of plan square (`rank`, `file`).
+    @inline(__always)
+    private static func gridCell(rank: Int, file: Int) -> Int {
+        (rank + gridBorder) * gridSide + file + gridBorder
+    }
+
+    /// Keys a call writes: 64 per key source, plus 64 for the
+    /// `patch3x3_square` keys every source is built from (`writeKeys`).
+    private static func keyBufferCount(sourceCount: Int) -> Int {
+        (sourceCount + 1) * squareCount
+    }
 
     /// A grid with the off-board border set and an empty board.
     private static func emptyPaddedGrid() -> [UInt8] {
         var grid = [UInt8](repeating: EngramSquareCodes.offBoard, count: gridCount)
         for rank in 0..<8 {
-            for file in 0..<8 { grid[(rank + 1) * gridSide + file + 1] = 0 }
+            for file in 0..<8 { grid[gridCell(rank: rank, file: file)] = 0 }
         }
         return grid
     }
@@ -348,7 +370,7 @@ struct EngramIndexer: Sendable {
         // Board area to empty. The code a square gets is plane + 1 (1–6 my
         // P N B R Q K, 7–12 theirs), at plan rank 7 − encoder row.
         for rank in 0..<8 {
-            (grid + (rank + 1) * gridSide + 1).update(repeating: 0, count: 8)
+            (grid + gridCell(rank: rank, file: 0)).update(repeating: 0, count: 8)
         }
         for plane in 0..<EngramSquareCodes.piecePlaneCount {
             let planeValues = planes + plane * squareCount
@@ -361,7 +383,7 @@ struct EngramIndexer: Sendable {
                     throw EngramIndexerError.pieceValueNotZeroOrOne(
                         position: position, plane: plane, row: row, col: col, value: value)
                 }
-                let cell = (8 - row) * gridSide + col + 1
+                let cell = gridCell(rank: 7 - row, file: col)
                 let existing = grid[cell]
                 guard existing == 0 else {
                     throw EngramIndexerError.twoPiecesOnOneSquare(
@@ -374,41 +396,118 @@ struct EngramIndexer: Sendable {
 
     /// Writes the 64 keys of each of `sources` for the board in `grid` (as
     /// `readPosition` left it) to `keys`: source s's keys at
-    /// `keys[s × 64 + encoder square]`. `patch3x3_square` through the flat
-    /// form below; every other set through `EngramBranchFeatureSet.key` on
-    /// the position's square codes (read from the grid once, only when such
-    /// a set is asked for).
+    /// `keys[s × 64 + encoder square]`; the `patch3x3_square` keys every
+    /// source is built from are that source's slot, or the spare slot at
+    /// `keys[sources.count × 64 …]` when it is not a source
+    /// (`keyBufferCount`).
+    ///
+    /// Every key is computed from the grid in flat form, with no allocation
+    /// and no bounds test (the grid's border covers the widest window):
+    /// `patch3x3_square` is `EngramFeatureVariant.patch3x3Square`'s
+    /// arithmetic, and a joint key reuses that key's patch (its low 35 bits:
+    /// the 3×3 patch without the square) with its partner set's key read from
+    /// the grid. `EngramIndexerTests` and `EngramMultiFeatureSetTests` pin
+    /// every form bit for bit to the analysis code (`EngramFeatureVariant`,
+    /// `EngramJointKeys.components` + `trainingKey`), the one definition.
     @inline(__always)
     private static func writeKeys(
-        of sources: [EngramBranchFeatureSet], grid: UnsafePointer<UInt8>, keys: UnsafeMutablePointer<UInt64>
+        of sources: UnsafeBufferPointer<EngramBranchFeatureSet>, grid: UnsafePointer<UInt8>,
+        keys: UnsafeMutablePointer<UInt64>
     ) {
-        var codes: EngramSquareCodes?
-        for (source, featureSet) in sources.enumerated() {
+        // The `patch3x3_square` keys go straight into that source's slot
+        // when there is one, else into the spare slot after the sources.
+        var squareSlot = sources.count
+        for source in 0..<sources.count where sources[source] == .patch3x3Square {
+            squareSlot = source
+        }
+        let squareKeys = keys + squareSlot * squareCount
+        patch3x3SquareKeys(grid: grid, keys: squareKeys)
+        for source in 0..<sources.count {
             let out = keys + source * squareCount
-            switch featureSet {
+            switch sources[source] {
             case .patch3x3Square:
-                patch3x3SquareKeys(grid: grid, keys: out)
-            case .patch3x3PawnWindow5x5, .patch3x3KnightSquares:
-                let positionCodes = codes ?? squareCodes(grid: grid)
-                codes = positionCodes
-                for row in 0..<8 {
-                    for col in 0..<8 {
-                        out[row * 8 + col] = featureSet.key(positionCodes, square: (7 - row) * 8 + col)
-                    }
-                }
+                break
+            case .patch3x3PawnWindow5x5:
+                pawnWindowJointKeys(grid: grid, squareKeys: squareKeys, keys: out)
+            case .patch3x3KnightSquares:
+                knightJointKeys(grid: grid, squareKeys: squareKeys, keys: out)
             }
         }
     }
 
-    /// The board in `grid` as `EngramSquareCodes` (plan square order).
-    private static func squareCodes(grid: UnsafePointer<UInt8>) -> EngramSquareCodes {
-        var codes = [UInt8](repeating: 0, count: squareCount)
-        for rank in 0..<8 {
-            for file in 0..<8 {
-                codes[rank * 8 + file] = grid[(rank + 1) * gridSide + file + 1]
+    /// The patch of a `patch3x3_square` key: its low `patchBits` bits, the
+    /// `EngramFeatureVariant.patch3x3` key of the same square.
+    private static var patchMask: UInt64 { (1 << EngramFeatureVariant.patchBits) - 1 }
+
+    /// The 2-bit pawn code (`EngramFeatureSet.pawnCode`) of every square code,
+    /// two bits per code at bit 2·code: 1 (my pawn) → 1, 7 (their pawn) → 2,
+    /// 13 (off the board) → 3, every other code → 0. A computed constant, so
+    /// the worker threads read no shared table or lazily initialized global.
+    private static var pawnCodeOfSquareCode: UInt64 { (1 << 2) | (2 << 14) | (3 << 26) }
+
+    @inline(__always)
+    private static func pawnCode(_ squareCode: UInt8) -> UInt64 {
+        (pawnCodeOfSquareCode >> (2 * UInt64(squareCode))) & 3
+    }
+
+    /// `patch3x3_pawn_window5x5` keys, encoder square order:
+    /// `EngramJointKeys.trainingKey` of (patch, `EngramFeatureSet.pawnWindowKey`),
+    /// the window's slot (dr + 2) × 5 + (df + 2) at bits 2·slot.
+    @inline(__always)
+    private static func pawnWindowJointKeys(
+        grid: UnsafePointer<UInt8>, squareKeys: UnsafePointer<UInt64>, keys: UnsafeMutablePointer<UInt64>
+    ) {
+        let mask = patchMask
+        let side = gridSide
+        for row in 0..<8 {
+            for col in 0..<8 {
+                let centre = grid + gridCell(rank: 7 - row, file: col)
+                var window: UInt64 = 0
+                var shift: UInt64 = 0
+                for dr in -2...2 {
+                    let line = centre + dr * side
+                    for df in -2...2 {
+                        window |= pawnCode(line[df]) << shift
+                        shift += 2
+                    }
+                }
+                let square = row * 8 + col
+                keys[square] = EngramJointKeys.trainingKey(
+                    EngramJointKeys.Pair(patch: squareKeys[square] & mask, other: window))
             }
         }
-        return EngramSquareCodes(codes: codes)
+    }
+
+    /// `patch3x3_knight_squares` keys, encoder square order:
+    /// `EngramJointKeys.trainingKey` of (patch, `EngramFeatureSet.knightKey`),
+    /// the jumps in `EngramFeatureSet.knightJumps`' order — (+1, +2),
+    /// (+2, +1), (+2, −1), (+1, −2), (−1, −2), (−2, −1), (−2, +1), (−1, +2) —
+    /// base 14, jump 0 least significant (Horner from jump 7 down). Written
+    /// out rather than read from that array, so the worker threads touch no
+    /// shared array.
+    @inline(__always)
+    private static func knightJointKeys(
+        grid: UnsafePointer<UInt8>, squareKeys: UnsafePointer<UInt64>, keys: UnsafeMutablePointer<UInt64>
+    ) {
+        let base = EngramSquareCodes.codeBase
+        let mask = patchMask
+        let up = gridSide
+        for row in 0..<8 {
+            for col in 0..<8 {
+                let c = grid + gridCell(rank: 7 - row, file: col)
+                var knight: UInt64 = UInt64(c[-up + 2])                  // jump 7: (−1, +2)
+                knight = knight &* base &+ UInt64(c[-2 * up + 1])        // jump 6: (−2, +1)
+                knight = knight &* base &+ UInt64(c[-2 * up - 1])        // jump 5: (−2, −1)
+                knight = knight &* base &+ UInt64(c[-up - 2])            // jump 4: (−1, −2)
+                knight = knight &* base &+ UInt64(c[up - 2])             // jump 3: (+1, −2)
+                knight = knight &* base &+ UInt64(c[2 * up - 1])         // jump 2: (+2, −1)
+                knight = knight &* base &+ UInt64(c[2 * up + 1])         // jump 1: (+2, +1)
+                knight = knight &* base &+ UInt64(c[up + 2])             // jump 0: (+1, +2)
+                let square = row * 8 + col
+                keys[square] = EngramJointKeys.trainingKey(
+                    EngramJointKeys.Pair(patch: squareKeys[square] & mask, other: knight))
+            }
+        }
     }
 
     /// The 64 `patch3x3_square` keys of the board in `grid`, in encoder
@@ -421,7 +520,7 @@ struct EngramIndexer: Sendable {
         for row in 0..<8 {
             let rank = 7 - row
             for col in 0..<8 {
-                let centre = grid + (rank + 1) * gridSide + col + 1
+                let centre = grid + gridCell(rank: rank, file: col)
                 // Horner over slots 8 … 0: slot 0 ends least significant.
                 var patch: UInt64 = 0
                 patch = patch &* base &+ UInt64(centre[gridSide + 1])
@@ -447,7 +546,7 @@ struct EngramIndexer: Sendable {
     private static func placementFingerprint(grid: UnsafePointer<UInt8>) -> UInt64 {
         var hash: UInt64 = 0
         for rank in 0..<8 {
-            let rankCodes = UnsafeRawPointer(grid + (rank + 1) * gridSide + 1).loadUnaligned(as: UInt64.self)
+            let rankCodes = UnsafeRawPointer(grid + gridCell(rank: rank, file: 0)).loadUnaligned(as: UInt64.self)
             hash = DCMSplitMix64.mix(hash ^ rankCodes ^ UInt64(rank))
         }
         return hash
@@ -468,7 +567,7 @@ struct EngramIndexer: Sendable {
         let totalHeads: Int
         let planes: UnsafePointer<Float>
         let indices: UnsafeMutablePointer<Int32>
-        let keySources: [EngramBranchFeatureSet]
+        let keySources: UnsafeBufferPointer<EngramBranchFeatureSet>
         let wordSeeds: UnsafeBufferPointer<UInt64>
         let wordKeySources: UnsafeBufferPointer<Int>
         let headWords: UnsafeBufferPointer<Int>
@@ -482,7 +581,7 @@ struct EngramIndexer: Sendable {
             let first = chunk * EngramIndexer.positionsPerChunk
             let end = min(first + EngramIndexer.positionsPerChunk, positions)
             let wordCount = wordSeeds.count
-            let keyCount = max(keySources.count, 1) * EngramIndexer.squareCount
+            let keyCount = EngramIndexer.keyBufferCount(sourceCount: keySources.count)
             withUnsafeTemporaryAllocation(of: UInt8.self, capacity: EngramIndexer.gridCount) { gridBuffer in
                 withUnsafeTemporaryAllocation(of: UInt64.self, capacity: keyCount) { keyBuffer in
                     withUnsafeTemporaryAllocation(of: UInt64.self, capacity: max(wordCount, 1)) { wordBuffer in
@@ -490,7 +589,7 @@ struct EngramIndexer: Sendable {
                               let words = wordBuffer.baseAddress else {
                             preconditionFailure("withUnsafeTemporaryAllocation returned a nil base address")
                         }
-                        // Border once per chunk; `squareKeys` rewrites only the board area.
+                        // Border once per chunk; `readPosition` rewrites only the board area.
                         grid.initialize(repeating: EngramSquareCodes.offBoard, count: EngramIndexer.gridCount)
                         keys.initialize(repeating: 0, count: keyCount)
                         words.initialize(repeating: 0, count: max(wordCount, 1))

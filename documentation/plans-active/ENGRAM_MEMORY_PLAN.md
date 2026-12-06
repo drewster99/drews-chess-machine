@@ -397,6 +397,12 @@ A branch's `feature_set` and `hash` become one list, `feature_sets`, each entry 
 - Graft of a multi-set branch onto the step-0 plain tiny model; persistence round trip bit-exact; analyzer on a multi-set file.
 - Existing Engram tests stay green (format-forced edits listed in the commit).
 
+### Follow-up (2026-12-06, review of commit 34342673)
+
+- **Flat joint keys in the indexer.** The indexer computes every key from its padded code grid, now with a 2-square off-board border (the widest window: the 5×5 pawn window, the knight jumps): no per-position allocation, no bounds tests, no shared tables on the worker threads, and the joint keys reuse the `patch3x3_square` key's patch (its low 35 bits). Pinned bit for bit to `EngramBranchFeatureSet.key` / `EngramJointKeys.components` + `trainingKey` on random boards with pieces on every edge, and the indices in other set orders, with and without a `patch3x3_square` set. Timing (batch 4096, 3 sets × 3 heads of 2²⁰, the indexer alone through a standalone harness of the app's sources (-O), this Mac with a training run live beside it, medians over 20 calls): 1.35–1.77 ms before, 0.67–0.73 ms after; one `patch3x3_square` set unchanged (0.26–0.40 ms both). Index checksums identical before and after for both configurations.
+- **A v13 fixture from the build before v14.** `DrewsChessMachineTests/Resources/EngramV13/`: a tiny fp32 Engram model minted by the frozen DCM-2861-c700f54f (`--new-model`, init seed 1, from the architecture file beside it) and that build's `--analyze-engram --positions 512` JSON. `EngramMultiFeatureSetTests` checks that this build's analysis of the file reproduces it (collision pictures from the indices, gate α from the forward pass, both test sets with the branch on and off); the Python tests describe the same file.
+- **Graft refusals by feature set:** a `--graft-map` moving a `patch3x3_square` table onto a joint set's head, and a target listing the sets in another order, are refused even with matching shapes and bit fields.
+
 ### Decisions made while implementing (noted for the owner)
 
 - M-K1: joint keys without the square (above).

@@ -794,4 +794,290 @@ final class EngramMultiFeatureSetTests: XCTestCase {
         let heads = try XCTUnwrap((report.jsonObject["branches"] as? [[String: Any]])?.first?["heads"] as? [[String: Any]])
         XCTAssertEqual(heads.compactMap { $0["feature_set"] as? String }.count, Self.totalHeads)
     }
+
+
+    // MARK: - The indexer's flat key forms
+
+    /// Random square codes on every square — pieces on the edges and the
+    /// back ranks included, pawns anywhere — as encoded planes, `count`
+    /// positions of `planeCount` planes. Not chess positions: the keys read
+    /// codes, not legality, and the edges are where the flat forms' border
+    /// reads matter.
+    private static func randomCodePlanes(_ count: Int, planeCount: Int, seed: UInt64) -> [Float] {
+        var generator = DCMRandom(seed: seed)
+        var planes = [Float](repeating: 0, count: count * planeCount * 64)
+        for position in 0..<count {
+            for square in 0..<64 {
+                let code = generator.nextBounded(25)          // about half the squares empty
+                guard code >= 1, code <= 12 else { continue }
+                planes[(position * planeCount + Int(code) - 1) * 64 + square] = 1
+            }
+        }
+        return planes
+    }
+
+    /// Protects: the indexer's flat, allocation-free key forms (a 2-square
+    /// grid border, the joint keys built from the `patch3x3_square` key's
+    /// patch) equal the one definition — `EngramBranchFeatureSet.key`, that is
+    /// `EngramJointKeys.trainingKey(EngramJointKeys.components(…))` — bit for
+    /// bit on every square, edges and corners included; and `computeIndices`
+    /// hashes them right whatever the order of the sets, with or without a
+    /// `patch3x3_square` set to take the patch from.
+    /// Fails if: a window slot, knight jump, pawn code or border read is
+    /// wrong in the flat form, or the patch is taken from another slot.
+    func testTheIndexersFlatKeysEqualTheAnalysisDefinitionOnEveryEdge() throws {
+        let arch = try Self.architecture([Self.threeSetBranch()])
+        let indexer = try XCTUnwrap(try EngramIndexer.make(for: arch))
+        let planeCount = arch.inputEncoding.planeCount
+        let count = 300
+        let planes = Self.randomCodePlanes(count, planeCount: planeCount, seed: 20_261_206)
+        let stride = planeCount * 64
+        var compared = 0
+        for position in 0..<count {
+            let slice = Array(planes[position * stride ..< (position + 1) * stride])
+            let codes = try Self.squareCodes(slice)
+            for featureSet in EngramBranchFeatureSet.allCases {
+                let keys = try slice.withUnsafeBufferPointer { try indexer.squareKeys(ofPosition: $0, featureSet: featureSet) }
+                for row in 0..<8 {
+                    for col in 0..<8 {
+                        let plan = (7 - row) * 8 + col
+                        let expected: UInt64
+                        switch featureSet {
+                        case .patch3x3Square:
+                            expected = EngramFeatureVariant.patch3x3Square.key(codes, square: plan)
+                        case .patch3x3PawnWindow5x5:
+                            expected = EngramJointKeys.trainingKey(EngramJointKeys.components(of: .pawnWindow5x5, codes, square: plan))
+                        case .patch3x3KnightSquares:
+                            expected = EngramJointKeys.trainingKey(EngramJointKeys.components(of: .knightSquares, codes, square: plan))
+                        }
+                        XCTAssertEqual(keys[row * 8 + col], expected, "\(featureSet.rawValue) position \(position) square \(plan)")
+                        XCTAssertEqual(featureSet.key(codes, square: plan), expected)
+                        compared += 1
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(compared, count * 64 * 3)
+
+        // computeIndices with the sets in other orders, and without a
+        // `patch3x3_square` set (the patch then comes from the spare slot).
+        let orders: [[EngramBranchFeatureSet]] = [
+            [.patch3x3KnightSquares, .patch3x3PawnWindow5x5],
+            [.patch3x3PawnWindow5x5, .patch3x3Square, .patch3x3KnightSquares],
+        ]
+        let indexed = 40
+        let boards = Array(planes.prefix(indexed * stride))
+        for order in orders {
+            let branch = EngramBranch(
+                name: "engram0",
+                featureSets: order.enumerated().map { index, featureSet in
+                    EngramFeatureSetHash(featureSet: featureSet, hash: EngramHash(
+                        algorithm: .splitmix64BitSlice, seed: UInt64(31 + index),
+                        heads: [EngramHead(rows: 1 << 10, width: 4), EngramHead(rows: 1 << 9, width: 4)]))
+                },
+                insertion: .afterBlock(index: 0), placement: .afterOutputNorm, tableInit: .normal(std: 0.35),
+                valueInit: .standard, keyInit: .standard, gate: .keyValueDot, storage: .modelComputeDtype)
+            let ordered = try Self.architecture([branch])
+            let orderedIndexer = try XCTUnwrap(try EngramIndexer.make(for: ordered))
+            let indices = try Self.indices(ordered, boards: boards, count: indexed)
+            for position in 0..<indexed {
+                let slice = Array(boards[position * stride ..< (position + 1) * stride])
+                let codes = try Self.squareCodes(slice)
+                for entry in orderedIndexer.branches[0].featureSets {
+                    for row in 0..<8 {
+                        for col in 0..<8 {
+                            let rows = entry.hasher.rows(ofKey: entry.featureSet.key(codes, square: (7 - row) * 8 + col))
+                            for (h, expected) in rows.enumerated() {
+                                let actual = indices[(position * orderedIndexer.totalHeads + entry.firstHead + h) * 64 + row * 8 + col]
+                                XCTAssertEqual(Int(actual), expected, "\(order.map(\.rawValue)) \(entry.featureSet.rawValue) head \(h)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - A v13 file written by a pre-v14 build
+
+    private final class BundleMarker {}
+
+    private static func resourceURL(_ name: String, _ fileExtension: String) throws -> URL {
+        try XCTUnwrap(Bundle(for: BundleMarker.self).url(forResource: name, withExtension: fileExtension),
+                      "test bundle resource \(name).\(fileExtension)")
+    }
+
+    /// Whether two JSON values agree: integers (counts, rows, keys), strings,
+    /// booleans and nulls exactly; floating-point numbers to 1e-5 relative —
+    /// a few fp32 roundings of GPU outputs and the statistics over them, far
+    /// below what a changed row, index or forward pass moves; objects key
+    /// for key, arrays element for element. Returns the first difference's
+    /// path, or nil.
+    private static func jsonDifference(_ a: Any, _ b: Any, path: String = "") -> String? {
+        switch (a, b) {
+        case (let x as [String: Any], let y as [String: Any]):
+            guard Set(x.keys) == Set(y.keys) else {
+                return "\(path): keys \(x.keys.sorted()) vs \(y.keys.sorted())"
+            }
+            for key in x.keys.sorted() {
+                if let difference = jsonDifference(x[key] as Any, y[key] as Any, path: "\(path).\(key)") { return difference }
+            }
+            return nil
+        case (let x as [Any], let y as [Any]):
+            guard x.count == y.count else { return "\(path): \(x.count) vs \(y.count) elements" }
+            for (index, (u, v)) in zip(x, y).enumerated() {
+                if let difference = jsonDifference(u, v, path: "\(path)[\(index)]") { return difference }
+            }
+            return nil
+        case (let x as NSNumber, let y as NSNumber):
+            let xBool = CFGetTypeID(x) == CFBooleanGetTypeID(), yBool = CFGetTypeID(y) == CFBooleanGetTypeID()
+            guard xBool == yBool else { return "\(path): a boolean and a number, \(x) vs \(y)" }
+            if xBool { return x.boolValue == y.boolValue ? nil : "\(path): \(x) vs \(y)" }
+            let xFloat = CFNumberIsFloatType(x), yFloat = CFNumberIsFloatType(y)
+            if !xFloat && !yFloat { return x == y ? nil : "\(path): \(x) vs \(y)" }
+            let u = x.doubleValue, v = y.doubleValue
+            if u == v { return nil }
+            return abs(u - v) <= 1e-5 * max(1, abs(u), abs(v)) ? nil : "\(path): \(u) vs \(v)"
+        case (let x as String, let y as String):
+            return x == y ? nil : "\(path): \(x) vs \(y)"
+        case (is NSNull, is NSNull):
+            return nil
+        default:
+            return "\(path): \(type(of: a)) \(a) vs \(type(of: b)) \(b)"
+        }
+    }
+
+    /// Protects: a format-v13 Engram model file written by the build before
+    /// v14 (DCM-2861-c700f54f, frozen; `Resources/EngramV13/`, minted by its
+    /// `--new-model` from `engram-v13-dcm2861-architecture.json`, init seed 1)
+    /// loads as its one-feature-set branch with its stated hash seed, and this
+    /// build's `--analyze-engram` of it reproduces what that build's printed
+    /// (`engram-v13-dcm2861-analysis.json`, `--positions 512`): every head's
+    /// collision picture (rows the sample's indices select: rows touched,
+    /// distinct patterns, the most-shared rows and their patterns), row
+    /// norms and drift from the rebuilt initial rows, the projections'
+    /// spectra, the gate α from the forward pass, and both test sets scored
+    /// with the branch on and off. The reference is that build's output, not
+    /// this build's, so a change in how this build reads a v13 file, hashes
+    /// its keys or computes the branch fails here.
+    /// Fails if: the v13 branch reads differently, a key, seed, row or bit
+    /// field moves, or the forward pass changes.
+    func testAV13FileFromThePreV14BuildReproducesThatBuildsAnalysis() async throws {
+        try requireMetal()
+        let url = try Self.resourceURL("engram-v13-dcm2861", "safetensors")
+        let data = try await Self.offThePool { try Data(contentsOf: url) }
+        let decoded = try await Self.offThePool {
+            try SafetensorsModelIO.decode(data, valueHead: .asStored, source: "engram-v13-dcm2861.safetensors")
+        }
+        XCTAssertEqual(decoded.architectureFormat.formatVersion, 13)
+        let branch = try XCTUnwrap(decoded.architecture.engram?.branches.first)
+        XCTAssertEqual(branch.featureSets.map(\.featureSet), [.patch3x3Square])
+        XCTAssertEqual(branch.featureSets.first?.hash.seed, .stated(639_904_576_997_009_260))
+        XCTAssertEqual(branch.heads, [EngramHead(rows: 256, width: 4), EngramHead(rows: 128, width: 2)])
+
+        let file = try await Self.offThePool { try CheckpointManager.loadModelFile(at: url) }
+        let report = try await EngramSnapshotAnalyzer.analyze(
+            file: file, path: "engram-v13-dcm2861.safetensors",
+            positions: .testSets(LichessProbeData.modelFileTestSets, requested: 512),
+            testSets: LichessProbeData.modelFileTestSets)
+        var actual = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: JSONSerialization.data(withJSONObject: report.jsonObject)) as? [String: Any])
+        // The one field this build adds: each head's feature set.
+        var branches = try XCTUnwrap(actual["branches"] as? [[String: Any]])
+        var heads = try XCTUnwrap(branches.first?["heads"] as? [[String: Any]])
+        for index in heads.indices {
+            XCTAssertEqual(heads[index].removeValue(forKey: "feature_set") as? String, "patch3x3_square")
+        }
+        branches[0]["heads"] = heads
+        actual["branches"] = branches
+
+        let goldenData = try Data(contentsOf: try Self.resourceURL("engram-v13-dcm2861-analysis", "json"))
+        let golden = try XCTUnwrap(JSONSerialization.jsonObject(with: goldenData) as? [String: Any])
+        XCTAssertEqual(golden["build"] as? Int, 2861)
+        let expected = try XCTUnwrap(golden["file"] as? [String: Any])
+        XCTAssertNil(Self.jsonDifference(actual, expected), "this build's analysis differs from DCM-2861's")
+    }
+
+    // MARK: - Graft refusals
+
+    private static func sourceModel(_ arch: NetworkArchitecture) async throws -> Data {
+        let network = try await offThePool { try ChessNetwork(arch: arch, initialization: .seeded(initSeed: 17)) }
+        let weights = try await network.exportWeights()
+        return try await offThePool {
+            try SafetensorsModelIO.encode(
+                modelID: "20261206-1-SRCE", createdAtUnix: 1_790_000_000,
+                metadata: ModelCheckpointMetadata(creator: "test", trainingStep: 1000, parentModelID: "", notes: "source"),
+                weights: weights, architecture: arch, includesVelocity: false,
+                lineage: try LineageRecord.forTests(trainerCompletedSteps: nil, corpus: nil))
+        }
+    }
+
+    private static func assertGraftRefusedAsIndexedDifferently(
+        _ source: Data, onto target: NetworkArchitecture, map: GraftMap, _ message: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        do {
+            _ = try await offThePool {
+                let fresh = try GraftFreshTarget.build(architecture: target, initSeed: 9)
+                return try ModelDerivation.graft(
+                    sourceData: source, sourceName: "source.safetensors", fresh: fresh, targetLabel: "target",
+                    targetPreset: nil, map: map, initSeedOrigin: .entered, newModelID: "20261206-2-GRFT",
+                    createdAtUnix: 1_790_000_100, build: "test", invocationArguments: ["test"], renamedTo: nil)
+            }
+            XCTFail("\(message): the graft was accepted", file: file, line: line)
+        } catch {
+            guard case ModelDerivation.GraftError.copiedTableIndexedDifferently(let branch, let detail)?
+                    = error as? ModelDerivation.GraftError else {
+                return XCTFail("\(message): expected copiedTableIndexedDifferently, got \(error)", file: file, line: line)
+            }
+            XCTAssertEqual(branch, "engram0", message, file: file, line: line)
+            XCTAssertTrue(detail.contains("feature set"), "\(message): \(detail)", file: file, line: line)
+        }
+    }
+
+    /// A branch of `sets` in order, each with `heads`, every seed left out.
+    private static func branch(sets: [EngramBranchFeatureSet], heads: [EngramHead]) -> EngramBranch {
+        EngramBranch(
+            name: "engram0",
+            featureSets: sets.map {
+                EngramFeatureSetHash(featureSet: $0, hash: EngramHash(algorithm: .splitmix64BitSlice,
+                                                                      seed: .derivedFromModelInitSeed, heads: heads))
+            },
+            insertion: .afterBlock(index: 0), placement: .afterOutputNorm, tableInit: .normal(std: 0.35),
+            valueInit: .standard, keyInit: .standard, gate: .keyValueDot, storage: .modelComputeDtype)
+    }
+
+    /// Protects: a copied table must come from a head of the same feature
+    /// set, even when its bit field, shape and algorithm match: a
+    /// `--graft-map` that moves a `patch3x3_square` table onto a joint set's
+    /// head, and a target that lists the same sets in another order (its
+    /// table h then belongs to another set than the source's table h), are
+    /// both refused.
+    /// Fails if: the copy is judged by bit field and shape alone, so trained
+    /// rows are read by another feature set's keys.
+    func testAGraftRefusesATableCopiedOntoAnotherFeatureSetsHead() async throws {
+        try requireMetal()
+        let heads = [EngramHead(rows: 1 << 10, width: 4), EngramHead(rows: 1 << 9, width: 4)]
+        let projectionsDropped = "engram0.value.weight=,engram0.key.weight="
+
+        // A one-set source; its table 0 mapped onto the pawn-window set's
+        // head 0 (table 2), same shape and same bit field (word 0, bits 0–9).
+        let oneSet = try await Self.sourceModel(
+            try Self.architecture([Self.branch(sets: [.patch3x3Square], heads: heads)]).resolvingEngramHashSeeds(initSeed: 1))
+        let threeSets = try Self.architecture([Self.branch(
+            sets: [.patch3x3Square, .patch3x3PawnWindow5x5, .patch3x3KnightSquares], heads: heads)])
+        try await Self.assertGraftRefusedAsIndexedDifferently(
+            oneSet, onto: threeSets,
+            map: try GraftMap.parse("engram0.table0.weight=engram0.table2.weight,engram0.table1.weight=,"
+                                    + projectionsDropped),
+            "patch3x3_square table mapped onto a joint set's head")
+
+        // A three-set source grafted onto the same sets in another order: the
+        // tables copy by name (same shapes), so the target's pawn-window
+        // head 0 would get the source's patch3x3_square table 0.
+        let source = try await Self.sourceModel(threeSets.resolvingEngramHashSeeds(initSeed: 1))
+        let reordered = try Self.architecture([Self.branch(
+            sets: [.patch3x3PawnWindow5x5, .patch3x3Square, .patch3x3KnightSquares], heads: heads)])
+        try await Self.assertGraftRefusedAsIndexedDifferently(source, onto: reordered, map: .empty, "reordered sets")
+    }
 }

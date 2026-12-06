@@ -124,6 +124,16 @@ def _run_app(binary, *args):
         raise RuntimeError(f"{' '.join(args[:2])} failed ({result.returncode}): {result.stderr.strip()}")
 
 
+# A format-v13 Engram model file written by the last build before format v14
+# (DCM-2861-c700f54f, `--new-model` of its `-architecture.json` beside it, init seed
+# 1): the one-feature-set branch form every build since v14 still reads. Checked
+# in, so the readers are tested on a file an older build wrote, not on a rewrite of
+# this build's output. Shared with the Swift tests (EngramMultiFeatureSetTests).
+V13_ENGRAM_FILE = os.path.join(REPO, "DrewsChessMachine", "DrewsChessMachineTests", "Resources", "EngramV13",
+                               "engram-v13-dcm2861.safetensors")
+V13_ENGRAM_HASH_SEED = "639904576997009260"
+
+
 # The Engram branch of `engram_files()`: after the tiny model's one block, two hash
 # heads (256 rows x 4 and 128 rows x 2: 8 + 7 bits of one hash word), the plan's
 # default init and gate. No `seed` in `hash`: an architecture file may leave it out,

@@ -120,6 +120,30 @@ class DescribeTests(unittest.TestCase):
                 self.assertEqual(dcm_arch.site_activations(paths[name]),
                                  dcm_arch.site_activations(app_files.base_file()))
 
+    def test_a_v13_file_from_the_build_before_v14_reads_as_one_feature_set(self):
+        """Protects: a format-v13 Engram file an older build wrote (checked in,
+        `app_files.V13_ENGRAM_FILE`) describes through this build as format 13
+        with its branch in the current form, one feature set, and the hash seed
+        and bit layout that build wrote. Fails if: the v13 branch form is
+        refused, reshaped, or read with another seed or layout."""
+        try:
+            dcm_arch.app_binary()
+        except dcm_arch.ArchitectureError as error:
+            if "DCM_BINARY" in os.environ:
+                raise
+            self.skipTest(str(error))
+        description = dcm_arch.describe(app_files.V13_ENGRAM_FILE)
+        self.assertEqual(description["format_version"], 13)
+        (branch,) = description["architecture"]["engram"]["branches"]
+        (feature_set,) = branch["feature_sets"]
+        self.assertEqual(feature_set["feature_set"], "patch3x3_square")
+        self.assertEqual(feature_set["hash"]["seed"], app_files.V13_ENGRAM_HASH_SEED)
+        (layout,) = description["engram_layout"]
+        self.assertEqual(layout["hash_seed"], app_files.V13_ENGRAM_HASH_SEED)
+        self.assertEqual([(h["word"], h["bit_offset"], h["bit_count"], h["rows"], h["width"], h["tensor"])
+                          for h in layout["heads"]],
+                         [(0, 0, 8, 256, 4, "engram0.table0.weight"), (0, 8, 7, 128, 2, "engram0.table1.weight")])
+
     def test_an_engram_branch_in_a_v12_header_is_refused(self):
         """A v12 build ignores the key and would build the plain network, so the app
         refuses the pairing; the reader surfaces that as an ArchitectureError."""

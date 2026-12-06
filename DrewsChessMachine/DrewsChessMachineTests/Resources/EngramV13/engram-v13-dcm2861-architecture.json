@@ -1,0 +1,85 @@
+{
+ "label": "tiny-engram-v13",
+ "format_version": 13,
+ "architecture": {
+  "block_groups": [
+   {
+    "activation_function": "relu",
+    "activation_style": "pre",
+    "branch_output_init": "standard",
+    "channels": 8,
+    "conv1_kernel_size": 3,
+    "conv2_kernel_size": 3,
+    "count": 1,
+    "dropout_multiplier": 1,
+    "rezero_alpha_cap": 0.5,
+    "rezero_alpha_init": 0.5,
+    "se_activation": "relu",
+    "se_beta_init": "glorot",
+    "se_gamma_bias_init": 0,
+    "se_reduction_ratio": 4,
+    "se_style": "scale_and_bias",
+    "skip_merge": "clean_add",
+    "skip_projection_init": "he",
+    "use_rezero": true
+   }
+  ],
+  "compute_data_type": "float32",
+  "engram": {
+   "branches": [
+    {
+     "name": "engram0",
+     "feature_set": "patch3x3_square",
+     "insertion": {
+      "point": "after_block",
+      "block_index": 0
+     },
+     "placement": "after_output_norm",
+     "hash": {
+      "algorithm": "splitmix64_bit_slice",
+      "heads": [
+       {
+        "rows": 256,
+        "width": 4
+       },
+       {
+        "rows": 128,
+        "width": 2
+       }
+      ]
+     },
+     "table_init": {
+      "style": "normal",
+      "std": 0.5
+     },
+     "value_init": "standard",
+     "key_init": "standard",
+     "gate": "key_value_dot",
+     "storage": "model_compute_dtype"
+    }
+   ]
+  },
+  "feature_skip_activation": "does_not_apply",
+  "feature_skip_fusion": "concat_direct",
+  "feature_skip_source": "none",
+  "feature_skip_to_final_block": false,
+  "feature_skip_to_policy_head": false,
+  "feature_skip_to_value_head": false,
+  "input_encoding": "basic30",
+  "policy_head_activation": "relu",
+  "policy_head_final_init": "he",
+  "policy_head_style": "intermediate_conv",
+  "policy_pre_conv_channels": 8,
+  "policy_tail_precision": "does_not_apply",
+  "stem_activation": "does_not_apply",
+  "stem_conv_kernel_size": 3,
+  "tower_end_activation": "relu",
+  "value_head_conv_activation": "relu",
+  "value_head_conv_channels": 2,
+  "value_head_draw_prior": 0.75,
+  "value_head_fc1_hidden_activation": "relu",
+  "value_head_final_init": "he",
+  "value_head_hidden_units": 8,
+  "value_head_style": "wdl_softmax"
+ }
+}
