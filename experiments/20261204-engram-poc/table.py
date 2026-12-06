@@ -16,10 +16,10 @@ OFFSET = 0   # both arms log R-mxrv's trainer step (a continues R-mxrv's clock f
 STEM = f"20261204-engram-poc-{ARM}-latest"
 MX_STEM = "20261201-mxrv-elite-unlik-latest"
 LOGS = {"a": ["dcm_log_20261204-202524.txt"], "b": ["dcm_log_20261204-173723.txt"],
-        "c": ["dcm_log_20261204-204131.txt"], "d": ["dcm_log_20261205-024051.txt"], "e": ["dcm_log_20261205-102134.txt"], "f": []}[ARM]   # session logs of the arm's segments, in order
+        "c": ["dcm_log_20261204-204131.txt"], "d": ["dcm_log_20261205-024051.txt"], "e": ["dcm_log_20261205-102134.txt"], "f": ["dcm_log_20261205-204352.txt"]}[ARM]   # session logs of the arm's segments, in order
 # Each arm is probed with the build it trains on.
 BIN = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/FrozenBuilds/"
-                         + {"a": "DCM-2833-4af774d5", "b": "DCM-2826-4a5af699", "c": "DCM-2826-4a5af699", "d": "DCM-2848-93af3327", "e": "DCM-2848-93af3327", "f": None}[ARM] + ".app/Contents/MacOS/DrewsChessMachine")
+                         + {"a": "DCM-2833-4af774d5", "b": "DCM-2826-4a5af699", "c": "DCM-2826-4a5af699", "d": "DCM-2848-93af3327", "e": "DCM-2848-93af3327", "f": "DCM-2861-c700f54f"}[ARM] + ".app/Contents/MacOS/DrewsChessMachine")
 LARGE = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/OpsScripts/lichess_probes_large.json")
 LO = int(sys.argv[2]) if len(sys.argv) > 2 else 0
 HI = int(sys.argv[3]) if len(sys.argv) > 3 else 10**9

@@ -50,7 +50,10 @@
         "EngramTouchedRowsTests",
         "EngramSparseUpdateTests",
         "EngramTableUpdateParameterTests",
-        "EngramValueInitTests"
+        "EngramValueInitTests",
+        "EngramProjectionWeightDecayTrainingTests",
+        "EngramProjectionWeightDecayParameterTests",
+        "TrainingParametersTests"
       ]
     }
   ],
