@@ -53,7 +53,8 @@
         "EngramValueInitTests",
         "EngramProjectionWeightDecayTrainingTests",
         "EngramProjectionWeightDecayParameterTests",
-        "TrainingParametersTests"
+        "TrainingParametersTests",
+        "EngramMultiFeatureSetTests"
       ]
     }
   ],
