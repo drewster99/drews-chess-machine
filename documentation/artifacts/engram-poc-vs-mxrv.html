@@ -1,0 +1,216 @@
+<title>Engram POCs vs R-mxrv</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600&display=swap">
+<style>
+/* Layout: one column, two stacked charts sharing a step axis */
+:root{--bg:#f7f8fa;--fg:#1b2230;--muted:#5d6676;--grid:#dde1e8;--c0:#1b2230;--c1:#2a6fdb;--c2:#e0662a;--c3:#8a4fd1;--c4:#13936b;--fd:"Space Grotesk",system-ui,sans-serif;--fb:"Inter",system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161d;--fg:#e6e9ef;--muted:#9aa3b2;--grid:#2a313d;--c0:#e6e9ef;--c1:#5b9bff;--c2:#ff8a4f;--c3:#b48cf2;--c4:#3cc495;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12161d;--fg:#e6e9ef;--muted:#9aa3b2;--grid:#2a313d;--c0:#e6e9ef;--c1:#5b9bff;--c2:#ff8a4f;--c3:#b48cf2;--c4:#3cc495;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--fb);padding-block:24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:920px;margin:0 auto;display:grid;gap:18px}
+h1{font-family:var(--fd);font-size:1.6rem;margin:0;text-wrap:balance}
+h2{font-family:var(--fd);font-size:1.05rem;margin:0}
+p{margin:0;color:var(--muted);max-width:68ch;line-height:1.5}
+ul{list-style:none;padding:0;margin:0;display:grid;gap:6px} li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sw{width:22px;height:4px;border-radius:2px;display:inline-block}
+.box{overflow-x:auto} svg{width:100%;min-width:560px;height:auto;display:block}
+.grid{stroke:var(--grid);stroke-width:1} .zero{stroke:var(--fg);stroke-width:1.4}
+.tick{fill:var(--muted);font-size:12px;font-variant-numeric:tabular-nums} .axis{fill:var(--muted);font-size:12px}
+</style>
+<main>
+<h1>Engram POCs vs R-mxrv</h1>
+<p>Large-set puzzle pElo (lichess, 1k-step checkpoints). Every POC starts from R-mxrv's step-0 model plus one 4-wide Engram branch after block 0, and trains on the same seed, batches and learning-rate cycle as R-mxrv, so the curves are directly comparable. POC-A (a graft at step 420,000) is on a different step range and is not shown.</p>
+<ul><li><span class="sw" style="background:var(--c0)"></span><b>R-mxrv</b> No memory (baseline)</li><li><span class="sw" style="background:var(--c1)"></span><b>POC-B</b> Loud W_V, table LR 1×</li><li><span class="sw" style="background:var(--c2)"></span><b>POC-C</b> Loud W_V, table LR 100×</li><li><span class="sw" style="background:var(--c3)"></span><b>POC-D</b> Quiet W_V, touched rows, no momentum, 100×</li><li><span class="sw" style="background:var(--c4)"></span><b>POC-E</b> Quiet W_V, dense, momentum, 100×</li></ul>
+<h2>pElo</h2><div class="box"><svg viewBox="0 0 880 360" role="img" aria-label="large-set puzzle pElo">
+<line x1="64" x2="856" y1="320.0" y2="320.0" class="grid"/><text x="56" y="324.0" class="tick" text-anchor="end">600</text>
+<line x1="64" x2="856" y1="273.2" y2="273.2" class="grid"/><text x="56" y="277.2" class="tick" text-anchor="end">700</text>
+<line x1="64" x2="856" y1="226.5" y2="226.5" class="grid"/><text x="56" y="230.5" class="tick" text-anchor="end">800</text>
+<line x1="64" x2="856" y1="179.7" y2="179.7" class="grid"/><text x="56" y="183.7" class="tick" text-anchor="end">900</text>
+<line x1="64" x2="856" y1="132.9" y2="132.9" class="grid"/><text x="56" y="136.9" class="tick" text-anchor="end">1000</text>
+<line x1="64" x2="856" y1="86.2" y2="86.2" class="grid"/><text x="56" y="90.2" class="tick" text-anchor="end">1100</text>
+<line x1="64" x2="856" y1="39.4" y2="39.4" class="grid"/><text x="56" y="43.4" class="tick" text-anchor="end">1200</text>
+<text x="64.0" y="340" class="tick" text-anchor="middle">0k</text>
+<text x="196.0" y="340" class="tick" text-anchor="middle">4k</text>
+<text x="328.0" y="340" class="tick" text-anchor="middle">8k</text>
+<text x="460.0" y="340" class="tick" text-anchor="middle">12k</text>
+<text x="592.0" y="340" class="tick" text-anchor="middle">16k</text>
+<text x="724.0" y="340" class="tick" text-anchor="middle">20k</text>
+<text x="856.0" y="340" class="tick" text-anchor="middle">24k</text>
+<text x="460.0" y="356" class="axis" text-anchor="middle">trainer step</text>
+<text transform="translate(14,168.0) rotate(-90)" class="axis" text-anchor="middle">large-set puzzle pElo</text>
+<path d="M97.0,290.4 L130.0,241.4 L163.0,205.1 L196.0,175.0 L229.0,163.4 L262.0,132.2 L295.0,129.4 L328.0,99.0 L361.0,95.8 L394.0,93.6 L427.0,88.4 L460.0,88.9 L493.0,82.3 L526.0,98.3 L559.0,107.2 L592.0,64.7 L625.0,72.3 L658.0,53.9 L691.0,56.6 L724.0,57.6 L757.0,46.3 L790.0,40.2 L823.0,48.4" fill="none" stroke="var(--c0)" stroke-width="2.6" stroke-linejoin="round"/>
+<circle cx="97.0" cy="290.4" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 1,000 · 663.2</title></circle>
+<circle cx="130.0" cy="241.4" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 2,000 · 768.0</title></circle>
+<circle cx="163.0" cy="205.1" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 3,000 · 845.6</title></circle>
+<circle cx="196.0" cy="175.0" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 4,000 · 910.0</title></circle>
+<circle cx="229.0" cy="163.4" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 5,000 · 934.9</title></circle>
+<circle cx="262.0" cy="132.2" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 6,000 · 1001.6</title></circle>
+<circle cx="295.0" cy="129.4" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 7,000 · 1007.6</title></circle>
+<circle cx="328.0" cy="99.0" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 8,000 · 1072.5</title></circle>
+<circle cx="361.0" cy="95.8" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 9,000 · 1079.3</title></circle>
+<circle cx="394.0" cy="93.6" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 10,000 · 1084.1</title></circle>
+<circle cx="427.0" cy="88.4" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 11,000 · 1095.2</title></circle>
+<circle cx="460.0" cy="88.9" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 12,000 · 1094.2</title></circle>
+<circle cx="493.0" cy="82.3" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 13,000 · 1108.2</title></circle>
+<circle cx="526.0" cy="98.3" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 14,000 · 1074.1</title></circle>
+<circle cx="559.0" cy="107.2" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 15,000 · 1055.1</title></circle>
+<circle cx="592.0" cy="64.7" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 16,000 · 1145.9</title></circle>
+<circle cx="625.0" cy="72.3" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 17,000 · 1129.6</title></circle>
+<circle cx="658.0" cy="53.9" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 18,000 · 1169.0</title></circle>
+<circle cx="691.0" cy="56.6" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 19,000 · 1163.2</title></circle>
+<circle cx="724.0" cy="57.6" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 20,000 · 1161.0</title></circle>
+<circle cx="757.0" cy="46.3" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 21,000 · 1185.2</title></circle>
+<circle cx="790.0" cy="40.2" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 22,000 · 1198.3</title></circle>
+<circle cx="823.0" cy="48.4" r="4" fill="var(--c0)" stroke="var(--bg)" stroke-width="1.5"><title>R-mxrv · step 23,000 · 1180.7</title></circle>
+<path d="M97.0,301.4 L130.0,241.0 L163.0,215.0 L196.0,178.9 L229.0,154.1 L262.0,134.3" fill="none" stroke="var(--c1)" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="97.0" cy="301.4" r="4" fill="var(--c1)" stroke="var(--bg)" stroke-width="1.5"><title>POC-B · step 1,000 · 639.7</title></circle>
+<circle cx="130.0" cy="241.0" r="4" fill="var(--c1)" stroke="var(--bg)" stroke-width="1.5"><title>POC-B · step 2,000 · 769.0</title></circle>
+<circle cx="163.0" cy="215.0" r="4" fill="var(--c1)" stroke="var(--bg)" stroke-width="1.5"><title>POC-B · step 3,000 · 824.5</title></circle>
+<circle cx="196.0" cy="178.9" r="4" fill="var(--c1)" stroke="var(--bg)" stroke-width="1.5"><title>POC-B · step 4,000 · 901.7</title></circle>
+<circle cx="229.0" cy="154.1" r="4" fill="var(--c1)" stroke="var(--bg)" stroke-width="1.5"><title>POC-B · step 5,000 · 954.7</title></circle>
+<circle cx="262.0" cy="134.3" r="4" fill="var(--c1)" stroke="var(--bg)" stroke-width="1.5"><title>POC-B · step 6,000 · 997.0</title></circle>
+<path d="M97.0,301.8 L130.0,241.1 L163.0,214.4 L196.0,178.2 L229.0,156.5 L262.0,135.6 L295.0,132.1 L328.0,107.2 L361.0,100.2 L394.0,96.6 L427.0,94.5 L460.0,93.8 L493.0,98.4" fill="none" stroke="var(--c2)" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="97.0" cy="301.8" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 1,000 · 639.0</title></circle>
+<circle cx="130.0" cy="241.1" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 2,000 · 768.6</title></circle>
+<circle cx="163.0" cy="214.4" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 3,000 · 825.8</title></circle>
+<circle cx="196.0" cy="178.2" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 4,000 · 903.1</title></circle>
+<circle cx="229.0" cy="156.5" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 5,000 · 949.5</title></circle>
+<circle cx="262.0" cy="135.6" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 6,000 · 994.2</title></circle>
+<circle cx="295.0" cy="132.1" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 7,000 · 1001.7</title></circle>
+<circle cx="328.0" cy="107.2" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 8,000 · 1055.1</title></circle>
+<circle cx="361.0" cy="100.2" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 9,000 · 1069.9</title></circle>
+<circle cx="394.0" cy="96.6" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 10,000 · 1077.6</title></circle>
+<circle cx="427.0" cy="94.5" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 11,000 · 1082.1</title></circle>
+<circle cx="460.0" cy="93.8" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 12,000 · 1083.7</title></circle>
+<circle cx="493.0" cy="98.4" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 13,000 · 1073.8</title></circle>
+<path d="M97.0,290.6 L130.0,241.6 L163.0,204.1 L196.0,174.2 L229.0,165.1 L262.0,131.4 L295.0,132.0 L328.0,100.7 L361.0,94.4 L394.0,93.7 L427.0,88.9 L460.0,86.2 L493.0,83.0 L526.0,99.1 L559.0,108.3 L592.0,64.2 L625.0,72.6 L658.0,52.9 L691.0,56.4 L724.0,57.6" fill="none" stroke="var(--c3)" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="97.0" cy="290.6" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 1,000 · 662.9</title></circle>
+<circle cx="130.0" cy="241.6" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 2,000 · 767.7</title></circle>
+<circle cx="163.0" cy="204.1" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 3,000 · 847.9</title></circle>
+<circle cx="196.0" cy="174.2" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 4,000 · 911.7</title></circle>
+<circle cx="229.0" cy="165.1" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 5,000 · 931.3</title></circle>
+<circle cx="262.0" cy="131.4" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 6,000 · 1003.2</title></circle>
+<circle cx="295.0" cy="132.0" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 7,000 · 1002.0</title></circle>
+<circle cx="328.0" cy="100.7" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 8,000 · 1068.9</title></circle>
+<circle cx="361.0" cy="94.4" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 9,000 · 1082.3</title></circle>
+<circle cx="394.0" cy="93.7" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 10,000 · 1083.8</title></circle>
+<circle cx="427.0" cy="88.9" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 11,000 · 1094.2</title></circle>
+<circle cx="460.0" cy="86.2" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 12,000 · 1099.9</title></circle>
+<circle cx="493.0" cy="83.0" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 13,000 · 1106.7</title></circle>
+<circle cx="526.0" cy="99.1" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 14,000 · 1072.4</title></circle>
+<circle cx="559.0" cy="108.3" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 15,000 · 1052.6</title></circle>
+<circle cx="592.0" cy="64.2" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 16,000 · 1147.0</title></circle>
+<circle cx="625.0" cy="72.6" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 17,000 · 1129.0</title></circle>
+<circle cx="658.0" cy="52.9" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 18,000 · 1171.1</title></circle>
+<circle cx="691.0" cy="56.4" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 19,000 · 1163.6</title></circle>
+<circle cx="724.0" cy="57.6" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 20,000 · 1161.0</title></circle>
+<path d="M97.0,290.2 L130.0,241.8 L163.0,204.9 L196.0,174.6 L229.0,164.7 L262.0,132.1 L295.0,131.2 L328.0,101.5 L361.0,94.8 L394.0,93.6 L427.0,89.1 L460.0,86.9 L493.0,84.1 L526.0,98.7 L559.0,108.3 L592.0,64.4 L625.0,72.7 L658.0,54.4 L691.0,58.1 L724.0,55.9 L757.0,44.9 L790.0,39.3 L823.0,48.0" fill="none" stroke="var(--c4)" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="97.0" cy="290.2" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 1,000 · 663.8</title></circle>
+<circle cx="130.0" cy="241.8" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 2,000 · 767.1</title></circle>
+<circle cx="163.0" cy="204.9" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 3,000 · 846.2</title></circle>
+<circle cx="196.0" cy="174.6" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 4,000 · 910.9</title></circle>
+<circle cx="229.0" cy="164.7" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 5,000 · 932.1</title></circle>
+<circle cx="262.0" cy="132.1" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 6,000 · 1001.8</title></circle>
+<circle cx="295.0" cy="131.2" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 7,000 · 1003.6</title></circle>
+<circle cx="328.0" cy="101.5" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 8,000 · 1067.1</title></circle>
+<circle cx="361.0" cy="94.8" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 9,000 · 1081.5</title></circle>
+<circle cx="394.0" cy="93.6" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 10,000 · 1084.0</title></circle>
+<circle cx="427.0" cy="89.1" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 11,000 · 1093.8</title></circle>
+<circle cx="460.0" cy="86.9" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 12,000 · 1098.4</title></circle>
+<circle cx="493.0" cy="84.1" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 13,000 · 1104.4</title></circle>
+<circle cx="526.0" cy="98.7" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 14,000 · 1073.2</title></circle>
+<circle cx="559.0" cy="108.3" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 15,000 · 1052.7</title></circle>
+<circle cx="592.0" cy="64.4" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 16,000 · 1146.6</title></circle>
+<circle cx="625.0" cy="72.7" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 17,000 · 1128.7</title></circle>
+<circle cx="658.0" cy="54.4" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 18,000 · 1168.0</title></circle>
+<circle cx="691.0" cy="58.1" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 19,000 · 1160.0</title></circle>
+<circle cx="724.0" cy="55.9" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 20,000 · 1164.7</title></circle>
+<circle cx="757.0" cy="44.9" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 21,000 · 1188.2</title></circle>
+<circle cx="790.0" cy="39.3" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 22,000 · 1200.1</title></circle>
+<circle cx="823.0" cy="48.0" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 23,000 · 1181.5</title></circle>
+</svg></div>
+<h2>Difference from R-mxrv</h2><div class="box"><svg viewBox="0 0 880 360" role="img" aria-label="pElo minus R-mxrv"><line x1="64" x2="856" y1="320.0" y2="320.0" class="grid"/><text x="56" y="324.0" class="tick" text-anchor="end">-40</text>
+<line x1="64" x2="856" y1="273.2" y2="273.2" class="grid"/><text x="56" y="277.2" class="tick" text-anchor="end">-30</text>
+<line x1="64" x2="856" y1="226.4" y2="226.4" class="grid"/><text x="56" y="230.4" class="tick" text-anchor="end">-20</text>
+<line x1="64" x2="856" y1="179.7" y2="179.7" class="grid"/><text x="56" y="183.7" class="tick" text-anchor="end">-10</text>
+<line x1="64" x2="856" y1="132.9" y2="132.9" class="grid zero"/><text x="56" y="136.9" class="tick" text-anchor="end">+0</text>
+<line x1="64" x2="856" y1="86.1" y2="86.1" class="grid"/><text x="56" y="90.1" class="tick" text-anchor="end">+10</text>
+<line x1="64" x2="856" y1="39.4" y2="39.4" class="grid"/><text x="56" y="43.4" class="tick" text-anchor="end">+20</text>
+<text x="64.0" y="340" class="tick" text-anchor="middle">0k</text>
+<text x="196.0" y="340" class="tick" text-anchor="middle">4k</text>
+<text x="328.0" y="340" class="tick" text-anchor="middle">8k</text>
+<text x="460.0" y="340" class="tick" text-anchor="middle">12k</text>
+<text x="592.0" y="340" class="tick" text-anchor="middle">16k</text>
+<text x="724.0" y="340" class="tick" text-anchor="middle">20k</text>
+<text x="856.0" y="340" class="tick" text-anchor="middle">24k</text>
+<text x="460.0" y="356" class="axis" text-anchor="middle">trainer step</text>
+<text transform="translate(14,168.0) rotate(-90)" class="axis" text-anchor="middle">pElo minus R-mxrv</text>
+<path d="M97.0,242.9 L130.0,128.3 L163.0,231.6 L196.0,171.8 L229.0,40.3 L262.0,154.4" fill="none" stroke="var(--c1)" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="97.0" cy="242.9" r="4" fill="var(--c1)" stroke="var(--bg)" stroke-width="1.5"><title>POC-B · step 1,000 · -23.5</title></circle>
+<circle cx="130.0" cy="128.3" r="4" fill="var(--c1)" stroke="var(--bg)" stroke-width="1.5"><title>POC-B · step 2,000 · +1.0</title></circle>
+<circle cx="163.0" cy="231.6" r="4" fill="var(--c1)" stroke="var(--bg)" stroke-width="1.5"><title>POC-B · step 3,000 · -21.1</title></circle>
+<circle cx="196.0" cy="171.8" r="4" fill="var(--c1)" stroke="var(--bg)" stroke-width="1.5"><title>POC-B · step 4,000 · -8.3</title></circle>
+<circle cx="229.0" cy="40.3" r="4" fill="var(--c1)" stroke="var(--bg)" stroke-width="1.5"><title>POC-B · step 5,000 · +19.8</title></circle>
+<circle cx="262.0" cy="154.4" r="4" fill="var(--c1)" stroke="var(--bg)" stroke-width="1.5"><title>POC-B · step 6,000 · -4.6</title></circle>
+<path d="M97.0,246.1 L130.0,130.1 L163.0,225.5 L196.0,165.2 L229.0,64.7 L262.0,167.5 L295.0,160.5 L328.0,214.3 L361.0,176.9 L394.0,163.3 L427.0,194.2 L460.0,182.0 L493.0,293.8" fill="none" stroke="var(--c2)" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="97.0" cy="246.1" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 1,000 · -24.2</title></circle>
+<circle cx="130.0" cy="130.1" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 2,000 · +0.6</title></circle>
+<circle cx="163.0" cy="225.5" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 3,000 · -19.8</title></circle>
+<circle cx="196.0" cy="165.2" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 4,000 · -6.9</title></circle>
+<circle cx="229.0" cy="64.7" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 5,000 · +14.6</title></circle>
+<circle cx="262.0" cy="167.5" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 6,000 · -7.4</title></circle>
+<circle cx="295.0" cy="160.5" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 7,000 · -5.9</title></circle>
+<circle cx="328.0" cy="214.3" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 8,000 · -17.4</title></circle>
+<circle cx="361.0" cy="176.9" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 9,000 · -9.4</title></circle>
+<circle cx="394.0" cy="163.3" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 10,000 · -6.5</title></circle>
+<circle cx="427.0" cy="194.2" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 11,000 · -13.1</title></circle>
+<circle cx="460.0" cy="182.0" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 12,000 · -10.5</title></circle>
+<circle cx="493.0" cy="293.8" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5"><title>POC-C · step 13,000 · -34.4</title></circle>
+<path d="M97.0,134.3 L130.0,134.3 L163.0,122.2 L196.0,125.0 L229.0,149.8 L262.0,125.4 L295.0,159.1 L328.0,149.8 L361.0,118.9 L394.0,134.3 L427.0,137.6 L460.0,106.3 L493.0,140.0 L526.0,140.9 L559.0,144.6 L592.0,127.8 L625.0,135.7 L658.0,123.1 L691.0,131.1 L724.0,132.9" fill="none" stroke="var(--c3)" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="97.0" cy="134.3" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 1,000 · -0.3</title></circle>
+<circle cx="130.0" cy="134.3" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 2,000 · -0.3</title></circle>
+<circle cx="163.0" cy="122.2" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 3,000 · +2.3</title></circle>
+<circle cx="196.0" cy="125.0" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 4,000 · +1.7</title></circle>
+<circle cx="229.0" cy="149.8" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 5,000 · -3.6</title></circle>
+<circle cx="262.0" cy="125.4" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 6,000 · +1.6</title></circle>
+<circle cx="295.0" cy="159.1" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 7,000 · -5.6</title></circle>
+<circle cx="328.0" cy="149.8" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 8,000 · -3.6</title></circle>
+<circle cx="361.0" cy="118.9" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 9,000 · +3.0</title></circle>
+<circle cx="394.0" cy="134.3" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 10,000 · -0.3</title></circle>
+<circle cx="427.0" cy="137.6" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 11,000 · -1.0</title></circle>
+<circle cx="460.0" cy="106.3" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 12,000 · +5.7</title></circle>
+<circle cx="493.0" cy="140.0" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 13,000 · -1.5</title></circle>
+<circle cx="526.0" cy="140.9" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 14,000 · -1.7</title></circle>
+<circle cx="559.0" cy="144.6" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 15,000 · -2.5</title></circle>
+<circle cx="592.0" cy="127.8" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 16,000 · +1.1</title></circle>
+<circle cx="625.0" cy="135.7" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 17,000 · -0.6</title></circle>
+<circle cx="658.0" cy="123.1" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 18,000 · +2.1</title></circle>
+<circle cx="691.0" cy="131.1" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 19,000 · +0.4</title></circle>
+<circle cx="724.0" cy="132.9" r="4" fill="var(--c3)" stroke="var(--bg)" stroke-width="1.5"><title>POC-D · step 20,000 · +0.0</title></circle>
+<path d="M97.0,130.1 L130.0,137.2 L163.0,130.1 L196.0,128.7 L229.0,146.1 L262.0,132.0 L295.0,151.6 L328.0,158.2 L361.0,122.6 L394.0,133.4 L427.0,139.5 L460.0,113.3 L493.0,150.7 L526.0,137.2 L559.0,144.1 L592.0,129.6 L625.0,137.2 L658.0,137.6 L691.0,147.9 L724.0,115.6 L757.0,118.9 L790.0,124.5 L823.0,129.2" fill="none" stroke="var(--c4)" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="97.0" cy="130.1" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 1,000 · +0.6</title></circle>
+<circle cx="130.0" cy="137.2" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 2,000 · -0.9</title></circle>
+<circle cx="163.0" cy="130.1" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 3,000 · +0.6</title></circle>
+<circle cx="196.0" cy="128.7" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 4,000 · +0.9</title></circle>
+<circle cx="229.0" cy="146.1" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 5,000 · -2.8</title></circle>
+<circle cx="262.0" cy="132.0" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 6,000 · +0.2</title></circle>
+<circle cx="295.0" cy="151.6" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 7,000 · -4.0</title></circle>
+<circle cx="328.0" cy="158.2" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 8,000 · -5.4</title></circle>
+<circle cx="361.0" cy="122.6" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 9,000 · +2.2</title></circle>
+<circle cx="394.0" cy="133.4" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 10,000 · -0.1</title></circle>
+<circle cx="427.0" cy="139.5" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 11,000 · -1.4</title></circle>
+<circle cx="460.0" cy="113.3" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 12,000 · +4.2</title></circle>
+<circle cx="493.0" cy="150.7" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 13,000 · -3.8</title></circle>
+<circle cx="526.0" cy="137.2" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 14,000 · -0.9</title></circle>
+<circle cx="559.0" cy="144.1" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 15,000 · -2.4</title></circle>
+<circle cx="592.0" cy="129.6" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 16,000 · +0.7</title></circle>
+<circle cx="625.0" cy="137.2" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 17,000 · -0.9</title></circle>
+<circle cx="658.0" cy="137.6" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 18,000 · -1.0</title></circle>
+<circle cx="691.0" cy="147.9" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 19,000 · -3.2</title></circle>
+<circle cx="724.0" cy="115.6" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 20,000 · +3.7</title></circle>
+<circle cx="757.0" cy="118.9" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 21,000 · +3.0</title></circle>
+<circle cx="790.0" cy="124.5" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 22,000 · +1.8</title></circle>
+<circle cx="823.0" cy="129.2" r="4" fill="var(--c4)" stroke="var(--bg)" stroke-width="1.5"><title>POC-E · step 23,000 · +0.8</title></circle>
+</svg></div>
+<p>POC-B and POC-C (loud memory output) swing from 34 below to 20 above R-mxrv, and POC-C trails at 11 of its 13 checkpoints. POC-D and POC-E (quiet memory output) stay within ±6 of R-mxrv throughout, because their memory stays nearly off.</p>
+</main>
