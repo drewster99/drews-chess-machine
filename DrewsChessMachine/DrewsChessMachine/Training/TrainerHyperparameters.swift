@@ -57,6 +57,11 @@ struct TrainerHyperparameters: Sendable, Equatable {
     /// (live: fed to the graph each step; inert without Engram tables).
     var engramTableLRMultiplier: Float
     var engramTableWeightDecay: Bool
+    /// Whether the Engram value and key projections decay (live: fed to the
+    /// graph each step; inert without Engram, the key flag also without a
+    /// key projection).
+    var engramValueProjectionWeightDecay: Bool
+    var engramKeyProjectionWeightDecay: Bool
     /// Which table rows a step updates. Not live (plan S8): it decides the
     /// graph a trainer is built for, so the convenience initializer builds
     /// for it and `apply(to:)` leaves it alone — a running trainer keeps its
@@ -100,6 +105,8 @@ struct TrainerHyperparameters: Sendable, Equatable {
         negativeAdvantagePolicyLoss = parameters.negativeAdvantagePolicyLoss
         engramTableLRMultiplier = Float(parameters.engramTableLRMultiplier)
         engramTableWeightDecay = parameters.engramTableWeightDecay
+        engramValueProjectionWeightDecay = parameters.engramValueProjectionWeightDecay
+        engramKeyProjectionWeightDecay = parameters.engramKeyProjectionWeightDecay
         engramTableUpdate = parameters.engramTableUpdate
         engramTableMomentum = parameters.engramTableMomentum
         sqrtBatchScalingForLR = parameters.sqrtBatchScalingLR
@@ -147,6 +154,8 @@ struct TrainerHyperparameters: Sendable, Equatable {
         negativeAdvantagePolicyLoss = trainer.negativeAdvantagePolicyLoss
         engramTableLRMultiplier = trainer.engramTableLRMultiplier
         engramTableWeightDecay = trainer.engramTableWeightDecay
+        engramValueProjectionWeightDecay = trainer.engramValueProjectionWeightDecay
+        engramKeyProjectionWeightDecay = trainer.engramKeyProjectionWeightDecay
         engramTableUpdate = trainer.engramTableUpdate
         engramTableMomentum = trainer.engramTableMomentum
         sqrtBatchScalingForLR = trainer.sqrtBatchScalingForLR
@@ -182,6 +191,8 @@ struct TrainerHyperparameters: Sendable, Equatable {
         trainer.negativeAdvantagePolicyLoss = negativeAdvantagePolicyLoss
         trainer.engramTableLRMultiplier = engramTableLRMultiplier
         trainer.engramTableWeightDecay = engramTableWeightDecay
+        trainer.engramValueProjectionWeightDecay = engramValueProjectionWeightDecay
+        trainer.engramKeyProjectionWeightDecay = engramKeyProjectionWeightDecay
         trainer.sqrtBatchScalingForLR = sqrtBatchScalingForLR
         trainer.lrWarmupSteps = lrWarmupSteps
         trainer.batchStatsInterval = batchStatsInterval
@@ -241,6 +252,13 @@ extension TrainerHyperparameters {
     var engramTableLogFields: String {
         String(format: "engramTableLRx=%g", Double(engramTableLRMultiplier))
             + " engramTableDecay=\(engramTableWeightDecay ? "on" : "off")"
+    }
+
+    /// The Engram projections' decay fields of the same hyperparameter log
+    /// lines, logged on every model for the same reason.
+    var engramProjectionDecayLogFields: String {
+        "engramValueProjDecay=\(engramValueProjectionWeightDecay ? "on" : "off")"
+            + " engramKeyProjDecay=\(engramKeyProjectionWeightDecay ? "on" : "off")"
     }
 
     /// The policy-smoothing fields of the hyperparameter log lines; see

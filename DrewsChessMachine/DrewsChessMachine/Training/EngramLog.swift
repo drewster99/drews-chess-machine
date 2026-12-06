@@ -9,7 +9,7 @@ import Foundation
 ///   network build that has Engram and at every training run start: what
 ///   the architecture leaves derived (trunk channels, the resolved hash bit
 ///   fields, table sizes on disk and in the graph) beside what it states,
-///   and at a run start the tables' training treatment. A branch whose tables
+///   and at a run start the tables' and projections' training treatment. A branch whose tables
 ///   train in fp32 says that its steps are not bit-repeatable (recheck R1).
 /// - `[ENGRAM] step trainerStep=N branch=…` — one line per branch on the
 ///   shared step-line cadence (`EngramStepObservation`).
@@ -83,6 +83,11 @@ enum EngramLog {
                 fields.append("table_weight_decay=\(training.tableWeightDecay ? "on" : "off")")
                 fields.append("table_update=\(training.tableUpdate.logToken)")
                 fields.append("table_momentum=\(training.tableMomentum ? "on" : "off")")
+                fields.append("value_projection_weight_decay=\(training.valueProjectionWeightDecay ? "on" : "off")")
+                // Stated for a branch without a key projection too (the
+                // setting then has no effect there), so the line always has
+                // the field.
+                fields.append("key_projection_weight_decay=\(training.keyProjectionWeightDecay ? "on" : "off")")
             }
             fields.append("table_gradients=\(repeatability(of: graphDataType))")
             return fields.joined(separator: " ")
@@ -226,8 +231,9 @@ enum EngramLog {
     }
 }
 
-/// How the trainer trains the Engram tables (the `engram_table_*`
-/// parameters as the trainer holds them).
+/// How the trainer trains the Engram tables and projections (the
+/// `engram_table_*` and `engram_*_projection_weight_decay` parameters as the
+/// trainer holds them).
 struct EngramTableTraining: Sendable, Equatable, Encodable {
     let lrMultiplier: Double
     let tableWeightDecay: Bool
@@ -236,12 +242,19 @@ struct EngramTableTraining: Sendable, Equatable, Encodable {
     let tableUpdate: EngramTableUpdate
     /// Whether the tables keep momentum (`engram_table_momentum`).
     let tableMomentum: Bool
+    /// Whether the value projections decay (`engram_value_projection_weight_decay`).
+    let valueProjectionWeightDecay: Bool
+    /// Whether the key projections decay (`engram_key_projection_weight_decay`;
+    /// no effect on a branch with gate `none`).
+    let keyProjectionWeightDecay: Bool
 
     enum CodingKeys: String, CodingKey {
         case lrMultiplier = "lr_multiplier"
         case tableWeightDecay = "table_weight_decay"
         case tableUpdate = "table_update"
         case tableMomentum = "table_momentum"
+        case valueProjectionWeightDecay = "value_projection_weight_decay"
+        case keyProjectionWeightDecay = "key_projection_weight_decay"
     }
 
     func encode(to encoder: Encoder) throws {
@@ -250,6 +263,8 @@ struct EngramTableTraining: Sendable, Equatable, Encodable {
         try container.encode(tableWeightDecay, forKey: .tableWeightDecay)
         try container.encode(tableUpdate.logToken, forKey: .tableUpdate)
         try container.encode(tableMomentum, forKey: .tableMomentum)
+        try container.encode(valueProjectionWeightDecay, forKey: .valueProjectionWeightDecay)
+        try container.encode(keyProjectionWeightDecay, forKey: .keyProjectionWeightDecay)
     }
 }
 

@@ -1870,6 +1870,7 @@ extension SessionController {
                             negativeAdvantageLoss.logToken
                         ) + " " + policySmoothingConfig.policyLabelSmoothingLogFields
                             + " " + policySmoothingConfig.engramTableLogFields
+                            + " " + policySmoothingConfig.engramProjectionDecayLogFields
                         // Average game length: lifetime and rolling-
                         // window (`recentWindow`, currently 1 minute).
                         // `selfPlayPositions` counts every ply played,
@@ -2310,6 +2311,8 @@ extension SessionController {
                                 negativeAdvantagePolicyLoss: policySmoothingConfig.negativeAdvantagePolicyLoss.logToken,
                                 engramTableLRMultiplier: Double(policySmoothingConfig.engramTableLRMultiplier),
                                 engramTableWeightDecay: policySmoothingConfig.engramTableWeightDecay,
+                                engramValueProjectionWeightDecay: policySmoothingConfig.engramValueProjectionWeightDecay,
+                                engramKeyProjectionWeightDecay: policySmoothingConfig.engramKeyProjectionWeightDecay,
                                 cumTrainerStep: lineageNow?.totals.cumTrainerStep,
                                 cumTrainStepSec: lineageNow?.totals.cumTrainStepSec,
                                 cumGames: lineageNow?.totals.cumGames

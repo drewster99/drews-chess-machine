@@ -479,6 +479,7 @@ enum TrainVsUciRunner {
             + " negAdvLoss=\(hp.negativeAdvantagePolicyLoss.logToken)"
             + " sqrtBatchLR=\(hp.sqrtBatchScalingForLR ? "on" : "off")"
             + " " + hp.engramTableLogFields
+            + " " + hp.engramProjectionDecayLogFields
             + " batchStats=\(hp.batchStatsInterval) klProbe=\(hp.klProbeInterval)"
             + " stepLineSec=" + String(format: "%g", p.parameters.stepLineIntervalSec)
             + p.samplingConstraints.logFields(batchSize: p.trainingBatchSize)

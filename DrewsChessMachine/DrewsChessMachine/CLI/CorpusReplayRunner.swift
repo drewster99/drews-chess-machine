@@ -1215,6 +1215,7 @@ enum CorpusReplayRunner {
             + " negAdvLoss=\(hp.negativeAdvantagePolicyLoss.logToken)"
             + " sqrtBatchLR=\(hp.sqrtBatchScalingForLR ? "on" : "off")"
             + " " + hp.engramTableLogFields
+            + " " + hp.engramProjectionDecayLogFields
             + " batchStats=\(hp.batchStatsInterval) klProbe=\(hp.klProbeInterval)"
             + " relClip=\(p.relativeGradientCap.settings.compactDescription)"
             + " stepLineSec=" + String(format: "%g", p.parameters.stepLineIntervalSec)

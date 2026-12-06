@@ -236,7 +236,9 @@ enum TrainVsUciSession {
         .withEngramTableSettings(
             lrMultiplier: p.engramTableLRMultiplier, weightDecay: p.engramTableWeightDecay,
             // The run's trainer is built from these same hyperparameters.
-            tableUpdate: hp.engramTableUpdate, tableMomentum: hp.engramTableMomentum)
+            tableUpdate: hp.engramTableUpdate, tableMomentum: hp.engramTableMomentum,
+            valueProjectionWeightDecay: p.engramValueProjectionWeightDecay,
+            keyProjectionWeightDecay: p.engramKeyProjectionWeightDecay)
         .withArchitecture(ArchitectureMetadata(describing: arch))
     }
 

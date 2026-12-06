@@ -255,6 +255,12 @@ extension SessionParameterResume {
         // 1, decay off) are what it ran with.
         restore(EngramTableLRMultiplier.self, saved: rs.engramTableLRMultiplier, into: \.engramTableLRMultiplier)
         restore(EngramTableWeightDecay.self, saved: rs.engramTableWeightDecay, into: \.engramTableWeightDecay)
+        // A session written before the projection decay settings decayed
+        // both projections (pre-feature `true`).
+        restore(EngramValueProjectionWeightDecay.self, saved: rs.engramValueProjectionWeightDecay,
+                into: \.engramValueProjectionWeightDecay)
+        restore(EngramKeyProjectionWeightDecay.self, saved: rs.engramKeyProjectionWeightDecay,
+                into: \.engramKeyProjectionWeightDecay)
         restoreEngramTableOptimizer(from: rs, acceptedReplacements: acceptedReplacements)
         restore(LRWarmupSteps.self, saved: rs.lrWarmupSteps, into: \.lrWarmupSteps)
         // Run-management knobs that once lived only in app settings.

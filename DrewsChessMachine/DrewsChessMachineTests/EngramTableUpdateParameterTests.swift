@@ -120,7 +120,7 @@ final class EngramTableUpdateParameterTests: XCTestCase {
     /// it) resumes dense, the pre-feature value, whatever the setting.
     func testASessionSavesAndResumesTheMode() throws {
         let saved = try sessionState(extraFields: "")
-            .withEngramTableSettings(lrMultiplier: 1, weightDecay: false, tableUpdate: .touchedRows, tableMomentum: false)
+            .withEngramTableSettings(lrMultiplier: 1, weightDecay: false, tableUpdate: .touchedRows, tableMomentum: false, valueProjectionWeightDecay: true, keyProjectionWeightDecay: true)
         let decoded = try SessionCheckpointState.decode(try saved.encode())
         XCTAssertEqual(decoded.engramTableUpdate, 1)
         let p = TrainingParameters.shared
@@ -214,7 +214,7 @@ final class EngramTableUpdateParameterTests: XCTestCase {
         try arch.validate()
         let malformed: (String) -> TrainingHealthLogReplayError = { .malformedLine(file: "test", line: 1, reason: $0) }
         let line = try XCTUnwrap(EngramLog.configLines(architecture: arch, event: .runStart(
-            path: "replay", training: EngramTableTraining(lrMultiplier: 100, tableWeightDecay: false, tableUpdate: .touchedRows, tableMomentum: false))).first)
+            path: "replay", training: EngramTableTraining(lrMultiplier: 100, tableWeightDecay: false, tableUpdate: .touchedRows, tableMomentum: false, valueProjectionWeightDecay: true, keyProjectionWeightDecay: true))).first)
         XCTAssertTrue(line.contains(" table_update=touched_rows "), line)
         XCTAssertEqual(try EngramLog.parseConfigLine(Substring(line), malformed: malformed).tableUpdate, .touchedRows)
         let older = line.replacingOccurrences(of: " table_update=touched_rows", with: "")

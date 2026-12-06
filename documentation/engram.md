@@ -181,7 +181,7 @@ Several files give a trend table. A file without Engram is refused (exit 141).
 
 ## Training
 
-The optimizer (momentum SGD with decoupled weight decay) updates the tables with four training parameters (Optimizer tab of the training settings; `parameters.json`):
+The optimizer (momentum SGD with decoupled weight decay) updates the tables with four training parameters, and decays the projections under two more (Optimizer tab of the training settings; `parameters.json`):
 
 | Parameter | Default | Range | Effect |
 |---|---|---|---|
@@ -189,6 +189,8 @@ The optimizer (momentum SGD with decoupled weight decay) updates the tables with
 | `engram_table_weight_decay` | off | on / off | Whether tables decay, at the shared `weight_decay` coefficient. Under `dense` every row decays every step, while a row gets a gradient only on the steps that look it up; under `touched_rows` a row decays only when looked up. Live. |
 | `engram_table_update` | 0 `dense` | 0 / 1 | `dense`: every row steps every step (today's graph op for op). `touched_rows`: only the rows the batch looked up step, through a compact per-row gradient and a scatter (`EngramTouchedRows`, plan `ENGRAM_SPARSE_TABLE_UPDATE_PLAN.md`); every other row stays bit for bit. Requires `engram_table_momentum` off (refused otherwise). Not live: a change applies at the next start (the GUI rebuilds its trainer with its state). |
 | `engram_table_momentum` | on | on / off | Off: the tables step by their clipped gradient alone (the update at μ = 0) and keep no velocity; every other tensor keeps momentum. A gradient's total movement of a row is then ≈ 1/(1−μ) times smaller at the same multiplier. Not live, like the update. |
+| `engram_value_projection_weight_decay` | on | on / off | Whether the value projections (W_V, `<branch>.value.weight`) decay, at the shared `weight_decay` coefficient and the plain learning rate. Off: W_V steps by its momentum step alone (gradient and momentum unchanged). A W_V that gets little gradient otherwise shrinks steadily under decay, which keeps the memory's contribution near zero. Live. |
+| `engram_key_projection_weight_decay` | on | on / off | The same for the key projections (W_K, `<branch>.key.weight`). A branch with gate `none` has no key projection: no effect there. Live. |
 
 `dense` with momentum off trains exactly like `touched_rows` with table decay off — bit for bit on a bf16 model while the gradient clip does not bind (tested). When the clip binds, the clip scale comes from the global gradient norm, which the two modes reduce in different orders (the dense table gradient over every row, the compact one over the looked-up rows), so it can differ in its last bits and so can every update it scales. With decay on, dense also decays rows no step looked up.
 
@@ -196,7 +198,7 @@ The optimizer (momentum SGD with decoupled weight decay) updates the tables with
 
 **`[DYNAMICS]` without table momentum.** A table layer prints `v:n/a,cos:n/a`; under `touched_rows` its `g` is over the looked-up rows (the dense gradient's only non-zero rows) and `dww` is the update over those rows against the whole table's ‖w‖. `vNorm` sums only the velocities that exist.
 
-Both have no effect on a model without Engram. The tables are part of the global gradient norm and its clip (plan decision E7); their share is logged. The projections decay like every convolution. A training step computes the indices once per batch and feeds them to both the value baseline and the step.
+Both have no effect on a model without Engram. The tables are part of the global gradient norm and its clip (plan decision E7); their share is logged. The projections decay like every convolution unless their switch above is off. The trainer feeds each projection kind its own decay coefficient (`engram_value_projection_weight_decay_coeff`, `engram_key_projection_weight_decay_coeff`): the shared coefficient when on — the same value, so the step is bit for bit the one before the switches existed — and exactly 0 when off. A network without Engram gets neither input (its training graph is unchanged), a gate-`none` branch no key input. A training step computes the indices once per batch and feeds them to both the value baseline and the step.
 
 ## Logs
 
@@ -208,7 +210,7 @@ All in the session log (`~/Library/Logs/DrewsChessMachine/dcm_log_*.txt`); forma
 [ENGRAM] config (network build inference) branch=engram0 feature_set=patch3x3_square insertion=after_block:0 placement=after_output_norm trunk_channels=8 hash=splitmix64_bit_slice seed=18441558460866372677 words=1 heads=256x4@w0:0+8,128x2@w0:8+7 table_elements=1280 disk=0.0MB(5120B) graph_dtype=float32 graph=0.0MB(5120B) storage=model_compute_dtype table_init=normal(std=0.5) value_init=zero key_init=standard gate=key_value_dot rms_norm_epsilon=1e-06 contribution_epsilon=1e-06 table_gradients=not_bit_repeatable (…)
 ```
 
-`heads=` gives each head as `rows x width @w<word>:<bit offset>+<bits>`. `disk=` / `graph=` are base-2 megabytes with exact bytes. A run start adds `lr_multiplier=`, `table_weight_decay=`, `table_update=` (`dense` / `touched_rows`) and `table_momentum=` (`on` / `off`); lines written before those two fields existed parse with them not stated. `table_gradients=` states whether training steps repeat bit for bit (see Limits).
+`heads=` gives each head as `rows x width @w<word>:<bit offset>+<bits>`. `disk=` / `graph=` are base-2 megabytes with exact bytes. A run start adds `lr_multiplier=`, `table_weight_decay=`, `table_update=` (`dense` / `touched_rows`), `table_momentum=` (`on` / `off`), `value_projection_weight_decay=` and `key_projection_weight_decay=` (`on` / `off`; the key field is stated on a gate-`none` branch too, where it has no effect); lines written before `table_update=` / `table_momentum=` existed parse with them not stated. The hyperparameter lines (`[REPLAY-HPARAMS]`, `[VS-UCI-HPARAMS]`, the GUI's `[STATS]`) carry `engramValueProjDecay=` / `engramKeyProjDecay=` beside `engramTableDecay=`. `table_gradients=` states whether training steps repeat bit for bit (see Limits).
 
 **`[ENGRAM] step`** — one line per branch on every step line (the shared step-line cadence), after `[DYNAMICS]`, on every training path:
 
@@ -228,7 +230,7 @@ All in the session log (`~/Library/Logs/DrewsChessMachine/dcm_log_*.txt`); forma
 
 `--` means not measured in that window (for example no diagnostics step yet).
 
-**Elsewhere.** `[RUN]` carries `engram=off` or `engram=<branch count>[<name>:<heads>]`, for example `engram=1[engram0:3x1048576x32]`. `results.json` (CLI runs and `--train`) has an `engram` block: `enabled`, `configuration`, `table_training`, and `latest` (the last step line's per-head usage and norms, the gate statistics, and `table_gradient_share` with `table_gradient_share_trainer_step`; per head `window_rows_used_fraction` and `since_start_rows_used_fraction`). Tables also appear in `[DYNAMICS]`, `[GPU-ALLOC]` and `[MEM]` like any other weight.
+**Elsewhere.** `[RUN]` carries `engram=off` or `engram=<branch count>[<name>:<heads>]`, for example `engram=1[engram0:3x1048576x32]`. `results.json` (CLI runs and `--train`) has an `engram` block: `enabled`, `configuration`, `table_training` (`lr_multiplier`, `table_weight_decay`, `table_update`, `table_momentum`, `value_projection_weight_decay`, `key_projection_weight_decay`), and `latest` (the last step line's per-head usage and norms, the gate statistics, and `table_gradient_share` with `table_gradient_share_trainer_step`; per head `window_rows_used_fraction` and `since_start_rows_used_fraction`). Tables also appear in `[DYNAMICS]`, `[GPU-ALLOC]` and `[MEM]` like any other weight.
 
 ## Health rules
 

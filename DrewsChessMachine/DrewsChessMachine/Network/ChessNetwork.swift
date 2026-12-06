@@ -3225,8 +3225,10 @@ final class ChessNetwork: @unchecked Sendable {
     /// table, the value weight, the key weight — and appended to `trainables`
     /// with that order's decay flags: tables never in the general decay group
     /// (the trainer decays them, or not, by the live
-    /// `engram_table_weight_decay` parameter), projections decayed like every
-    /// convolution. Taps (numerics audit, tests): `<name>_trunk` (h),
+    /// `engram_table_weight_decay` parameter), projections in the decayed group
+    /// like every convolution (the trainer feeds each projection kind its own
+    /// coefficient: `engram_value_projection_weight_decay`,
+    /// `engram_key_projection_weight_decay`). Taps (numerics audit, tests): `<name>_trunk` (h),
     /// `<name>_value`, `<name>_key`, `<name>_gate` (α, fp32) and
     /// `<name>_contribution` (α·v).
     private static func engramBranch(

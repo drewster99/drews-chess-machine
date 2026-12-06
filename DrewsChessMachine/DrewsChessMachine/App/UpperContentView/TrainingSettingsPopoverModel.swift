@@ -61,6 +61,9 @@ final class TrainingSettingsPopoverModel {
     /// validated on Save) and whether they take weight decay (a toggle).
     var engramTableLRMultiplierText = "" { didSet { engramTableLRMultiplierError = false } }
     var engramTableWeightDecayValue = false
+    /// Whether the Engram value / key projections take weight decay (toggles).
+    var engramValueProjectionWeightDecayValue = true
+    var engramKeyProjectionWeightDecayValue = true
     var engramTableUpdateValue: EngramTableUpdate = .dense { didSet { engramTableOptimizerError = false } }
     var engramTableMomentumValue = true { didSet { engramTableOptimizerError = false } }
     /// Touched rows with table momentum on: refused at Save
@@ -540,6 +543,8 @@ final class TrainingSettingsPopoverModel {
         dropoutRateText = String(format: "%.2f", p.dropoutRate)
         engramTableLRMultiplierText = String(format: "%.2f", p.engramTableLRMultiplier)
         engramTableWeightDecayValue = p.engramTableWeightDecay
+        engramValueProjectionWeightDecayValue = p.engramValueProjectionWeightDecay
+        engramKeyProjectionWeightDecayValue = p.engramKeyProjectionWeightDecay
         engramTableUpdateValue = p.engramTableUpdate
         engramTableMomentumValue = p.engramTableMomentum
         engramTableOptimizerError = false
@@ -1240,6 +1245,20 @@ final class TrainingSettingsPopoverModel {
                 "[PARAM] engramTableWeightDecay: \(p.engramTableWeightDecay) -> \(engramTableWeightDecayValue)"
             )
             p.engramTableWeightDecay = engramTableWeightDecayValue
+        }
+        if engramValueProjectionWeightDecayValue != p.engramValueProjectionWeightDecay {
+            SessionLogger.shared.log(
+                "[PARAM] engramValueProjectionWeightDecay: \(p.engramValueProjectionWeightDecay)"
+                + " -> \(engramValueProjectionWeightDecayValue)"
+            )
+            p.engramValueProjectionWeightDecay = engramValueProjectionWeightDecayValue
+        }
+        if engramKeyProjectionWeightDecayValue != p.engramKeyProjectionWeightDecay {
+            SessionLogger.shared.log(
+                "[PARAM] engramKeyProjectionWeightDecay: \(p.engramKeyProjectionWeightDecay)"
+                + " -> \(engramKeyProjectionWeightDecayValue)"
+            )
+            p.engramKeyProjectionWeightDecay = engramKeyProjectionWeightDecayValue
         }
         // The pair is validated together (touched rows requires table
         // momentum off) and written together. Not live: a running trainer

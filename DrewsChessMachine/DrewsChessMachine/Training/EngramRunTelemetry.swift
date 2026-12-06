@@ -24,7 +24,9 @@ enum EngramRunTelemetry {
             lrMultiplier: Double(trainer.engramTableLRMultiplier),
             tableWeightDecay: trainer.engramTableWeightDecay,
             tableUpdate: trainer.engramTableUpdate,
-            tableMomentum: trainer.engramTableMomentum)
+            tableMomentum: trainer.engramTableMomentum,
+            valueProjectionWeightDecay: trainer.engramValueProjectionWeightDecay,
+            keyProjectionWeightDecay: trainer.engramKeyProjectionWeightDecay)
         telemetry.beginRun()
         recorder?.setEngram(.configured(engram, tableTraining: training))
         return try EngramLog.configLines(architecture: trainer.arch, event: .runStart(path: path, training: training))

@@ -1060,6 +1060,13 @@ final class CliTrainingRecorder: @unchecked Sendable {
         /// `engram_table_update` as its log token (`dense` / `touched_rows`).
         var engramTableUpdate: String? = nil
         var engramTableMomentum: Bool? = nil
+        /// Whether the Engram value / key projections decay
+        /// (`engram_value_projection_weight_decay`,
+        /// `engram_key_projection_weight_decay`); recorded on every run like
+        /// the table treatment. Nil only on a construction site that
+        /// predates them; every production call site passes them.
+        var engramValueProjectionWeightDecay: Bool? = nil
+        var engramKeyProjectionWeightDecay: Bool? = nil
         /// The trainer architecture's policy-head tail precision
         /// (`PolicyTailPrecisionSetting` raw value; format v12 — before it
         /// the process-wide launch flag's value). Nil only on a construction
@@ -1194,6 +1201,8 @@ final class CliTrainingRecorder: @unchecked Sendable {
             case engramTableWeightDecay = "engram_table_weight_decay"
             case engramTableUpdate = "engram_table_update"
             case engramTableMomentum = "engram_table_momentum"
+            case engramValueProjectionWeightDecay = "engram_value_projection_weight_decay"
+            case engramKeyProjectionWeightDecay = "engram_key_projection_weight_decay"
             case policyTailPrecision = "policy_tail_precision"
             case cumTrainerStep = "cum_trainer_step"
             case cumTrainStepSec = "cum_train_step_sec"
@@ -1586,6 +1595,8 @@ extension CliTrainingRecorder.StatsLine {
         engramTableWeightDecay = hyperparameters.engramTableWeightDecay
         engramTableUpdate = hyperparameters.engramTableUpdate.logToken
         engramTableMomentum = hyperparameters.engramTableMomentum
+        engramValueProjectionWeightDecay = hyperparameters.engramValueProjectionWeightDecay
+        engramKeyProjectionWeightDecay = hyperparameters.engramKeyProjectionWeightDecay
         self.policyTailPrecision = policyTailPrecision.rawValue
     }
 }

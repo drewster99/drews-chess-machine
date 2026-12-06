@@ -439,6 +439,12 @@ struct SessionCheckpointState: Codable, Equatable {
     /// momentum. Optional: a session written before it trained with table
     /// momentum (its pre-feature value).
     var engramTableMomentum: Bool? = nil
+    /// `engram_value_projection_weight_decay` /
+    /// `engram_key_projection_weight_decay`: whether the Engram value / key
+    /// projections took weight decay. Optional: a session written before
+    /// them decayed both (their pre-feature value).
+    var engramValueProjectionWeightDecay: Bool? = nil
+    var engramKeyProjectionWeightDecay: Bool? = nil
     /// The Bool this setting replaced: whether the complement CE was on, in
     /// a session written before `negativeAdvantagePolicyLoss`. Read only:
     /// `decode` converts it (`convertLegacySignedAdvantageComplementCE`) and
@@ -960,16 +966,19 @@ struct SessionCheckpointState: Codable, Equatable {
         return copy
     }
 
-    /// The Engram table treatment in effect at save time — the one writer of
+    /// The Engram table and projection treatment in effect at save time — the one writer of
     /// those fields, shared by the GUI save and the train-vs-UCI save.
     func withEngramTableSettings(
-        lrMultiplier: Double, weightDecay: Bool, tableUpdate: EngramTableUpdate, tableMomentum: Bool
+        lrMultiplier: Double, weightDecay: Bool, tableUpdate: EngramTableUpdate, tableMomentum: Bool,
+        valueProjectionWeightDecay: Bool, keyProjectionWeightDecay: Bool
     ) -> SessionCheckpointState {
         var copy = self
         copy.engramTableLRMultiplier = lrMultiplier
         copy.engramTableWeightDecay = weightDecay
         copy.engramTableUpdate = tableUpdate.rawValue
         copy.engramTableMomentum = tableMomentum
+        copy.engramValueProjectionWeightDecay = valueProjectionWeightDecay
+        copy.engramKeyProjectionWeightDecay = keyProjectionWeightDecay
         return copy
     }
 

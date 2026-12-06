@@ -1700,6 +1700,28 @@ final class ChessTrainer: @unchecked Sendable {
     }
     private let _engramTableWeightDecay = SyncBox<Bool>(EngramTableWeightDecay.declaredDefault)
 
+    /// Whether the Engram value projections (W_V) take the decoupled weight
+    /// decay (`engram_value_projection_weight_decay`) at `weightDecayC`. Fed
+    /// each step as their own decay coefficient — `weightDecayC` when on
+    /// (bit for bit the coefficient they took before the setting existed),
+    /// exactly 0 when off — so it is live like the coefficient itself. A W_V
+    /// that gets little gradient otherwise decays toward zero and keeps the
+    /// memory's contribution there. Lock-boxed like `engramTableWeightDecay`.
+    var engramValueProjectionWeightDecay: Bool {
+        get { _engramValueProjectionWeightDecay.value }
+        set { _engramValueProjectionWeightDecay.value = newValue }
+    }
+    private let _engramValueProjectionWeightDecay = SyncBox<Bool>(EngramValueProjectionWeightDecay.declaredDefault)
+
+    /// The key projections' (W_K) counterpart of
+    /// `engramValueProjectionWeightDecay` (`engram_key_projection_weight_decay`);
+    /// inert for a branch with gate `none`, which has no key projection.
+    var engramKeyProjectionWeightDecay: Bool {
+        get { _engramKeyProjectionWeightDecay.value }
+        set { _engramKeyProjectionWeightDecay.value = newValue }
+    }
+    private let _engramKeyProjectionWeightDecay = SyncBox<Bool>(EngramKeyProjectionWeightDecay.declaredDefault)
+
     /// Bootstrap-phase contempt knob. When `drawPenalty > 0`, every
     /// drawn game's outcome `z` is rewritten from `0.0` to
     /// `-drawPenalty` before the batch reaches the training graph —
@@ -1995,6 +2017,22 @@ final class ChessTrainer: @unchecked Sendable {
         let weightDecayTensorData: MPSGraphTensorData
     }
     private var engramTableOptimizerFeeds: EngramTableOptimizerFeeds?
+
+    /// One fp32 scalar decay-coefficient input of the training graph and the
+    /// array `buildFeeds` writes each step.
+    private struct ScalarDecayFeed {
+        let placeholder: MPSGraphTensor
+        let ndArray: MPSNDArray
+        let tensorData: MPSGraphTensorData
+    }
+    /// The Engram value and key projections' own decay coefficients
+    /// (`engram_value_projection_weight_decay`,
+    /// `engram_key_projection_weight_decay`). Each is nil when the training
+    /// graph has no such projection — no Engram (the graph is then built
+    /// exactly as before these settings), or no key projection (gate
+    /// `none`).
+    private var engramValueProjectionDecayFeed: ScalarDecayFeed?
+    private var engramKeyProjectionDecayFeed: ScalarDecayFeed?
 
     /// Per Engram branch, in configuration order, the gate and contribution
     /// statistics (`buildEngramBranchStatistics`) — computed by every step
@@ -2612,6 +2650,12 @@ final class ChessTrainer: @unchecked Sendable {
         self.engramTableOptimizerFeeds = Self.makeEngramTableOptimizerFeeds(
             lrMultiplier: built.engramTableLRMultiplier, weightDecay: built.engramTableWeightDecay,
             device: net.metalDevice)
+        self.engramValueProjectionDecayFeed = Self.makeScalarDecayFeed(
+            built.engramValueProjectionWeightDecay, label: "trainer.scalar.engramValueProjectionWeightDecay",
+            device: net.metalDevice)
+        self.engramKeyProjectionDecayFeed = Self.makeScalarDecayFeed(
+            built.engramKeyProjectionWeightDecay, label: "trainer.scalar.engramKeyProjectionWeightDecay",
+            device: net.metalDevice)
         self.engramBranchStatisticsTensor = built.engramBranchStatistics
         self.engramBranchStatisticsNames = net.engramBranchTensors.map(\.name)
         self.velocityVariables = built.velocityVariables
@@ -2927,6 +2971,12 @@ final class ChessTrainer: @unchecked Sendable {
         self.negativeAdvantagePolicyLossSelectorPlaceholder = built.negativeAdvantagePolicyLossSelector
         self.engramTableOptimizerFeeds = Self.makeEngramTableOptimizerFeeds(
             lrMultiplier: built.engramTableLRMultiplier, weightDecay: built.engramTableWeightDecay,
+            device: net.metalDevice)
+        self.engramValueProjectionDecayFeed = Self.makeScalarDecayFeed(
+            built.engramValueProjectionWeightDecay, label: "trainer.scalar.engramValueProjectionWeightDecay",
+            device: net.metalDevice)
+        self.engramKeyProjectionDecayFeed = Self.makeScalarDecayFeed(
+            built.engramKeyProjectionWeightDecay, label: "trainer.scalar.engramKeyProjectionWeightDecay",
             device: net.metalDevice)
         self.engramBranchStatisticsTensor = built.engramBranchStatistics
         self.engramBranchStatisticsNames = net.engramBranchTensors.map(\.name)
@@ -3483,6 +3533,42 @@ final class ChessTrainer: @unchecked Sendable {
             weightDecayTensorData: MPSGraphTensorData(decayND))
     }
 
+    /// An Engram branch's projection with its own decay setting.
+    enum EngramProjectionRole: Sendable, Equatable {
+        /// W_V, `<branch>.value.weight` (`engram_value_projection_weight_decay`).
+        case value
+        /// W_K, `<branch>.key.weight` (`engram_key_projection_weight_decay`).
+        case key
+    }
+
+    /// The fp32 array behind one projection decay-coefficient input; nil
+    /// when the training graph has no such input.
+    private static func makeScalarDecayFeed(
+        _ placeholder: MPSGraphTensor?, label: String, device: MTLDevice
+    ) -> ScalarDecayFeed? {
+        guard let placeholder else { return nil }
+        let nd = MPSNDArray(device: device, descriptor: MPSNDArrayDescriptor(dataType: .float32, shape: [1]))
+        nd.label = label
+        return ScalarDecayFeed(placeholder: placeholder, ndArray: nd, tensorData: MPSGraphTensorData(nd))
+    }
+
+    /// Which of `network`'s trainables are Engram value or key projections,
+    /// parallel to `trainableVariables` (nil: neither). Read from the
+    /// architecture's tensor plan by the branches' tensor names, the one
+    /// authority for what each position is (as `engramTableTrainableFlags`).
+    static func engramProjectionTrainableRoles(of network: ChessNetwork) -> [EngramProjectionRole?] {
+        let plan = network.arch.weightTensorPlan().prefix(network.trainableVariables.count)
+        guard let engram = network.arch.engram else { return plan.map { _ in nil } }
+        var roleByName: [String: EngramProjectionRole] = [:]
+        for branch in engram.branches {
+            roleByName[branch.valueTensorName] = .value
+            if branch.gate.hasKeyProjection {
+                roleByName[branch.keyTensorName] = .key
+            }
+        }
+        return plan.map { roleByName[$0.name] }
+    }
+
     private static func buildTrainingOps(
         network: ChessNetwork,
         splitTrainableWorkingSync: Bool,
@@ -3569,6 +3655,10 @@ final class ChessTrainer: @unchecked Sendable {
         /// placeholders; nil when the network has no Engram table.
         engramTableLRMultiplier: MPSGraphTensor?,
         engramTableWeightDecay: MPSGraphTensor?,
+        /// The Engram value / key projections' decay-coefficient
+        /// placeholders; nil when the network has no such projection.
+        engramValueProjectionWeightDecay: MPSGraphTensor?,
+        engramKeyProjectionWeightDecay: MPSGraphTensor?,
         /// `[2 × branches]` fp32 per-branch statistics
         /// (`buildEngramBranchStatistics`); nil without Engram.
         engramBranchStatistics: MPSGraphTensor?,
@@ -4825,6 +4915,16 @@ final class ChessTrainer: @unchecked Sendable {
         let engramTableWeightDecayTensor: MPSGraphTensor? = hasEngramTables
             ? graph.placeholder(shape: [1], dataType: .float32, name: "engram_table_weight_decay_coeff")
             : nil
+        // The Engram projections' own decay coefficients, built only when
+        // the network has that projection: a network without Engram gets no
+        // new input and its update graph is exactly what it was.
+        let engramProjectionRoles = Self.engramProjectionTrainableRoles(of: network)
+        let engramValueProjectionWeightDecayTensor: MPSGraphTensor? = engramProjectionRoles.contains(.value)
+            ? graph.placeholder(shape: [1], dataType: .float32, name: "engram_value_projection_weight_decay_coeff")
+            : nil
+        let engramKeyProjectionWeightDecayTensor: MPSGraphTensor? = engramProjectionRoles.contains(.key)
+            ? graph.placeholder(shape: [1], dataType: .float32, name: "engram_key_projection_weight_decay_coeff")
+            : nil
         let engramTableLearningRate: MPSGraphTensor? = engramTableLRMultiplierTensor.map {
             graph.multiplication(lrTensor, $0, name: "engram_table_learning_rate")
         }
@@ -5222,6 +5322,24 @@ final class ChessTrainer: @unchecked Sendable {
                 }
                 return (tableLR, tableDecay)
             }
+            // An Engram value / key projection steps at `lr` with its own fed
+            // decay coefficient: `weightDecayC` when its decay setting is on
+            // (the same value the shared coefficient carries, so the step is
+            // bit for bit what it was before the setting existed), exactly 0
+            // when off.
+            if let role = engramProjectionRoles[i] {
+                precondition(network.trainableShouldDecay[i],
+                             "Engram projections are in the decayed group (ChessNetwork.engramBranch)")
+                let projectionDecay: MPSGraphTensor?
+                switch role {
+                case .value: projectionDecay = engramValueProjectionWeightDecayTensor
+                case .key: projectionDecay = engramKeyProjectionWeightDecayTensor
+                }
+                guard let projectionDecay else {
+                    preconditionFailure("an Engram projection's decay input is built whenever the projection exists")
+                }
+                return (lrTensor, projectionDecay)
+            }
             return (lrTensor, network.trainableShouldDecay[i] ? weightDecayTensor : nil)
         }
         for (i, variable) in network.trainableVariables.enumerated() {
@@ -5456,6 +5574,7 @@ final class ChessTrainer: @unchecked Sendable {
             parameterDynamics,
             policyLogitMeanTensor, valueLogitMeanTensor,
             engramTableLRMultiplierTensor, engramTableWeightDecayTensor,
+            engramValueProjectionWeightDecayTensor, engramKeyProjectionWeightDecayTensor,
             engramBranchStatisticsTensor,
             ops
         )
@@ -7925,7 +8044,7 @@ final class ChessTrainer: @unchecked Sendable {
         // never be handed 4-byte Float bytes.
         writeScalarFeed(lrNDArray, value: lr)
         writeScalarFeed(entropyCoeffNDArray, value: entropyRegularizationCoeff)
-        // One read for both decay feeds below (see `weightDecayC`).
+        // One read for every decay feed below (see `weightDecayC`).
         let weightDecay = weightDecayC
         writeScalarFeed(weightDecayNDArray, value: weightDecay)
         writeScalarFeed(gradClipMaxNormNDArray, value: input.gradientCapFeed)
@@ -7948,6 +8067,14 @@ final class ChessTrainer: @unchecked Sendable {
         if let tableFeeds = engramTableOptimizerFeeds {
             writeScalarFeed(tableFeeds.lrMultiplierNDArray, value: engramTableLRMultiplier)
             writeScalarFeed(tableFeeds.weightDecayNDArray, value: engramTableWeightDecay ? weightDecay : 0)
+        }
+        // Engram projections' decay coefficients: the shared coefficient
+        // when their setting is on, exactly 0 when off.
+        if let valueFeed = engramValueProjectionDecayFeed {
+            writeScalarFeed(valueFeed.ndArray, value: engramValueProjectionWeightDecay ? weightDecay : 0)
+        }
+        if let keyFeed = engramKeyProjectionDecayFeed {
+            writeScalarFeed(keyFeed.ndArray, value: engramKeyProjectionWeightDecay ? weightDecay : 0)
         }
 
         return cached.feedsDict
@@ -8151,6 +8278,12 @@ final class ChessTrainer: @unchecked Sendable {
         if let tableFeeds = engramTableOptimizerFeeds {
             feedsDict[tableFeeds.lrMultiplierPlaceholder] = tableFeeds.lrMultiplierTensorData
             feedsDict[tableFeeds.weightDecayPlaceholder] = tableFeeds.weightDecayTensorData
+        }
+        if let valueFeed = engramValueProjectionDecayFeed {
+            feedsDict[valueFeed.placeholder] = valueFeed.tensorData
+        }
+        if let keyFeed = engramKeyProjectionDecayFeed {
+            feedsDict[keyFeed.placeholder] = keyFeed.tensorData
         }
         var touchedRows: TouchedRowBatchFeeds? = nil
         if !touchedRowTables.isEmpty {

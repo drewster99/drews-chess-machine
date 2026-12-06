@@ -465,7 +465,7 @@ final class EngramAnalyzerTests: XCTestCase {
         let malformed: (String) -> TrainingHealthLogReplayError = { .malformedLine(file: "test", line: 1, reason: $0) }
         let configLine = try XCTUnwrap(EngramLog.configLines(
             architecture: arch,
-            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true))).first)
+            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true, valueProjectionWeightDecay: true, keyProjectionWeightDecay: true))).first)
         let config = try EngramLog.parseConfigLine(Substring(configLine), malformed: malformed)
         let branch = try XCTUnwrap(arch.engram?.branches.first)
         XCTAssertEqual(config, EngramLog.ParsedConfig(event: "run start replay", branch: "engram0", featureSet: .patch3x3Square,
@@ -495,7 +495,7 @@ final class EngramAnalyzerTests: XCTestCase {
         let engram = try XCTUnwrap(arch.engram)
         var lines = try EngramLog.configLines(
             architecture: arch,
-            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true)))
+            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true, valueProjectionWeightDecay: true, keyProjectionWeightDecay: true)))
         for step in [1000, 1050, 1100, 1150] {
             lines += EngramLog.stepLines(Self.observation(configuration: engram, step: step, contribution: 1.4,
                                                           outOfRange: step == 1150 ? 3 : 0))
@@ -584,7 +584,7 @@ final class EngramAnalyzerTests: XCTestCase {
         try arch.validate()
         var lines = try EngramLog.configLines(
             architecture: arch,
-            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true)))
+            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true, valueProjectionWeightDecay: true, keyProjectionWeightDecay: true)))
         for step in [1000, 1050, 1100] {
             lines += EngramLog.stepLines(EngramStepObservation(trainerStep: step, branches: [branch]))
         }
@@ -631,7 +631,7 @@ final class EngramAnalyzerTests: XCTestCase {
             Self.branch(name: "engram1", afterBlock: 1, seed: 11))
         var lines = try EngramLog.configLines(
             architecture: arch,
-            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true)))
+            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true, valueProjectionWeightDecay: true, keyProjectionWeightDecay: true)))
         XCTAssertEqual(lines.count, 2)
         for step in [1000, 1050, 1100] {
             let pair = EngramLog.stepLines(EngramStepObservation(trainerStep: step, branches: [
@@ -667,7 +667,7 @@ final class EngramAnalyzerTests: XCTestCase {
             Self.branch(name: "engram1", afterBlock: 1, seed: 11))
         let configs = try EngramLog.configLines(
             architecture: arch,
-            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true)))
+            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true, valueProjectionWeightDecay: true, keyProjectionWeightDecay: true)))
         XCTAssertEqual(configs.count, 2)
         var lines = ["[RUN] path=replay", configs[0], "[MEM] another logger's line between the config lines", configs[1],
                      "[ARCH] and one more before the first step"]
@@ -689,7 +689,7 @@ final class EngramAnalyzerTests: XCTestCase {
         let single = try Self.architecture(dataType: .float32, Self.branch(name: "engram0", afterBlock: 0, seed: 7))
         lines += try EngramLog.configLines(
             architecture: single,
-            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true)))
+            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true, valueProjectionWeightDecay: true, keyProjectionWeightDecay: true)))
         lines += EngramLog.stepLines(EngramStepObservation(trainerStep: 1200, branches: [
             Self.branchObservation(name: "engram0", gradientShare: 0.1),
         ]))
@@ -711,7 +711,7 @@ final class EngramAnalyzerTests: XCTestCase {
         let arch = try Self.architecture(dataType: .float32, branch)
         let configs = try EngramLog.configLines(
             architecture: arch,
-            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true)))
+            event: .runStart(path: "replay", training: EngramTableTraining(lrMultiplier: 1, tableWeightDecay: false, tableUpdate: .dense, tableMomentum: true, valueProjectionWeightDecay: true, keyProjectionWeightDecay: true)))
         let malformed: (String) -> TrainingHealthLogReplayError = { .malformedLine(file: "test", line: 1, reason: $0) }
         let configLine = try XCTUnwrap(configs.first)
         let parsed = try EngramLog.parseConfigLine(Substring(configLine), malformed: malformed)

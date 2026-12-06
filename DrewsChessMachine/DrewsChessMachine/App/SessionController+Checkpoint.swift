@@ -1443,7 +1443,9 @@ extension SessionController {
             // (not live — an edit since the start applies at the next start,
             // so the setting can differ).
             tableUpdate: runCapture.engramTableOptimizer.update,
-            tableMomentum: runCapture.engramTableOptimizer.momentum)
+            tableMomentum: runCapture.engramTableOptimizer.momentum,
+            valueProjectionWeightDecay: params.engramValueProjectionWeightDecay,
+            keyProjectionWeightDecay: params.engramKeyProjectionWeightDecay)
         .withTrainingSegments(segments)
         .withArchitecture(ArchitectureMetadata(describing: resolvedArch))
         .withProbeHistories(
