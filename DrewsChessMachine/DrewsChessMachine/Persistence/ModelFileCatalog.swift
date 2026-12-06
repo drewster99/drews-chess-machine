@@ -4,7 +4,12 @@ import Foundation
 /// never by its filename, which can repeat across segments and be
 /// overwritten in place (see CLAUDE.md, "Identify checkpoints by safetensors
 /// `__metadata__`").
-struct ModelFileEntry: Sendable, Identifiable, Equatable {
+///
+/// `Codable` for the persistent header cache (`ModelHeaderStore`), which
+/// stores entries as this reader made them. A stored cache is valid only for
+/// the build source that wrote it (`ModelHeaderStore.readerSource`), so a
+/// change to this type or its reader never reads back a stale shape.
+struct ModelFileEntry: Sendable, Identifiable, Equatable, Codable {
     var id: URL { url }
     let url: URL
     let modelID: String
@@ -40,7 +45,7 @@ struct ModelFileEntry: Sendable, Identifiable, Equatable {
 /// §3.2), from its `dcm_lineage` record — the single source of truth; the
 /// flat mirror keys (`lineage_run_id`, `cum_trainer_step`, …) are never
 /// read.
-enum ModelFileLineageFacts: Sendable, Equatable {
+enum ModelFileLineageFacts: Sendable, Equatable, Codable {
     case recorded(ModelFileLineagePosition)
     /// Written at a format version from before lineage records.
     case unrecorded(formatVersion: Int)
@@ -55,7 +60,7 @@ enum ModelFileLineageFacts: Sendable, Equatable {
 }
 
 /// Where a file sits in its run, from its `dcm_lineage` record.
-struct ModelFileLineagePosition: Sendable, Equatable {
+struct ModelFileLineagePosition: Sendable, Equatable, Codable {
     let lineageRunID: String
     let segmentID: String
     let segmentIndex: Int
@@ -118,7 +123,7 @@ extension ModelFileLineagePosition {
 
 /// Segment `fromSegmentID` was resumed by `toSegmentID`, which started at
 /// `toStartedUnix` from `fromSegmentID`'s file at `atLocalStep`.
-struct LineageHandoff: Sendable, Equatable, Hashable {
+struct LineageHandoff: Sendable, Equatable, Hashable, Codable {
     let fromSegmentID: String
     let atLocalStep: Int
     let toSegmentID: String
@@ -152,7 +157,7 @@ struct SessionChampion: Sendable, Equatable {
 }
 
 /// A model file the catalog could not read, and why.
-struct UnreadableModelFile: Sendable, Identifiable, Equatable {
+struct UnreadableModelFile: Sendable, Identifiable, Equatable, Codable {
     var id: URL { url }
     let url: URL
     let reason: String
@@ -200,30 +205,25 @@ enum ModelFileCatalog {
         let unreadable: [UnreadableModelFile]
     }
 
-    /// Scan `directory` (not recursive) off the caller's thread.
-    static func scan(directory: URL) async throws -> Scan {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Result { try scanSynchronously(directory: directory) })
-            }
-        }
-    }
-
     /// One full read of the folder: `ModelFolderHeaderCache` with nothing
     /// cached, so the catalog and the Lichess bot's lineage follower share
     /// one listing filter and one header reader.
     static func scanSynchronously(directory: URL) throws -> Scan {
-        let scan = try ModelFolderHeaderCache.scanSynchronously(directory: directory, previous: .empty)
+        lines(of: try ModelFolderHeaderCache.scanSynchronously(directory: directory, previous: .empty))
+    }
+
+    /// A folder scan's entries grouped into lines, newest activity first,
+    /// and its unreadable files by name.
+    static func lines(of scan: ModelFolderScan) -> Scan {
         var byModel: [String: [ModelFileEntry]] = [:]
         for entry in scan.entries {
             byModel[entry.modelID, default: []].append(entry)
         }
-        let unreadable = scan.unreadable
         let lines = byModel.map { modelID, files in
             ModelLine(modelID: modelID, files: files.sorted(by: isMoreAdvanced))
         }
         .sorted { $0.newestFileModifiedAt > $1.newestFileModifiedAt }
-        return Scan(lines: lines, unreadable: unreadable.sorted { $0.url.lastPathComponent < $1.url.lastPathComponent })
+        return Scan(lines: lines, unreadable: scan.unreadable.sorted { $0.url.lastPathComponent < $1.url.lastPathComponent })
     }
 
     /// Higher step first; files without a step after those with one; ties
@@ -405,42 +405,13 @@ enum ModelFileCatalog {
         return metadata
     }
 
-    /// `scanSessionChampions` off the caller's thread.
-    static func scanSessionChampionsInBackground(directory: URL) async throws -> (champions: [SessionChampion], unreadable: [UnreadableModelFile]) {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Result { try scanSessionChampions(directory: directory) })
-            }
-        }
-    }
-
-    /// Every session's champion, newest session first: its
-    /// `champion.safetensors`, or the legacy `champion.dcmmodel` of a session
-    /// saved before safetensors (the same resolution a session load uses,
-    /// `SessionCheckpointLayout.existingChampionURL`). A session without a
-    /// readable champion is reported, not skipped.
+    /// Every session's champion, newest session first, read in full
+    /// (`ModelFolderHeaderCache.scanSessionChampionsSynchronously` with
+    /// nothing cached). A session without a readable champion is reported,
+    /// not skipped.
     static func scanSessionChampions(directory: URL) throws -> (champions: [SessionChampion], unreadable: [UnreadableModelFile]) {
-        let sessions = try FileManager.default.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: [.contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        ).filter { $0.pathExtension == "dcmsession" }
-        var champions: [SessionChampion] = []
-        var unreadable: [UnreadableModelFile] = []
-        for session in sessions {
-            let champion = SessionCheckpointLayout.existingChampionURL(in: session)
-            do {
-                guard FileManager.default.fileExists(atPath: champion.path) else {
-                    throw ModelFileCatalogError.noSessionChampion
-                }
-                let isLegacy = champion.lastPathComponent == SessionCheckpointLayout.legacyChampionFilename
-                let championEntry = isLegacy ? try legacyEntry(for: champion) : try entry(for: champion)
-                champions.append(SessionChampion(sessionName: session.deletingPathExtension().lastPathComponent, entry: championEntry))
-            } catch {
-                unreadable.append(UnreadableModelFile(url: champion, reason: error.localizedDescription))
-            }
-        }
-        return (champions.sorted { $0.entry.fileModifiedAt > $1.entry.fileModifiedAt }, unreadable)
+        let scan = try ModelFolderHeaderCache.scanSessionChampionsSynchronously(directory: directory, previous: .empty)
+        return (scan.champions, scan.unreadable)
     }
 
     /// Headers are small (the architecture JSON and a tensor index); a

@@ -69,6 +69,13 @@ struct LichessBotControllerServices: Sendable {
     /// inside it. Every step is followed by a stop check, so whatever
     /// happens while this waits is honoured before any stream opens.
     var goingOnlineStepBegan: @MainActor @Sendable (_ step: LichessBotGoingOnlineStep) async -> Void = { _ in }
+    /// Called as going online begins: starts reading the model headers the
+    /// model pickers and the follow-lineage source need, in the background
+    /// (`LichessBotModelHeaderPrefetch`), so a picker opened later is ready.
+    /// The app's `live` prefetches `Models/` and `Sessions/`; a test's
+    /// services read nothing unless the test sets it, so no test reads (or
+    /// writes the header cache of) the real folders.
+    var prefetchModelHeaders: @Sendable () -> Void = {}
 
     static let live = LichessBotControllerServices(
         openBotWindow: { controller in LichessBotWindowLauncher.openWindow(controller: controller) },
@@ -80,7 +87,11 @@ struct LichessBotControllerServices: Sendable {
                 }
             )
         },
-        readToken: { accountID in try LichessBotTokenStore().read(account: accountID) }
+        readToken: { accountID in try LichessBotTokenStore().read(account: accountID) },
+        // The follow-lineage source's checks go through the app's shared
+        // header store, so they join the prefetch and the pickers' scans.
+        makeModelFolderScanner: { LichessBotSharedModelHeaderScanner(store: .shared) },
+        prefetchModelHeaders: { LichessBotModelHeaderPrefetch.start(store: .shared) }
     )
 }
 
@@ -1070,6 +1081,7 @@ final class LichessBotController {
         }
         connection = .connecting
         goingOnlineAttempt += 1
+        services.prefetchModelHeaders()
         goingOnlineCancelRequested = false
         goingOnlineStep = .loadingPlayerNotes
         defer {

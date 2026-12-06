@@ -102,14 +102,16 @@ enum LichessBotFollowedLineageResolution: Equatable {
         return nil
     }
 
-    /// One scan of `directory` and the selection a check would make, through
+    /// One scan of `directory` (through its `ModelHeaderStore`, so it joins
+    /// a scan already running and reads only new or changed headers) and
+    /// the selection a check would make, through
     /// the follow-lineage source's own code (`LichessBotLineageFollower`),
     /// so the row and the bot can never disagree on what "newest" is. An
     /// unreadable folder is reported as that outcome, never as "none".
     static func resolve(_ followed: LichessBotFollowedLineage, in directory: URL) async -> LichessBotFollowedLineageResolution {
         let scan: Result<ModelFolderScan, Error>
         do {
-            scan = .success(try await ModelFolderHeaderCache.scan(directory: directory, previous: .empty))
+            scan = .success(try await ModelHeaderStore.store(forModelsDirectory: directory).refresh(qos: .userInitiated).models.get())
         } catch {
             scan = .failure(error)
         }

@@ -10,6 +10,11 @@ import SwiftUI
 /// `.chooseLineageToFollow` only a training segment whose latest file
 /// records a followable lineage can be chosen (follow-lineage plan §3.9);
 /// every other row says why not.
+///
+/// The rows come from `ModelHeaderStore.shared`: what it remembers (this
+/// process's last scan, or the header cache file) is shown at once, then
+/// replaced by a fresh scan that reads only new or changed headers — or
+/// joins the scan already running (the bot's prefetch).
 struct LichessBotModelLinePicker: View {
     @Binding var isPresented: Bool
     let purpose: LichessBotModelLinePickerPurpose
@@ -31,6 +36,8 @@ struct LichessBotModelLinePicker: View {
     @State private var sessionsError: String?
     @State private var search = ""
     @State private var selection: String?
+    /// True while the shown rows are remembered ones a scan is confirming.
+    @State private var isConfirming = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -43,6 +50,10 @@ struct LichessBotModelLinePicker: View {
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
+            Text("Checking the folders for new, changed and deleted files…")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .shown(isConfirming)
             Text(sessionsError ?? "")
                 .font(.callout)
                 .foregroundStyle(.orange)
@@ -92,7 +103,9 @@ struct LichessBotModelLinePicker: View {
                     }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(selectedEntry == nil)
+                // Remembered rows may name a file that has since changed or
+                // gone: choose only from rows a scan confirmed.
+                .disabled(selectedEntry == nil || isConfirming)
             }
         }
         .padding(20)
@@ -111,30 +124,35 @@ struct LichessBotModelLinePicker: View {
     }
 
     private func load() async {
-        let scan: ModelFileCatalog.Scan
-        do {
-            scan = try await ModelFileCatalog.scan(directory: CheckpointPaths.modelsDir)
-        } catch {
-            scanError = "Could not list \(CheckpointPaths.modelsDir.path): \(error.localizedDescription)"
-            return
+        let store = ModelHeaderStore.shared
+        if let remembered = await store.remembered() {
+            show(await LichessBotModelLinePickerRows.prepare(remembered))
         }
-        var champions: [SessionChampion] = []
-        var unreadableFiles = scan.unreadable
-        do {
-            let sessions = try await ModelFileCatalog.scanSessionChampionsInBackground(directory: CheckpointPaths.sessionsDir)
-            champions = sessions.champions
-            unreadableFiles += sessions.unreadable
-        } catch {
-            sessionsError = "Session champions not shown: could not list \(CheckpointPaths.sessionsDir.path): \(error.localizedDescription)"
+        isConfirming = tree != nil
+        let scanned = await store.refresh(qos: .userInitiated)
+        let rows = await LichessBotModelLinePickerRows.prepare(scanned)
+        isConfirming = false
+        show(rows)
+    }
+
+    /// Show prepared rows, or why the models folder can't be listed.
+    private func show(_ rows: LichessBotModelLinePickerRows) {
+        sessionsError = rows.sessionsError
+        switch rows.content {
+        case .failure(let message):
+            scanError = message
+            tree = nil
+            listedRows = []
+            recentTips = []
+            unreadable = []
+            selection = nil
+        case .success(let content):
+            scanError = nil
+            unreadable = content.unreadable
+            modelCount = content.counts
+            tree = content.tree
+            showRows(of: content.tree)
         }
-        for file in unreadableFiles {
-            SessionLogger.shared.log("[MODELS] unreadable model file \(file.url.path): \(file.reason)")
-        }
-        unreadable = unreadableFiles
-        modelCount = (scan.lines.count, scan.lines.reduce(0) { $0 + $1.files.count }, champions.count)
-        let built = ModelLineageTree.build(lines: scan.lines, champions: champions)
-        tree = built
-        showRows(of: built)
     }
 
     /// How many branch tips the section above the tree lists.
@@ -368,5 +386,69 @@ struct LichessBotModelFileRow: View {
     /// never wraps.
     static func dateText(_ date: Date) -> String {
         LichessBotModelTimeText.absolute(date)
+    }
+}
+
+/// One snapshot of the header store made into what the picker shows: the
+/// lineage tree, counts and unreadable files. Built on a dispatch queue,
+/// not the main actor: grouping and sorting thousands of entries is work.
+struct LichessBotModelLinePickerRows: Sendable {
+    struct Content: Sendable {
+        let tree: [ModelLineageNode]
+        let counts: (lineages: Int, files: Int, sessions: Int)
+        let unreadable: [UnreadableModelFile]
+    }
+
+    enum Outcome: Sendable {
+        case success(Content)
+        case failure(String)
+    }
+
+    let content: Outcome
+    let sessionsError: String?
+
+    static func prepare(_ snapshot: ModelHeaderStore.Snapshot) async -> LichessBotModelLinePickerRows {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: make(snapshot))
+            }
+        }
+    }
+
+    private static func make(_ snapshot: ModelHeaderStore.Snapshot) -> LichessBotModelLinePickerRows {
+        var champions: [SessionChampion] = []
+        var sessionUnreadable: [UnreadableModelFile] = []
+        var sessionsError: String?
+        switch snapshot.sessions {
+        case .success(let sessions)?:
+            champions = sessions.champions
+            sessionUnreadable = sessions.unreadable
+        case .failure(let error)?:
+            sessionsError = "Session champions not shown: could not list \(CheckpointPaths.sessionsDir.path): \(error.localizedDescription)"
+        case nil:
+            break
+        }
+        let scan: ModelFileCatalog.Scan
+        switch snapshot.models {
+        case .success(let folderScan):
+            scan = ModelFileCatalog.lines(of: folderScan)
+        case .failure(let error):
+            return LichessBotModelLinePickerRows(
+                content: .failure("Could not list \(CheckpointPaths.modelsDir.path): \(error.localizedDescription)"),
+                sessionsError: sessionsError)
+        }
+        let unreadable = scan.unreadable + sessionUnreadable
+        // Logged once per open, from the scan, not again for the
+        // remembered rows shown before it.
+        if !snapshot.isRemembered {
+            for file in unreadable {
+                SessionLogger.shared.log("[MODELS] unreadable model file \(file.url.path): \(file.reason)")
+            }
+        }
+        let counts = (scan.lines.count, scan.lines.reduce(0) { $0 + $1.files.count }, champions.count)
+        return LichessBotModelLinePickerRows(
+            content: .success(Content(tree: ModelLineageTree.build(lines: scan.lines, champions: champions),
+                                      counts: counts, unreadable: unreadable)),
+            sessionsError: sessionsError)
     }
 }

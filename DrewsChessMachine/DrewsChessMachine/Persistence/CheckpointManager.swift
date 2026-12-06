@@ -95,6 +95,15 @@ enum CheckpointPaths {
         rootURL.appendingPathComponent("Models", isDirectory: true)
     }
 
+    /// `~/Library/Application Support/DrewsChessMachine/ModelHeaderCache.json`:
+    /// what `ModelHeaderStore.shared` knows about `Models/` and the session
+    /// champions, kept across launches. Rebuilt from the folders whenever it
+    /// is missing or doesn't match this build, so deleting it costs one
+    /// full read and nothing else.
+    static var modelHeaderCacheFile: URL {
+        rootURL.appendingPathComponent("ModelHeaderCache.json", isDirectory: false)
+    }
+
     /// `~/Library/Application Support/DrewsChessMachine/CrashDumps/`: one
     /// folder per crash dump (`CrashDumpWriter`). Created by the first dump;
     /// nothing in it is ever deleted automatically.

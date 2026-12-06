@@ -28,6 +28,58 @@ struct LichessBotModelsFolderScanner: LichessBotModelFolderScanning {
     }
 }
 
+/// Scans the models folder through a shared `ModelHeaderStore` (the app's:
+/// `Models/`), so a check joins a scan already running — the bot-start
+/// prefetch, a picker's — instead of reading the same headers beside it,
+/// and starts from the store's cache (kept across launches) rather than
+/// from nothing. `previous` is not used: the store holds the cache the
+/// last scan of the folder built, by any caller, and every file in it is
+/// checked against its fingerprint exactly as `previous` would be.
+struct LichessBotSharedModelHeaderScanner: LichessBotModelFolderScanning {
+    let store: ModelHeaderStore
+
+    func scan(previous: ModelFolderHeaderCache) async throws -> ModelFolderScan {
+        try await store.refresh(qos: .utility).models.get()
+    }
+}
+
+/// Reads the model headers in the background when the bot goes online, so
+/// the model pickers are usually ready by the time they open and the
+/// follow-lineage source's first check joins work already under way. Runs
+/// at utility quality of service with `ModelFolderHeaderCache`'s bounded
+/// read concurrency, below the bot's games and move generation.
+enum LichessBotModelHeaderPrefetch {
+    static func start(store: ModelHeaderStore) {
+        Task.detached(priority: .utility) {
+            SessionLogger.shared.log("[LICHESS-BOT] model header prefetch started: \(store.modelsDirectory.path)")
+            let started = ContinuousClock.now
+            let snapshot = await store.refresh(qos: .utility)
+            let elapsed = ContinuousClock.now - started
+            let milliseconds = Int((Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15).rounded())
+            SessionLogger.shared.log("[LICHESS-BOT] model header prefetch finished in \(milliseconds) ms: \(summary(of: snapshot))")
+        }
+    }
+
+    /// "models: L listed, R read, U reused, N unreadable; sessions: …".
+    static func summary(of snapshot: ModelHeaderStore.Snapshot) -> String {
+        let models: String
+        switch snapshot.models {
+        case .success(let scan):
+            models = "models: \(scan.listed) listed, \(scan.headersRead) read, \(scan.reused) reused, \(scan.unreadable.count) unreadable"
+        case .failure(let error):
+            models = "models: folder not listed (\(error.localizedDescription))"
+        }
+        switch snapshot.sessions {
+        case .success(let scan)?:
+            return "\(models); sessions: \(scan.listed) listed, \(scan.champions.count) champions, \(scan.headersRead) read, \(scan.reused) reused, \(scan.unreadable.count) unreadable"
+        case .failure(let error)?:
+            return "\(models); sessions: folder not listed (\(error.localizedDescription))"
+        case nil:
+            return models
+        }
+    }
+}
+
 /// One file of a followed lineage, as the status line and the log name it.
 struct LichessBotLineageFile: Sendable, Equatable {
     let url: URL
