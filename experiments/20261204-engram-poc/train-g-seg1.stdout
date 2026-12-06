@@ -1,0 +1,344 @@
+[REPLAY] starting offline corpus replay over 1 corpus path(s)
+[REPLAY] start-model: 20261204-engram-poc-g-latest-step40000.safetensors modelID=20261206-15-rd1V encoding=basic25 policy_tail=fp32_from_pre_bn
+[REPLAY-ARCH] (start-model) in basic25(25) -> stem 128 (5x5) . 5x[3x3+3x3 @128, no-SE, silu/pre, clean_add, no-ReZero, out:layer_norm, drop*1] . act silu . policy intermediate_conv(4864) . value WDL(24->FC128) . engram engram0(after_block 0, feature sets patch3x3_square{hash splitmix64_bit_slice seed 3948742710371829944, heads 3x1048576x4} patch3x3_pawn_window5x5{hash splitmix64_bit_slice seed 4572844295560723463, heads 3x1048576x4} patch3x3_knight_squares{hash splitmix64_bit_slice seed 12449811758546169154, heads 3x1048576x4}, gate key_value_dot, storage model_compute_dtype, value_init normal(std=0.1)) . bfloat16 policy-tail fp32_from_pre_bn . 39,546,927 params
+[REPLAY-HPARAMS] lr=0.002 batch=4096 wd=0.0003 momentum=0.9 gradClip=15 entropyBonus=0 drawPenalty=0 policyW=1 valueW=1 illegalW=1 pLabelSmooth=0.1 pLabelSmoothMode=fixed_total pLabelSmoothPerMove=0.0033 pLabelSmoothPerMoveCap=0.5 vLabelSmooth=0.013 dropout=0 lrWarmup=1000 bufCap=1000000 replayRatio=0.48 minPrefill=500000 negAdvLoss=unlikelihood sqrtBatchLR=off engramTableLRx=100 engramTableDecay=off engramValueProjDecay=off engramKeyProjDecay=on batchStats=10 klProbe=100 relClip=clip/k3/N1000/W100/floor0.75 stepLineSec=180 sampling=(maxPerGame=10 maxDrawPct=100 targetLen=999 stratify=off applied=on)
+[GRAD-CLIP] config mode=clip k=3 N=1000 W=100 floor=0.75 hardMax=15
+[REPLAY] trainer-model output: /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261204-engram-poc-g-latest.safetensors (replacing the existing file, which holds model 20261206-15-rd1V at step 40000 — the model line this run continues)
+[REPLAY] enumerated checkpoints: /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261204-engram-poc-g-latest-step41000.safetensors and siblings (never overwritten)
+[REPLAY] corpus 20260704-215145-op24Gp: 42 sealed shard(s)
+[RESUME] EXACT
+[PARAM] random_seed_mode and random_seed=0 not used: an exact resume keeps the run's seed
+[REPLAY] building network + trainer (encoding=basic25)
+[NUMERICS] policy_tail_precision=fp32_from_pre_bn source=architecture
+[RESUME] rng: sampler=restored
+[RESUME] rng: dropout stream=restored
+[REPLAY] start-model trainer state restored exactly (fp32 masters, velocity, trainerStep=40000) + feeder net (base tensors=96)
+[REPLAY-CYCLE] lr=^10000st cnt=0 inv=false mom=off momFollow=off kf=[0:2.00e-02/2.00e-03 m0.900/0.900] origin=trainerStep 40000 cycleStep 39000 cycleLR=2.4918e-03 cycleMom=static (exact resume of 20261206-15-rd1V)
+[REPLAY] step lines: every 50 trainer steps through 1000, every 1000, and the first diagnostics step ≥ 180 s after the previous line; saves at trainer-step multiples of 1000 (next: 41000)
+[RUN] path=replay run=58500484-34A3-4C77-B84C-A50990F47AD5 seg=1 (exact resume of 20261206-15-rd1V sha=d078c43aa8df) build=2870 git=82f210cb dirty=false git_diff=none device="Apple M5 Max" vm=false os="Version 27.2.1 (Build 26B131)" seed=7039237889981393104 mode=resumed(command_line) derivation=v1 params_sha=44e34a270eb7 policy_tail=fp32_from_pre_bn engram=1[engram0:3x1048576x4/3x1048576x4/3x1048576x4] cum_step=40000 cum_games=4031639 cum_train_sec=48514.0625692606 argv="/Users/andrew/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-2870-82f210cb.app/Contents/MacOS/DrewsChessMachine --replay-corpus 20260704-215145-op24Gp --start-model /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261204-engram-poc-g-latest-step40000.safetensors --resume-exact --parameters /Users/andrew/cursor/drews-chess-machine/experiments/20261204-engram-poc/parameters-f.json --out-model /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261204-engram-poc-g-latest.safetensors --epochs 7 --training-step-limit 960000 --enumerate-checkpoints --output /Users/andrew/cursor/drews-chess-machine/experiments/20261204-engram-poc/results-g-seg1.json"
+[HEALTH] config enabled=true interval=1000 grace=1000 warmup=1000 momentum=0.9 legalMassStall=0.99x8 path=replay actions=non_finite:log,dead_channels:log,value_fc1_zero_velocity:log,illegal_mass:log,gradient_collapse:log,loss_spike:log,policy_offset_drift:log,bn_running_variance_runaway:log,gradient_spike:log,divergence:log,value_saturation:log,value_draw_saturation:log,legal_mass_stall:log,bn_running_variance_jump:log,engram_memory_ignored:log,engram_memory_dominant:log,engram_table_runaway:log,engram_gradient_dominance:log,engram_index_anomaly:log value_fc1_zero_velocity=not_applicable(activation=silu)
+[ENGRAM] config (run start replay) branch=engram0 feature_set=patch3x3_square+patch3x3_pawn_window5x5+patch3x3_knight_squares insertion=after_block:0 placement=after_output_norm trunk_channels=128 hash=splitmix64_bit_slice+splitmix64_bit_slice+splitmix64_bit_slice seed=3948742710371829944+4572844295560723463+12449811758546169154 words=1+1+1 heads=1048576x4@w0:0+20,1048576x4@w0:20+20,1048576x4@w0:40+20,1048576x4@w0:0+20,1048576x4@w0:20+20,1048576x4@w0:40+20,1048576x4@w0:0+20,1048576x4@w0:20+20,1048576x4@w0:40+20 set_heads=3+3+3 table_elements=37748736 disk=144.0MB(150994944B) graph_dtype=bfloat16 graph=72.0MB(75497472B) storage=model_compute_dtype table_init=normal(std=0.5) value_init=normal(std=0.1) key_init=standard gate=key_value_dot rms_norm_epsilon=1e-06 contribution_epsilon=1e-06 lr_multiplier=100 table_weight_decay=off table_update=dense table_momentum=on value_projection_weight_decay=off key_projection_weight_decay=on table_gradients=bit_repeatable (bf16 tables repeated in plan R1's test)
+[REPLAY] batchSize=4096 reuse=0.48 K=8533 minPrefill=500000 stepLimit=960000 epochLimit=7
+[REPLAY] pre-filled: bufCount=1000000 positionsFed=1470196 gamesFed=17242 rejected=0 skipped=0
+[REPLAY] step=1 loss=1.9336 pLoss=1.0498 vLoss=0.8775 pEnt=-- pIllM=0.0063 playedP=-- pW=-- pD=-- pL=-- vAbs=-- pLogitMean=-- vLogitMean=-- gNorm=0.853 lr=0.00249 ms=2483.9 buf=1000000 plies=1478821 games=17341 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=0.8528 clips=0 gCap=2.6043 trainerStep=40001 advRMS=0.8846/0.8846/0.8846 advFloored=0/1
+[HEALTH] rule value_fc1_zero_velocity does not apply: value FC1 activation is silu, not relu
+[LAYER-HEALTH] live trainerStep=40001 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=40100 batchHash=45004577074b42af batchChain=5ce10e2ae68fc66e
+[REPLAY] step=160 loss=1.9666 pLoss=1.0935 vLoss=0.8664 pEnt=2.355 pIllM=0.0067 playedP=0.216 pW=0.446 pD=0.117 pL=0.437 vAbs=0.224 pLogitMean=0.4835 vLogitMean=0.9590 gNorm=0.857 lr=0.00234 ms=1112.6 buf=1000000 plies=2835478 games=33165 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=0.9660 clips=0 gCap=2.5833 trainerStep=40160 advRMS=0.8826/0.8686/0.8970 advFloored=0/159
+[LAYER-HEALTH] live trainerStep=40160 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=40200 batchHash=bd9e29ad5075ebed batchChain=e10b7b6d8ce6bb18
+[BATCH-HASH] trainerStep=40300 batchHash=629e4d19f5e2f1f8 batchChain=6b56c1af24328be4
+[REPLAY] step=320 loss=1.9447 pLoss=1.0555 vLoss=0.8814 pEnt=2.336 pIllM=0.0078 playedP=0.219 pW=0.432 pD=0.146 pL=0.422 vAbs=0.217 pLogitMean=0.4831 vLogitMean=0.9603 gNorm=0.873 lr=0.00222 ms=1062.5 buf=1000000 plies=4200798 games=48665 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=0.9935 clips=0 gCap=2.5670 trainerStep=40320 advRMS=0.8774/0.8618/0.8935 advFloored=0/160
+[LAYER-HEALTH] live trainerStep=40320 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=40400 batchHash=d6808b0163c9f6bc batchChain=d7b70ddfab0b4815
+[REPLAY] step=470 loss=1.9387 pLoss=1.0866 vLoss=0.8453 pEnt=2.356 pIllM=0.0068 playedP=0.217 pW=0.428 pD=0.143 pL=0.429 vAbs=0.225 pLogitMean=0.4833 vLogitMean=0.9607 gNorm=0.900 lr=0.00213 ms=1243.4 buf=1000000 plies=5480813 games=63057 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=0.9572 clips=0 gCap=2.5615 trainerStep=40470 advRMS=0.8667/0.8541/0.8763 advFloored=0/150
+[LAYER-HEALTH] live trainerStep=40470 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=40500 batchHash=d738b6c0138a3c3b batchChain=4bd3accc572fc727
+[BATCH-HASH] trainerStep=40600 batchHash=dcc440984210d419 batchChain=360a9bc8fad6dd6a
+[REPLAY] step=610 loss=1.9433 pLoss=1.0734 vLoss=0.8638 pEnt=2.337 pIllM=0.0061 playedP=0.219 pW=0.431 pD=0.144 pL=0.425 vAbs=0.226 pLogitMean=0.4835 vLogitMean=0.9634 gNorm=0.878 lr=0.00207 ms=1091.7 buf=1000000 plies=6675345 games=76647 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0043 clips=0 gCap=2.5689 trainerStep=40610 advRMS=0.8701/0.8559/0.8824 advFloored=0/140
+[LAYER-HEALTH] live trainerStep=40610 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=40700 batchHash=68afe1bbca2c627e batchChain=7048ca560f0fd0fe
+[REPLAY] step=760 loss=1.9671 pLoss=1.1021 vLoss=0.8589 pEnt=2.342 pIllM=0.0061 playedP=0.219 pW=0.430 pD=0.145 pL=0.425 vAbs=0.221 pLogitMean=0.4832 vLogitMean=0.9546 gNorm=0.969 lr=0.00203 ms=1172.7 buf=1000000 plies=7955257 games=91299 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0874 clips=0 gCap=2.5820 trainerStep=40760 advRMS=0.8659/0.8533/0.8782 advFloored=0/150
+[LAYER-HEALTH] live trainerStep=40760 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=40800 batchHash=4eac84e47b3d5588 batchChain=0af59bfe314c012e
+[BATCH-HASH] trainerStep=40900 batchHash=d0a605b5c7bda9d2 batchChain=9dd6dcd219b83ede
+[REPLAY] step=920 loss=1.9783 pLoss=1.0940 vLoss=0.8777 pEnt=2.360 pIllM=0.0066 playedP=0.215 pW=0.415 pD=0.166 pL=0.419 vAbs=0.214 pLogitMean=0.4837 vLogitMean=0.9428 gNorm=0.907 lr=0.002 ms=1202.4 buf=1000000 plies=9320602 games=106235 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.1029 clips=0 gCap=2.5937 trainerStep=40920 advRMS=0.8635/0.8498/0.8775 advFloored=0/160
+[LAYER-HEALTH] live trainerStep=40920 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=41000 batchHash=278891003c16da79 batchChain=615d6cdc8b6fbc3b
+[REPLAY] step=1000 loss=1.9089 pLoss=1.0359 vLoss=0.8662 pEnt=2.328 pIllM=0.0067 playedP=0.221 pW=0.421 pD=0.162 pL=0.417 vAbs=0.219 pLogitMean=0.4838 vLogitMean=0.9563 gNorm=0.847 lr=0.002 ms=1029.5 buf=1000000 plies=10003269 games=113923 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0224 clips=0 gCap=2.6044 trainerStep=41000 advRMS=0.8588/0.8487/0.8737 advFloored=0/80
+[LAYER-HEALTH] live trainerStep=41000 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[HEALTH] check trainerStep=41000 generation=0 evaluations=28 live=20 checkpoint=8 stale=0 truncated=0 cost_ms=3.1 train_ms=1118423.0 liveReadFailed=0 lossMaxRatio=1.04 lossMedianRatio=1.00 gradMaxRatio=1.27 rvRiseMax=-- rvOutliers=0/0 nodata=loss_spike:5,gradient_spike:5,engram_memory_dominant:1 active=none
+[REPLAY] saved trainer model (autosave) step=1000 trainerStep=41000 nextGame=4128320 shard=11 epoch=0 -> 20261204-engram-poc-g-latest.safetensors
+[LAYER-HEALTH] checkpoint replay-autosave step=1000 trainerStep=41000 scope=all_tensors reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none seZeroVel=none valueFC1ZeroVel=0/128 maxAbs=2.816@blocks.1.bn1.running_var
+[LAYER-HEALTH]   batch-norm sites — β/|γ|: dead < -3.00, mostly off < -2.00, always on > +3.00; classified for relu/leaky_relu only
+[LAYER-HEALTH]     site            act            ch   dead    off     on  zeroγ nonfin  min β/|γ| [ch]     max β/|γ| [ch]     rv max/median [ch]  rv≥10x
+[LAYER-HEALTH]     stem.bn         -             128    n/a    n/a    n/a      0      0     -0.14 [21]         +0.11 [45]            3.0 [72]           0
+[LAYER-HEALTH]     blocks.0.bn1    silu          128    n/a    n/a    n/a      0      0     -0.05 [72]         +0.20 [16]            1.7 [18]           0
+[LAYER-HEALTH]     blocks.0.bn2    silu          128    n/a    n/a    n/a      0      0     -0.14 [40]         +0.18 [108]           1.9 [79]           0
+[LAYER-HEALTH]     blocks.1.bn1    silu          128    n/a    n/a    n/a      0      0     -0.06 [43]         +0.14 [18]            3.2 [90]           0
+[LAYER-HEALTH]     blocks.1.bn2    silu          128    n/a    n/a    n/a      0      0     -0.14 [123]        +0.16 [119]           2.1 [46]           0
+[LAYER-HEALTH]     blocks.2.bn1    silu          128    n/a    n/a    n/a      0      0     -0.26 [21]         +0.09 [6]             2.3 [90]           0
+[LAYER-HEALTH]     blocks.2.bn2    silu          128    n/a    n/a    n/a      0      0     -0.15 [34]         +0.09 [102]           1.6 [47]           0
+[LAYER-HEALTH]     blocks.3.bn1    silu          128    n/a    n/a    n/a      0      0     -0.18 [43]         +0.07 [16]            2.7 [13]           0
+[LAYER-HEALTH]     blocks.3.bn2    silu          128    n/a    n/a    n/a      0      0     -0.10 [19]         +0.09 [33]            1.7 [16]           0
+[LAYER-HEALTH]     blocks.4.bn1    silu          128    n/a    n/a    n/a      0      0     -0.09 [94]         +0.14 [93]            4.1 [13]           0
+[LAYER-HEALTH]     blocks.4.bn2    silu          128    n/a    n/a    n/a      0      0     -0.07 [95]         +0.13 [64]            1.6 [79]           0
+[LAYER-HEALTH]     tower_final_bn  silu          128    n/a    n/a    n/a      0      0     -0.02 [24]         +0.15 [47]            4.6 [13]           0
+[LAYER-HEALTH]     policy.pre_bn   silu          128    n/a    n/a    n/a      0      0     -0.04 [47]         +0.20 [52]            2.4 [42]           0
+[LAYER-HEALTH]     value.bn        silu           24    n/a    n/a    n/a      0      0     -0.05 [18]         +0.06 [9]             1.9 [18]           0
+[LAYER-HEALTH]   parked channels — every activation: pass-through P = E|f'(γz+β)|, z ~ N(0,1); parked when P above its floor < 0.00135 of the range (Φ(-3)), mostly off < 0.02275 (Φ(-2)); equals dead / off for relu/leaky_relu
+[LAYER-HEALTH]     site            act            ch parked    off       min P   median P
+[LAYER-HEALTH]     blocks.0.bn1    silu          128      0      0    0.491580   0.523744
+[LAYER-HEALTH]     blocks.0.bn2    silu          128      0      0    0.469739   0.518243
+[LAYER-HEALTH]     blocks.1.bn1    silu          128      0      0    0.493712   0.520552
+[LAYER-HEALTH]     blocks.1.bn2    silu          128      0      0    0.466059   0.522984
+[LAYER-HEALTH]     blocks.2.bn1    silu          128      0      0    0.432087   0.514986
+[LAYER-HEALTH]     blocks.2.bn2    silu          128      0      0    0.461668   0.517269
+[LAYER-HEALTH]     blocks.3.bn1    silu          128      0      0    0.455112   0.514269
+[LAYER-HEALTH]     blocks.3.bn2    silu          128      0      0    0.482369   0.518159
+[LAYER-HEALTH]     blocks.4.bn1    silu          128      0      0    0.484195   0.522805
+[LAYER-HEALTH]     blocks.4.bn2    silu          128      0      0    0.487397   0.527516
+[LAYER-HEALTH]     tower_final_bn  silu          128      0      0    0.505332   0.529032
+[LAYER-HEALTH]     policy.pre_bn   silu          128      0      0    0.499527   0.532380
+[LAYER-HEALTH]     value.bn        silu           24      0      0    0.493059   0.511988
+[LAYER-HEALTH]   FC hidden-unit velocity — zero: every weight-velocity entry exactly 0; low: nonzero but < 5% of the layer's p90 unit norm
+[LAYER-HEALTH]     value.fc1.weight  silu  units 128  zero 0  low 2  median unit norm 0.01724
+[LAYER-HEALTH]     (no SE blocks)
+[LAYER-HEALTH]   ReZero: none
+[LAYER-HEALTH]   non-finite: 0 values in 0 of 164 tensors (79090478 values examined)
+[LAYER-HEALTH]   largest |value|: blocks.1.bn1.running_var 2.816, engram0.table8.weight 2.813, engram0.table4.weight 2.796, engram0.table7.weight 2.737, engram0.table3.weight 2.718
+[REPLAY] enumerated checkpoint -> 20261204-engram-poc-g-latest-step41000.safetensors
+[BATCH-HASH] trainerStep=41100 batchHash=c6c25c56f08c4bd3 batchChain=062c96982255341c
+[REPLAY] step=1160 loss=1.9511 pLoss=1.0768 vLoss=0.8680 pEnt=2.350 pIllM=0.0062 playedP=0.216 pW=0.418 pD=0.164 pL=0.418 vAbs=0.221 pLogitMean=0.4843 vLogitMean=0.9490 gNorm=0.881 lr=0.00201 ms=1112.3 buf=1000000 plies=11368495 games=129027 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0859 clips=0 gCap=2.6240 trainerStep=41160 advRMS=0.8594/0.8446/0.8724 advFloored=0/160
+[LAYER-HEALTH] live trainerStep=41160 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=41200 batchHash=4445086802bdc3ca batchChain=990afa05f2b986e5
+[BATCH-HASH] trainerStep=41300 batchHash=5aaede2aa321aa59 batchChain=1526dcec9db6bf66
+[REPLAY] step=1320 loss=1.8851 pLoss=1.0239 vLoss=0.8541 pEnt=2.323 pIllM=0.0071 playedP=0.224 pW=0.431 pD=0.151 pL=0.418 vAbs=0.223 pLogitMean=0.4849 vLogitMean=0.9613 gNorm=0.890 lr=0.00205 ms=1064.6 buf=1000000 plies=12733782 games=144192 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0356 clips=0 gCap=2.6378 trainerStep=41320 advRMS=0.8586/0.8477/0.8758 advFloored=0/160
+[LAYER-HEALTH] live trainerStep=41320 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=41400 batchHash=d445493dec3c24b9 batchChain=d554dc14fc0ad335
+[REPLAY] step=1480 loss=1.9126 pLoss=1.0701 vLoss=0.8359 pEnt=2.339 pIllM=0.0065 playedP=0.220 pW=0.422 pD=0.156 pL=0.422 vAbs=0.221 pLogitMean=0.4852 vLogitMean=0.9612 gNorm=0.892 lr=0.00211 ms=1070.5 buf=1000000 plies=14099039 games=159218 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=0.9947 clips=0 gCap=2.6466 trainerStep=41480 advRMS=0.8644/0.8513/0.8790 advFloored=0/160
+[LAYER-HEALTH] live trainerStep=41480 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=41500 batchHash=33e8b0a1e7a13966 batchChain=6e251bb6b82f622e
+[BATCH-HASH] trainerStep=41600 batchHash=dcedfd55706fb485 batchChain=54ec89609684dc4f
+[REPLAY] step=1640 loss=1.8837 pLoss=1.0318 vLoss=0.8449 pEnt=2.345 pIllM=0.0070 playedP=0.219 pW=0.429 pD=0.157 pL=0.414 vAbs=0.213 pLogitMean=0.4846 vLogitMean=0.9553 gNorm=0.919 lr=0.00219 ms=1122.6 buf=1000000 plies=15464320 games=174233 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0399 clips=0 gCap=2.6524 trainerStep=41640 advRMS=0.8605/0.8480/0.8709 advFloored=0/160
+[LAYER-HEALTH] live trainerStep=41640 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=41700 batchHash=54233a296f097042 batchChain=c69c658e02f81796
+[REPLAY] step=1790 loss=1.9140 pLoss=1.0602 vLoss=0.8465 pEnt=2.339 pIllM=0.0074 playedP=0.221 pW=0.420 pD=0.165 pL=0.416 vAbs=0.225 pLogitMean=0.4849 vLogitMean=0.9588 gNorm=0.930 lr=0.0023 ms=1179.4 buf=1000000 plies=16744344 games=188449 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0749 clips=0 gCap=2.6625 trainerStep=41790 advRMS=0.8589/0.8472/0.8721 advFloored=0/150
+[LAYER-HEALTH] live trainerStep=41790 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=41800 batchHash=da5cb4d95b931c38 batchChain=722fedd95b291a45
+[BATCH-HASH] trainerStep=41900 batchHash=ededa44d83e1c02a batchChain=f353477a5122bcb2
+[REPLAY] step=1950 loss=1.9183 pLoss=1.0617 vLoss=0.8497 pEnt=2.347 pIllM=0.0069 playedP=0.220 pW=0.429 pD=0.156 pL=0.415 vAbs=0.225 pLogitMean=0.4851 vLogitMean=0.9603 gNorm=0.862 lr=0.00244 ms=1136.0 buf=1000000 plies=18109598 games=203453 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0714 clips=0 gCap=2.6768 trainerStep=41950 advRMS=0.8600/0.8434/0.8730 advFloored=0/160
+[LAYER-HEALTH] live trainerStep=41950 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=42000 batchHash=de4342eb81e74ca3 batchChain=184d6815a63dddaf
+[REPLAY] step=2000 loss=1.9227 pLoss=1.0647 vLoss=0.8513 pEnt=2.349 pIllM=0.0068 playedP=0.219 pW=0.415 pD=0.164 pL=0.421 vAbs=0.209 pLogitMean=0.4849 vLogitMean=0.9483 gNorm=0.908 lr=0.00249 ms=1043.4 buf=1000000 plies=18536177 games=208243 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0058 clips=0 gCap=2.6775 trainerStep=42000 advRMS=0.8626/0.8508/0.8739 advFloored=0/50
+[LAYER-HEALTH] live trainerStep=42000 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[HEALTH] check trainerStep=42000 generation=0 evaluations=28 live=20 checkpoint=8 stale=0 truncated=0 cost_ms=4.4 train_ms=1084569.2 liveReadFailed=0 lossMaxRatio=1.03 lossMedianRatio=1.00 gradMaxRatio=1.24 rvRiseMax=-- rvOutliers=0/0 nodata=none active=none
+[REPLAY] saved trainer model (autosave) step=2000 trainerStep=42000 nextGame=4222640 shard=11 epoch=0 -> 20261204-engram-poc-g-latest.safetensors
+[LAYER-HEALTH] checkpoint replay-autosave step=2000 trainerStep=42000 scope=all_tensors reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none seZeroVel=none valueFC1ZeroVel=0/128 maxAbs=2.843@blocks.1.bn1.running_var
+[LAYER-HEALTH]   batch-norm sites — β/|γ|: dead < -3.00, mostly off < -2.00, always on > +3.00; classified for relu/leaky_relu only
+[LAYER-HEALTH]     site            act            ch   dead    off     on  zeroγ nonfin  min β/|γ| [ch]     max β/|γ| [ch]     rv max/median [ch]  rv≥10x
+[LAYER-HEALTH]     stem.bn         -             128    n/a    n/a    n/a      0      0     -0.14 [21]         +0.11 [45]            3.0 [72]           0
+[LAYER-HEALTH]     blocks.0.bn1    silu          128    n/a    n/a    n/a      0      0     -0.05 [72]         +0.21 [16]            1.7 [18]           0
+[LAYER-HEALTH]     blocks.0.bn2    silu          128    n/a    n/a    n/a      0      0     -0.14 [40]         +0.18 [108]           2.0 [79]           0
+[LAYER-HEALTH]     blocks.1.bn1    silu          128    n/a    n/a    n/a      0      0     -0.06 [43]         +0.14 [18]            3.2 [90]           0
+[LAYER-HEALTH]     blocks.1.bn2    silu          128    n/a    n/a    n/a      0      0     -0.14 [123]        +0.16 [119]           2.0 [46]           0
+[LAYER-HEALTH]     blocks.2.bn1    silu          128    n/a    n/a    n/a      0      0     -0.26 [21]         +0.09 [6]             2.3 [90]           0
+[LAYER-HEALTH]     blocks.2.bn2    silu          128    n/a    n/a    n/a      0      0     -0.16 [34]         +0.09 [102]           1.6 [47]           0
+[LAYER-HEALTH]     blocks.3.bn1    silu          128    n/a    n/a    n/a      0      0     -0.18 [43]         +0.07 [16]            2.8 [13]           0
+[LAYER-HEALTH]     blocks.3.bn2    silu          128    n/a    n/a    n/a      0      0     -0.10 [19]         +0.09 [33]            1.7 [16]           0
+[LAYER-HEALTH]     blocks.4.bn1    silu          128    n/a    n/a    n/a      0      0     -0.09 [94]         +0.14 [93]            4.1 [13]           0
+[LAYER-HEALTH]     blocks.4.bn2    silu          128    n/a    n/a    n/a      0      0     -0.07 [95]         +0.13 [64]            1.6 [79]           0
+[LAYER-HEALTH]     tower_final_bn  silu          128    n/a    n/a    n/a      0      0     -0.02 [114]        +0.16 [47]            4.6 [13]           0
+[LAYER-HEALTH]     policy.pre_bn   silu          128    n/a    n/a    n/a      0      0     -0.04 [47]         +0.20 [52]            2.4 [42]           0
+[LAYER-HEALTH]     value.bn        silu           24    n/a    n/a    n/a      0      0     -0.06 [18]         +0.06 [9]             2.0 [18]           0
+[LAYER-HEALTH]   parked channels — every activation: pass-through P = E|f'(γz+β)|, z ~ N(0,1); parked when P above its floor < 0.00135 of the range (Φ(-3)), mostly off < 0.02275 (Φ(-2)); equals dead / off for relu/leaky_relu
+[LAYER-HEALTH]     site            act            ch parked    off       min P   median P
+[LAYER-HEALTH]     blocks.0.bn1    silu          128      0      0    0.491539   0.523792
+[LAYER-HEALTH]     blocks.0.bn2    silu          128      0      0    0.469461   0.518331
+[LAYER-HEALTH]     blocks.1.bn1    silu          128      0      0    0.493605   0.520517
+[LAYER-HEALTH]     blocks.1.bn2    silu          128      0      0    0.465864   0.522974
+[LAYER-HEALTH]     blocks.2.bn1    silu          128      0      0    0.431747   0.514951
+[LAYER-HEALTH]     blocks.2.bn2    silu          128      0      0    0.461558   0.517475
+[LAYER-HEALTH]     blocks.3.bn1    silu          128      0      0    0.455111   0.514334
+[LAYER-HEALTH]     blocks.3.bn2    silu          128      0      0    0.482495   0.518110
+[LAYER-HEALTH]     blocks.4.bn1    silu          128      0      0    0.484010   0.522904
+[LAYER-HEALTH]     blocks.4.bn2    silu          128      0      0    0.487342   0.527578
+[LAYER-HEALTH]     tower_final_bn  silu          128      0      0    0.505140   0.529209
+[LAYER-HEALTH]     policy.pre_bn   silu          128      0      0    0.499524   0.532435
+[LAYER-HEALTH]     value.bn        silu           24      0      0    0.492945   0.512422
+[LAYER-HEALTH]   FC hidden-unit velocity — zero: every weight-velocity entry exactly 0; low: nonzero but < 5% of the layer's p90 unit norm
+[LAYER-HEALTH]     value.fc1.weight  silu  units 128  zero 0  low 2  median unit norm 0.01573
+[LAYER-HEALTH]     (no SE blocks)
+[LAYER-HEALTH]   ReZero: none
+[LAYER-HEALTH]   non-finite: 0 values in 0 of 164 tensors (79090478 values examined)
+[LAYER-HEALTH]   largest |value|: blocks.1.bn1.running_var 2.843, engram0.table8.weight 2.813, engram0.table4.weight 2.796, engram0.table7.weight 2.737, engram0.table3.weight 2.718
+[REPLAY] enumerated checkpoint -> 20261204-engram-poc-g-latest-step42000.safetensors
+[BATCH-HASH] trainerStep=42100 batchHash=cbeee370f79b3c2b batchChain=18998a0668aca611
+[REPLAY] step=2150 loss=1.8979 pLoss=1.0449 vLoss=0.8468 pEnt=2.344 pIllM=0.0061 playedP=0.215 pW=0.417 pD=0.177 pL=0.406 vAbs=0.205 pLogitMean=0.4850 vLogitMean=0.9276 gNorm=0.882 lr=0.00267 ms=1085.6 buf=1000000 plies=19816245 games=222278 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0805 clips=0 gCap=2.6885 trainerStep=42150 advRMS=0.8591/0.8477/0.8716 advFloored=0/150
+[LAYER-HEALTH] live trainerStep=42150 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=42200 batchHash=9abc3110a4bfe0cb batchChain=e92557b06d1c42e3
+[REPLAY] step=2280 loss=1.9480 pLoss=1.1051 vLoss=0.8360 pEnt=2.338 pIllM=0.0069 playedP=0.225 pW=0.438 pD=0.123 pL=0.438 vAbs=0.237 pLogitMean=0.4847 vLogitMean=0.9547 gNorm=0.953 lr=0.00285 ms=1861.1 buf=1000000 plies=20925424 games=234864 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.1066 clips=0 gCap=2.6915 trainerStep=42280 advRMS=0.8635/0.8457/0.8887 advFloored=0/130
+[LAYER-HEALTH] live trainerStep=42280 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=42300 batchHash=38434f062d58c854 batchChain=c71c3b20eaf54891
+[REPLAY] step=2380 loss=1.9217 pLoss=1.0596 vLoss=0.8557 pEnt=2.338 pIllM=0.0064 playedP=0.220 pW=0.425 pD=0.161 pL=0.414 vAbs=0.229 pLogitMean=0.4843 vLogitMean=0.9393 gNorm=0.926 lr=0.003 ms=935.3 buf=1000000 plies=21778772 games=244298 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0725 clips=0 gCap=2.7021 trainerStep=42380 advRMS=0.8647/0.8496/0.8789 advFloored=0/100
+[LAYER-HEALTH] live trainerStep=42380 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=42400 batchHash=ecf69138447d5f46 batchChain=4efa2c02b3eda550
+[REPLAY] step=2490 loss=1.9561 pLoss=1.0964 vLoss=0.8537 pEnt=2.349 pIllM=0.0059 playedP=0.216 pW=0.421 pD=0.158 pL=0.420 vAbs=0.228 pLogitMean=0.4848 vLogitMean=0.9418 gNorm=0.903 lr=0.0032 ms=1480.3 buf=1000000 plies=22717378 games=254643 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.1405 clips=0 gCap=2.7143 trainerStep=42490 advRMS=0.8583/0.8464/0.8706 advFloored=0/110
+[LAYER-HEALTH] live trainerStep=42490 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=42500 batchHash=d77a34c942fe19f9 batchChain=a8a2b68e55cedcb3
+[BATCH-HASH] trainerStep=42600 batchHash=4335c4fd375731d3 batchChain=2e978f793c669e34
+[REPLAY] step=2620 loss=1.9205 pLoss=1.0692 vLoss=0.8449 pEnt=2.338 pIllM=0.0064 playedP=0.217 pW=0.431 pD=0.157 pL=0.411 vAbs=0.234 pLogitMean=0.4856 vLogitMean=0.9599 gNorm=0.956 lr=0.00345 ms=1306.9 buf=1000000 plies=23826689 games=266809 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0549 clips=0 gCap=2.7334 trainerStep=42620 advRMS=0.8587/0.8478/0.8685 advFloored=0/130
+[LAYER-HEALTH] live trainerStep=42620 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=42700 batchHash=2a1ba72d34d0409b batchChain=9888fa50303adb84
+[REPLAY] step=2760 loss=1.9025 pLoss=1.0560 vLoss=0.8398 pEnt=2.352 pIllM=0.0067 playedP=0.219 pW=0.430 pD=0.151 pL=0.419 vAbs=0.237 pLogitMean=0.4857 vLogitMean=0.9485 gNorm=0.929 lr=0.00377 ms=1250.9 buf=1000000 plies=25021382 games=279933 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.1116 clips=0 gCap=2.7435 trainerStep=42760 advRMS=0.8587/0.8464/0.8734 advFloored=0/140
+[LAYER-HEALTH] live trainerStep=42760 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=42800 batchHash=4b45103b9970c256 batchChain=3521a5abf8434915
+[BATCH-HASH] trainerStep=42900 batchHash=8332061af55df0b0 batchChain=53a75fb6fc1c3b5e
+[REPLAY] step=2900 loss=1.9331 pLoss=1.0864 vLoss=0.8405 pEnt=2.361 pIllM=0.0062 playedP=0.216 pW=0.419 pD=0.154 pL=0.427 vAbs=0.236 pLogitMean=0.4857 vLogitMean=0.9581 gNorm=0.989 lr=0.00414 ms=1283.9 buf=1000000 plies=26215938 games=293121 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.2025 clips=0 gCap=2.7503 trainerStep=42900 advRMS=0.8563/0.8451/0.8676 advFloored=0/140
+[LAYER-HEALTH] live trainerStep=42900 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=43000 batchHash=7c2dec1aa64a9071 batchChain=5aa94a59cb79409b
+[REPLAY] step=3000 loss=1.9742 pLoss=1.1002 vLoss=0.8675 pEnt=2.335 pIllM=0.0065 playedP=0.221 pW=0.429 pD=0.142 pL=0.428 vAbs=0.240 pLogitMean=0.4859 vLogitMean=0.9533 gNorm=1.043 lr=0.00443 ms=1350.8 buf=1000000 plies=27069208 games=302763 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.1080 clips=0 gCap=2.7595 trainerStep=43000 advRMS=0.8637/0.8483/0.8779 advFloored=0/100
+[LAYER-HEALTH] live trainerStep=43000 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[HEALTH] check trainerStep=43000 generation=0 evaluations=29 live=20 checkpoint=9 stale=0 truncated=0 cost_ms=6.3 train_ms=1251706.6 liveReadFailed=0 lossMaxRatio=1.05 lossMedianRatio=1.01 gradMaxRatio=1.31 rvRiseMax=-- rvOutliers=0/0 nodata=none active=none
+[REPLAY] saved trainer model (autosave) step=3000 trainerStep=43000 nextGame=4317160 shard=11 epoch=0 -> 20261204-engram-poc-g-latest.safetensors
+[LAYER-HEALTH] checkpoint replay-autosave step=3000 trainerStep=43000 scope=all_tensors reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none seZeroVel=none valueFC1ZeroVel=0/128 maxAbs=2.84@blocks.1.bn1.running_var
+[LAYER-HEALTH]   batch-norm sites — β/|γ|: dead < -3.00, mostly off < -2.00, always on > +3.00; classified for relu/leaky_relu only
+[LAYER-HEALTH]     site            act            ch   dead    off     on  zeroγ nonfin  min β/|γ| [ch]     max β/|γ| [ch]     rv max/median [ch]  rv≥10x
+[LAYER-HEALTH]     stem.bn         -             128    n/a    n/a    n/a      0      0     -0.14 [21]         +0.11 [45]            3.0 [72]           0
+[LAYER-HEALTH]     blocks.0.bn1    silu          128    n/a    n/a    n/a      0      0     -0.05 [72]         +0.21 [16]            1.7 [18]           0
+[LAYER-HEALTH]     blocks.0.bn2    silu          128    n/a    n/a    n/a      0      0     -0.14 [40]         +0.18 [108]           1.9 [79]           0
+[LAYER-HEALTH]     blocks.1.bn1    silu          128    n/a    n/a    n/a      0      0     -0.06 [43]         +0.14 [18]            3.3 [90]           0
+[LAYER-HEALTH]     blocks.1.bn2    silu          128    n/a    n/a    n/a      0      0     -0.14 [123]        +0.16 [119]           2.1 [46]           0
+[LAYER-HEALTH]     blocks.2.bn1    silu          128    n/a    n/a    n/a      0      0     -0.26 [21]         +0.09 [6]             2.3 [90]           0
+[LAYER-HEALTH]     blocks.2.bn2    silu          128    n/a    n/a    n/a      0      0     -0.16 [34]         +0.09 [102]           1.6 [105]          0
+[LAYER-HEALTH]     blocks.3.bn1    silu          128    n/a    n/a    n/a      0      0     -0.19 [43]         +0.07 [16]            2.8 [13]           0
+[LAYER-HEALTH]     blocks.3.bn2    silu          128    n/a    n/a    n/a      0      0     -0.10 [19]         +0.09 [33]            1.7 [16]           0
+[LAYER-HEALTH]     blocks.4.bn1    silu          128    n/a    n/a    n/a      0      0     -0.09 [94]         +0.14 [93]            4.0 [13]           0
+[LAYER-HEALTH]     blocks.4.bn2    silu          128    n/a    n/a    n/a      0      0     -0.07 [95]         +0.13 [64]            1.6 [79]           0
+[LAYER-HEALTH]     tower_final_bn  silu          128    n/a    n/a    n/a      0      0     -0.02 [114]        +0.16 [47]            4.6 [13]           0
+[LAYER-HEALTH]     policy.pre_bn   silu          128    n/a    n/a    n/a      0      0     -0.04 [47]         +0.20 [52]            2.4 [42]           0
+[LAYER-HEALTH]     value.bn        silu           24    n/a    n/a    n/a      0      0     -0.05 [18]         +0.06 [9]             2.0 [18]           0
+[LAYER-HEALTH]   parked channels — every activation: pass-through P = E|f'(γz+β)|, z ~ N(0,1); parked when P above its floor < 0.00135 of the range (Φ(-3)), mostly off < 0.02275 (Φ(-2)); equals dead / off for relu/leaky_relu
+[LAYER-HEALTH]     site            act            ch parked    off       min P   median P
+[LAYER-HEALTH]     blocks.0.bn1    silu          128      0      0    0.491391   0.523816
+[LAYER-HEALTH]     blocks.0.bn2    silu          128      0      0    0.469417   0.518464
+[LAYER-HEALTH]     blocks.1.bn1    silu          128      0      0    0.493317   0.520471
+[LAYER-HEALTH]     blocks.1.bn2    silu          128      0      0    0.465839   0.522965
+[LAYER-HEALTH]     blocks.2.bn1    silu          128      0      0    0.431597   0.514805
+[LAYER-HEALTH]     blocks.2.bn2    silu          128      0      0    0.461117   0.517555
+[LAYER-HEALTH]     blocks.3.bn1    silu          128      0      0    0.454572   0.514286
+[LAYER-HEALTH]     blocks.3.bn2    silu          128      0      0    0.482304   0.518117
+[LAYER-HEALTH]     blocks.4.bn1    silu          128      0      0    0.483822   0.523045
+[LAYER-HEALTH]     blocks.4.bn2    silu          128      0      0    0.487024   0.527834
+[LAYER-HEALTH]     tower_final_bn  silu          128      0      0    0.505124   0.529148
+[LAYER-HEALTH]     policy.pre_bn   silu          128      0      0    0.499548   0.532571
+[LAYER-HEALTH]     value.bn        silu           24      0      0    0.493189   0.512379
+[LAYER-HEALTH]   FC hidden-unit velocity — zero: every weight-velocity entry exactly 0; low: nonzero but < 5% of the layer's p90 unit norm
+[LAYER-HEALTH]     value.fc1.weight  silu  units 128  zero 0  low 1  median unit norm 0.01594
+[LAYER-HEALTH]     (no SE blocks)
+[LAYER-HEALTH]   ReZero: none
+[LAYER-HEALTH]   non-finite: 0 values in 0 of 164 tensors (79090478 values examined)
+[LAYER-HEALTH]   largest |value|: blocks.1.bn1.running_var 2.84, engram0.table8.weight 2.813, engram0.table4.weight 2.796, engram0.table7.weight 2.737, engram0.table3.weight 2.718
+[REPLAY] enumerated checkpoint -> 20261204-engram-poc-g-latest-step43000.safetensors
+[BATCH-HASH] trainerStep=43100 batchHash=27bd4c0f83e29047 batchChain=2005e2445646d7a9
+[REPLAY] step=3140 loss=1.8989 pLoss=1.0414 vLoss=0.8503 pEnt=2.332 pIllM=0.0071 playedP=0.222 pW=0.432 pD=0.141 pL=0.427 vAbs=0.240 pLogitMean=0.4854 vLogitMean=0.9779 gNorm=0.878 lr=0.00489 ms=1210.7 buf=1000000 plies=28263912 games=316158 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.1915 clips=0 gCap=2.7690 trainerStep=43140 advRMS=0.8635/0.8460/0.8786 advFloored=0/140
+[LAYER-HEALTH] live trainerStep=43140 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.5@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=43200 batchHash=de42bc822275fa55 batchChain=0463eaa8a7f81c11
+[REPLAY] step=3290 loss=1.9942 pLoss=1.1201 vLoss=0.8669 pEnt=2.330 pIllM=0.0073 playedP=0.223 pW=0.449 pD=0.104 pL=0.447 vAbs=0.231 pLogitMean=0.4855 vLogitMean=0.9790 gNorm=0.911 lr=0.00544 ms=1128.0 buf=1000000 plies=29543781 games=330943 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.1174 clips=0 gCap=2.7831 trainerStep=43290 advRMS=0.8722/0.8535/0.8935 advFloored=0/150
+[LAYER-HEALTH] live trainerStep=43290 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.5@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=43300 batchHash=588506f3b5169a95 batchChain=32cf73e92d957a0e
+[BATCH-HASH] trainerStep=43400 batchHash=043f47a6b44b6f24 batchChain=f48b030fa53732d5
+[REPLAY] step=3430 loss=1.9820 pLoss=1.1008 vLoss=0.8736 pEnt=2.335 pIllM=0.0075 playedP=0.221 pW=0.436 pD=0.110 pL=0.455 vAbs=0.237 pLogitMean=0.4857 vLogitMean=0.9965 gNorm=0.934 lr=0.00601 ms=1244.2 buf=1000000 plies=30738374 games=345001 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0957 clips=0 gCap=2.7880 trainerStep=43430 advRMS=0.8850/0.8699/0.8987 advFloored=0/140
+[LAYER-HEALTH] live trainerStep=43430 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.5@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=43500 batchHash=c35967dde22fd648 batchChain=c185f6747e22631d
+[REPLAY] step=3560 loss=1.9966 pLoss=1.1269 vLoss=0.8639 pEnt=2.361 pIllM=0.0058 playedP=0.215 pW=0.436 pD=0.107 pL=0.457 vAbs=0.235 pLogitMean=0.4856 vLogitMean=1.0008 gNorm=0.951 lr=0.00661 ms=1332.5 buf=1000000 plies=31847737 games=358190 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.1239 clips=0 gCap=2.7919 trainerStep=43560 advRMS=0.8853/0.8729/0.9031 advFloored=0/130
+[LAYER-HEALTH] live trainerStep=43560 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=43600 batchHash=29cf9014caf53825 batchChain=3b524a319e65b60c
+[BATCH-HASH] trainerStep=43700 batchHash=9596401e14f533d6 batchChain=50ce48f09c2b2702
+[REPLAY] step=3700 loss=1.9258 pLoss=1.0657 vLoss=0.8539 pEnt=2.332 pIllM=0.0061 playedP=0.220 pW=0.454 pD=0.105 pL=0.441 vAbs=0.238 pLogitMean=0.4859 vLogitMean=1.0038 gNorm=0.969 lr=0.00731 ms=1150.8 buf=1000000 plies=33042328 games=372276 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.1650 clips=0 gCap=2.7926 trainerStep=43700 advRMS=0.8839/0.8708/0.8957 advFloored=0/140
+[LAYER-HEALTH] live trainerStep=43700 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=43800 batchHash=cb21d24ccf509541 batchChain=3f5f406fb53635ac
+[REPLAY] step=3840 loss=1.9228 pLoss=1.0554 vLoss=0.8609 pEnt=2.328 pIllM=0.0065 playedP=0.225 pW=0.463 pD=0.100 pL=0.437 vAbs=0.239 pLogitMean=0.4859 vLogitMean=1.0388 gNorm=0.870 lr=0.00807 ms=1097.5 buf=1000000 plies=34236941 games=386437 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.2107 clips=0 gCap=2.7932 trainerStep=43840 advRMS=0.8846/0.8727/0.8981 advFloored=0/140
+[LAYER-HEALTH] live trainerStep=43840 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.6@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=43900 batchHash=03bce020c1f58941 batchChain=6d05eea1df114568
+[REPLAY] step=3980 loss=2.0010 pLoss=1.1371 vLoss=0.8564 pEnt=2.335 pIllM=0.0075 playedP=0.222 pW=0.447 pD=0.100 pL=0.453 vAbs=0.238 pLogitMean=0.4859 vLogitMean=1.0525 gNorm=1.161 lr=0.0089 ms=1117.0 buf=1000000 plies=35431545 games=400573 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.1613 clips=0 gCap=2.7886 trainerStep=43980 advRMS=0.8870/0.8710/0.9021 advFloored=0/140
+[LAYER-HEALTH] live trainerStep=43980 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.7@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=44000 batchHash=e3dad9e8794e5f0b batchChain=8aa72aaaea57262d
+[REPLAY] step=4000 loss=1.9216 pLoss=1.0650 vLoss=0.8502 pEnt=2.346 pIllM=0.0064 playedP=0.219 pW=0.461 pD=0.097 pL=0.442 vAbs=0.242 pLogitMean=0.4856 vLogitMean=1.0540 gNorm=1.054 lr=0.00903 ms=1138.6 buf=1000000 plies=35602286 games=402604 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.0782 clips=0 gCap=2.7901 trainerStep=44000 advRMS=0.8891/0.8804/0.8959 advFloored=0/20
+[LAYER-HEALTH] live trainerStep=44000 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.7@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[HEALTH] check trainerStep=44000 generation=0 evaluations=29 live=20 checkpoint=9 stale=0 truncated=0 cost_ms=5.5 train_ms=1208884.1 liveReadFailed=0 lossMaxRatio=1.05 lossMedianRatio=1.02 gradMaxRatio=1.30 rvRiseMax=-- rvOutliers=0/0 nodata=none active=none
+[REPLAY] saved trainer model (autosave) step=4000 trainerStep=44000 nextGame=4417001 shard=12 epoch=0 -> 20261204-engram-poc-g-latest.safetensors
+[LAYER-HEALTH] checkpoint replay-autosave step=4000 trainerStep=44000 scope=all_tensors reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.7@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none seZeroVel=none valueFC1ZeroVel=0/128 maxAbs=2.864@blocks.1.bn1.running_var
+[LAYER-HEALTH]   batch-norm sites — β/|γ|: dead < -3.00, mostly off < -2.00, always on > +3.00; classified for relu/leaky_relu only
+[LAYER-HEALTH]     site            act            ch   dead    off     on  zeroγ nonfin  min β/|γ| [ch]     max β/|γ| [ch]     rv max/median [ch]  rv≥10x
+[LAYER-HEALTH]     stem.bn         -             128    n/a    n/a    n/a      0      0     -0.14 [21]         +0.11 [45]            3.1 [72]           0
+[LAYER-HEALTH]     blocks.0.bn1    silu          128    n/a    n/a    n/a      0      0     -0.05 [72]         +0.21 [16]            1.7 [18]           0
+[LAYER-HEALTH]     blocks.0.bn2    silu          128    n/a    n/a    n/a      0      0     -0.15 [40]         +0.18 [108]           1.8 [79]           0
+[LAYER-HEALTH]     blocks.1.bn1    silu          128    n/a    n/a    n/a      0      0     -0.06 [43]         +0.14 [18]            3.3 [90]           0
+[LAYER-HEALTH]     blocks.1.bn2    silu          128    n/a    n/a    n/a      0      0     -0.14 [123]        +0.16 [119]           2.0 [46]           0
+[LAYER-HEALTH]     blocks.2.bn1    silu          128    n/a    n/a    n/a      0      0     -0.26 [21]         +0.09 [6]             2.3 [90]           0
+[LAYER-HEALTH]     blocks.2.bn2    silu          128    n/a    n/a    n/a      0      0     -0.16 [34]         +0.09 [102]           1.7 [47]           0
+[LAYER-HEALTH]     blocks.3.bn1    silu          128    n/a    n/a    n/a      0      0     -0.19 [43]         +0.07 [16]            2.8 [2]            0
+[LAYER-HEALTH]     blocks.3.bn2    silu          128    n/a    n/a    n/a      0      0     -0.10 [19]         +0.09 [33]            1.7 [16]           0
+[LAYER-HEALTH]     blocks.4.bn1    silu          128    n/a    n/a    n/a      0      0     -0.09 [94]         +0.14 [93]            4.1 [13]           0
+[LAYER-HEALTH]     blocks.4.bn2    silu          128    n/a    n/a    n/a      0      0     -0.07 [95]         +0.13 [64]            1.6 [79]           0
+[LAYER-HEALTH]     tower_final_bn  silu          128    n/a    n/a    n/a      0      0     -0.02 [24]         +0.16 [47]            4.7 [13]           0
+[LAYER-HEALTH]     policy.pre_bn   silu          128    n/a    n/a    n/a      0      0     -0.04 [47]         +0.20 [52]            2.4 [42]           0
+[LAYER-HEALTH]     value.bn        silu           24    n/a    n/a    n/a      0      0     -0.05 [18]         +0.06 [9]             2.0 [18]           0
+[LAYER-HEALTH]   parked channels — every activation: pass-through P = E|f'(γz+β)|, z ~ N(0,1); parked when P above its floor < 0.00135 of the range (Φ(-3)), mostly off < 0.02275 (Φ(-2)); equals dead / off for relu/leaky_relu
+[LAYER-HEALTH]     site            act            ch parked    off       min P   median P
+[LAYER-HEALTH]     blocks.0.bn1    silu          128      0      0    0.491054   0.523794
+[LAYER-HEALTH]     blocks.0.bn2    silu          128      0      0    0.468470   0.518758
+[LAYER-HEALTH]     blocks.1.bn1    silu          128      0      0    0.493629   0.520760
+[LAYER-HEALTH]     blocks.1.bn2    silu          128      0      0    0.465165   0.523080
+[LAYER-HEALTH]     blocks.2.bn1    silu          128      0      0    0.430337   0.514837
+[LAYER-HEALTH]     blocks.2.bn2    silu          128      0      0    0.460229   0.517554
+[LAYER-HEALTH]     blocks.3.bn1    silu          128      0      0    0.453798   0.514164
+[LAYER-HEALTH]     blocks.3.bn2    silu          128      0      0    0.481927   0.518431
+[LAYER-HEALTH]     blocks.4.bn1    silu          128      0      0    0.483533   0.522937
+[LAYER-HEALTH]     blocks.4.bn2    silu          128      0      0    0.487218   0.527734
+[LAYER-HEALTH]     tower_final_bn  silu          128      0      0    0.505457   0.529565
+[LAYER-HEALTH]     policy.pre_bn   silu          128      0      0    0.499537   0.532574
+[LAYER-HEALTH]     value.bn        silu           24      0      0    0.494394   0.511313
+[LAYER-HEALTH]   FC hidden-unit velocity — zero: every weight-velocity entry exactly 0; low: nonzero but < 5% of the layer's p90 unit norm
+[LAYER-HEALTH]     value.fc1.weight  silu  units 128  zero 0  low 2  median unit norm 0.01532
+[LAYER-HEALTH]     (no SE blocks)
+[LAYER-HEALTH]   ReZero: none
+[LAYER-HEALTH]   non-finite: 0 values in 0 of 164 tensors (79090478 values examined)
+[LAYER-HEALTH]   largest |value|: blocks.1.bn1.running_var 2.864, engram0.table8.weight 2.813, engram0.table4.weight 2.796, engram0.table7.weight 2.737, engram0.table3.weight 2.718
+[REPLAY] enumerated checkpoint -> 20261204-engram-poc-g-latest-step44000.safetensors
+[BATCH-HASH] trainerStep=44100 batchHash=4497ff7cbecec853 batchChain=215c97cbae1fe586
+[REPLAY] step=4140 loss=1.9854 pLoss=1.1087 vLoss=0.8699 pEnt=2.346 pIllM=0.0068 playedP=0.217 pW=0.456 pD=0.110 pL=0.435 vAbs=0.226 pLogitMean=0.4853 vLogitMean=0.9969 gNorm=0.899 lr=0.00992 ms=1252.3 buf=1000000 plies=36796795 games=416631 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.1585 clips=0 gCap=2.7851 trainerStep=44140 advRMS=0.8874/0.8778/0.8994 advFloored=0/140
+[LAYER-HEALTH] live trainerStep=44140 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.7@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=44200 batchHash=1c5986c590c34873 batchChain=aae2a38a71a016db
+[REPLAY] step=4280 loss=1.9806 pLoss=1.1120 vLoss=0.8618 pEnt=2.320 pIllM=0.0068 playedP=0.223 pW=0.448 pD=0.111 pL=0.441 vAbs=0.230 pLogitMean=0.4864 vLogitMean=1.0054 gNorm=0.902 lr=0.0109 ms=1085.8 buf=1000000 plies=37991432 games=430885 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.2820 clips=0 gCap=2.7864 trainerStep=44280 advRMS=0.8862/0.8767/0.8983 advFloored=0/140
+[LAYER-HEALTH] live trainerStep=44280 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.7@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[BATCH-HASH] trainerStep=44300 batchHash=1cf2eebdeb671019 batchChain=551a9a6b068a9ca3
+[BATCH-HASH] trainerStep=44400 batchHash=9c0fbbf94b84030e batchChain=37f9869684308385
+[REPLAY] step=4430 loss=1.9703 pLoss=1.1099 vLoss=0.8535 pEnt=2.324 pIllM=0.0069 playedP=0.221 pW=0.436 pD=0.108 pL=0.456 vAbs=0.230 pLogitMean=0.4875 vLogitMean=1.0418 gNorm=0.962 lr=0.0119 ms=1135.8 buf=1000000 plies=39271405 games=446063 rejected=0 skipped=0 epoch=0 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] gNormMax=1.1824 clips=0 gCap=2.8017 trainerStep=44430 advRMS=0.8876/0.8769/0.8988 advFloored=0/150
+[LAYER-HEALTH] live trainerStep=44430 scope=batch_norm_state_only reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.8@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none
+[REPLAY] SIGINT received — finishing current step, saving, then exiting (Ctrl-C again to force-quit)
+[REPLAY] abort requested — stopping at step 4432
+[REPLAY] saved trainer model (abort) step=4432 trainerStep=44432 nextGame=4460665 shard=12 epoch=0 -> 20261204-engram-poc-g-latest.safetensors
+[LAYER-HEALTH] checkpoint replay-abort step=4432 trainerStep=44432 scope=all_tensors reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=4.8@tower_final_bn[13] rvOver10xMedian=0 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none seZeroVel=none valueFC1ZeroVel=0/128 maxAbs=2.852@blocks.1.bn1.running_var
+[LAYER-HEALTH]   batch-norm sites — β/|γ|: dead < -3.00, mostly off < -2.00, always on > +3.00; classified for relu/leaky_relu only
+[LAYER-HEALTH]     site            act            ch   dead    off     on  zeroγ nonfin  min β/|γ| [ch]     max β/|γ| [ch]     rv max/median [ch]  rv≥10x
+[LAYER-HEALTH]     stem.bn         -             128    n/a    n/a    n/a      0      0     -0.14 [21]         +0.11 [45]            2.9 [72]           0
+[LAYER-HEALTH]     blocks.0.bn1    silu          128    n/a    n/a    n/a      0      0     -0.05 [72]         +0.21 [16]            1.7 [18]           0
+[LAYER-HEALTH]     blocks.0.bn2    silu          128    n/a    n/a    n/a      0      0     -0.15 [40]         +0.18 [108]           1.9 [79]           0
+[LAYER-HEALTH]     blocks.1.bn1    silu          128    n/a    n/a    n/a      0      0     -0.06 [43]         +0.14 [18]            3.2 [90]           0
+[LAYER-HEALTH]     blocks.1.bn2    silu          128    n/a    n/a    n/a      0      0     -0.15 [123]        +0.16 [119]           2.0 [46]           0
+[LAYER-HEALTH]     blocks.2.bn1    silu          128    n/a    n/a    n/a      0      0     -0.27 [21]         +0.09 [6]             2.4 [90]           0
+[LAYER-HEALTH]     blocks.2.bn2    silu          128    n/a    n/a    n/a      0      0     -0.16 [34]         +0.10 [102]           1.7 [120]          0
+[LAYER-HEALTH]     blocks.3.bn1    silu          128    n/a    n/a    n/a      0      0     -0.19 [43]         +0.07 [16]            2.9 [13]           0
+[LAYER-HEALTH]     blocks.3.bn2    silu          128    n/a    n/a    n/a      0      0     -0.10 [19]         +0.09 [33]            1.7 [22]           0
+[LAYER-HEALTH]     blocks.4.bn1    silu          128    n/a    n/a    n/a      0      0     -0.09 [94]         +0.14 [93]            4.2 [13]           0
+[LAYER-HEALTH]     blocks.4.bn2    silu          128    n/a    n/a    n/a      0      0     -0.07 [95]         +0.13 [64]            1.6 [79]           0
+[LAYER-HEALTH]     tower_final_bn  silu          128    n/a    n/a    n/a      0      0     -0.02 [24]         +0.16 [47]            4.8 [13]           0
+[LAYER-HEALTH]     policy.pre_bn   silu          128    n/a    n/a    n/a      0      0     -0.04 [47]         +0.20 [52]            2.5 [42]           0
+[LAYER-HEALTH]     value.bn        silu           24    n/a    n/a    n/a      0      0     -0.05 [18]         +0.06 [9]             1.8 [18]           0
+[LAYER-HEALTH]   parked channels — every activation: pass-through P = E|f'(γz+β)|, z ~ N(0,1); parked when P above its floor < 0.00135 of the range (Φ(-3)), mostly off < 0.02275 (Φ(-2)); equals dead / off for relu/leaky_relu
+[LAYER-HEALTH]     site            act            ch parked    off       min P   median P
+[LAYER-HEALTH]     blocks.0.bn1    silu          128      0      0    0.491068   0.523744
+[LAYER-HEALTH]     blocks.0.bn2    silu          128      0      0    0.467896   0.518643
+[LAYER-HEALTH]     blocks.1.bn1    silu          128      0      0    0.493651   0.520706
+[LAYER-HEALTH]     blocks.1.bn2    silu          128      0      0    0.465010   0.523309
+[LAYER-HEALTH]     blocks.2.bn1    silu          128      0      0    0.428838   0.514752
+[LAYER-HEALTH]     blocks.2.bn2    silu          128      0      0    0.459002   0.517577
+[LAYER-HEALTH]     blocks.3.bn1    silu          128      0      0    0.453626   0.514334
+[LAYER-HEALTH]     blocks.3.bn2    silu          128      0      0    0.481719   0.518266
+[LAYER-HEALTH]     blocks.4.bn1    silu          128      0      0    0.483123   0.523031
+[LAYER-HEALTH]     blocks.4.bn2    silu          128      0      0    0.486805   0.527774
+[LAYER-HEALTH]     tower_final_bn  silu          128      0      0    0.505588   0.529620
+[LAYER-HEALTH]     policy.pre_bn   silu          128      0      0    0.499620   0.532575
+[LAYER-HEALTH]     value.bn        silu           24      0      0    0.494384   0.511116
+[LAYER-HEALTH]   FC hidden-unit velocity — zero: every weight-velocity entry exactly 0; low: nonzero but < 5% of the layer's p90 unit norm
+[LAYER-HEALTH]     value.fc1.weight  silu  units 128  zero 0  low 1  median unit norm 0.01448
+[LAYER-HEALTH]     (no SE blocks)
+[LAYER-HEALTH]   ReZero: none
+[LAYER-HEALTH]   non-finite: 0 values in 0 of 164 tensors (79090478 values examined)
+[LAYER-HEALTH]   largest |value|: blocks.1.bn1.running_var 2.852, engram0.table8.weight 2.813, engram0.table4.weight 2.796, engram0.table7.weight 2.737, engram0.table3.weight 2.718
+[REPLAY] enumerated checkpoint -> 20261204-engram-poc-g-latest-step44432.safetensors
+[HEALTH] check trainerStep=44432 generation=0 evaluations=15 live=9 checkpoint=6 stale=0 truncated=0 cost_ms=2.1 train_ms=513711.7 liveReadFailed=0 lossMaxRatio=1.05 lossMedianRatio=1.01 gradMaxRatio=1.38 rvRiseMax=-- rvOutliers=0/0 nodata=engram_memory_dominant:1,engram_gradient_dominance:1 active=none final=true
+[REPLAY] wrote results: /Users/andrew/cursor/drews-chess-machine/experiments/20261204-engram-poc/results-g-seg1.json (stats=34)
+[REPLAY] done: steps=4432 positionsFed=39288506 gamesFed=446268 rejected=0 skipped=0 epochs=0
