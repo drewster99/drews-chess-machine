@@ -2462,7 +2462,14 @@
         {
           "log": "dcm_log_20261206-110019.txt",
           "label": "exact resume at 502,757 after Engram POC-F reached 40k",
+          "model_id": "20261206-29-6TlX",
+          "lineage_run_id": "5D17A5D6-0557-4563-904B-F9E4FBF8CE11",
+          "segment_id": "6812159E-EFDD-4644-BCA4-0ED2A98A1DB5",
           "date": "20261206",
+          "cumstep_base": 502757,
+          "games_base": 49441064,
+          "elapsed_base_sec": 337920.2065446377,
+          "wall_base_sec": 373525.5589700937,
           "device": "M5 Max"
         }
       ]
