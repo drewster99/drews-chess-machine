@@ -54,7 +54,15 @@
         "EngramProjectionWeightDecayTrainingTests",
         "EngramProjectionWeightDecayParameterTests",
         "TrainingParametersTests",
-        "EngramMultiFeatureSetTests"
+        "EngramMultiFeatureSetTests",
+        "ModelHeaderStoreTests",
+        "ModelFolderHeaderCacheTests",
+        "ModelFileCatalogTests",
+        "ModelFileCatalogActivityOrderTests",
+        "ModelTestSetSummaryTests",
+        "ModelTrainingHistoryTests",
+        "LichessBotFollowLineageViewRenderTests",
+        "LichessBotGoingOnlineAndSwitchControllerTests"
       ]
     }
   ],
