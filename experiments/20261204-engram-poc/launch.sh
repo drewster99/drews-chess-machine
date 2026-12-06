@@ -7,9 +7,10 @@
 #   d: graft of R-mxrv's step-0 model with value_init normal(std 0.02) (arch-poc-d.json); touched_rows table updates,
 #      no table momentum, multiplier 100 (parameters-d.json; owner 2026-12-05)
 #   e: d's graft file (W_V normal 0.02) with dense table updates, table momentum 0.9, multiplier 100 (parameters-e.json)
+#   f: graft with value_init normal(std 0.1) (arch-poc-f.json); e's table settings plus no weight decay on W_V (parameters-f.json; owner 2026-12-05)
 # Usage: launch.sh a|b (env FROZEN=<frozen build name>; a: DCM-2833-4af774d5, b: DCM-2826-4a5af699). Makes the graft (refuses to overwrite), then trains 40,000 steps with enumerated checkpoints.
 set -eu
-ARM=$1; [[ $ARM == a || $ARM == b || $ARM == c || $ARM == d || $ARM == e ]] || { echo "usage: launch.sh a|b|c|d|e"; exit 2; }
+ARM=$1; [[ $ARM == a || $ARM == b || $ARM == c || $ARM == d || $ARM == e || $ARM == f ]] || { echo "usage: launch.sh a|b|c|d|e|f"; exit 2; }
 X=${0:A:h}
 BIN="$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds/${FROZEN:?set FROZEN=DCM-<build>-<git8>}.app/Contents/MacOS/DrewsChessMachine"
 M="$HOME/Library/Application Support/DrewsChessMachine/Models"
@@ -23,8 +24,8 @@ OUT="$M/20261204-engram-poc-$ARM-latest.safetensors"
   > $X/graft-$ARM.stdout 2>&1
 # a continues R-mxrv's trainer state from 420,000 (clock, schedule, momentum, corpus position, RNG streams):
 # an exact resume whose only gap is the graft. b is a new run from the step-0 model under R-mxrv's seed.
-PARAMS=$X/../20261201-mxrv-5x3x3-elite/parameters.json; [[ $ARM == c ]] && PARAMS=$X/parameters-c.json; [[ $ARM == d ]] && PARAMS=$X/parameters-d.json; [[ $ARM == e ]] && PARAMS=$X/parameters-e.json
-if [[ $ARM == a ]]; then START=(--resume-exact --accept-inexact graft); else START=(--seed $SEED); fi   # b, c, d and e: new run under R-mxrv's seed
+PARAMS=$X/../20261201-mxrv-5x3x3-elite/parameters.json; [[ $ARM == c ]] && PARAMS=$X/parameters-c.json; [[ $ARM == d ]] && PARAMS=$X/parameters-d.json; [[ $ARM == e ]] && PARAMS=$X/parameters-e.json; [[ $ARM == f ]] && PARAMS=$X/parameters-f.json
+if [[ $ARM == a ]]; then START=(--resume-exact --accept-inexact graft); else START=(--seed $SEED); fi   # b, c, d, e and f: new run under R-mxrv's seed
 exec caffeinate -i "$BIN" --replay-corpus 20260704-215145-op24Gp --start-model "$G" "${START[@]}" \
   --parameters "$PARAMS" \
   --out-model "$OUT" --epochs 7 --training-step-limit 40000 \
