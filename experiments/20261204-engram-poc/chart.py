@@ -15,6 +15,7 @@ ARMS = [  # arm, legend text (step-0 grafts only; POC-A grafted at 420,000 and n
     ("e", "Quiet W_V (std 0.02), dense tables with momentum, 100×"),
     ("f", "W_V std 0.1, no W_V weight decay, dense tables with momentum, 100×"),
     ("g", "F plus two joint-key feature sets (3 sets × 3 heads, one branch)"),
+    ("h", "G with the branch after the last block (block 4) instead of block 0"),
 ]
 
 
@@ -40,8 +41,8 @@ for i, (arm, desc) in enumerate(ARMS):
 poc_max = max(p[0] for s in series[1:] for p in s["points"])
 data = json.dumps({"series": series, "pocMax": poc_max}, separators=(",", ":"))
 
-light = "--bg:#f7f8fa;--fg:#1b2230;--muted:#5d6676;--grid:#dde1e8;--btn:#e8ebf0;--c0:#1b2230;--c1:#2a6fdb;--c2:#e0662a;--c3:#8a4fd1;--c4:#13936b;--c5:#c2367a;--c6:#9a7a00"
-dark = "--bg:#12161d;--fg:#e6e9ef;--muted:#9aa3b2;--grid:#2a313d;--btn:#222a35;--c0:#e6e9ef;--c1:#5b9bff;--c2:#ff8a4f;--c3:#b48cf2;--c4:#3cc495;--c5:#f06aa8;--c6:#e0c040;color-scheme:dark"
+light = "--bg:#f7f8fa;--fg:#1b2230;--muted:#5d6676;--grid:#dde1e8;--btn:#e8ebf0;--c0:#1b2230;--c1:#2a6fdb;--c2:#e0662a;--c3:#8a4fd1;--c4:#13936b;--c5:#c2367a;--c6:#9a7a00;--c7:#c0392b"
+dark = "--bg:#12161d;--fg:#e6e9ef;--muted:#9aa3b2;--grid:#2a313d;--btn:#222a35;--c0:#e6e9ef;--c1:#5b9bff;--c2:#ff8a4f;--c3:#b48cf2;--c4:#3cc495;--c5:#f06aa8;--c6:#e0c040;--c7:#ff7a6b;color-scheme:dark"
 page = f'''<title>Engram POCs vs R-mxrv</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600&display=swap">
@@ -68,7 +69,7 @@ ul{{list-style:none;padding:0;margin:0;display:grid;gap:6px}} li{{display:flex;g
 </style>
 <main>
 <h1>Engram POCs vs R-mxrv</h1>
-<p>Large-set puzzle pElo (lichess, 1,000-step checkpoints). Every POC starts from R-mxrv's step-0 model plus one Engram branch after block 0, and trains on the same seed, batches and learning-rate cycle as R-mxrv, so at equal steps the curves compare directly. R-mxrv's whole run is plotted; zoom in to compare the POCs. POC-A (a graft at step 420,000) ran only 828 steps and has no checkpoint to plot.</p>
+<p>Large-set puzzle pElo (lichess, 1,000-step checkpoints). Every POC starts from R-mxrv's step-0 model plus one Engram branch (after block 0, except POC-H: after the last block), and trains on the same seed, batches and learning-rate cycle as R-mxrv, so at equal steps the curves compare directly. R-mxrv's whole run is plotted; zoom in to compare the POCs. POC-A (a graft at step 420,000) ran only 828 steps and has no checkpoint to plot.</p>
 <ul id="legend"></ul>
 <div class="controls">
   <button type="button" id="zoom-poc">POC range</button>
