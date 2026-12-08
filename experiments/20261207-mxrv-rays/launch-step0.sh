@@ -35,4 +35,4 @@ seed=7039237889981393104
 "$bin" --derive-model --from "$parent" --graft-to "$arch" --seed "$seed" --out "$graft" > "$run/graft.log" 2>&1
 exec caffeinate -i "$bin" --replay-corpus 20260704-215145-op24Gp --start-model "$graft" \
     --seed "$seed" --parameters "$experiment/../20261201-mxrv-5x3x3-elite/parameters.json" \
-    --out-model "$latest" --epochs 7 --training-step-limit 1000000 --output "$run/results.json" > "$run/train.log" 2>&1
+    --out-model "$latest" --enumerate-checkpoints --epochs 7 --training-step-limit 1000000 --output "$run/results.json" > "$run/train.log" 2>&1
