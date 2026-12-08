@@ -1,0 +1,22 @@
+[PARAM] random_seed from --seed: 7039237889981393104 (overrides random_seed_mode and random_seed=0 for this process)
+[DERIVE] graft onto architecture: init_seed=6460695182397697709 (from run seed: seed=7039237889981393104 mode=seeded(--seed) derivation=v1) init_scheme=dcm-init-1
+[ARCH] size guidance (--derive-model graft onto architecture): parameters=8129583 dense_parameters=1838127 table_parameters=6291456 physical_memory=64GB recommended_max=15000000 batch4096_max=20000000 batch512_max=56568542 verdict=within_recommended | Within the recommended size for this Mac (up to 15.0M parameters with 64 GB of memory). Engram tables (6.3M parameters) count only toward the memory limit; the sizes above are for the 1.8M other parameters.
+[DERIVE] 20261201-mxrv-elite-unlik-latest-step609000.safetensors (20261206-29-6TlX) -> 20261207-mxrv-rays-graft.safetensors (20261208-1-AOpj) by graft onto architecture; source sha256 5c7354cdc07415fca1c4a3f7e0d87d700922691292e60cf63f100a5616207a13
+[DERIVE]   copied 85, initialized 14, dropped 0
+[DERIVE]   trainer state carried: lineage run 5D17A5D6-0557-4563-904B-F9E4FBF8CE11 segment 5 (6812159E-EFDD-4644-BCA4-0ED2A98A1DB5) at trainer step 609000; added Engram branch(es) engram0; velocity copied 57, zero 14; continue with --resume-exact --accept-inexact graft
+[DERIVE]   initialized engram0.table0.weight
+[DERIVE]   initialized engram0.table1.weight
+[DERIVE]   initialized engram0.table2.weight
+[DERIVE]   initialized engram0.table3.weight
+[DERIVE]   initialized engram0.table4.weight
+[DERIVE]   initialized engram0.table5.weight
+[DERIVE]   initialized engram0.table6.weight
+[DERIVE]   initialized engram0.table7.weight
+[DERIVE]   initialized engram0.table8.weight
+[DERIVE]   initialized engram0.table9.weight
+[DERIVE]   initialized engram0.table10.weight
+[DERIVE]   initialized engram0.table11.weight
+[DERIVE]   initialized engram0.value.weight
+[DERIVE]   initialized engram0.key.weight
+[DERIVE]   architecture: in basic25(25) -> stem 128 (5x5) . 5x[3x3+3x3 @128, no-SE, silu/pre, clean_add, no-ReZero, out:layer_norm, drop*1] . act silu . policy intermediate_conv(4864) . value WDL(24->FC128) . engram engram0(after_block 4, feature sets ray_rank{hash splitmix64_bit_slice seed 7752634667402389853, heads 3x32768x16} ray_file{hash splitmix64_bit_slice seed 16011027850118655906, heads 3x32768x16} ray_diagonal{hash splitmix64_bit_slice seed 16257443441467537390, heads 3x32768x16} ray_antidiagonal{hash splitmix64_bit_slice seed 14938720452009260506, heads 3x32768x16}, gate key_value_dot, storage model_compute_dtype) . bfloat16 policy-tail fp32_from_pre_bn . 8,129,583 params
+/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261207-mxrv-rays-graft.safetensors
