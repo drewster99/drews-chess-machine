@@ -131,7 +131,7 @@ struct EngramBranchHasher: Sendable, Equatable {
         switch featureSet {
         case .patch3x3Square:
             return branchSeed(initSeed: initSeed, branchName: branchName)
-        case .patch3x3PawnWindow5x5, .patch3x3KnightSquares:
+        case .patch3x3PawnWindow5x5, .patch3x3KnightSquares, .rayRank, .rayFile, .rayDiagonal, .rayAntidiagonal:
             return DCMRandomStreams.childSeed(parent: initSeed, name: "engram/\(branchName)/\(featureSet.rawValue)/hash")
         }
     }

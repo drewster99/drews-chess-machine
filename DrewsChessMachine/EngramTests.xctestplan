@@ -55,6 +55,7 @@
         "EngramProjectionWeightDecayParameterTests",
         "TrainingParametersTests",
         "EngramMultiFeatureSetTests",
+        "EngramDirectionalRayTests",
         "ModelHeaderStoreTests",
         "ModelFolderHeaderCacheTests",
         "ModelFileCatalogTests",

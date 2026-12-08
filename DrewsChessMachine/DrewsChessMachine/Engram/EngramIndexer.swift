@@ -421,7 +421,9 @@ struct EngramIndexer: Sendable {
             squareSlot = source
         }
         let squareKeys = keys + squareSlot * squareCount
-        patch3x3SquareKeys(grid: grid, keys: squareKeys)
+        if sources.contains(where: { $0.rayDirection == nil }) {
+            patch3x3SquareKeys(grid: grid, keys: squareKeys)
+        }
         for source in 0..<sources.count {
             let out = keys + source * squareCount
             switch sources[source] {
@@ -431,6 +433,19 @@ struct EngramIndexer: Sendable {
                 pawnWindowJointKeys(grid: grid, squareKeys: squareKeys, keys: out)
             case .patch3x3KnightSquares:
                 knightJointKeys(grid: grid, squareKeys: squareKeys, keys: out)
+            case .rayRank, .rayFile, .rayDiagonal, .rayAntidiagonal:
+                guard let direction = sources[source].rayDirection else {
+                    preconditionFailure("a directional ray feature set needs a line direction")
+                }
+                for line in direction.lines {
+                    let key = EngramFeatureSet.rayKey(line: line) { square in
+                        grid[gridCell(rank: square / 8, file: square % 8)]
+                    }
+                    for square in line.squares {
+                        let encoderSquare = (7 - square / 8) * 8 + square % 8
+                        out[encoderSquare] = key
+                    }
+                }
             }
         }
     }

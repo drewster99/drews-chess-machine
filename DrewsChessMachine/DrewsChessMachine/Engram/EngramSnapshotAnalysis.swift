@@ -446,6 +446,8 @@ struct EngramPatternText: Sendable, Equatable {
         switch featureSet {
         case .patch3x3Square:
             self.init(key: key)
+        case .rayRank, .rayFile, .rayDiagonal, .rayAntidiagonal:
+            self.init(centre: "--", window: EngramFeatureSet.rays.readable(key))
         case .patch3x3PawnWindow5x5, .patch3x3KnightSquares:
             let hex = String(key, radix: 16)
             self.init(centre: "--", window: "joint:" + String(repeating: "0", count: max(0, 16 - hex.count)) + hex)

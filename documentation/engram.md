@@ -16,7 +16,7 @@ Engram (after the "conditional memory" paper, arXiv 2601.07372) adds a second ki
 |---|---|
 | **trunk** | The residual stream the blocks read and write; at a square it holds C numbers (the channels at that point of the tower). |
 | **branch** | One Engram memory: its tables, projections and gate, inserted at one point of the trunk. A model may have several branches, at different points. |
-| **feature set** | The rule that turns a position into one 64-bit **key** per square. Built: `patch3x3_square`, and the joint keys `patch3x3_pawn_window5x5` and `patch3x3_knight_squares` (format v14). A branch reads one or more feature sets. |
+| **feature set** | The rule that turns a position into one 64-bit **key** per square. Built: `patch3x3_square`, and the joint keys `patch3x3_pawn_window5x5` and `patch3x3_knight_squares` (format v14), plus four directional ray keys (format v15). A branch reads one or more feature sets. |
 | **head** | One hash table of a branch: `rows × width` learned numbers. Each feature set of a branch has one or more heads; each reads its own row for every key of its set. |
 | **hash word** | A 64-bit SplitMix64 hash of the key. Each head's row index is a bit field of a word. |
 | **joined rows** `e` | The rows a square's keys select in every head of every feature set, laid end to end (set order, then head order): Σwidth numbers. |
@@ -55,6 +55,7 @@ The two joint keys are the pairs the frequency study measured (`EngramJointKeys`
 |---|---|---|
 | `patch3x3_pawn_window5x5` | the 3×3 patch **without** the square (35 bits) and the 5×5 pawn window at the same square (50 bits, `EngramFeatureSet.pawnWindowKey`) | SplitMix64(patch) XOR pawn window |
 | `patch3x3_knight_squares` | the 3×3 patch without the square and the 8 knight-jump squares (31 bits, `EngramFeatureSet.knightKey`) | SplitMix64(patch) XOR knight squares |
+| `ray_rank`, `ray_file`, `ray_diagonal`, `ray_antidiagonal` | the corresponding board line through the square in the mover’s frame | Frequency-analysis ray key, including ordered pieces, count, direction and line ID. Squares on the same line share the lookup. |
 
 The pair needs 85 / 66 bits, so it is folded into 64 (`EngramJointKeys.trainingKey`): SplitMix64 is a bijection on 64 bits, so two pairs with the same patch never collide, and pairs with different patches collide only by a 64-bit coincidence. The branch then hashes the folded key like any other. The joint keys carry no square, as measured; the branch's `patch3x3_square` set already does. The component keys are the frequency study's own code (`EngramJointKeys.components`), shared, never copied. Health rule 19's per-position key floor is 64 for `patch3x3_square` and 1 for a joint key (two squares can share one).
 
@@ -98,7 +99,7 @@ Example: one branch after the first block (`block_index` 0) reading `patch3x3_sq
 |---|---|---|
 | `name` | `[a-z0-9_]+`, unique | Tensor-name prefix. Not `stem`, `blocks`, `tower_final_bn`, `feature_skip`, `policy`, `value`, `opt`. |
 | `feature_sets` | `[{"feature_set": …, "hash": {…}}, …]` | At least one; no feature set twice. Format v14; a v13 branch states `feature_set` + `hash` instead and reads as a one-entry list. |
-| `feature_sets[].feature_set` | `patch3x3_square`, `patch3x3_pawn_window5x5`, `patch3x3_knight_squares` | The joint keys need format v14. |
+| `feature_sets[].feature_set` | `patch3x3_square`, `patch3x3_pawn_window5x5`, `patch3x3_knight_squares`, `ray_rank`, `ray_file`, `ray_diagonal`, `ray_antidiagonal` | Joint keys need v14 or later, ray keys v15 or later. |
 | `insertion` | `{"point":"after_stem"}` or `{"point":"after_block","block_index":k}` | k is 0-based over the expanded tower. At most one branch per insertion point. |
 | `placement` | `after_output_norm` | The only one built. |
 | `feature_sets[].hash.algorithm` | `splitmix64_bit_slice` | |
@@ -331,7 +332,7 @@ The first test (plan "Phases", 8 and after) trains R-mxrv's architecture with on
    ```
 
    `ditto` keeps the bundle's code signature and extended attributes. The `--version` line must match step 3 and `cmp` must print nothing.
-5. Check that it reads an Engram file: `"$DEST/Contents/MacOS/DrewsChessMachine" --describe-model <absolute path of an Engram model>` prints the file's `"format_version"` (13 or 14) and an `engram_layout`.
+5. Check that it reads an Engram file: `"$DEST/Contents/MacOS/DrewsChessMachine" --describe-model <absolute path of an Engram model>` prints the file's `"format_version"` (13 or later) and an `engram_layout`.
 6. Commit the build stamp the build left (`build_counter.txt`, `BuildInfo.swift`) as "Build <N> (frozen as DCM-<N>-<git hash>): …", as earlier frozen builds were.
 7. Point the experiment's launch, tick and probe scripts (`BIN=`, `PROBE_BIN=`) at `$DEST/Contents/MacOS/DrewsChessMachine`, and mint the run's seed model and presets with that same build.
 

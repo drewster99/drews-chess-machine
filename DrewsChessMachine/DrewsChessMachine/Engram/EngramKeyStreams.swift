@@ -131,7 +131,7 @@ extension EngramBranchFeatureSet {
     /// is not a joint key.
     var jointPartner: EngramFeatureSet? {
         switch self {
-        case .patch3x3Square: return nil
+        case .patch3x3Square, .rayRank, .rayFile, .rayDiagonal, .rayAntidiagonal: return nil
         case .patch3x3PawnWindow5x5: return .pawnWindow5x5
         case .patch3x3KnightSquares: return .knightSquares
         }
@@ -143,13 +143,13 @@ extension EngramBranchFeatureSet {
     /// `EngramFeatureVariant.patch3x3Square`'s key, a joint set is
     /// `EngramJointKeys.trainingKey` of `EngramJointKeys.components`.
     func key(_ codes: EngramSquareCodes, square: Int) -> UInt64 {
-        switch (self, jointPartner) {
-        case (.patch3x3Square, _):
-            return EngramFeatureVariant.patch3x3Square.key(codes, square: square)
-        case (.patch3x3PawnWindow5x5, let partner?), (.patch3x3KnightSquares, let partner?):
-            return EngramJointKeys.trainingKey(EngramJointKeys.components(of: partner, codes, square: square))
-        case (.patch3x3PawnWindow5x5, nil), (.patch3x3KnightSquares, nil):
-            preconditionFailure("\(rawValue) is a joint key and names its partner set")
+        if let direction = rayDirection {
+            return EngramFeatureSet.rayKey(line: direction.line(containing: square)) { codes.codes[$0] }
         }
+        if let partner = jointPartner {
+            return EngramJointKeys.trainingKey(EngramJointKeys.components(of: partner, codes, square: square))
+        }
+        precondition(self == .patch3x3Square)
+        return EngramFeatureVariant.patch3x3Square.key(codes, square: square)
     }
 }

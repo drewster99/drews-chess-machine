@@ -132,6 +132,21 @@ enum EngramBranchFeatureSet: String, CaseIterable, Sendable, Hashable {
     /// Format v14.
     case patch3x3KnightSquares = "patch3x3_knight_squares"
 
+    case rayRank = "ray_rank"
+    case rayFile = "ray_file"
+    case rayDiagonal = "ray_diagonal"
+    case rayAntidiagonal = "ray_antidiagonal"
+
+    var rayDirection: EngramLines.Direction? {
+        switch self {
+        case .rayRank: return .rank
+        case .rayFile: return .file
+        case .rayDiagonal: return .diagonal
+        case .rayAntidiagonal: return .antidiagonal
+        case .patch3x3Square, .patch3x3PawnWindow5x5, .patch3x3KnightSquares: return nil
+        }
+    }
+
     /// The fewest distinct keys any one position gives a head: for
     /// `patch3x3_square` the square number is part of every key, so the 64
     /// squares' keys always differ. A joint key carries no square, so two
@@ -141,6 +156,8 @@ enum EngramBranchFeatureSet: String, CaseIterable, Sendable, Hashable {
     /// indexing or hashing defect.
     var distinctKeysPerPosition: Int {
         switch self {
+        case .rayRank, .rayFile: return 8
+        case .rayDiagonal, .rayAntidiagonal: return 15
         case .patch3x3Square: return 64
         case .patch3x3PawnWindow5x5, .patch3x3KnightSquares: return 1
         }
@@ -151,6 +168,7 @@ enum EngramBranchFeatureSet: String, CaseIterable, Sendable, Hashable {
     /// version does not know it).
     var introducedInFormatVersion: Int {
         switch self {
+        case .rayRank, .rayFile, .rayDiagonal, .rayAntidiagonal: return ArchitectureFormat.directionalRaysFromVersion
         case .patch3x3Square: return ArchitectureFormat.engramRequiredFromVersion
         case .patch3x3PawnWindow5x5, .patch3x3KnightSquares: return ArchitectureFormat.engramFeatureSetsRequiredFromVersion
         }

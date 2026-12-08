@@ -125,11 +125,14 @@ enum EngramFeatureSet: String, CaseIterable, Sendable {
     }
 
     static func rayKey(_ codes: EngramSquareCodes, line: Int) -> UInt64 {
-        let l = EngramLines.all[line]
+        return rayKey(line: EngramLines.all[line]) { codes.codes[$0] }
+    }
+
+    static func rayKey(line l: EngramLines.Line, codeAt: (Int) -> UInt8) -> UInt64 {
         var key: UInt64 = 0
         var n: UInt64 = 0
         for square in l.squares {
-            let code = UInt64(codes.codes[square])
+            let code = UInt64(codeAt(square))
             guard code != 0 else { continue }
             key |= code << (4 * n)
             n += 1
@@ -340,6 +343,28 @@ enum EngramLines {
         let type: Int
         let id: Int
         let squares: [Int]
+    }
+
+    enum Direction: Int, CaseIterable {
+        case rank, file, diagonal, antidiagonal
+
+        var lines: [Line] { linesByDirection[rawValue] }
+
+        func line(containing square: Int) -> Line {
+            lines[lineIndexBySquare[rawValue][square]]
+        }
+    }
+
+    private static let linesByDirection = Direction.allCases.map { direction in
+        all.filter { $0.type == direction.rawValue }
+    }
+
+    private static let lineIndexBySquare = linesByDirection.map { lines in
+        var indices = Array(repeating: -1, count: 64)
+        for (index, line) in lines.enumerated() {
+            for square in line.squares { indices[square] = index }
+        }
+        return indices
     }
 
     static let typeNames = ["rank", "file", "diag", "anti"]

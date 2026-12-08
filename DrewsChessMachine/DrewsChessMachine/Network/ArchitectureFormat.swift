@@ -112,7 +112,10 @@ enum ArchitectureFormat {
     /// The version every writer stamps today. Safetensors write it as the
     /// string `dcm_format_version`; presets and `architecture.json` write it
     /// as the integer `format_version`.
-    static let currentVersion = 14
+    static let currentVersion = 15
+
+    /// Earlier readers recognize only the patch and joint Engram feature sets.
+    static let directionalRaysFromVersion = 15
 
     /// First version whose block groups must carry `se_beta_init`
     /// (`BlockGroup.seBetaInit`). Files older than this resolve a missing
