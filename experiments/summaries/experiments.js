@@ -575,5 +575,20 @@ window.DCM_EXPERIMENTS = [
    "E-0003"
   ],
   "supersededBy": null
+ },
+ {
+  "id": "E-0031",
+  "date": "2026-12-04",
+  "file": "E-0031_2026-12-04_engram-memory-series.html",
+  "title": "Engram memory series: POC-B to H and directional rays",
+  "status": "running",
+  "tags": [
+   "architecture",
+   "engram",
+   "ablation"
+  ],
+  "takeaway": "Directional-ray Engram memories are used (mostly the file rays) but the trunk learns correspondingly less, so no Engram run beats R-mxrv at equal steps; the hashed tables themselves barely train.",
+  "related": [],
+  "supersededBy": null
  }
 ];
