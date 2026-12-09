@@ -1,0 +1,782 @@
+{
+  "rays": {
+    "checkpoint_sha256": "50153f46c3c8dc7b16ad09c65d91bffe743c5a442f32a0c6d2185e1f4809d225",
+    "puzzle_fingerprint": "7483846931880bf93ec21ac0aaa5b7b358da63c90c2c0647a9609266a075e490",
+    "results": {
+      "intact": {
+        "top1": 35066,
+        "top5": 70665,
+        "nll": 2.0955699470955786,
+        "pElo": 1363.2604769288414,
+        "paired": {
+          "all": {
+            "off_only": 1164,
+            "direction_only": 1435
+          },
+          "deflection": {
+            "off_only": 84,
+            "direction_only": 78
+          },
+          "discoveredAttack": {
+            "off_only": 74,
+            "direction_only": 71
+          },
+          "endgame": {
+            "off_only": 81,
+            "direction_only": 125
+          },
+          "fork": {
+            "off_only": 96,
+            "direction_only": 98
+          },
+          "hangingPiece": {
+            "off_only": 92,
+            "direction_only": 96
+          },
+          "mateIn1": {
+            "off_only": 112,
+            "direction_only": 137
+          },
+          "mateIn2": {
+            "off_only": 128,
+            "direction_only": 174
+          },
+          "middlegame": {
+            "off_only": 91,
+            "direction_only": 127
+          },
+          "opening": {
+            "off_only": 64,
+            "direction_only": 125
+          },
+          "pin": {
+            "off_only": 77,
+            "direction_only": 103
+          },
+          "promotion": {
+            "off_only": 86,
+            "direction_only": 104
+          },
+          "sacrifice": {
+            "off_only": 77,
+            "direction_only": 64
+          },
+          "skewer": {
+            "off_only": 102,
+            "direction_only": 133
+          }
+        }
+      },
+      "off": {
+        "top1": 34795,
+        "top5": 70408,
+        "nll": 2.10870744950306,
+        "pElo": 1356.9673892922465,
+        "paired": {
+          "all": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "deflection": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "discoveredAttack": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "endgame": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "fork": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "hangingPiece": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "mateIn1": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "mateIn2": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "middlegame": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "opening": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "pin": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "promotion": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "sacrifice": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "skewer": {
+            "off_only": 0,
+            "direction_only": 0
+          }
+        }
+      },
+      "rank": {
+        "top1": 34724,
+        "top5": 70446,
+        "nll": 2.1078999192762513,
+        "pElo": 1355.318360495235,
+        "paired": {
+          "all": {
+            "off_only": 644,
+            "direction_only": 573
+          },
+          "deflection": {
+            "off_only": 40,
+            "direction_only": 33
+          },
+          "discoveredAttack": {
+            "off_only": 41,
+            "direction_only": 29
+          },
+          "endgame": {
+            "off_only": 49,
+            "direction_only": 58
+          },
+          "fork": {
+            "off_only": 49,
+            "direction_only": 36
+          },
+          "hangingPiece": {
+            "off_only": 44,
+            "direction_only": 40
+          },
+          "mateIn1": {
+            "off_only": 65,
+            "direction_only": 53
+          },
+          "mateIn2": {
+            "off_only": 75,
+            "direction_only": 62
+          },
+          "middlegame": {
+            "off_only": 48,
+            "direction_only": 57
+          },
+          "opening": {
+            "off_only": 34,
+            "direction_only": 38
+          },
+          "pin": {
+            "off_only": 40,
+            "direction_only": 40
+          },
+          "promotion": {
+            "off_only": 47,
+            "direction_only": 39
+          },
+          "sacrifice": {
+            "off_only": 41,
+            "direction_only": 32
+          },
+          "skewer": {
+            "off_only": 71,
+            "direction_only": 56
+          }
+        }
+      },
+      "file": {
+        "top1": 35050,
+        "top5": 70545,
+        "nll": 2.100463249297258,
+        "pElo": 1362.8889762643284,
+        "paired": {
+          "all": {
+            "off_only": 600,
+            "direction_only": 855
+          },
+          "deflection": {
+            "off_only": 43,
+            "direction_only": 46
+          },
+          "discoveredAttack": {
+            "off_only": 28,
+            "direction_only": 49
+          },
+          "endgame": {
+            "off_only": 52,
+            "direction_only": 78
+          },
+          "fork": {
+            "off_only": 46,
+            "direction_only": 53
+          },
+          "hangingPiece": {
+            "off_only": 45,
+            "direction_only": 54
+          },
+          "mateIn1": {
+            "off_only": 63,
+            "direction_only": 80
+          },
+          "mateIn2": {
+            "off_only": 60,
+            "direction_only": 111
+          },
+          "middlegame": {
+            "off_only": 53,
+            "direction_only": 77
+          },
+          "opening": {
+            "off_only": 33,
+            "direction_only": 49
+          },
+          "pin": {
+            "off_only": 36,
+            "direction_only": 64
+          },
+          "promotion": {
+            "off_only": 45,
+            "direction_only": 70
+          },
+          "sacrifice": {
+            "off_only": 39,
+            "direction_only": 46
+          },
+          "skewer": {
+            "off_only": 57,
+            "direction_only": 78
+          }
+        }
+      },
+      "diagonal": {
+        "top1": 34859,
+        "top5": 70459,
+        "nll": 2.107304209322002,
+        "pElo": 1358.453734358607,
+        "paired": {
+          "all": {
+            "off_only": 611,
+            "direction_only": 675
+          },
+          "deflection": {
+            "off_only": 49,
+            "direction_only": 39
+          },
+          "discoveredAttack": {
+            "off_only": 41,
+            "direction_only": 54
+          },
+          "endgame": {
+            "off_only": 50,
+            "direction_only": 54
+          },
+          "fork": {
+            "off_only": 46,
+            "direction_only": 38
+          },
+          "hangingPiece": {
+            "off_only": 44,
+            "direction_only": 44
+          },
+          "mateIn1": {
+            "off_only": 47,
+            "direction_only": 71
+          },
+          "mateIn2": {
+            "off_only": 63,
+            "direction_only": 66
+          },
+          "middlegame": {
+            "off_only": 47,
+            "direction_only": 52
+          },
+          "opening": {
+            "off_only": 48,
+            "direction_only": 84
+          },
+          "pin": {
+            "off_only": 45,
+            "direction_only": 43
+          },
+          "promotion": {
+            "off_only": 39,
+            "direction_only": 46
+          },
+          "sacrifice": {
+            "off_only": 44,
+            "direction_only": 26
+          },
+          "skewer": {
+            "off_only": 48,
+            "direction_only": 58
+          }
+        }
+      },
+      "antidiagonal": {
+        "top1": 34821,
+        "top5": 70436,
+        "nll": 2.1073156193349964,
+        "pElo": 1357.5712287182855,
+        "paired": {
+          "all": {
+            "off_only": 606,
+            "direction_only": 632
+          },
+          "deflection": {
+            "off_only": 49,
+            "direction_only": 41
+          },
+          "discoveredAttack": {
+            "off_only": 32,
+            "direction_only": 43
+          },
+          "endgame": {
+            "off_only": 49,
+            "direction_only": 47
+          },
+          "fork": {
+            "off_only": 35,
+            "direction_only": 46
+          },
+          "hangingPiece": {
+            "off_only": 42,
+            "direction_only": 37
+          },
+          "mateIn1": {
+            "off_only": 55,
+            "direction_only": 71
+          },
+          "mateIn2": {
+            "off_only": 66,
+            "direction_only": 64
+          },
+          "middlegame": {
+            "off_only": 46,
+            "direction_only": 49
+          },
+          "opening": {
+            "off_only": 44,
+            "direction_only": 56
+          },
+          "pin": {
+            "off_only": 55,
+            "direction_only": 39
+          },
+          "promotion": {
+            "off_only": 44,
+            "direction_only": 46
+          },
+          "sacrifice": {
+            "off_only": 33,
+            "direction_only": 36
+          },
+          "skewer": {
+            "off_only": 56,
+            "direction_only": 57
+          }
+        }
+      }
+    }
+  },
+  "rays-tall": {
+    "checkpoint_sha256": "c80eb18ad1721ced0277bec9dbff577e84b1a6c5f1d7235ccce703894f7a2a9e",
+    "puzzle_fingerprint": "7483846931880bf93ec21ac0aaa5b7b358da63c90c2c0647a9609266a075e490",
+    "results": {
+      "intact": {
+        "top1": 34967,
+        "top5": 70491,
+        "nll": 2.101331550282631,
+        "pElo": 1360.9617232442724,
+        "paired": {
+          "all": {
+            "off_only": 850,
+            "direction_only": 1183
+          },
+          "deflection": {
+            "off_only": 56,
+            "direction_only": 77
+          },
+          "discoveredAttack": {
+            "off_only": 54,
+            "direction_only": 53
+          },
+          "endgame": {
+            "off_only": 72,
+            "direction_only": 91
+          },
+          "fork": {
+            "off_only": 67,
+            "direction_only": 75
+          },
+          "hangingPiece": {
+            "off_only": 80,
+            "direction_only": 79
+          },
+          "mateIn1": {
+            "off_only": 76,
+            "direction_only": 123
+          },
+          "mateIn2": {
+            "off_only": 87,
+            "direction_only": 147
+          },
+          "middlegame": {
+            "off_only": 70,
+            "direction_only": 90
+          },
+          "opening": {
+            "off_only": 64,
+            "direction_only": 92
+          },
+          "pin": {
+            "off_only": 57,
+            "direction_only": 83
+          },
+          "promotion": {
+            "off_only": 54,
+            "direction_only": 75
+          },
+          "sacrifice": {
+            "off_only": 49,
+            "direction_only": 75
+          },
+          "skewer": {
+            "off_only": 64,
+            "direction_only": 123
+          }
+        }
+      },
+      "off": {
+        "top1": 34634,
+        "top5": 70392,
+        "nll": 2.1119732910227134,
+        "pElo": 1353.2278659691156,
+        "paired": {
+          "all": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "deflection": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "discoveredAttack": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "endgame": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "fork": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "hangingPiece": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "mateIn1": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "mateIn2": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "middlegame": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "opening": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "pin": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "promotion": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "sacrifice": {
+            "off_only": 0,
+            "direction_only": 0
+          },
+          "skewer": {
+            "off_only": 0,
+            "direction_only": 0
+          }
+        }
+      },
+      "rank": {
+        "top1": 34578,
+        "top5": 70388,
+        "nll": 2.111267511030432,
+        "pElo": 1351.9270127473724,
+        "paired": {
+          "all": {
+            "off_only": 555,
+            "direction_only": 499
+          },
+          "deflection": {
+            "off_only": 42,
+            "direction_only": 24
+          },
+          "discoveredAttack": {
+            "off_only": 27,
+            "direction_only": 25
+          },
+          "endgame": {
+            "off_only": 48,
+            "direction_only": 42
+          },
+          "fork": {
+            "off_only": 32,
+            "direction_only": 33
+          },
+          "hangingPiece": {
+            "off_only": 32,
+            "direction_only": 44
+          },
+          "mateIn1": {
+            "off_only": 56,
+            "direction_only": 45
+          },
+          "mateIn2": {
+            "off_only": 66,
+            "direction_only": 59
+          },
+          "middlegame": {
+            "off_only": 48,
+            "direction_only": 29
+          },
+          "opening": {
+            "off_only": 39,
+            "direction_only": 23
+          },
+          "pin": {
+            "off_only": 37,
+            "direction_only": 30
+          },
+          "promotion": {
+            "off_only": 38,
+            "direction_only": 46
+          },
+          "sacrifice": {
+            "off_only": 42,
+            "direction_only": 36
+          },
+          "skewer": {
+            "off_only": 48,
+            "direction_only": 63
+          }
+        }
+      },
+      "file": {
+        "top1": 34840,
+        "top5": 70520,
+        "nll": 2.1050492440997957,
+        "pElo": 1358.012485814821,
+        "paired": {
+          "all": {
+            "off_only": 445,
+            "direction_only": 651
+          },
+          "deflection": {
+            "off_only": 33,
+            "direction_only": 38
+          },
+          "discoveredAttack": {
+            "off_only": 28,
+            "direction_only": 31
+          },
+          "endgame": {
+            "off_only": 29,
+            "direction_only": 51
+          },
+          "fork": {
+            "off_only": 42,
+            "direction_only": 38
+          },
+          "hangingPiece": {
+            "off_only": 33,
+            "direction_only": 38
+          },
+          "mateIn1": {
+            "off_only": 46,
+            "direction_only": 61
+          },
+          "mateIn2": {
+            "off_only": 39,
+            "direction_only": 88
+          },
+          "middlegame": {
+            "off_only": 45,
+            "direction_only": 45
+          },
+          "opening": {
+            "off_only": 28,
+            "direction_only": 45
+          },
+          "pin": {
+            "off_only": 38,
+            "direction_only": 48
+          },
+          "promotion": {
+            "off_only": 30,
+            "direction_only": 42
+          },
+          "sacrifice": {
+            "off_only": 24,
+            "direction_only": 58
+          },
+          "skewer": {
+            "off_only": 30,
+            "direction_only": 68
+          }
+        }
+      },
+      "diagonal": {
+        "top1": 34698,
+        "top5": 70415,
+        "nll": 2.110826475069149,
+        "pElo": 1354.7144602470466,
+        "paired": {
+          "all": {
+            "off_only": 475,
+            "direction_only": 539
+          },
+          "deflection": {
+            "off_only": 33,
+            "direction_only": 32
+          },
+          "discoveredAttack": {
+            "off_only": 25,
+            "direction_only": 40
+          },
+          "endgame": {
+            "off_only": 42,
+            "direction_only": 45
+          },
+          "fork": {
+            "off_only": 36,
+            "direction_only": 41
+          },
+          "hangingPiece": {
+            "off_only": 43,
+            "direction_only": 43
+          },
+          "mateIn1": {
+            "off_only": 57,
+            "direction_only": 54
+          },
+          "mateIn2": {
+            "off_only": 41,
+            "direction_only": 51
+          },
+          "middlegame": {
+            "off_only": 41,
+            "direction_only": 37
+          },
+          "opening": {
+            "off_only": 32,
+            "direction_only": 46
+          },
+          "pin": {
+            "off_only": 44,
+            "direction_only": 39
+          },
+          "promotion": {
+            "off_only": 25,
+            "direction_only": 39
+          },
+          "sacrifice": {
+            "off_only": 25,
+            "direction_only": 27
+          },
+          "skewer": {
+            "off_only": 31,
+            "direction_only": 45
+          }
+        }
+      },
+      "antidiagonal": {
+        "top1": 34641,
+        "top5": 70418,
+        "nll": 2.1114311490200635,
+        "pElo": 1353.390467137575,
+        "paired": {
+          "all": {
+            "off_only": 477,
+            "direction_only": 484
+          },
+          "deflection": {
+            "off_only": 28,
+            "direction_only": 31
+          },
+          "discoveredAttack": {
+            "off_only": 30,
+            "direction_only": 31
+          },
+          "endgame": {
+            "off_only": 40,
+            "direction_only": 38
+          },
+          "fork": {
+            "off_only": 34,
+            "direction_only": 47
+          },
+          "hangingPiece": {
+            "off_only": 33,
+            "direction_only": 36
+          },
+          "mateIn1": {
+            "off_only": 48,
+            "direction_only": 30
+          },
+          "mateIn2": {
+            "off_only": 41,
+            "direction_only": 51
+          },
+          "middlegame": {
+            "off_only": 41,
+            "direction_only": 34
+          },
+          "opening": {
+            "off_only": 53,
+            "direction_only": 55
+          },
+          "pin": {
+            "off_only": 34,
+            "direction_only": 30
+          },
+          "promotion": {
+            "off_only": 27,
+            "direction_only": 29
+          },
+          "sacrifice": {
+            "off_only": 32,
+            "direction_only": 28
+          },
+          "skewer": {
+            "off_only": 36,
+            "direction_only": 44
+          }
+        }
+      }
+    }
+  }
+}
