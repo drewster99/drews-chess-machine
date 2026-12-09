@@ -1,0 +1,226 @@
+[ENGRAM-ANALYZE] positions: 20000 corpus positions (20260704-215145-op24Gp, one per game, seeded)
+== /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261207-mxrv-rays-step0-all-latest-step70000.safetensors
+   model 20261208-5-5OhJ  trainer step 70000  positions: 20000 corpus positions (20260704-215145-op24Gp, one per game, seeded)
+   initial values: grafted lineage (graft 20261208-3-RWEX from 20261201-3-MxRV, init seed 6460695182397697709): tables the graft drew are rebuilt, per table below
+   branch engram0  after_block:4  gate key_value_dot  feature sets ray_rank+ray_file+ray_diagonal+ray_antidiagonal  heads 3x32768x16/3x32768x16/3x32768x16/3x32768x16
+     head rows x width       norm mean / p50 / p90 / p99 / max        never moved  moved>1%   drift p50 / max     sample rows  patterns  colliding rows  lookups in colliding rows
+     0    32768 x 16       1.967 / 1.957 / 2.42 / 2.828 / 3.705     0.00%        0.01%      2.678e-05 / 0.0541  8978         10584     1446            33.37%
+     1    32768 x 16       1.971 / 1.958 / 2.429 / 2.827 / 3.445    0.00%        0.01%      2.823e-05 / 0.06954 9040         10584     1399            27.77%
+     2    32768 x 16       1.965 / 1.952 / 2.422 / 2.822 / 3.337    0.00%        0.01%      2.912e-05 / 0.06449 9077         10584     1356            21.98%
+     3    32768 x 16       1.972 / 1.961 / 2.43 / 2.843 / 3.651     0.00%        0.01%      3.164e-05 / 0.05148 9728         11526     1620            34.75%
+     4    32768 x 16       1.968 / 1.954 / 2.432 / 2.832 / 3.549    0.00%        0.00%      3.192e-05 / 0.05616 9742         11526     1590            30.24%
+     5    32768 x 16       1.967 / 1.959 / 2.424 / 2.834 / 3.43     0.00%        0.00%      3.144e-05 / 0.04406 9691         11526     1616            27.13%
+     6    32768 x 16       1.967 / 1.956 / 2.425 / 2.822 / 3.538    0.00%        0.00%      2.016e-05 / 0.04223 7472         8507      943             24.67%
+     7    32768 x 16       1.969 / 1.96 / 2.426 / 2.824 / 3.534     0.00%        0.01%      2.077e-05 / 0.07151 7469         8507      943             20.12%
+     8    32768 x 16       1.97 / 1.961 / 2.422 / 2.828 / 3.449     0.01%        0.01%      2.044e-05 / 0.05301 7508         8507      902             28.45%
+     9    32768 x 16       1.968 / 1.959 / 2.423 / 2.831 / 3.349    0.01%        0.00%      2.103e-05 / 0.06535 7417         8397      907             16.85%
+     10   32768 x 16       1.969 / 1.958 / 2.43 / 2.836 / 3.534     0.00%        0.00%      1.996e-05 / 0.06602 7458         8397      867             23.92%
+     11   32768 x 16       1.968 / 1.957 / 2.425 / 2.833 / 3.723    0.01%        0.01%      2.075e-05 / 0.05824 7424         8397      895             21.40%
+     head 0 initial values: rebuilt from init seed 6460695182397697709
+     head 1 initial values: rebuilt from init seed 6460695182397697709
+     head 2 initial values: rebuilt from init seed 6460695182397697709
+     head 3 initial values: rebuilt from init seed 6460695182397697709
+     head 4 initial values: rebuilt from init seed 6460695182397697709
+     head 5 initial values: rebuilt from init seed 6460695182397697709
+     head 6 initial values: rebuilt from init seed 6460695182397697709
+     head 7 initial values: rebuilt from init seed 6460695182397697709
+     head 8 initial values: rebuilt from init seed 6460695182397697709
+     head 9 initial values: rebuilt from init seed 6460695182397697709
+     head 10 initial values: rebuilt from init seed 6460695182397697709
+     head 11 initial values: rebuilt from init seed 6460695182397697709
+     head 0 most changed: row 22237 drift 0.0541 norm 2.127->2.174; 5424 lookups, 1 patterns: -- R rank=0 x5424
+     head 0 most changed: row 19346 drift 0.03567 norm 2.241->2.264; 15000 lookups, 2 patterns: -- RRK rank=0 x14992, -- pbQpp rank=5 x8
+     head 0 most changed: row 10982 drift 0.0321 norm 1.657->1.653; 2976 lookups, 1 patterns: -- RR rank=0 x2976
+     head 0 most shared: row 5935; 416 lookups, 5 patterns: -- Qp rank=3 x328, -- nqpp rank=5 x48, -- Rnp rank=6 x24, -- PPPPPNP rank=1 x8, -- PpPbprP rank=3 x8
+     head 0 most shared: row 27537; 432 lookups, 4 patterns: -- RRBK rank=0 x408, -- PPrPB rank=2 x8, -- nkp rank=4 x8, -- PPpqp rank=4 x8
+     head 0 most shared: row 22282; 200 lookups, 4 patterns: -- nNP rank=2 x120, -- bQ rank=4 x48, -- BPQPP rank=1 x16, -- kpbp rank=6 x16
+     head 1 most changed: row 10111 drift 0.06954 norm 1.848->1.899; 5424 lookups, 1 patterns: -- R rank=0 x5424
+     head 1 most changed: row 10153 drift 0.04574 norm 2.505->2.527; 2976 lookups, 1 patterns: -- RR rank=0 x2976
+     head 1 most changed: row 27755 drift 0.03772 norm 1.97->1.972; 704 lookups, 2 patterns: -- R rank=3 x696, -- rBbpn rank=6 x8
+     head 1 most shared: row 17267; 3200 lookups, 4 patterns: -- RBRK rank=0 x3032, -- Bn rank=3 x152, -- KPBP rank=2 x8, -- nbR rank=5 x8
+     head 1 most shared: row 21380; 576 lookups, 4 patterns: -- Np rank=3 x552, -- pbPPP rank=1 x8, -- PPBQKP rank=1 x8, -- pBR rank=3 x8
+     head 1 most shared: row 1736; 376 lookups, 4 patterns: -- Bp rank=3 x352, -- Pnb rank=2 x8, -- pppPB rank=3 x8, -- PBrp rank=4 x8
+     head 2 most changed: row 3218 drift 0.06449 norm 1.347->1.377; 5424 lookups, 1 patterns: -- R rank=0 x5424
+     head 2 most changed: row 7693 drift 0.04582 norm 2.354->2.355; 2984 lookups, 2 patterns: -- RR rank=0 x2976, -- nKBP rank=1 x8
+     head 2 most changed: row 8106 drift 0.03895 norm 1.901->1.898; 1448 lookups, 1 patterns: -- Q rank=3 x1448
+     head 2 most shared: row 16679; 288 lookups, 5 patterns: -- pb rank=3 x232, -- PbPNP rank=2 x32, -- PppPR rank=3 x8, -- npbk rank=5 x8, -- pbnqppp rank=6 x8
+     head 2 most shared: row 5022; 264 lookups, 4 patterns: -- bpppp rank=6 x232, -- pPpBP rank=3 x16, -- pQrkp rank=6 x8, -- rnqrbk rank=7 x8
+     head 2 most shared: row 27690; 192 lookups, 4 patterns: -- qnpp rank=5 x96, -- pqnpbp rank=6 x64, -- RBP rank=2 x24, -- ppQN rank=3 x8
+     head 3 most changed: row 203 drift 0.05148 norm 1.401->1.42; 392 lookups, 1 patterns: -- Qq file=3 x392
+     head 3 most changed: row 8203 drift 0.04537 norm 2.052->2.051; 1032 lookups, 1 patterns: -- R file=5 x1032
+     head 3 most changed: row 27366 drift 0.04313 norm 2.096->2.093; 488 lookups, 1 patterns: -- Rr file=4 x488
+     head 3 most shared: row 25957; 384 lookups, 4 patterns: -- Nr file=3 x344, -- RPpB file=4 x16, -- BBNpb file=4 x16, -- RBPpn file=1 x8
+     head 3 most shared: row 11163; 280 lookups, 4 patterns: -- RPQ file=0 x192, -- bB file=2 x64, -- NNp file=1 x16, -- pnpbk file=4 x8
+     head 3 most shared: row 20518; 176 lookups, 4 patterns: -- NPbpn file=1 x112, -- NBpq file=3 x32, -- Pnnp file=2 x24, -- RBqPn file=4 x8
+     head 4 most changed: row 32518 drift 0.05616 norm 1.803->1.808; 392 lookups, 1 patterns: -- Qq file=3 x392
+     head 4 most changed: row 2222 drift 0.05203 norm 2.949->2.979; 496 lookups, 2 patterns: -- Rr file=4 x488, -- RNbbk file=4 x8
+     head 4 most changed: row 16049 drift 0.05175 norm 1.55->1.566; 1032 lookups, 1 patterns: -- R file=5 x1032
+     head 4 most shared: row 23196; 3736 lookups, 4 patterns: -- KPp file=7 x3704, -- RQPpbr file=4 x16, -- KkpB file=4 x8, -- KNPnq file=4 x8
+     head 4 most shared: row 27315; 656 lookups, 4 patterns: -- PQp file=7 x632, -- PbpQ file=0 x8, -- BPbr file=1 x8, -- Kprk file=5 x8
+     head 4 most shared: row 6248; 376 lookups, 4 patterns: -- QNPpnq file=3 x352, -- PKpN file=1 x8, -- PRR file=5 x8, -- Kppbk file=6 x8
+     head 5 most changed: row 23820 drift 0.04406 norm 1.49->1.478; 1032 lookups, 1 patterns: -- R file=5 x1032
+     head 5 most changed: row 9410 drift 0.0429 norm 1.907->1.932; 424 lookups, 2 patterns: -- Qq file=3 x392, -- PNPp file=5 x32
+     head 5 most changed: row 27249 drift 0.03475 norm 1.545->1.56; 2568 lookups, 2 patterns: -- R file=4 x2560, -- rpnR file=3 x8
+     head 5 most shared: row 30431; 1144 lookups, 5 patterns: -- Ppq file=1 x584, -- qp file=0 x424, -- KBPpr file=4 x120, -- PNnpq file=2 x8, -- RPBk file=7 x8
+     head 5 most shared: row 7054; 304 lookups, 5 patterns: -- KPQp file=7 x176, -- bP file=4 x64, -- PBpp file=5 x40, -- RPrq file=5 x16, -- qPn file=5 x8
+     head 5 most shared: row 24880; 552 lookups, 4 patterns: -- BPpbk file=6 x440, -- pR file=3 x96, -- nQ file=3 x8, -- pBpbk file=6 x8
+     head 6 most changed: row 20478 drift 0.04223 norm 1.959->1.986; 875 lookups, 1 patterns: -- QNb diag=4 x875
+     head 6 most changed: row 31948 drift 0.03218 norm 2.917->2.928; 16 lookups, 1 patterns: -- RBb diag=7 x16
+     head 6 most changed: row 22524 drift 0.02918 norm 2.093->2.102; 17448 lookups, 2 patterns: -- BP diag=5 x17436, -- Nqb diag=9 x12
+     head 6 most shared: row 1911; 10788 lookups, 4 patterns: -- Q diag=4 x10770, -- ppnp diag=6 x7, -- PPRrk diag=8 x7, -- BPQ diag=3 x4
+     head 6 most shared: row 18054; 301 lookups, 4 patterns: -- Nnp diag=6 x203, -- PNPn diag=7 x48, -- NPQp diag=6 x42, -- RPBP diag=7 x8
+     head 6 most shared: row 9011; 76 lookups, 4 patterns: -- Qppk diag=7 x40, -- Kb diag=3 x24, -- KNpR diag=5 x6, -- nqpr diag=9 x6
+     head 7 most changed: row 24177 drift 0.07151 norm 1.725->1.771; 16 lookups, 1 patterns: -- RBb diag=7 x16
+     head 7 most changed: row 22316 drift 0.06705 norm 1.246->1.28; 48 lookups, 1 patterns: -- Bb diag=7 x48
+     head 7 most changed: row 1604 drift 0.05636 norm 2.769->2.789; 60 lookups, 1 patterns: -- Bb diag=9 x60
+     head 7 most shared: row 27085; 222 lookups, 5 patterns: -- NPp diag=7 x152, -- Rnpp diag=6 x49, -- bPNp diag=7 x8, -- KQNnP diag=6 x7, -- Qqr diag=9 x6
+     head 7 most shared: row 14416; 673 lookups, 4 patterns: -- Q diag=9 x654, -- PQnpp diag=6 x7, -- nKp diag=5 x6, -- npk diag=12 x6
+     head 7 most shared: row 8734; 608 lookups, 4 patterns: -- Bppk diag=8 x308, -- PPpr diag=7 x288, -- ppppn diag=8 x7, -- KPbp diag=4 x5
+     head 8 most changed: row 29703 drift 0.05301 norm 1.487->1.486; 22 lookups, 2 patterns: -- RBb diag=7 x16, -- Bpn diag=9 x6
+     head 8 most changed: row 20164 drift 0.05048 norm 2.343->2.362; 56 lookups, 2 patterns: -- Bb diag=7 x48, -- RPNNnnp diag=7 x8
+     head 8 most changed: row 11047 drift 0.04417 norm 1.575->1.581; 73 lookups, 3 patterns: -- Bb diag=9 x60, -- RPBpqr diag=7 x8, -- PPpnr diag=10 x5
+     head 8 most shared: row 18319; 278 lookups, 4 patterns: -- PNp diag=8 x259, -- qPppr diag=7 x8, -- RBQpqp diag=7 x8, -- PN diag=12 x3
+     head 8 most shared: row 31150; 53 lookups, 4 patterns: -- rPb diag=7 x24, -- RPPQpr diag=7 x16, -- Prnp diag=7 x8, -- nnb diag=10 x5
+     head 8 most shared: row 25881; 46 lookups, 4 patterns: -- RPNPbnpr diag=7 x16, -- Qnpk diag=10 x15, -- RPNQr diag=7 x8, -- bpQ diag=8 x7
+     head 9 most changed: row 24648 drift 0.06535 norm 2.135->2.188; 24 lookups, 1 patterns: -- Br anti=7 x24
+     head 9 most changed: row 24515 drift 0.03879 norm 2.262->2.271; 520 lookups, 1 patterns: -- Bpr anti=7 x520
+     head 9 most changed: row 6576 drift 0.03542 norm 2.2->2.221; 78 lookups, 1 patterns: -- Bn anti=5 x78
+     head 9 most shared: row 25201; 90 lookups, 5 patterns: -- KNPP anti=4 x40, -- Pq anti=5 x36, -- RPb anti=4 x5, -- KNPB anti=4 x5, -- Pr anti=3 x4
+     head 9 most shared: row 1216; 1516 lookups, 4 patterns: -- RBP anti=5 x1488, -- PQr anti=8 x14, -- KPNBpp anti=6 x7, -- KPPPqn anti=6 x7
+     head 9 most shared: row 5164; 416 lookups, 4 patterns: -- RPNPppr anti=7 x312, -- BNpnr anti=7 x80, -- KPQ anti=5 x18, -- Bpb anti=12 x6
+     head 10 most changed: row 12623 drift 0.06602 norm 1.809->1.859; 88 lookups, 2 patterns: -- kr anti=11 x64, -- Br anti=7 x24
+     head 10 most changed: row 4951 drift 0.0361 norm 1.93->1.937; 520 lookups, 1 patterns: -- Bpr anti=7 x520
+     head 10 most changed: row 14154 drift 0.0318 norm 1.985->1.994; 5011 lookups, 2 patterns: -- Bp anti=5 x2706, -- b anti=10 x2305
+     head 10 most shared: row 7036; 1872 lookups, 4 patterns: -- k anti=9 x1794, -- KQP anti=6 x56, -- Qr anti=4 x15, -- PNrR anti=8 x7
+     head 10 most shared: row 1035; 307 lookups, 4 patterns: -- Bpnpr anti=7 x256, -- rp anti=3 x40, -- qn anti=5 x6, -- Pnkr anti=10 x5
+     head 10 most shared: row 4186; 105 lookups, 4 patterns: -- RpP anti=5 x66, -- Ppppp anti=7 x24, -- PRrP anti=7 x8, -- PNPb anti=8 x7
+     head 11 most changed: row 18314 drift 0.05824 norm 1.854->1.894; 39 lookups, 2 patterns: -- Br anti=7 x24, -- NpP anti=4 x15
+     head 11 most changed: row 24771 drift 0.03645 norm 1.809->1.833; 520 lookups, 1 patterns: -- Bpr anti=7 x520
+     head 11 most changed: row 10028 drift 0.03517 norm 2.125->2.145; 13657 lookups, 2 patterns: -- BP anti=5 x13650, -- KPnpR anti=6 x7
+     head 11 most shared: row 30997; 741 lookups, 4 patterns: -- pk anti=8 x441, -- Rp anti=7 x240, -- PNbp anti=8 x35, -- PPbq anti=10 x25
+     head 11 most shared: row 27771; 37 lookups, 4 patterns: -- Bpbnp anti=7 x16, -- BNnppp anti=7 x8, -- BQp anti=6 x7, -- Kpb anti=9 x6
+     head 11 most shared: row 13208; 3688 lookups, 3 patterns: -- R anti=4 x2980, -- k anti=14 x696, -- PNpp anti=5 x12
+     value projection 128x192: sigma max 0.5594, effective rank 101.50 (entropy), 128 above 1% of max
+     key projection 128x192: sigma max 2.1, effective rank 114.44 (entropy), 128 above 1% of max
+     gate alpha: mean 0.5251 p10 0.2481 p50 0.5302 p90 0.7926 <0.05 0.0006 >0.95 0.0012
+       by centre: empty 0.538  my_pawn 0.458  my_knight 0.430  my_bishop 0.632  my_rook 0.597  my_queen 0.534  my_king 0.498  their_pawn 0.494  their_knight 0.492  their_bishop 0.560  their_rook 0.513  their_queen 0.533  their_king 0.477
+       by phase:  material_0-4 0.574 (n=1690)  material_5-8 0.541 (n=3645)  material_9-14 0.509 (n=7681)  material_15-22 0.523 (n=6984)
+   test sets, memory off (value projection zero) vs normal; delta = off - normal
+     engram0 off  lichess-200    pElo 1248.1->1258.5 (+10.5)  NLL 1.9075->1.9288 (+0.0213)  top1 +1.00%  top5 +2.00%
+     engram0 off  lichess-wide   pElo 1365.0->1359.3 (-5.7)  NLL 2.1248->2.1358 (+0.0110)  top1 -0.25%  top5 +0.02%
+
+== /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261208-mxrv-rays-tall-step0-all-latest-step70000.safetensors
+   model 20261208-7-I9ML  trainer step 70000  positions: 20000 corpus positions (20260704-215145-op24Gp, one per game, seeded)
+   initial values: grafted lineage (graft 20261208-6-Cv6x from 20261201-3-MxRV, init seed 6460695182397697709): tables the graft drew are rebuilt, per table below
+   branch engram0  after_block:4  gate key_value_dot  feature sets ray_rank+ray_file+ray_diagonal+ray_antidiagonal  heads 3x65536x8/3x65536x8/3x65536x8/3x65536x8
+     head rows x width       norm mean / p50 / p90 / p99 / max        never moved  moved>1%   drift p50 / max     sample rows  patterns  colliding rows  lookups in colliding rows
+     0    65536 x 8        1.369 / 1.355 / 1.826 / 2.241 / 3.151    0.00%        0.01%      1.037e-05 / 0.09013 9711         10584     818             13.70%
+     1    65536 x 8        1.372 / 1.357 / 1.828 / 2.237 / 3.075    0.00%        0.00%      9.481e-06 / 0.06946 9783         10584     758             13.85%
+     2    65536 x 8        1.368 / 1.353 / 1.822 / 2.237 / 3.036    0.00%        0.00%      9.892e-06 / 0.04667 9738         10584     815             18.88%
+     3    65536 x 8        1.372 / 1.358 / 1.831 / 2.246 / 3.297    0.01%        0.01%      1.025e-05 / 0.04707 10564        11526     914             13.65%
+     4    65536 x 8        1.37 / 1.353 / 1.831 / 2.243 / 3.13      0.02%        0.01%      1.05e-05 / 0.05628  10519        11526     946             16.95%
+     5    65536 x 8        1.369 / 1.352 / 1.827 / 2.249 / 2.919    0.01%        0.00%      1.028e-05 / 0.0436  10561        11526     904             20.60%
+     6    65536 x 8        1.37 / 1.352 / 1.826 / 2.242 / 2.998     0.82%        0.01%      6.531e-06 / 0.07237 7948         8507      536             13.87%
+     7    65536 x 8        1.371 / 1.355 / 1.827 / 2.239 / 2.957    0.87%        0.01%      6.22e-06 / 0.04389  7982         8507      501             13.82%
+     8    65536 x 8        1.372 / 1.357 / 1.825 / 2.235 / 3.208    0.90%        0.00%      5.766e-06 / 0.04022 7967         8507      530             9.74%
+     9    65536 x 8        1.37 / 1.356 / 1.825 / 2.242 / 2.969     0.84%        0.00%      6.091e-06 / 0.03713 7880         8397      501             8.10%
+     10   65536 x 8        1.371 / 1.355 / 1.826 / 2.246 / 3.255    0.81%        0.00%      6.208e-06 / 0.05125 7874         8397      504             13.95%
+     11   65536 x 8        1.37 / 1.355 / 1.828 / 2.24 / 2.895      0.90%        0.01%      5.907e-06 / 0.05587 7850         8397      524             13.52%
+     head 0 initial values: rebuilt from init seed 6460695182397697709
+     head 1 initial values: rebuilt from init seed 6460695182397697709
+     head 2 initial values: rebuilt from init seed 6460695182397697709
+     head 3 initial values: rebuilt from init seed 6460695182397697709
+     head 4 initial values: rebuilt from init seed 6460695182397697709
+     head 5 initial values: rebuilt from init seed 6460695182397697709
+     head 6 initial values: rebuilt from init seed 6460695182397697709
+     head 7 initial values: rebuilt from init seed 6460695182397697709
+     head 8 initial values: rebuilt from init seed 6460695182397697709
+     head 9 initial values: rebuilt from init seed 6460695182397697709
+     head 10 initial values: rebuilt from init seed 6460695182397697709
+     head 11 initial values: rebuilt from init seed 6460695182397697709
+     head 0 most changed: row 55005 drift 0.09013 norm 1.964->2.042; 5424 lookups, 1 patterns: -- R rank=0 x5424
+     head 0 most changed: row 8415 drift 0.04822 norm 1.291->1.314; 1448 lookups, 1 patterns: -- Q rank=3 x1448
+     head 0 most changed: row 19346 drift 0.04344 norm 1.428->1.456; 14992 lookups, 1 patterns: -- RRK rank=0 x14992
+     head 0 most shared: row 15014; 96 lookups, 4 patterns: -- bq rank=3 x48, -- pppqppb rank=6 x24, -- prpn rank=6 x16, -- ppbnb rank=6 x8
+     head 0 most shared: row 58663; 40 lookups, 4 patterns: -- PppPp rank=4 x16, -- RRNKq rank=0 x8, -- pBK rank=1 x8, -- pqnpbk rank=6 x8
+     head 0 most shared: row 44351; 672 lookups, 3 patterns: -- pr rank=5 x400, -- Ppb rank=4 x248, -- pPNP rank=3 x24
+     head 1 most changed: row 37823 drift 0.06946 norm 0.9753->1.029; 5424 lookups, 1 patterns: -- R rank=0 x5424
+     head 1 most changed: row 36625 drift 0.03917 norm 1.017->1.03; 14992 lookups, 1 patterns: -- RRK rank=0 x14992
+     head 1 most changed: row 40173 drift 0.02994 norm 1.006->0.9959; 1448 lookups, 1 patterns: -- Q rank=3 x1448
+     head 1 most shared: row 56178; 5392 lookups, 4 patterns: -- ppp rank=5 x5360, -- Nppk rank=6 x16, -- PbNPP rank=1 x8, -- rppn rank=5 x8
+     head 1 most shared: row 47210; 232 lookups, 4 patterns: -- BR rank=0 x184, -- bpbn rank=5 x24, -- PQNPN rank=2 x16, -- PPKBR rank=1 x8
+     head 1 most shared: row 57116; 3216 lookups, 3 patterns: -- rr rank=7 x3176, -- qrr rank=7 x32, -- kbB rank=7 x8
+     head 2 most changed: row 8996 drift 0.04667 norm 1.492->1.52; 5424 lookups, 1 patterns: -- R rank=0 x5424
+     head 2 most changed: row 18410 drift 0.04335 norm 1.339->1.331; 1448 lookups, 1 patterns: -- Q rank=3 x1448
+     head 2 most changed: row 56990 drift 0.03703 norm 2.123->2.146; 12176 lookups, 1 patterns: -- RK rank=0 x12176
+     head 2 most shared: row 40597; 18656 lookups, 3 patterns: -- - rank=7 x18592, -- PRN rank=2 x56, -- BNKP rank=2 x8
+     head 2 most shared: row 24272; 1016 lookups, 3 patterns: -- pqpp rank=6 x952, -- nK rank=0 x56, -- pbnpP rank=5 x8
+     head 2 most shared: row 40497; 680 lookups, 3 patterns: -- QP rank=1 x432, -- PQNP rank=2 x232, -- PNb rank=2 x16
+     head 3 most changed: row 16900 drift 0.04707 norm 1.153->1.149; 2696 lookups, 1 patterns: -- R file=2 x2696
+     head 3 most changed: row 33597 drift 0.03955 norm 1.211->1.226; 824 lookups, 1 patterns: -- Rr file=3 x824
+     head 3 most changed: row 5079 drift 0.03934 norm 0.9749->1.007; 144 lookups, 1 patterns: -- Rr file=0 x144
+     head 3 most shared: row 42869; 32 lookups, 4 patterns: -- Bnpr file=0 x8, -- QBPp file=2 x8, -- PQBpq file=2 x8, -- KPPBp file=6 x8
+     head 3 most shared: row 6415; 656 lookups, 3 patterns: -- NPp file=3 x640, -- PNNq file=1 x8, -- BnPq file=4 x8
+     head 3 most shared: row 30909; 600 lookups, 3 patterns: -- PR file=0 x584, -- QBP file=1 x8, -- KQBnr file=4 x8
+     head 4 most changed: row 25460 drift 0.05628 norm 1.401->1.434; 824 lookups, 1 patterns: -- Rr file=3 x824
+     head 4 most changed: row 45348 drift 0.05068 norm 0.8748->0.8623; 144 lookups, 1 patterns: -- Rr file=0 x144
+     head 4 most changed: row 49027 drift 0.04972 norm 1.652->1.688; 392 lookups, 1 patterns: -- Qq file=3 x392
+     head 4 most shared: row 33700; 248 lookups, 4 patterns: -- NPnp file=5 x176, -- RPNBnp file=5 x48, -- RPnnp file=5 x16, -- bNn file=3 x8
+     head 4 most shared: row 8689; 208 lookups, 4 patterns: -- RPpk file=6 x184, -- KPPB file=5 x8, -- Npqk file=6 x8, -- KRNr file=7 x8
+     head 4 most shared: row 50035; 120 lookups, 4 patterns: -- RPk file=4 x96, -- RPpB file=0 x8, -- RPqk file=4 x8, -- Pbpqr file=5 x8
+     head 5 most changed: row 22252 drift 0.0436 norm 1.165->1.181; 2704 lookups, 2 patterns: -- R file=2 x2696, -- KPbn file=3 x8
+     head 5 most changed: row 29848 drift 0.03182 norm 1.293->1.299; 3480 lookups, 1 patterns: -- R file=3 x3480
+     head 5 most changed: row 31554 drift 0.02835 norm 1.101->1.103; 824 lookups, 1 patterns: -- Rr file=3 x824
+     head 5 most shared: row 51504; 208 lookups, 4 patterns: -- NPpb file=3 x144, -- PNPp file=5 x32, -- PPqpk file=2 x24, -- NPqn file=2 x8
+     head 5 most shared: row 62106; 80 lookups, 4 patterns: -- Pqbp file=0 x32, -- bpk file=4 x32, -- RPrq file=0 x8, -- rNbk file=3 x8
+     head 5 most shared: row 6538; 33008 lookups, 3 patterns: -- Pp file=1 x32960, -- PbN file=2 x24, -- Nqp file=2 x24
+     head 6 most changed: row 61867 drift 0.07237 norm 1.666->1.716; 42 lookups, 1 patterns: -- Br diag=9 x42
+     head 6 most changed: row 2326 drift 0.06887 norm 1.629->1.626; 48 lookups, 1 patterns: -- Bb diag=7 x48
+     head 6 most changed: row 64716 drift 0.05852 norm 1.71->1.745; 16 lookups, 1 patterns: -- RBb diag=7 x16
+     head 6 most shared: row 2313; 44 lookups, 4 patterns: -- pN diag=7 x24, -- PPNP diag=7 x8, -- kR diag=5 x6, -- pnpp diag=9 x6
+     head 6 most shared: row 10367; 1646 lookups, 3 patterns: -- r diag=12 x1548, -- PBP diag=6 x91, -- Qpq diag=6 x7
+     head 6 most shared: row 37726; 616 lookups, 3 patterns: -- BPp diag=5 x600, -- RKPPp diag=7 x8, -- PNBnbr diag=7 x8
+     head 7 most changed: row 11158 drift 0.04389 norm 1.902->1.919; 48 lookups, 1 patterns: -- Bb diag=7 x48
+     head 7 most changed: row 22560 drift 0.0436 norm 1.018->1.029; 42 lookups, 1 patterns: -- Br diag=9 x42
+     head 7 most changed: row 61240 drift 0.03555 norm 1.104->1.115; 16 lookups, 1 patterns: -- RBb diag=7 x16
+     head 7 most shared: row 6266; 5721 lookups, 3 patterns: -- RP diag=2 x5700, -- RBnpp diag=6 x14, -- pBp diag=8 x7
+     head 7 most shared: row 20777; 3327 lookups, 3 patterns: -- r diag=10 x3205, -- Qp diag=10 x115, -- BNQ diag=6 x7
+     head 7 most shared: row 30238; 1565 lookups, 3 patterns: -- pp diag=5 x1446, -- PPN diag=7 x112, -- NPR diag=6 x7
+     head 8 most changed: row 56357 drift 0.04022 norm 1.555->1.55; 7287 lookups, 1 patterns: -- R diag=0 x7287
+     head 8 most changed: row 54052 drift 0.0317 norm 1.466->1.49; 875 lookups, 1 patterns: -- QNb diag=4 x875
+     head 8 most changed: row 65473 drift 0.02359 norm 1.524->1.528; 42 lookups, 1 patterns: -- Br diag=9 x42
+     head 8 most shared: row 9218; 718 lookups, 3 patterns: -- nb diag=9 x642, -- Pqk diag=10 x55, -- KPBnp diag=6 x21
+     head 8 most shared: row 44310; 673 lookups, 3 patterns: -- Pbpk diag=8 x553, -- RK diag=3 x112, -- RPBPNnk diag=7 x8
+     head 8 most shared: row 59392; 486 lookups, 3 patterns: -- Q diag=7 x464, -- Ppnpk diag=7 x16, -- qPpp diag=5 x6
+     head 9 most changed: row 57416 drift 0.03713 norm 0.978->1.002; 24 lookups, 1 patterns: -- Br anti=7 x24
+     head 9 most changed: row 60436 drift 0.02167 norm 1.227->1.232; 10895 lookups, 1 patterns: -- R anti=0 x10895
+     head 9 most changed: row 40025 drift 0.02148 norm 1.669->1.674; 13650 lookups, 1 patterns: -- BP anti=5 x13650
+     head 9 most shared: row 76; 861 lookups, 3 patterns: -- PNpr anti=7 x776, -- BNn anti=7 x80, -- pNnq anti=10 x5
+     head 9 most shared: row 1996; 312 lookups, 3 patterns: -- Np anti=8 x287, -- rn anti=5 x18, -- PqK anti=8 x7
+     head 9 most shared: row 29093; 127 lookups, 3 patterns: -- nb anti=8 x91, -- qn anti=7 x24, -- RPQP anti=5 x12
+     head 10 most changed: row 39079 drift 0.05125 norm 0.8178->0.8289; 24 lookups, 1 patterns: -- Br anti=7 x24
+     head 10 most changed: row 39845 drift 0.03618 norm 1.617->1.611; 5011 lookups, 2 patterns: -- Bp anti=5 x2706, -- b anti=10 x2305
+     head 10 most changed: row 11222 drift 0.03528 norm 1.207->1.211; 13650 lookups, 1 patterns: -- BP anti=5 x13650
+     head 10 most shared: row 7578; 4685 lookups, 3 patterns: -- npq anti=10 x4605, -- KPnp anti=7 x72, -- RPQPqr anti=7 x8
+     head 10 most shared: row 25680; 3141 lookups, 3 patterns: -- br anti=12 x3126, -- rp anti=1 x8, -- PKpk anti=8 x7
+     head 10 most shared: row 24444; 1306 lookups, 3 patterns: -- KPN anti=4 x1295, -- KPpp anti=5 x6, -- BPnb anti=10 x5
+     head 11 most changed: row 37346 drift 0.05587 norm 1.136->1.173; 24 lookups, 1 patterns: -- Br anti=7 x24
+     head 11 most changed: row 59851 drift 0.04766 norm 1.683->1.713; 13650 lookups, 1 patterns: -- BP anti=5 x13650
+     head 11 most changed: row 28519 drift 0.03917 norm 1.412->1.445; 2706 lookups, 1 patterns: -- Bp anti=5 x2706
+     head 11 most shared: row 9142; 982 lookups, 3 patterns: -- B anti=3 x968, -- RPPB anti=7 x8, -- RPPNr anti=5 x6
+     head 11 most shared: row 2896; 505 lookups, 3 patterns: -- KP anti=8 x490, -- RKBpp anti=7 x8, -- ppqr anti=8 x7
+     head 11 most shared: row 43322; 204 lookups, 3 patterns: -- KQ anti=6 x182, -- Qpr anti=8 x14, -- PBpqpr anti=7 x8
+     value projection 128x96: sigma max 0.4944, effective rank 74.83 (entropy), 96 above 1% of max
+     key projection 128x96: sigma max 2.527, effective rank 83.86 (entropy), 96 above 1% of max
+     gate alpha: mean 0.5108 p10 0.2383 p50 0.5127 p90 0.7806 <0.05 0.0008 >0.95 0.0010
+       by centre: empty 0.509  my_pawn 0.450  my_knight 0.497  my_bishop 0.604  my_rook 0.620  my_queen 0.558  my_king 0.557  their_pawn 0.500  their_knight 0.514  their_bishop 0.523  their_rook 0.588  their_queen 0.556  their_king 0.480
+       by phase:  material_0-4 0.514 (n=1690)  material_5-8 0.508 (n=3645)  material_9-14 0.508 (n=7681)  material_15-22 0.515 (n=6984)
+   test sets, memory off (value projection zero) vs normal; delta = off - normal
+     engram0 off  lichess-200    pElo 1263.7->1253.3 (-10.4)  NLL 1.9072->1.9303 (+0.0231)  top1 -1.00%  top5 -1.50%
+     engram0 off  lichess-wide   pElo 1358.3->1353.6 (-4.6)  NLL 2.1297->2.1400 (+0.0103)  top1 -0.20%  top5 +0.00%
+
+trend (one row per file and branch; off d = memory off - normal on the largest test set)
+  file                                                             step   branch  h0 norm p50  moved>1%  V erank  gate mean  off dpElo  off dNLL
+  20261207-mxrv-rays-step0-all-latest-step70000.safetensors       70000  engram0        1.957     0.01%   101.50     0.5251       -5.7   +0.0110
+  20261208-mxrv-rays-tall-step0-all-latest-step70000.safetensors  70000  engram0        1.355     0.01%    74.83     0.5108       -4.6   +0.0103
+wrote /Users/andrew/cursor/drews-chess-machine/experiments/20261209-rays-70k-analysis/snapshots.json
