@@ -8,6 +8,8 @@ conversation.
 
 | started | experiment | ends (est.) |
 |---|---|---|
+| 2026-12-10 09:40 | Early rays-tall segment 1: exact resume of the owner stop at 90,624 with `engram_table_lr_multiplier` 250 (was 1.0; owner 2026-12-10), build DCM-2898 (2896 + the multiplier range raised to 0…1000), to trainer step 1,000,000; `20261209-mxrv-early-rays-tall/launch-seg1.sh`, log `dcm_log_20261210-094009.txt` |
+| 2026-12-10 09:39 | Rays-file segment 1: exact resume of the owner stop at 59,663 with `engram_table_lr_multiplier` 250 (was 1.0; owner 2026-12-10), build DCM-2898, to trainer step 1,000,000; `20261209-mxrv-rays-file/launch-seg1.sh`, log `dcm_log_20261210-093920.txt` |
 | 2026-12-09 22:32 | R-mxrv segment 6: exact resume of the 609,000 save (segment 5 stopped by the 2026-12-07 19:06 GPU fault), owner: continue; DCM-2701, to trainer step 1,000,000; `20261201-mxrv-5x3x3-elite/launch-seg6.sh`, log `dcm_log_20261209-223228.txt` | running |
 | 2026-12-09 21:21 | R-mxrv-b1024: R-mxrv from step 0, every setting the same except `training_batch_size` 1024 (owner request); DCM-2701, seed 7039237889981393104, to trainer step 1,000,000; `20261209-mxrv-b1024/launch.sh`, log `dcm_log_20261209-212120.txt`; **stopped by the owner 2026-12-09 ~22:35 at 9,365** | stopped |
 | 2026-11-14 15:47 | R-elitecyc-fp32fix segment 1 (build 2678 `DCM-2678-2c1e8bb2`): exact resume (gap `build`) of the 398,310 save, to trainer step 1,000,000; `20261008-zlra-selfplay-lr/launch/elitecyc_fp32fix_seg1_launch.sh` | ~2.4 s per step uncontended: ~17 days |

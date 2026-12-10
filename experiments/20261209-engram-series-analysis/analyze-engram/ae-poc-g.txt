@@ -1,0 +1,87 @@
+[ENGRAM-ANALYZE] positions: 4635 test-set positions (lichess-200, lichess-wide)
+== /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261204-engram-poc-g-latest-step44000.safetensors
+   model 20261206-30-X4VW  trainer step 44000  positions: 4635 test-set positions (lichess-200, lichess-wide) (4635 of 20000 requested: the bundled test sets hold 4635)
+   initial values: grafted lineage (graft 20261206-14-7gLn from 20261201-3-MxRV, init seed 6460695182397697709): tables the graft drew are rebuilt, per table below
+   branch engram0  after_block:0  gate key_value_dot  feature sets patch3x3_square+patch3x3_pawn_window5x5+patch3x3_knight_squares  heads 3x1048576x4/3x1048576x4/3x1048576x4
+     head rows x width       norm mean / p50 / p90 / p99 / max        never moved  moved>1%   drift p50 / max     sample rows  patterns  colliding rows  lookups in colliding rows
+     0    1048576 x 4      0.9396 / 0.9159 / 1.393 / 1.819 / 3.103  0.00%        1.23%      0.0009556 / 0.6303  98612        103512    4745            8.22%
+     1    1048576 x 4      0.9399 / 0.9163 / 1.395 / 1.821 / 2.823  0.00%        1.14%      0.000913 / 0.6499   98560        103512    4785            8.55%
+     2    1048576 x 4      0.9393 / 0.9153 / 1.394 / 1.82 / 2.884   0.00%        1.17%      0.000932 / 0.589    98568        103512    4763            11.06%
+     3    1048576 x 4      0.9404 / 0.9165 / 1.395 / 1.822 / 3.064  0.00%        1.27%      0.001525 / 0.6111   159910       173807    13159           16.11%
+     4    1048576 x 4      0.9397 / 0.9157 / 1.394 / 1.822 / 2.929  0.00%        1.30%      0.001559 / 0.6307   160184       173807    12908           15.70%
+     5    1048576 x 4      0.9397 / 0.9156 / 1.394 / 1.823 / 2.827  0.00%        1.35%      0.001573 / 0.8794   159982       173807    13066           15.97%
+     6    1048576 x 4      0.9396 / 0.9154 / 1.394 / 1.819 / 3.065  0.00%        1.18%      0.001654 / 0.4337   172849       189006    15151           17.05%
+     7    1048576 x 4      0.9401 / 0.9158 / 1.395 / 1.821 / 2.806  0.00%        1.23%      0.001692 / 0.6044   173041       189006    14994           16.52%
+     8    1048576 x 4      0.9394 / 0.916 / 1.394 / 1.821 / 2.934   0.00%        1.30%      0.001702 / 0.625    173200       189006    14876           15.81%
+     head 0 initial values: rebuilt from init seed 6460695182397697709
+     head 1 initial values: rebuilt from init seed 6460695182397697709
+     head 2 initial values: rebuilt from init seed 6460695182397697709
+     head 3 initial values: rebuilt from init seed 6460695182397697709
+     head 4 initial values: rebuilt from init seed 6460695182397697709
+     head 5 initial values: rebuilt from init seed 6460695182397697709
+     head 6 initial values: rebuilt from init seed 6460695182397697709
+     head 7 initial values: rebuilt from init seed 6460695182397697709
+     head 8 initial values: rebuilt from init seed 6460695182397697709
+     head 0 most changed: row 708125 drift 0.6303 norm 1.115->0.9662; 934 lookups, 1 patterns: e8 ###/.../... x934
+     head 0 most changed: row 159503 drift 0.5188 norm 0.7954->1.261; 2 lookups, 1 patterns: e1 .PP/QKB/### x2
+     head 0 most changed: row 339486 drift 0.5075 norm 1.18->0.9354; 150 lookups, 1 patterns: f1 .PP/.RK/### x150
+     head 0 most shared: row 225301; 18 lookups, 4 patterns: g1 ..r/.../### x15, e5 .../.np/... x1, g5 .n./.../..p x1, f7 ..k/R.b/N.p x1
+     head 0 most shared: row 981811; 6 lookups, 4 patterns: f7 .k./.../p.p x3, e3 ..B/..P/... x1, b4 .../p.p/P.P x1, d4 .../B../..R x1
+     head 0 most shared: row 95498; 1372 lookups, 3 patterns: a5 #../#../#.. x1370, g2 .P./K.P/B.q x1, e5 .../pqN/.n. x1
+     head 1 most changed: row 290928 drift 0.6499 norm 1.146->1.716; 453 lookups, 1 patterns: a1 #PP/#R./### x453
+     head 1 most changed: row 1017347 drift 0.5609 norm 1.382->1.723; 792 lookups, 1 patterns: h3 ..#/..#/PP# x792
+     head 1 most changed: row 564042 drift 0.5574 norm 1.066->0.7882; 1487 lookups, 1 patterns: d1 .../.../### x1487
+     head 1 most shared: row 1009762; 5 lookups, 4 patterns: b3 ..B/.QP/PP. x2, g2 QPq/P../.K. x1, c5 ..b/p../... x1, e7 .qr/..p/pb. x1
+     head 1 most shared: row 195556; 4 lookups, 4 patterns: g4 .../..r/N.P x1, e5 q.p/ppb/... x1, e6 qPQ/.../... x1, b7 r../p../P.. x1
+     head 1 most shared: row 436230; 4 lookups, 4 patterns: c2 .../p.R/..K x1, d5 ..Q/.P./p.. x1, e5 .pp/.../.Pb x1, g6 ppB/.../..R x1
+     head 2 most changed: row 739997 drift 0.589 norm 1.253->1.601; 13 lookups, 1 patterns: c3 .../.../PPP x13
+     head 2 most changed: row 982388 drift 0.5653 norm 0.4173->0.6253; 46 lookups, 1 patterns: g1 PPP/B.R/### x46
+     head 2 most changed: row 937923 drift 0.5279 norm 0.6705->0.829; 260 lookups, 1 patterns: g3 .../.../PPP x260
+     head 2 most shared: row 424173; 9 lookups, 4 patterns: f5 .../.../..K x6, c2 .../P../.RQ x1, d2 .nB/r.q/... x1, e4 p.R/P../.P. x1
+     head 2 most shared: row 50546; 6 lookups, 4 patterns: h5 .B#/..#/Q.# x2, c7 .r./.r./... x2, e4 P../.../..Q x1, b5 .n./.P./.Qn x1
+     head 2 most shared: row 42211; 5 lookups, 4 patterns: c5 .../.p./pPp x2, d3 p../n../B.. x1, c5 p../.b./.p. x1, f5 ..p/.../PKP x1
+     head 3 most changed: row 209465 drift 0.6111 norm 0.3978->0.9153; 1131 lookups, 1 patterns: -- joint:375c3b312f2b0a85 x1131
+     head 3 most changed: row 191513 drift 0.517 norm 1.414->1.249; 479 lookups, 1 patterns: -- joint:e22357397b1dcdaf x479
+     head 3 most changed: row 1046868 drift 0.4993 norm 1.019->0.9251; 76 lookups, 1 patterns: -- joint:cef4745815666cbd x76
+     head 3 most shared: row 419867; 9 lookups, 5 patterns: -- joint:b51ac16aa562bcdf x5, -- joint:49641993571544e0 x1, -- joint:743c952ac405fdea x1, -- joint:768e01e117fb79aa x1, -- joint:ff4eecfbc943767c x1
+     head 3 most shared: row 813237; 7 lookups, 5 patterns: -- joint:e22083399b2dc1a8 x3, -- joint:154c74cb0188dc69 x1, -- joint:5e18c7da0986c90c x1, -- joint:cfa7ace8885448cf x1, -- joint:fb804b39fadf0402 x1
+     head 3 most shared: row 143591; 6 lookups, 5 patterns: -- joint:65791e7d587a7083 x2, -- joint:2853e24edcea1361 x1, -- joint:3fc048885ab16238 x1, -- joint:92d345a0e375e0fa x1, -- joint:e2f119ec5aa450e5 x1
+     head 4 most changed: row 680854 drift 0.6307 norm 1.018->0.7181; 1131 lookups, 1 patterns: -- joint:375c3b312f2b0a85 x1131
+     head 4 most changed: row 15721 drift 0.5831 norm 1.483->1.875; 1 lookups, 1 patterns: -- joint:a23429eefa9fd25b x1
+     head 4 most changed: row 231699 drift 0.5386 norm 1.259->0.9404; 180 lookups, 2 patterns: -- joint:fd64d52c08cd4ff4 x179, -- joint:9d017ee4c798a843 x1
+     head 4 most shared: row 543179; 5 lookups, 5 patterns: -- joint:088f8fde2a0f5ebd x1, -- joint:25001aa1e97cdf94 x1, -- joint:9b26fc3beefa2fa7 x1, -- joint:a6f374ddecdcc5a5 x1, -- joint:b738901bfb5cecbd x1
+     head 4 most shared: row 354941; 13 lookups, 4 patterns: -- joint:2f00f5ad6e80988b x10, -- joint:30f28fb89009686b x1, -- joint:85ca6a27d685412e x1, -- joint:913a629bcc6cc5f5 x1
+     head 4 most shared: row 431155; 12 lookups, 4 patterns: -- joint:8f4f1e4a45ec3bf6 x9, -- joint:05239278627d73be x1, -- joint:21dbb39f17c085fa x1, -- joint:b06af4a884c37fdb x1
+     head 5 most changed: row 551040 drift 0.8794 norm 1.09->1.318; 969 lookups, 1 patterns: -- joint:e220a8397b1dcdaf x969
+     head 5 most changed: row 243764 drift 0.724 norm 0.7559->1.401; 1 lookups, 1 patterns: -- joint:e22202397b1dcdaf x1
+     head 5 most changed: row 751943 drift 0.6229 norm 0.8511->0.9352; 660 lookups, 1 patterns: -- joint:e220ab39bb2dc1ac x660
+     head 5 most shared: row 843903; 33 lookups, 5 patterns: -- joint:2d7a772002ae1ee6 x15, -- joint:e01ef4cf5c017b8b x14, -- joint:db90ca584a4b86dc x2, -- joint:5edf6da7c435833e x1, -- joint:c87176b1beef5e93 x1
+     head 5 most shared: row 272399; 31 lookups, 4 patterns: -- joint:e220ac393b1dce50 x28, -- joint:711519fa772ccedd x1, -- joint:bcbde4a2f9714786 x1, -- joint:d18a6d2acc05532e x1
+     head 5 most shared: row 356317; 22 lookups, 4 patterns: -- joint:48a0d0ebf0fb904b x19, -- joint:8e5a94e344c4cfbd x1, -- joint:d684d03a8dae334f x1, -- joint:f9379768faea6d34 x1
+     head 6 most changed: row 530071 drift 0.4337 norm 1.201->1.535; not reached by the sample
+     head 6 most changed: row 14157 drift 0.4265 norm 0.1009->0.3758; 1 lookups, 1 patterns: -- joint:e21242427021a2a1 x1
+     head 6 most changed: row 354568 drift 0.4259 norm 0.9786->1.323; 9 lookups, 1 patterns: -- joint:572e756412ee5431 x9
+     head 6 most shared: row 847401; 37 lookups, 4 patterns: -- joint:b0581d66298687d8 x34, -- joint:2ebb1364233af51b x1, -- joint:bba3b113b92da7bf x1, -- joint:ebc7999867327a31 x1
+     head 6 most shared: row 890076; 18 lookups, 4 patterns: -- joint:cf09c40b308d343d x12, -- joint:922174b03820e827 x4, -- joint:36750ab1a4a2bb55 x1, -- joint:87e275711b277ccb x1
+     head 6 most shared: row 560504; 15 lookups, 4 patterns: -- joint:1077ca8d99ef90f1 x11, -- joint:550fa39bf6e1859d x2, -- joint:3486dfa647cf86b2 x1, -- joint:40d8eb6ffe03db73 x1
+     head 7 most changed: row 757196 drift 0.6044 norm 1.312->0.7606; 1524 lookups, 1 patterns: -- joint:e01d0b309c31e197 x1524
+     head 7 most changed: row 466503 drift 0.5753 norm 0.7181->1.014; not reached by the sample
+     head 7 most changed: row 403145 drift 0.5243 norm 1.338->1.588; 71 lookups, 1 patterns: -- joint:375c3432e2ad8836 x71
+     head 7 most shared: row 678743; 9 lookups, 5 patterns: -- joint:79cc93a5521ea262 x3, -- joint:eecb5ea659dcee48 x3, -- joint:0e6777f5314b1a47 x1, -- joint:48ff8e745ed7dcf3 x1, -- joint:d0f347b5dc820eb1 x1
+     head 7 most shared: row 312329; 5 lookups, 5 patterns: -- joint:15c709fe5b94f3d6 x1, -- joint:810a68a0b089845f x1, -- joint:8cb4650f5ef1abf8 x1, -- joint:919e4655a93f5ab9 x1, -- joint:9edf3bb7ce5a03ca x1
+     head 7 most shared: row 1041729; 5 lookups, 5 patterns: -- joint:b19b39fb68349c3f x1, -- joint:c0e0c66680cf6416 x1, -- joint:e6447f8d016e6bdf x1, -- joint:eb70e64f32fd6183 x1, -- joint:ffe1a66bdb708cdf x1
+     head 8 most changed: row 399424 drift 0.625 norm 1.352->1.184; 4 lookups, 1 patterns: -- joint:e220a8397b66d48f x4
+     head 8 most changed: row 60912 drift 0.5565 norm 1.254->1.145; 858 lookups, 1 patterns: -- joint:e220a8397b1dcdaf x858
+     head 8 most changed: row 390286 drift 0.5144 norm 1.506->1.793; 2 lookups, 2 patterns: -- joint:45eed047a31b7822 x1, -- joint:8a5cecef3a1792c1 x1
+     head 8 most shared: row 102012; 8 lookups, 5 patterns: -- joint:95bef95c2c4e4721 x3, -- joint:98e83d8e863ddf6e x2, -- joint:9fa5e439c5276084 x1, -- joint:acce32cae5fe6ba2 x1, -- joint:d2c3b1191d1f7914 x1
+     head 8 most shared: row 516853; 24 lookups, 4 patterns: -- joint:ed5be7a8d984c10f x21, -- joint:232a43b2bf9dcab6 x1, -- joint:29637b9a69291631 x1, -- joint:6707e833334380b7 x1
+     head 8 most shared: row 65787; 20 lookups, 4 patterns: -- joint:e01d0b309c6bac37 x17, -- joint:01165b69f9e37810 x1, -- joint:55b65084070553a7 x1, -- joint:690d25926ecfe47d x1
+     value projection 128x36: sigma max 1.131, effective rank 33.76 (entropy), 36 above 1% of max
+     key projection 128x36: sigma max 3.449, effective rank 34.61 (entropy), 36 above 1% of max
+     gate alpha: mean 0.493 p10 0.2514 p50 0.4901 p90 0.7386 <0.05 0.0002 >0.95 0.0003
+       by centre: empty 0.492  my_pawn 0.497  my_knight 0.510  my_bishop 0.498  my_rook 0.494  my_queen 0.488  my_king 0.469  their_pawn 0.499  their_knight 0.500  their_bishop 0.496  their_rook 0.491  their_queen 0.494  their_king 0.491
+       by phase:  material_0-4 0.490 (n=709)  material_5-8 0.490 (n=1511)  material_9-14 0.495 (n=2134)  material_15-22 0.505 (n=281)
+   test sets, memory off (value projection zero) vs normal; delta = off - normal
+     engram0 off  lichess-200    pElo 1178.9->1162.5 (-16.4)  NLL 2.2123->2.2008 (-0.0115)  top1 -1.50%  top5 +1.00%
+     engram0 off  lichess-wide   pElo 1243.8->1235.0 (-8.8)  NLL 2.3493->2.3458 (-0.0035)  top1 -0.38%  top5 +0.02%
+

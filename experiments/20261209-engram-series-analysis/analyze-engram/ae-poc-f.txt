@@ -1,0 +1,39 @@
+[ENGRAM-ANALYZE] positions: 4635 test-set positions (lichess-200, lichess-wide)
+== /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261204-engram-poc-f-latest-step40000.safetensors
+   model 20261206-2-oq0g  trainer step 40000  positions: 4635 test-set positions (lichess-200, lichess-wide) (4635 of 20000 requested: the bundled test sets hold 4635)
+   initial values: grafted lineage (graft 20261206-1-2HXv from 20261201-3-MxRV, init seed 6460695182397697709): tables the graft drew are rebuilt, per table below
+   branch engram0  after_block:0  gate key_value_dot  feature sets patch3x3_square  heads 3x1048576x4
+     head rows x width       norm mean / p50 / p90 / p99 / max        never moved  moved>1%   drift p50 / max     sample rows  patterns  colliding rows  lookups in colliding rows
+     0    1048576 x 4      0.9396 / 0.9159 / 1.393 / 1.819 / 3.103  0.00%        1.39%      0.001062 / 0.6261   98612        103512    4745            8.22%
+     1    1048576 x 4      0.9399 / 0.9163 / 1.395 / 1.82 / 2.824   0.00%        1.33%      0.001015 / 0.6785   98560        103512    4785            8.55%
+     2    1048576 x 4      0.9393 / 0.9152 / 1.394 / 1.82 / 2.886   0.00%        1.29%      0.000993 / 0.5345   98568        103512    4763            11.06%
+     head 0 initial values: rebuilt from init seed 6460695182397697709
+     head 1 initial values: rebuilt from init seed 6460695182397697709
+     head 2 initial values: rebuilt from init seed 6460695182397697709
+     head 0 most changed: row 193364 drift 0.6261 norm 1.313->1.891; not reached by the sample
+     head 0 most changed: row 38414 drift 0.5765 norm 0.5791->1.125; 825 lookups, 1 patterns: a3 #../#../#PP x825
+     head 0 most changed: row 123775 drift 0.549 norm 1.052->1.237; 210 lookups, 1 patterns: h1 PP#/.R#/### x210
+     head 0 most shared: row 225301; 18 lookups, 4 patterns: g1 ..r/.../### x15, e5 .../.np/... x1, g5 .n./.../..p x1, f7 ..k/R.b/N.p x1
+     head 0 most shared: row 981811; 6 lookups, 4 patterns: f7 .k./.../p.p x3, e3 ..B/..P/... x1, b4 .../p.p/P.P x1, d4 .../B../..R x1
+     head 0 most shared: row 95498; 1372 lookups, 3 patterns: a5 #../#../#.. x1370, g2 .P./K.P/B.q x1, e5 .../pqN/.n. x1
+     head 1 most changed: row 617311 drift 0.6785 norm 0.7737->1.161; 103 lookups, 1 patterns: g1 PPP/..R/### x103
+     head 1 most changed: row 6620 drift 0.5416 norm 0.676->0.9851; 1021 lookups, 1 patterns: h5 ..#/..#/..# x1021
+     head 1 most changed: row 534213 drift 0.5189 norm 1.393->1.814; 4 lookups, 1 patterns: e1 P.P/QKB/### x4
+     head 1 most shared: row 1009762; 5 lookups, 4 patterns: b3 ..B/.QP/PP. x2, g2 QPq/P../.K. x1, c5 ..b/p../... x1, e7 .qr/..p/pb. x1
+     head 1 most shared: row 195556; 4 lookups, 4 patterns: g4 .../..r/N.P x1, e5 q.p/ppb/... x1, e6 qPQ/.../... x1, b7 r../p../P.. x1
+     head 1 most shared: row 436230; 4 lookups, 4 patterns: c2 .../p.R/..K x1, d5 ..Q/.P./p.. x1, e5 .pp/.../.Pb x1, g6 ppB/.../..R x1
+     head 2 most changed: row 878520 drift 0.5345 norm 0.5405->0.7933; not reached by the sample
+     head 2 most changed: row 1025826 drift 0.5229 norm 0.9534->1.273; 280 lookups, 1 patterns: h5 p.#/..#/..# x280
+     head 2 most changed: row 332950 drift 0.518 norm 1.4->1.169; 1093 lookups, 2 patterns: c8 ###/.../... x1092, a7 #.r/#../#n. x1
+     head 2 most shared: row 424173; 9 lookups, 4 patterns: f5 .../.../..K x6, c2 .../P../.RQ x1, d2 .nB/r.q/... x1, e4 p.R/P../.P. x1
+     head 2 most shared: row 50546; 6 lookups, 4 patterns: h5 .B#/..#/Q.# x2, c7 .r./.r./... x2, e4 P../.../..Q x1, b5 .n./.P./.Qn x1
+     head 2 most shared: row 42211; 5 lookups, 4 patterns: c5 .../.p./pPp x2, d3 p../n../B.. x1, c5 p../.b./.p. x1, f5 ..p/.../PKP x1
+     value projection 128x12: sigma max 0.8511, effective rank 11.75 (entropy), 12 above 1% of max
+     key projection 128x12: sigma max 5.026, effective rank 11.85 (entropy), 12 above 1% of max
+     gate alpha: mean 0.4939 p10 0.271 p50 0.4914 p90 0.7199 <0.05 0.0002 >0.95 0.0002
+       by centre: empty 0.491  my_pawn 0.499  my_knight 0.501  my_bishop 0.508  my_rook 0.482  my_queen 0.487  my_king 0.496  their_pawn 0.513  their_knight 0.509  their_bishop 0.506  their_rook 0.502  their_queen 0.503  their_king 0.494
+       by phase:  material_0-4 0.477 (n=709)  material_5-8 0.490 (n=1511)  material_9-14 0.501 (n=2134)  material_15-22 0.503 (n=281)
+   test sets, memory off (value projection zero) vs normal; delta = off - normal
+     engram0 off  lichess-200    pElo 1184.3->1178.9 (-5.4)  NLL 2.1019->2.1067 (+0.0048)  top1 -0.50%  top5 +0.00%
+     engram0 off  lichess-wide   pElo 1272.2->1267.6 (-4.6)  NLL 2.2909->2.2887 (-0.0022)  top1 -0.20%  top5 -0.11%
+

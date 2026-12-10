@@ -21,8 +21,8 @@ LOGS = {
     "poc-h": ["dcm_log_20261206-140405.txt"],
     "rays": ["dcm_log_20261207-195112-2.txt", "dcm_log_20261207-200106.txt"],
     "rays-tall": ["dcm_log_20261208-001650.txt"],
-    "early-rays-tall": ["dcm_log_20261209-010813.txt"],
-    "rays-file": ["dcm_log_20261209-093517.txt"],
+    "early-rays-tall": ["dcm_log_20261209-010813.txt", "dcm_log_20261210-094009.txt"],
+    "rays-file": ["dcm_log_20261209-093517.txt", "dcm_log_20261210-093920.txt"],
 }
 NUM = r"(-?[\d.]+(?:e[-+]?\d+)?)"
 
