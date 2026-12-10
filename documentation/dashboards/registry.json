@@ -2471,6 +2471,13 @@
           "elapsed_base_sec": 337920.2065446377,
           "wall_base_sec": 373525.5589700937,
           "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261209-223228.txt",
+          "label": "exact resume at 609,000 after the 2026-12-07 GPU fault",
+          "cumstep_base": 609000,
+          "date": "20261209",
+          "device": "M5 Max"
         }
       ]
     }
