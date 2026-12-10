@@ -67,7 +67,7 @@ final class EngramTrainingParameterTests: XCTestCase {
     /// Fails if: a default or an absent value changes.
     func testDefaultsAndPreFeatureValuesAreMultiplierOneAndDecayOff() {
         XCTAssertEqual(EngramTableLRMultiplier.declaredDefault, 1.0)
-        XCTAssertEqual(EngramTableLRMultiplier.declaredClosedRange, 0.0...100.0)
+        XCTAssertEqual(EngramTableLRMultiplier.declaredClosedRange, 0.0...1000.0)
         XCTAssertFalse(EngramTableWeightDecay.declaredDefault)
         XCTAssertTrue(EngramTableLRMultiplier.definition.liveTunable)
         XCTAssertTrue(EngramTableWeightDecay.definition.liveTunable)

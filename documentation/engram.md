@@ -219,7 +219,7 @@ The optimizer (momentum SGD with decoupled weight decay) updates the tables with
 
 | Parameter | Default | Range | Effect |
 |---|---|---|---|
-| `engram_table_lr_multiplier` | 1.0 | 0 … 100 | Scales the tables' whole step (gradient or momentum term and, if on, decay). 0 freezes them. Live. |
+| `engram_table_lr_multiplier` | 1.0 | 0 … 1000 | Scales the tables' whole step (gradient or momentum term and, if on, decay). 0 freezes them. Live. |
 | `engram_table_weight_decay` | off | on / off | Whether tables decay, at the shared `weight_decay` coefficient. Under `dense` every row decays every step, while a row gets a gradient only on the steps that look it up; under `touched_rows` a row decays only when looked up. Live. |
 | `engram_table_update` | 0 `dense` | 0 / 1 | `dense`: every row steps every step (today's graph op for op). `touched_rows`: only the rows the batch looked up step, through a compact per-row gradient and a scatter (`EngramTouchedRows`, plan `ENGRAM_SPARSE_TABLE_UPDATE_PLAN.md`); every other row stays bit for bit. Requires `engram_table_momentum` off (refused otherwise). Not live: a change applies at the next start (the GUI rebuilds its trainer with its state). |
 | `engram_table_momentum` | on | on / off | Off: the tables step by their clipped gradient alone (the update at μ = 0) and keep no velocity; every other tensor keeps momentum. A gradient's total movement of a row is then ≈ 1/(1−μ) times smaller at the same multiplier. Not live, like the update. |

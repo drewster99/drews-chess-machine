@@ -703,7 +703,7 @@ public enum NegativeAdvantagePolicyLossParameter: TrainingParameterKey {}
     name: "Engram Table LR Multiplier",
     description: "Learning-rate multiplier for Engram hash tables only: each table's SGD step (momentum term and, when Engram Table Weight Decay is on, its decay term) uses learning rate × this value; every other trainable uses the learning rate unchanged. A table row gets a gradient only on the steps whose batch looks it up (under Engram Table Update dense its momentum keeps moving it for a while after; under touched rows it moves only on those steps), so a multiplier above 1 lets rarely seen rows learn faster. 0 freezes the tables. No effect on a model without Engram. A change takes effect on the next training step.",
     default: 1.0,
-    range: 0.0...100.0,
+    range: 0.0...1000.0,
     category: "Optimizer",
     id: "engram_table_lr_multiplier",
     liveTunable: true,
