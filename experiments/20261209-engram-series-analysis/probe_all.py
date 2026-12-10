@@ -46,6 +46,8 @@ RUNS = [
      os.path.join(EXP, "20261208-mxrv-rays-tall", "large_probe.jsonl")),
     ("early-rays-tall", "20261209-mxrv-early-rays-tall-step0-all-latest", "DCM-2896-036c2a81", RAY_SETS,
      os.path.join(EXP, "20261209-mxrv-early-rays-tall", "large_probe.jsonl")),
+    ("rays-file", "20261209-mxrv-rays-file-step0-latest", "DCM-2896-036c2a81", None,
+     os.path.join(EXP, "20261209-mxrv-rays-file", "large_probe.jsonl")),
 ]
 # R-mxrv per-puzzle records at the steps the Engram runs are compared with it (same build as the ray runs, so a paired
 # difference is the network's, not the build's).
