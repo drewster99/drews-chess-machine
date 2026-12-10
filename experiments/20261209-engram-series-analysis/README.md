@@ -63,3 +63,16 @@ the steps where R-mxrv was re-probed with per-puzzle records (`BASELINE_PAIR_STE
 
     python3 probe_all.py --workers 6   # ~50 min for ~1,200 probes; skips anything already in summaries/
     python3 telemetry.py && python3 analyze.py && python3 report.py
+
+## Update (2026-12-10, later): Engram table LR multiplier 250×
+
+Early rays-tall (from 90,624) and Rays-file (from 59,663) were resumed exact at `engram_table_lr_multiplier` 250 (was 1). Large set (90,378 puzzles), scalar pElo, mean over the same checkpoints in every column. NLL columns: gain × 1000, positive = the first model is better.
+
+| Run | Window | LR mult. | Ckpts | On | Off | R-mxrv | On−off | On−R-mxrv | Off−R-mxrv | NLL on vs off | NLL on vs R-mxrv | NLL off vs R-mxrv |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Early rays-tall | 60–90k | 1× | 31 | 1337.0 | 1333.9 | 1336.3 | +3.1 | +0.7 | −2.4 | +6.4 | +1.0 | −5.4 |
+| Early rays-tall | 91–100k | 250× | 10 | 1383.5 | 1381.2 | 1382.9 | +2.3 | +0.6 | −1.7 | +6.2 | +2.6 | −3.5 |
+| Rays-file | 30–59k | 1× | 30 | 1259.8 | 1257.6 | 1260.3 | +2.2 | −0.5 | −2.6 | +6.9 | −1.0 | −7.9 |
+| Rays-file | 60–70k | 250× | 11 | 1319.9 | 1317.8 | 1321.1 | +2.1 | −1.2 | −3.3 | +6.1 | −1.4 | −7.5 |
+
+Table drift (`analyze-engram/ae-early-95k.txt`, `ae-file-64k.txt`): after ~4,400 steps at 250× the median row drift is 20–35× its 1× value over the whole earlier run, but rows are still ≈ their random init (median drift ≈ 0.02% of norm). No measurable pElo change yet.
