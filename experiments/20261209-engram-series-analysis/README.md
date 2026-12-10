@@ -19,19 +19,24 @@ as the baseline. Report: `report.html`, published as https://claude.ai/artifact/
 
 ## Update (2026-12-10; Early rays-tall to 89,000, Rays-file to 58,000, both still training)
 
-Paired per-puzzle differences on the large set (pElo; NLL × 1000, positive = memory or run better).
+Large-set pElo and NLL, means over every 1,000-step checkpoint in the window (the same checkpoints in every column,
+so on − off plus off − R-mxrv equals on − R-mxrv). NLL × 1000, positive = the first-named network is better.
 
-| Run | Steps | Memory on − off | NLL on − off | Run − R-mxrv | Memory-off trunk − R-mxrv |
-|---|---|---|---|---|---|
-| Early rays-tall | 60–89k | +3.0 | +6.4 | +0.5 | −2.1 |
-| Rays-file | 30–58k | +2.1 | +6.9 | −1.2 | −3.3 |
-| Rays-tall (done) | 60–90k | +5.7 | +9.9 | +1.3 | −4.3 |
-| Rays (done) | 60–90k | +6.7 | +14.1 | −1.3 | −7.9 |
+| Run | Window | Checkpoints | Memory on | Memory off | R-mxrv | On − off | On − R-mxrv | Off − R-mxrv | NLL on vs off | NLL on vs R-mxrv | NLL off vs R-mxrv |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Early rays-tall | 60–89k | 30 | 1334.7 | 1331.6 | 1334.0 | +3.1 | +0.7 | −2.4 | +6.5 | +0.9 | −5.6 |
+| Rays-file | 30–58k | 29 | 1257.8 | 1255.7 | 1258.4 | +2.2 | −0.5 | −2.7 | +7.0 | −1.0 | −8.0 |
+| Rays-tall (done) | 60–90k | 31 | 1337.3 | 1331.7 | 1336.3 | +5.6 | +1.0 | −4.7 | +10.0 | +0.3 | −9.7 |
+| Rays (done) | 60–90k | 31 | 1334.9 | 1328.1 | 1336.3 | +6.8 | −1.4 | −8.2 | +14.3 | −2.6 | −16.9 |
+
+The paired per-puzzle comparisons against R-mxrv (`intact_vs_mxrv` / `off_vs_mxrv` in `analysis.json`) exist only at
+the steps where R-mxrv was re-probed with per-puzzle records (`BASELINE_PAIR_STEPS`), not at 31k, 33k, 34k or
+61–65k; this table uses R-mxrv's own probe record at every step instead.
 
 - The memory still pays for itself only by making up what the trunk loses; no ray run is ahead of R-mxrv beyond
   trajectory noise (±8).
 - Rays-file (one set, file only, 3 × 2¹⁷ × 16) gets about half of Early rays-tall's memory pElo effect and 72% of its NLL
-  effect at the same steps (30–58k: +2.1 vs +4.1 pElo, 6.9 vs 9.5 NLL) with a quarter of the sets; neither beats R-mxrv.
+  effect at the same steps (30–58k: +2.2 vs +4.1 pElo, 7.0 vs 9.5 NLL) with a quarter of the sets; neither beats R-mxrv.
 - Early rays-tall (inserted after block 2) uses the rays differently from the late-insertion runs: over 87–89k,
   dropping diagonal costs 2.4 NLL / 2.6 pElo, file 2.1 / 1.2, rank 0.5 / 0.9, antidiagonal −0.5 / −0.1. In Rays and
   Rays-tall the file rays carry nearly everything (drop file 7–8 NLL; diagonal 1.5–2.9).
