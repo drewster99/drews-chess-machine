@@ -1,6 +1,6 @@
 # 2026-12-09 — R-mxrv-b1024: R-mxrv from step 0 at batch 1024
 
-**Status:** training, segment 0 (started 2026-12-09 21:21 CST, owner request; target trainer step 1,000,000).
+**Status:** stopped by the owner 2026-12-09 ~22:35 at trainer step 9,365 (SIGINT; stop save `20261209-mxrv-b1024-latest-step9365.safetensors`). Started 21:21 CST.
 
 **Question:** how does R-mxrv's training change when the batch is 1024 positions instead of 4096, with every other setting the same?
 
@@ -19,4 +19,8 @@
 
 | seg | start | end | how it ended | launcher | log | results |
 |---:|---:|---:|---|---|---|---|
-| 0 | 0 | — | running | `launch.sh` | `dcm_log_20261209-212120.txt` | `results-seg0.json` |
+| 0 | 0 | 9,365 | owner stop (SIGINT, save at 9,365) | `launch.sh` | `dcm_log_20261209-212120.txt` | `results-seg0.json` |
+
+## Result at the stop
+
+Large set (90,378 puzzles) against R-mxrv at the same step: 1k−5k within ±26 pElo; 6k 898.1 vs 1001.6 (−104). Wide set (4,435): 6k 882.0 vs 975.2, 9k 1004.3 vs 1088.1. Per position fed it was far ahead (6k steps = R-mxrv's ~1.5k positions: 898 vs 583–663 at 765–1,000).
