@@ -48,6 +48,9 @@ RUNS = [
      os.path.join(EXP, "20261209-mxrv-early-rays-tall", "large_probe.jsonl")),
     ("rays-file", "20261209-mxrv-rays-file-step0-latest", "DCM-2896-036c2a81", None,
      os.path.join(EXP, "20261209-mxrv-rays-file", "large_probe.jsonl")),
+    # Not an Engram run: R-mxrv at batch 1024, probed intact only, with its own build.
+    ("rmxrv-b1024", "20261209-mxrv-b1024-latest", "DCM-2701-e5e79ab2", "plain",
+     os.path.join(EXP, "20261209-mxrv-b1024", "large_probe.jsonl")),
 ]
 # R-mxrv per-puzzle records at the steps the Engram runs are compared with it (same build as the ray runs, so a paired
 # difference is the network's, not the build's).
@@ -96,10 +99,14 @@ def jobs():
                 if s not in have:   # the baseline's own record continues with its own build
                     out.append((run, s, "intact", build, path, None, legacy))
             # Plus each Engram run's last whole-thousand step, where its final checkpoint is compared.
-            finals = {max((s for s in checkpoints(r[1]) if s % 1000 == 0), default=None) for r in RUNS if r[3] != "baseline"}
+            finals = {max((s for s in checkpoints(r[1]) if s % 1000 == 0), default=None) for r in RUNS if r[3] not in ("baseline", "plain")}
             for s in sorted(set(BASELINE_PAIR_STEPS) | (finals - {None})):
                 if s in ck:
                     out.append((run, s, "intact", BASELINE_PAIR_BUILD, ck[s], None, None))
+            continue
+        if sets == "plain":
+            for s, path in ck.items():
+                out.append((run, s, "intact", build, path, None, legacy if s not in have else None))
             continue
         last = max(ck) if ck else None
         for s, path in ck.items():

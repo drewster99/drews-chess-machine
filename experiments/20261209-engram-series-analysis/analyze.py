@@ -148,7 +148,7 @@ def main():
     mx = {s: d for (r, s), d in legacy.items() if r == "rmxrv"}
     out = {"n_puzzles": N, "rating_bins": [f"{a}-{b}" for a, b in RATING_BINS], "runs": {}}
     for run, stem, build, sets, path in RUNS:
-        if run == "rmxrv":
+        if run == "rmxrv" or sets == "plain":   # the baseline and non-Engram runs have no memory to ablate
             continue
         steps = sorted({s for (r, s, v, b) in summaries if r == run})
         rows = []
