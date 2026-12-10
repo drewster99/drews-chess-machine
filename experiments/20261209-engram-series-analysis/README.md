@@ -17,6 +17,30 @@ as the baseline. Report: `report.html`, published as https://claude.ai/artifact/
 - Patch memories: loud W_V (POC-B, C) hurts, quiet W_V (D, E) decays to nothing, F unused, G and H cost 1–2 pElo.
 - Tables barely train: table-row norms change by less than 0.001 over every run.
 
+## Update (2026-12-10; Early rays-tall to 89,000, Rays-file to 58,000, both still training)
+
+Paired per-puzzle differences on the large set (pElo; NLL × 1000, positive = memory or run better).
+
+| Run | Steps | Memory on − off | NLL on − off | Run − R-mxrv | Memory-off trunk − R-mxrv |
+|---|---|---|---|---|---|
+| Early rays-tall | 60–89k | +3.0 | +6.4 | +0.5 | −2.1 |
+| Rays-file | 30–58k | +2.1 | +6.9 | −1.2 | −3.3 |
+| Rays-tall (done) | 60–90k | +5.7 | +9.9 | +1.3 | −4.3 |
+| Rays (done) | 60–90k | +6.7 | +14.1 | −1.3 | −7.9 |
+
+- The memory still pays for itself only by making up what the trunk loses; no ray run is ahead of R-mxrv beyond
+  trajectory noise (±8).
+- Rays-file (one set, file only, 3 × 2¹⁷ × 16) gets about half of Early rays-tall's memory pElo effect and 72% of its NLL
+  effect at the same steps (30–58k: +2.1 vs +4.1 pElo, 6.9 vs 9.5 NLL) with a quarter of the sets; neither beats R-mxrv.
+- Early rays-tall (inserted after block 2) uses the rays differently from the late-insertion runs: over 87–89k,
+  dropping diagonal costs 2.4 NLL / 2.6 pElo, file 2.1 / 1.2, rank 0.5 / 0.9, antidiagonal −0.5 / −0.1. In Rays and
+  Rays-tall the file rays carry nearly everything (drop file 7–8 NLL; diagonal 1.5–2.9).
+- The 66k LR-cycle peak dip cut the memory effect to +1.0; it was back to +2.7 to +5.5 by 67–70k.
+- `--analyze-engram` (`analyze-engram/`): median table-row drift from the rebuilt initial rows is 5e-6 to 1e-5
+  (relative), at most 9%, and ≤ 0.02% of rows moved more than 1%. The tables are still their random init; the
+  memory is fixed random features of each ray read through the learned W_V / W_K (effective ranks 80 of 96, 44 of 48).
+  The tables' share of the squared gradient is about 4e-6 (telemetry).
+
 ## Method
 
 - `ablate.py <model> <out> engram0 tables <heads|all>` writes a copy with whole tables zeroed (that feature set leaves

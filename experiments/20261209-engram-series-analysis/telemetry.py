@@ -14,7 +14,7 @@ LOGDIR = os.path.expanduser("~/Library/Logs/DrewsChessMachine")
 X = os.path.dirname(os.path.abspath(__file__))
 LOGS = {
     "rmxrv": ["dcm_log_20261130-221309.txt", "dcm_log_20261130-222312.txt", "dcm_log_20261201-184016.txt",
-              "dcm_log_20261204-081726.txt", "dcm_log_20261205-002505.txt", "dcm_log_20261206-110019.txt"],
+              "dcm_log_20261204-081726.txt", "dcm_log_20261205-002505.txt", "dcm_log_20261206-110019.txt", "dcm_log_20261209-223228.txt"],
     "poc-b": ["dcm_log_20261204-173723.txt"], "poc-c": ["dcm_log_20261204-204131.txt"],
     "poc-d": ["dcm_log_20261205-024051.txt"], "poc-e": ["dcm_log_20261205-102134.txt"],
     "poc-f": ["dcm_log_20261205-204352.txt"], "poc-g": ["dcm_log_20261205-213517.txt", "dcm_log_20261206-122722.txt"],
@@ -22,6 +22,7 @@ LOGS = {
     "rays": ["dcm_log_20261207-195112-2.txt", "dcm_log_20261207-200106.txt"],
     "rays-tall": ["dcm_log_20261208-001650.txt"],
     "early-rays-tall": ["dcm_log_20261209-010813.txt"],
+    "rays-file": ["dcm_log_20261209-093517.txt"],
 }
 NUM = r"(-?[\d.]+(?:e[-+]?\d+)?)"
 

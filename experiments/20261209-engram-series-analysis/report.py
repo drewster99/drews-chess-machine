@@ -12,10 +12,11 @@ E = html.escape
 
 # Fixed color per run (categorical slots in fixed order; color follows the run everywhere on the page).
 COLOR = {"rays": "--s1", "rays-tall": "--s2", "early-rays-tall": "--s3", "poc-c": "--s4", "poc-h": "--s5",
-         "poc-f": "--s6", "poc-g": "--s7", "poc-b": "--s8", "poc-d": "--sn", "poc-e": "--sn2", "rmxrv": "--fg"}
-NAME = {"rays": "Rays", "rays-tall": "Rays-tall", "early-rays-tall": "Early rays-tall", "poc-b": "POC-B",
+         "poc-f": "--s6", "poc-g": "--s7", "poc-b": "--s8", "poc-d": "--sn", "poc-e": "--sn2", "rays-file": "--s4", "rmxrv": "--fg"}
+NAME = {"rays": "Rays", "rays-tall": "Rays-tall", "early-rays-tall": "Early rays-tall", "rays-file": "Rays-file", "poc-b": "POC-B",
         "poc-c": "POC-C", "poc-d": "POC-D", "poc-e": "POC-E", "poc-f": "POC-F", "poc-g": "POC-G", "poc-h": "POC-H"}
-RAYS = ["rays", "rays-tall", "early-rays-tall"]
+RAYS = ["rays", "rays-tall", "early-rays-tall", "rays-file"]
+RAYS4 = ["rays", "rays-tall", "early-rays-tall"]   # the four-direction runs; rays-file has one set, no per-direction ablation
 POCS = ["poc-b", "poc-c", "poc-d", "poc-e", "poc-f", "poc-g", "poc-h"]
 ALL = POCS + RAYS
 DIRS = ["rank", "file", "diagonal", "antidiagonal"]
@@ -158,8 +159,8 @@ def dir_bars(cid, runs, names, mode, xlab):
     return chart(cid, {"kind": "bar", "xLabel": xlab, "signed": True, "labelWidth": 110,
                        "series": [{"name": f"{NAME[r]} (step {R[r]['final_step']:,})", "color": COLOR[r]} for r in runs], "groups": groups})
 
-c_drop = dir_bars("c-drop", RAYS, DIRS, "drop", "pElo lost when that direction's tables are zeroed (all others intact)")
-c_only = dir_bars("c-only", RAYS, DIRS, "only", "pElo gained over memory-off with only that direction's tables")
+c_drop = dir_bars("c-drop", RAYS4, DIRS, "drop", "pElo lost when that direction's tables are zeroed (all others intact)")
+c_only = dir_bars("c-only", RAYS4, DIRS, "only", "pElo gained over memory-off with only that direction's tables")
 c_sets3 = dir_bars("c-sets3", ["poc-g", "poc-h"], SETS3, "drop", "pElo lost when that feature set's tables are zeroed")
 
 def file_over_time(cid):
@@ -201,7 +202,7 @@ def tele_chart(cid, runs, key, ylab, digits=3):
         series.append({"name": NAME[r], "color": COLOR[r], "points": p})
     return chart(cid, {"yLabel": ylab, "digits": digits, "series": series, "height": 260, "zero": True})
 
-c_contrib = tele_chart("c-contrib", ["early-rays-tall", "rays-tall", "rays", "poc-h", "poc-f"], "contrib", "memory contribution ratio |α·v| / |h|")
+c_contrib = tele_chart("c-contrib", ["early-rays-tall", "rays-file", "rays-tall", "rays", "poc-h", "poc-f"], "contrib", "memory contribution ratio |α·v| / |h|")
 c_contrib_loud = tele_chart("c-contrib-loud", ["poc-b", "poc-c", "poc-d", "poc-e"], "contrib", "memory contribution ratio |α·v| / |h|")
 
 def loss_chart(cid, runs, key, ylab):
@@ -228,6 +229,7 @@ CFG = {
     "rays": ("after block 5 of 5", "rank, file, diagonal, antidiagonal rays", "4 sets × 3 × 2¹⁵ × 16", "zero", "1×", "dense, momentum", "on", "DCM-2896"),
     "rays-tall": ("after block 5 of 5", "rank, file, diagonal, antidiagonal rays", "4 sets × 3 × 2¹⁶ × 8", "zero", "1×", "dense, momentum", "on", "DCM-2896"),
     "early-rays-tall": ("after block 2 of 5", "rank, file, diagonal, antidiagonal rays", "4 sets × 3 × 2¹⁶ × 8", "zero", "1×", "dense, momentum", "on", "DCM-2896"),
+    "rays-file": ("after block 2 of 5", "file ray only", "1 set × 3 × 2¹⁷ × 16", "zero", "1×", "dense, momentum", "on", "DCM-2896"),
 }
 cfg_rows = ["Inserted", "Feature sets", "Tables (sets × heads × rows × width)", "W_V init", "Table learning rate", "Table update", "W_V weight decay", "Frozen build"]
 
@@ -259,9 +261,9 @@ def results_table():
     return out
 
 # ---------- page ----------
-rr, rt, er = (stats[r] for r in RAYS)
-last_set_row = {r: [x for x in R[r]["rows"] if x.get("sets")][-1] for r in RAYS}
-tbl_drop_file = [last_set_row[r]["sets"]["file"]["intact_vs_drop"] for r in RAYS]
+rr, rt, er = (stats[r] for r in RAYS4)
+last_set_row = {r: [x for x in R[r]["rows"] if x.get("sets")][-1] for r in RAYS4}
+tbl_drop_file = [last_set_row[r]["sets"]["file"]["intact_vs_drop"] for r in RAYS4]
 tele_last = {r: R[r]["telemetry"]["engram"][str(max(int(k) for k in R[r]["telemetry"]["engram"]))] for r in ALL}
 hpair = stats["poc-h"]["pair"]
 
