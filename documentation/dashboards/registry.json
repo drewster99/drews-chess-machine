@@ -2492,10 +2492,24 @@
     "1AFCF318-868F-45DD-85E4-A6E491576EE3": "V-3 (lrB-relcapV3): 3,000-step validation rerun, byte-identical to lrB (E-0024)",
     "C378E0D2-0F13-490A-BE6A-FD44F9D78A0C": "seg-resume-check: 2,000-step resume test",
     "E62E827B-BEEB-4A88-9FE5-F8B1116A1FA2": "LR arm C-leaky: ran away at 1,175 steps",
-    "B0A5C8DA-7617-42C4-B720-C428EE4C209B": "R-mxrv-b1024: R-mxrv from step 0 at batch 1024, stopped by the owner at 9,365 (2026-12-09); tracked in experiments/20261209-engram-series-analysis"
+    "B0A5C8DA-7617-42C4-B720-C428EE4C209B": "R-mxrv-b1024: R-mxrv from step 0 at batch 1024, stopped by the owner at 9,365 (2026-12-09); tracked in experiments/20261209-engram-series-analysis",
+    "21A86345-F7FD-4899-9B9F-B0C1375DE9F6": "Engram POC-C; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
+    "3B1D2CBF-5659-4DE5-90B2-AA5C379774F0": "Engram Rays; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
+    "58500484-34A3-4C77-B84C-A50990F47AD5": "Engram POC-G; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
+    "5BDD73C0-046E-4CA7-AD49-F133E0FEB04B": "Engram Rays-file; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
+    "69919714-54CD-4C21-9ADF-02C5FB0DC8BF": "Engram POC-B; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
+    "74914A6F-B770-4134-879A-256C9D3A69C1": "Engram Early rays-tall; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
+    "97986102-6D6D-4E99-9346-BCD7C2C103C1": "Engram Rays-tall; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
+    "A746CED3-F0B5-446F-A373-B987C7CE3B20": "Engram POC-E; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
+    "C68C7839-2382-4A2B-9B6E-5948B24F44AA": "Engram POC-F; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
+    "CF8B755C-A57C-4592-8A84-91C96BD9B9F5": "Engram File every block; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
+    "DA8F0F20-4025-42BB-BCFF-A9A986EB2994": "Engram POC-D; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
+    "EDA61C90-671C-4701-A6AD-DF315D3E34E3": "Engram POC-H; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard"
   },
   "excluded_segments": {
     "8136FF98-0199-4743-B202-E48CAD933865": "B-silu-ctl15: control fork that reproduces lrBsilu bit for bit through 22,030 (E-0020)",
-    "B937F350-0468-44E7-AB87-43998AE8102E": "V-1 (lrBsilu-relcapV1): log-only rerun of lrBsilu 18,000-21,000, byte-identical (E-0024)"
+    "B937F350-0468-44E7-AB87-43998AE8102E": "V-1 (lrBsilu-relcapV1): log-only rerun of lrBsilu 18,000-21,000, byte-identical (E-0024)",
+    "4B0B4181-03A7-4927-B7D0-39AA9A32D601": "Engram POC-A: graft of R-mxrv's trainer state at 420,828; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
+    "3C46BA6C-940B-4C07-AF2B-E201D8D5823F": "Engram Rays (graft of R-mxrv at 609,000, first attempt); Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard"
   }
 }
