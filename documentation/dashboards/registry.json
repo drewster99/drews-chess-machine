@@ -2491,7 +2491,8 @@
   "excluded_lineage_runs": {
     "1AFCF318-868F-45DD-85E4-A6E491576EE3": "V-3 (lrB-relcapV3): 3,000-step validation rerun, byte-identical to lrB (E-0024)",
     "C378E0D2-0F13-490A-BE6A-FD44F9D78A0C": "seg-resume-check: 2,000-step resume test",
-    "E62E827B-BEEB-4A88-9FE5-F8B1116A1FA2": "LR arm C-leaky: ran away at 1,175 steps"
+    "E62E827B-BEEB-4A88-9FE5-F8B1116A1FA2": "LR arm C-leaky: ran away at 1,175 steps",
+    "B0A5C8DA-7617-42C4-B720-C428EE4C209B": "R-mxrv-b1024: R-mxrv from step 0 at batch 1024, stopped by the owner at 9,365 (2026-12-09); tracked in experiments/20261209-engram-series-analysis"
   },
   "excluded_segments": {
     "8136FF98-0199-4743-B202-E48CAD933865": "B-silu-ctl15: control fork that reproduces lrBsilu bit for bit through 22,030 (E-0020)",

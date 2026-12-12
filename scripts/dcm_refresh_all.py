@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""One pass over every live DCM data product, so none is left stale.
+
+    /usr/bin/python3 scripts/dcm_refresh_all.py --build <frozen app binary>
+    /usr/bin/python3 scripts/dcm_refresh_all.py --mark-published documentation/artifacts/<file>.html
+
+Why this exists: the products are fed by different mechanisms (a cron tick, an hourly loop, scripts run by hand) and
+the claude.ai artifacts can only be republished from a Claude session. Each one went stale at some point without
+anything saying so: the dashboard registry missed R-mxrv's segment 6 for three days, the step tables read a copied log
+list that stopped at 106,000, and the published Engram report lagged the repo by two days. This script does every
+refresh step that can run from a shell and then reports, as a numbered ACTION list, everything that still needs a
+person or a session: registry entries to add, watchers that are down, artifacts whose repo copy differs from what was
+last published, generated files not committed. Exit status 1 when the list is not empty.
+
+Steps, in order:
+1. `replay.py derive-registry` (read-only): a NEW SEGMENT / NEW RUN line means a live run is not tracked.
+2. `refresh_dashboard.py` (live corpus-replay runs): probe missing checkpoints, log-backfill, render, copy the master
+   dashboard to documentation/artifacts/.
+3. The step tables (`experiments/20261008-zlra-selfplay-lr/tables/refresh.sh`).
+4. Health of the two background feeders: the dashboard cron tick (`cron_tick.log`, every 5 min) and the Engram series
+   loop (`hourly.sh` / `hourly.log`, every hour). Neither is started or restarted here.
+5. Artifacts: each live artifact's repo copy is hashed and compared with the hash recorded when it was last published
+   (`documentation/artifacts/published.json`). Record a publish with `--mark-published <file>` right after it.
+6. Generated outputs with uncommitted changes.
+
+--build names the app binary used to probe and describe files (`DCM_BIN` / `DCM_BINARY` of the dashboard tools).
+It has no default: the build decides which file formats can be read and must be chosen, never guessed.
+"""
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DASH = os.path.join(REPO, "documentation", "dashboards")
+ARTIFACTS = os.path.join(REPO, "documentation", "artifacts")
+PUBLISHED = os.path.join(ARTIFACTS, "published.json")
+TABLES = os.path.join(REPO, "experiments", "20261008-zlra-selfplay-lr", "tables")
+SERIES = os.path.join(REPO, "experiments", "20261209-engram-series-analysis")
+
+# The artifacts whose data keeps changing while runs train. A finished experiment's page is not listed: its copy
+# changes only when someone edits it, and that edit is published in the same step.
+LIVE_ARTIFACTS = {
+    "dcm-master-dashboard.html": "https://claude.ai/artifact/LfMS23HF3QEVo1r2N4GYaU",
+    "dcm-training-step-tables.html": "https://claude.ai/artifact/JBDkj3xWshHd6RARZ1HwLe",
+    "engram-series-report.html": "https://claude.ai/artifact/AaMq6FqoZbU9JHQgPE5hMX",
+}
+# The engram report's copy is not written by its generator; this step makes the copy so the hash check sees it.
+COPIES = {"engram-series-report.html": os.path.join(SERIES, "report.html")}
+
+GENERATED_OUTPUTS = [
+    "documentation/dashboards/data",
+    "documentation/dashboards/registry.json",
+    "documentation/artifacts",
+    "dcm_master.html",
+    "experiments/20261008-zlra-selfplay-lr/tables",
+    "experiments/20261209-engram-series-analysis/summaries",
+    "experiments/20261209-engram-series-analysis/analysis.json",
+    "experiments/20261209-engram-series-analysis/telemetry.json",
+    "experiments/20261209-engram-series-analysis/report.html",
+]
+CRON_TICK_MAX_AGE = datetime.timedelta(minutes=15)
+SERIES_TICK_MAX_AGE = datetime.timedelta(minutes=75)
+
+
+def sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def load_published():
+    if not os.path.exists(PUBLISHED):
+        return {}
+    with open(PUBLISHED) as f:
+        return json.load(f)
+
+
+def mark_published(path):
+    name = os.path.basename(path)
+    if name not in LIVE_ARTIFACTS:
+        sys.exit(f"{name} is not a live artifact ({', '.join(LIVE_ARTIFACTS)})")
+    full = os.path.join(ARTIFACTS, name)
+    record = load_published()
+    record[name] = {"url": LIVE_ARTIFACTS[name], "sha256": sha256(full),
+                    "published_at": datetime.datetime.now().isoformat(timespec="seconds")}
+    tmp = PUBLISHED + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(record, f, indent=2, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, PUBLISHED)
+    print(f"recorded publish of {name}")
+
+
+def run(label, cmd, env=None, cwd=REPO):
+    print(f"\n== {label}", flush=True)
+    result = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+    out = result.stdout + result.stderr
+    print("\n".join(out.splitlines()[-15:]))
+    return result.returncode, out
+
+
+def last_header_time(log_path, pattern):
+    """Time of the last line matching `pattern` (a regex whose group 1 is '%Y-%m-%d %H:%M:%S'), or None."""
+    if not os.path.exists(log_path):
+        return None, []
+    with open(log_path, errors="replace") as f:
+        lines = f.read().splitlines()
+    for i in range(len(lines) - 1, -1, -1):
+        m = re.search(pattern, lines[i])
+        if m:
+            return datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"), lines[i + 1:]
+    return None, []
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--build", help="frozen app binary for probing and describing model files")
+    ap.add_argument("--mark-published", metavar="FILE", help="record that this artifact copy was just published")
+    args = ap.parse_args()
+    if args.mark_published:
+        mark_published(args.mark_published)
+        return 0
+    if not args.build:
+        ap.error("--build is required (the app binary used to probe and describe model files)")
+    if not os.access(args.build, os.X_OK):
+        ap.error(f"--build {args.build} is not an executable file")
+
+    actions = []
+    env = dict(os.environ, DCM_BIN=args.build, DCM_BINARY=args.build)
+
+    # 1. Registry coverage.
+    code, out = run("derive-registry (read-only)", ["/usr/bin/python3", os.path.join(DASH, "replay.py"),
+                                                     "derive-registry"], env=env)
+    for line in out.splitlines():
+        if "NEW SEGMENT" in line or "NEW RUN" in line:
+            actions.append("registry: " + line.strip()[:400])
+    if code:
+        actions.append(f"registry: derive-registry exited {code}")
+
+    # 2. Master dashboard.
+    code, out = run("master dashboard", ["/usr/bin/python3", os.path.join(DASH, "refresh_dashboard.py")], env=env)
+    if code:
+        actions.append(f"dashboard: refresh_dashboard.py exited {code} (see its output above)")
+
+    # 3. Step tables.
+    code, _ = run("step tables", ["/bin/zsh", os.path.join(TABLES, "refresh.sh")])
+    if code:
+        actions.append(f"tables: refresh.sh exited {code}")
+
+    # 4. Background feeders.
+    now = datetime.datetime.now()
+    print("\n== feeders")
+    tick, after = last_header_time(os.path.join(DASH, "cron_tick.log"), r"^=== (\S+ \S+) ===")
+    if tick is None or now - tick > CRON_TICK_MAX_AGE:
+        actions.append(f"cron tick: last tick {tick} (expected every 5 min; check `crontab -l`)")
+    for line in after:
+        if "not tracked" in line or "[ALARM]" in line:
+            actions.append("cron tick: " + line.strip()[:300])
+    print(f"cron tick: last {tick}")
+    series, _ = last_header_time(os.path.join(SERIES, "hourly.log"), r"^=== (\S+ \S+) tick")
+    alive = subprocess.run(["pgrep", "-f", "hourly.sh"], capture_output=True).returncode == 0
+    if not alive:
+        actions.append("engram series: hourly.sh is not running (restart: `nohup ./hourly.sh >> hourly.log 2>&1 &` "
+                       "in experiments/20261209-engram-series-analysis)")
+    if series is None or now - series > SERIES_TICK_MAX_AGE:
+        actions.append(f"engram series: last tick {series} (expected hourly)")
+    print(f"engram series loop: running={alive}, last tick {series}")
+
+    # 5. Artifacts.
+    print("\n== artifacts")
+    for name, source in COPIES.items():
+        dest = os.path.join(ARTIFACTS, name)
+        with open(source, "rb") as f:
+            data = f.read()
+        if not os.path.exists(dest) or sha256(dest) != hashlib.sha256(data).hexdigest():
+            with open(dest + ".tmp", "wb") as f:
+                f.write(data)
+            os.replace(dest + ".tmp", dest)
+            print(f"copied {os.path.relpath(source, REPO)} -> documentation/artifacts/{name}")
+    published = load_published()
+    for name, url in LIVE_ARTIFACTS.items():
+        current = sha256(os.path.join(ARTIFACTS, name))
+        last = published.get(name, {}).get("sha256")
+        state = "published" if current == last else "NEEDS REPUBLISH"
+        print(f"{name}: {state}")
+        if current != last:
+            actions.append(f"republish documentation/artifacts/{name} to {url}, then "
+                           f"`scripts/dcm_refresh_all.py --mark-published documentation/artifacts/{name}`")
+
+    # 6. Uncommitted generated files.
+    status = subprocess.run(["git", "status", "--porcelain", "--", *GENERATED_OUTPUTS], cwd=REPO,
+                            capture_output=True, text=True).stdout.strip()
+    if status:
+        actions.append("commit and push the generated files:\n      " + status.replace("\n", "\n      "))
+
+    print("\n== ACTION" if actions else "\n== nothing left to do")
+    for i, a in enumerate(actions, 1):
+        print(f"{i}. {a}")
+    return 1 if actions else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

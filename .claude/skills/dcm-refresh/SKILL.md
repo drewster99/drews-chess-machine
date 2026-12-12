@@ -1,0 +1,39 @@
+---
+name: dcm-refresh
+description: Bring every live DCM data product up to date and republish the live artifacts - master dashboard (run CSVs, registry), training step tables, Engram series report. Use on every monitoring tick, after a run starts, stops or resumes, whenever new checkpoints or probes land, and whenever the owner asks whether the dashboard, tables, report or data are current.
+---
+
+# dcm-refresh - nothing left stale
+
+The live products are fed by different mechanisms, and each one has gone stale without anything saying so. This skill
+is the one checklist. Do every step; never report "up to date" from memory.
+
+| product | fed by | repo copy | published |
+|---|---|---|---|
+| Master dashboard (run CSVs in `documentation/dashboards/data/`, `registry.json`) | cron tick every 5 min (CSV rows), `refresh_dashboard.py` (probes, render, copy) | `documentation/artifacts/dcm-master-dashboard.html` | https://claude.ai/artifact/LfMS23HF3QEVo1r2N4GYaU |
+| Training step tables | `experiments/20261008-zlra-selfplay-lr/tables/refresh.sh` | `documentation/artifacts/dcm-training-step-tables.html` | https://claude.ai/artifact/JBDkj3xWshHd6RARZ1HwLe |
+| Engram series report | `experiments/20261209-engram-series-analysis/hourly.sh` (probes, telemetry, analysis, report) | `documentation/artifacts/engram-series-report.html` | https://claude.ai/artifact/AaMq6FqoZbU9JHQgPE5hMX |
+
+## Steps
+
+1. Run, in the background (it probes checkpoints; minutes to an hour):
+   `/usr/bin/python3 scripts/dcm_refresh_all.py --build "<frozen app binary>"`
+   The build must read every live run's model format: use the newest frozen build in
+   `~/Library/Application Support/DrewsChessMachine/FrozenBuilds/` that the live runs' formats allow, and say which.
+2. Work through its numbered ACTION list, every item:
+   - **registry: NEW SEGMENT** - add the segment's identity fields to the run in `documentation/dashboards/registry.json`
+     (the line gives them; the log is the segment's `[RUN]` log). **NEW RUN** - add the run (label, color, logs) or
+     list it under the registry's exclusions with the reason. Then rerun step 1.
+   - **republish** - publish the named copy with the Artifact tool to its URL (read the artifact first if this
+     session has not), then `scripts/dcm_refresh_all.py --mark-published <file>`.
+   - **watcher down / stale** - report it; restart only a loop this project owns (`hourly.sh`), never a trainer.
+   - **commit** - commit the listed files and `documentation/artifacts/published.json`, then `git push`.
+3. Rerun step 1 until it prints `nothing left to do`, or report what remains and why.
+4. Hand-written conclusions are not data: when a report's prose (lede, tiles, findings) no longer matches its own
+   numbers, say so to the owner; do not rewrite findings unasked.
+
+## When a new run or page appears
+
+Add it where the script looks, in the same commit that starts it: a corpus-replay run to `registry.json`; an Engram
+run to `probe_all.py` / `telemetry.py` / `report.py`; a new live artifact to `LIVE_ARTIFACTS` in
+`scripts/dcm_refresh_all.py`. Never keep a second copy of a run's log list - read it from `registry.json`.
