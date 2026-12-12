@@ -7,6 +7,7 @@ import html, json, math, os, statistics as st
 X = os.path.dirname(os.path.abspath(__file__))
 A = json.load(open(os.path.join(X, "analysis.json")))
 R = A["runs"]
+TEL = json.load(open(os.path.join(X, "telemetry.json")))
 OUT = os.path.join(X, "report.html")
 E = html.escape
 
@@ -106,6 +107,30 @@ ray_rel = [stats[r]["rel_late"] for r in RAYS]
 ray_trunk = [stats[r]["trunk_late"] for r in RAYS]
 ray_net = [stats[r]["d_mx_late"] for r in RAYS]
 noise_sd = {r: stats[r]["trunk_sd"] for r in ["poc-d", "poc-e", "poc-f", "poc-g", "poc-h"]}
+# Best last-10k gap to R-mxrv: computed, so the headline cannot outlive the data.
+best_net = max(ALL, key=lambda r: stats[r]["d_mx_late"])
+drift2 = 2 * max(noise_sd.values())
+
+# Table telemetry over every branch and head: squared-gradient share range, and row-norm change from step 1,000 to the last line.
+def _branches(run, step):
+    t = TEL[run]   # telemetry.json itself: analysis.json carries only the first branch's lines
+    b = t.get("branches") or {}
+    return list(b[step].values()) if step in b else [t["engram"][step]]
+grad_shares = [x["grad_share"] for r in ALL for s in TEL[r]["engram"] for x in _branches(r, s) if x.get("grad_share") is not None]
+def norm_drift(run, key, relative=False):
+    e = TEL[run]["engram"]; last = str(max(int(k) for k in e))
+    return max(abs(b["heads"][i][key] - a["heads"][i][key]) / (a["heads"][i][key] if relative else 1)
+               for a, b in zip(_branches(run, "1000"), _branches(run, last)) for i in range(len(a["heads"])))
+drift50 = {r: norm_drift(r, "norm_p50") for r in ALL}
+drift99 = {r: norm_drift(r, "norm_p99") for r in ALL}
+fixed_runs = [r for r in ALL if max(drift50[r], drift99[r]) <= 0.001]
+moving_runs = [r for r in ALL if r not in fixed_runs]
+moving_text = ", ".join(f"{NAME[r]} (median {drift50[r]:.4f}, p99 {drift99[r]:.4f})" for r in moving_runs)
+visible_runs = [r for r in ALL if drift99[r] > 0.01]
+assert visible_runs == ["file-every-block"], f"section 6 prose names File every block as the only visibly moving table; now {visible_runs}"
+feb_rel99 = 100 * norm_drift("file-every-block", "norm_p99", relative=True)
+def sci(v):
+    m, e = f"{v:.0e}".split("e"); return f"{m}·10<sup>{int(e)}</sup>"
 
 # ---------- charts ----------
 c_abs = chart("c-abs", {"yLabel": "large-set puzzle pElo", "height": 300, "series":
@@ -357,7 +382,7 @@ a {{ color:var(--accent) }}
 <main>
 <div class="eyebrow">DCM · Engram memory · {len(ALL)} controlled runs · {A['n_puzzles']:,}-puzzle probe at every checkpoint</div>
 <h1>Engram Series Report</h1>
-<p class="lede">{NUM[len(ALL)]} runs added an Engram memory branch to R-mxrv's network and trained it on exactly R-mxrv's batches. The directional-ray memories are genuinely used: switching them off costs {mag(min(ray_rel))} to {mag(max(ray_rel))} pElo over each run's last 10,000 steps, almost all of it from the <b>file</b> rays. But none of the {NUM[len(ALL)].lower()} networks ends stronger than R-mxrv at the same step. The trunk trained beside a useful memory comes out weaker by about as much as the memory adds.</p>
+<p class="lede">{NUM[len(ALL)]} runs added an Engram memory branch to R-mxrv's network and trained it on exactly R-mxrv's batches. The directional-ray memories are genuinely used: switching them off costs {mag(min(ray_rel))} to {mag(max(ray_rel))} pElo over each run's last 10,000 steps, almost all of it from the <b>file</b> rays. But none of the {NUM[len(ALL)].lower()} networks ends measurably stronger than R-mxrv at the same step: the largest lead over a run's last 10,000 steps is {f1(stats[best_net]['d_mx_late'])} pElo ({NAME[best_net]}), well inside the ±{drift2:.0f} pElo that runs whose memory does nothing drift from R-mxrv (section 4). The trunk trained beside a useful memory comes out weaker by about as much as the memory adds.</p>
 
 <div class="tiles">
   <div class="tile"><span class="v">{f1(rr['rel_late'])}</span><span class="k">pElo the Rays memory is worth to its own network (on − off, mean of the last 10k steps; {rr['pos_rel']} of {rr['n']} checkpoints positive)</span></div>
@@ -396,7 +421,7 @@ a {{ color:var(--accent) }}
 <li>Comparisons are paired: two networks on the same puzzles. ± values are 95% intervals; McNemar z compares puzzles solved by only one of the two. A paired interval covers the puzzle sample, not the training trajectory: two runs that differ only by chance drift apart by several pElo (section 4).</li>
 </ul>
 
-<h2>1 · No run ends stronger than R-mxrv</h2>
+<h2>1 · No run ends measurably stronger than R-mxrv</h2>
 <div class="two">
 <figure><h3>Ray runs against R-mxrv</h3>{c_abs}<figcaption>Large-set pElo at every 1,000-step checkpoint. The four curves sit on top of each other.</figcaption></figure>
 <figure><h3>Difference from R-mxrv, ray runs</h3>{c_net}<figcaption>Each run's pElo minus R-mxrv's at the same step, centered 5-checkpoint mean.</figcaption></figure>
@@ -440,7 +465,7 @@ a {{ color:var(--accent) }}
 </div>
 
 <h2>6 · What the branch does while training</h2>
-<p>The tables barely move. Across all {NUM[len(ALL)].lower()} runs the tables' share of the squared gradient stays between 10⁻⁷ and 2·10⁻⁴; at step 70,000 of Rays the median row had drifted 3·10⁻⁵ from its initial value, and in every run the table row norms (median and p99 per head) at the last step are within 0.001 of their values at step 1,000. In effect each table is a fixed random code per key, and the branch learns W_V and W_K to read it. The memory's worth comes from the keys: identical ray patterns share a code, so W_V can learn a linear readout of them.</p>
+<p>The tables barely move. Across all {NUM[len(ALL)].lower()} runs the tables' share of the squared gradient stays between {sci(min(grad_shares))} and {sci(max(grad_shares))}; at step 70,000 of Rays the median row had drifted 3·10⁻⁵ from its initial value. In {len(fixed_runs)} of the {NUM[len(ALL)].lower()} runs the table row norms (median and p99 per head, every branch) at the last step are within 0.001 of their values at step 1,000. The exceptions are runs whose table learning rate was raised 250×: {moving_text}. Only File every block, at 250× from step 0 with 4,096-row tables, moves visibly, and there the largest rows grow (p99 up by as much as {feb_rel99:.1f}%) while the medians stay put. In effect each table is still a fixed random code per key, and the branch learns W_V and W_K to read it. The memory's worth comes from the keys: identical ray patterns share a code, so W_V can learn a linear readout of them.</p>
 <div class="two">
 <figure><h3>Contribution of the memory to the trunk</h3>{c_contrib}<figcaption>|α·v| / |h| from the <code>[ENGRAM]</code> step lines. The ray memories grow from zero to about {tele_last['rays']['contrib']:.3f} (Rays) and {tele_last['rays-tall']['contrib']:.3f} (Rays-tall); POC-H and POC-F start louder and decay.</figcaption></figure>
 <figure><h3>Loud and quiet starts, POC-B to E</h3>{c_contrib_loud}<figcaption>Standard-init W_V (B, C) starts at a third of the trunk's size and the network learns to work around it; W_V std 0.02 (D, E) starts near zero and decays further under weight decay.</figcaption></figure>
@@ -454,16 +479,16 @@ a {{ color:var(--accent) }}
 <li><b>File rays are the useful key.</b> Rank rays contribute nothing measurable; diagonals a little. A follow-up that wants the memory to add strength should start from file rays alone and spend the freed table budget on them.</li>
 <li><b>Table height does not matter at these sizes.</b> Rays (2¹⁵ × 16) and Rays-tall (2¹⁶ × 8) give the same result: {f1(rr['rel_late'])} against {f1(rt['rel_late'])} pElo of reliance, {f1(rr['d_mx_late'])} against {f1(rt['d_mx_late'])} net.</li>
 <li><b>Patch memories did nothing useful.</b> Loud starts (POC-B, C) hurt; quiet starts (D, E) decay to nothing; std 0.1 with no W_V decay (F) is not used, and three joint feature sets (G, H) cost a point or two.</li>
-<li><b>The tables do not learn.</b> Every result above comes from fixed random codes read by learned projections. Whether a memory with tables that actually train could add strength is untested; the table learning-rate multiplier of 100 in POC-C to H did not make rows move measurably.</li>
+<li><b>The tables barely learn.</b> Every result above comes from nearly fixed random codes read by learned projections. A table learning-rate multiplier of 100 (POC-C to H) did not make rows move measurably; 250× moves only File every block's small tables, by a few percent at the largest rows, and that run is still level with R-mxrv ({f1(stats['file-every-block']['d_mx_late'])} pElo over its last 10,000 steps). Whether tables that train in earnest could add strength is untested.</li>
 </ol>
 
 <h2>Limits</h2>
 <ul class="tight">
 <li>One seed per configuration; trajectory noise is estimated from the inert runs, not from repeated seeds.</li>
 <li>Strength is measured on puzzles (top-1 move). No games were played.</li>
-<li>Runs end at 6k–91k steps; R-mxrv trained to 609k. A memory could matter more or less later.</li>
+<li>Runs end at {min(stats[r]['steps'] for r in ALL) // 1000}k–{max(stats[r]['steps'] for r in ALL) // 1000}k steps; R-mxrv has trained to {A['rmxrv']['rows'][-1]['step'] // 1000}k. A memory could matter more or less later.</li>
 <li>Step times in the logs (Engram runs 0.9–1.9 s per step against R-mxrv's ~0.55 s) were measured while several runs shared the GPU and are not a cost measurement.</li>
-<li>Early rays-tall was still training at the time of this report; its numbers end at step {R['early-rays-tall']['final_step']:,}.</li>
+<li>File every block was still training at the time of this report; its numbers end at step {R['file-every-block']['final_step']:,}.</li>
 </ul>
 
 <h2>Reproduce</h2>
