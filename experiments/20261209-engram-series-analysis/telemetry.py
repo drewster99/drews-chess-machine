@@ -23,6 +23,7 @@ LOGS = {
     "rays-tall": ["dcm_log_20261208-001650.txt"],
     "early-rays-tall": ["dcm_log_20261209-010813.txt", "dcm_log_20261210-094009.txt"],
     "rays-file": ["dcm_log_20261209-093517.txt", "dcm_log_20261210-093920.txt"],
+    "file-every-block": ["dcm_log_20261211-210236-2.txt"],
 }
 NUM = r"(-?[\d.]+(?:e[-+]?\d+)?)"
 
@@ -51,7 +52,7 @@ def parse_engram(line):
 def main():
     out = {}
     for run, logs in LOGS.items():
-        replay, engram, hashes = {}, {}, {}
+        replay, engram, hashes, branches = {}, {}, {}, {}
         for log in logs:
             for line in open(os.path.join(LOGDIR, log), errors="replace"):
                 m = re.search(r"trainerStep=(\d+)", line)
@@ -63,12 +64,19 @@ def main():
                     replay[s] = {k: float(v) for k, v in re.findall(rf"(\w+)={NUM}(?=\s|$)", body)
                                  if k not in ("step", "trainerStep")}
                 elif "[ENGRAM] step" in line and s % 1000 == 0:
-                    engram[s] = parse_engram(line)
+                    # engram[step] is branch engram0 (every single-branch run's only branch); other branches of a
+                    # multi-branch run go to branches[step][name].
+                    b = re.search(r"branch=(\w+)", line)
+                    name = b.group(1) if b else "engram0"
+                    if name == "engram0":
+                        engram[s] = parse_engram(line)
+                    branches.setdefault(s, {})[name] = parse_engram(line)
                 elif "[BATCH-HASH]" in line:
                     h = re.search(r"batchHash=([0-9a-f]+)", line)
                     if h:
                         hashes[s] = h.group(1)
-        out[run] = {"logs": logs, "replay": replay, "engram": engram, "batch_hash": hashes}
+        out[run] = {"logs": logs, "replay": replay, "engram": engram, "batch_hash": hashes,
+                    "branches": branches if any(len(v) > 1 for v in branches.values()) else {}}
         print(run, len(replay), "replay", len(engram), "engram", len(hashes), "hashes",
               max(replay) if replay else None)
     with open(os.path.join(X, "telemetry.json"), "w") as f:

@@ -12,10 +12,11 @@ E = html.escape
 
 # Fixed color per run (categorical slots in fixed order; color follows the run everywhere on the page).
 COLOR = {"rays": "--s1", "rays-tall": "--s2", "early-rays-tall": "--s3", "poc-c": "--s4", "poc-h": "--s5",
-         "poc-f": "--s6", "poc-g": "--s7", "poc-b": "--s8", "poc-d": "--sn", "poc-e": "--sn2", "rays-file": "--s4", "rmxrv": "--fg"}
-NAME = {"rays": "Rays", "rays-tall": "Rays-tall", "early-rays-tall": "Early rays-tall", "rays-file": "Rays-file", "poc-b": "POC-B",
+         "poc-f": "--s6", "poc-g": "--s7", "poc-b": "--s8", "poc-d": "--sn", "poc-e": "--sn2", "rays-file": "--s4", "file-every-block": "--s7", "rmxrv": "--fg"}
+NAME = {"rays": "Rays", "rays-tall": "Rays-tall", "early-rays-tall": "Early rays-tall", "rays-file": "Rays-file", "file-every-block": "File every block", "poc-b": "POC-B",
         "poc-c": "POC-C", "poc-d": "POC-D", "poc-e": "POC-E", "poc-f": "POC-F", "poc-g": "POC-G", "poc-h": "POC-H"}
-RAYS = ["rays", "rays-tall", "early-rays-tall", "rays-file"]
+# A run appears once analyze.py has probes for it (a new run has none until its first checkpoint).
+RAYS = [r for r in ["rays", "rays-tall", "early-rays-tall", "rays-file", "file-every-block"] if r in R]
 RAYS4 = ["rays", "rays-tall", "early-rays-tall"]   # the four-direction runs; rays-file has one set, no per-direction ablation
 POCS = ["poc-b", "poc-c", "poc-d", "poc-e", "poc-f", "poc-g", "poc-h"]
 ALL = POCS + RAYS
@@ -228,8 +229,9 @@ CFG = {
     "poc-h": ("after block 5 of 5", "patch+square, patch+pawn window 5×5, patch+knight squares", "3 sets × 3 × 2²⁰ × 4", "normal, std 0.1", "100×", "dense, momentum", "off", "DCM-2870"),
     "rays": ("after block 5 of 5", "rank, file, diagonal, antidiagonal rays", "4 sets × 3 × 2¹⁵ × 16", "zero", "1×", "dense, momentum", "on", "DCM-2896"),
     "rays-tall": ("after block 5 of 5", "rank, file, diagonal, antidiagonal rays", "4 sets × 3 × 2¹⁶ × 8", "zero", "1×", "dense, momentum", "on", "DCM-2896"),
-    "early-rays-tall": ("after block 2 of 5", "rank, file, diagonal, antidiagonal rays", "4 sets × 3 × 2¹⁶ × 8", "zero", "1×", "dense, momentum", "on", "DCM-2896"),
-    "rays-file": ("after block 2 of 5", "file ray only", "1 set × 3 × 2¹⁷ × 16", "zero", "1×", "dense, momentum", "on", "DCM-2896"),
+    "early-rays-tall": ("after block 2 of 5", "rank, file, diagonal, antidiagonal rays", "4 sets × 3 × 2¹⁶ × 8", "zero", "1× to 90,624, then 250×", "dense, momentum", "on", "DCM-2896"),
+    "rays-file": ("after block 2 of 5", "file ray only", "1 set × 3 × 2¹⁷ × 16", "zero", "1× to 59,663, then 250×", "dense, momentum", "on", "DCM-2896"),
+    "file-every-block": ("after each of blocks 1–5 (5 branches)", "file ray only", "5 branches × 3 × 2¹² × 8", "zero", "250×", "dense, momentum", "on", "DCM-2898"),
 }
 cfg_rows = ["Inserted", "Feature sets", "Tables (sets × heads × rows × width)", "W_V init", "Table learning rate", "Table update", "W_V weight decay", "Frozen build"]
 

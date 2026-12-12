@@ -13,13 +13,14 @@ outputs=(
     experiments/20261201-mxrv-5x3x3-elite/large_probe.jsonl
     experiments/20261209-mxrv-early-rays-tall/large_probe.jsonl
     experiments/20261209-mxrv-rays-file/large_probe.jsonl
+    experiments/20261211-mxrv-file-every-block/large_probe.jsonl
 )
 while true; do
     echo "=== $(date '+%F %T') tick"
     if python3 probe_all.py --workers 4 && python3 telemetry.py && python3 analyze.py && python3 report.py; then
         steps=$(python3 -c "
 import json; a = json.load(open('analysis.json'))
-print(' / '.join(f'{r} {a[\"runs\"][r][\"final_step\"]:,}' for r in ('early-rays-tall', 'rays-file')), '/ R-mxrv', f\"{a['rmxrv']['rows'][-1]['step']:,}\")")
+print(' / '.join(f'{r} {a[\"runs\"][r][\"final_step\"]:,}' for r in ('file-every-block',) if r in a['runs'] and a['runs'][r].get('final_step')), '/ R-mxrv', f\"{a['rmxrv']['rows'][-1]['step']:,}\")")
         if [[ -n "$(git -C "$repo" status --porcelain -- $outputs)" ]]; then
             git -C "$repo" add -- $outputs &&
             git -C "$repo" commit -q -m "Engram series: hourly probes to $steps" -- $outputs &&

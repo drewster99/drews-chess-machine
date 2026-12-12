@@ -151,6 +151,9 @@ def main():
         if run == "rmxrv" or sets == "plain":   # the baseline and non-Engram runs have no memory to ablate
             continue
         steps = sorted({s for (r, s, v, b) in summaries if r == run})
+        if not steps:   # a run whose first checkpoint isn't probed yet
+            print(run, "no probes yet")
+            continue
         rows = []
         for s in steps:
             intact = summaries.get((run, s, "intact", build)) or legacy.get((run, s))

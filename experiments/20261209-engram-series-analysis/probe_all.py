@@ -6,6 +6,7 @@ Ablations (ablate.py, "tables" mode: whole tables zeroed, so a feature set is ab
   off            every table zero: e = 0, v = 0, exactly the plain network (the analyzer's "memory off").
   drop-<set>     that feature set's tables zero, the others intact.
   only-<set>     every other feature set's tables zero.
+  (file-every-block: the units are whole branches b0..b4, zeroed_tables "branches=<list>".)
 Intact and off run at every checkpoint; drop/only at every multiple of 10,000 and at each run's last checkpoint.
 
 Outputs:
@@ -30,6 +31,8 @@ bin_of = lambda b: os.path.join(SUPPORT, "FrozenBuilds", b + ".app", "Contents",
 
 RAY_SETS = [("rank", [0, 1, 2]), ("file", [3, 4, 5]), ("diagonal", [6, 7, 8]), ("antidiagonal", [9, 10, 11])]
 POC3_SETS = [("square", [0, 1, 2]), ("pawn", [3, 4, 5]), ("knight", [6, 7, 8])]
+# A run with one branch per residual block: its ablation units are whole branches (every table of engram<i>).
+BLOCK_BRANCHES = [(f"b{i}", f"engram{i}") for i in range(5)]
 
 # run, checkpoint stem, build, feature sets (None = one set, no per-set ablation), legacy intact jsonl (or None)
 RUNS = [
@@ -48,6 +51,10 @@ RUNS = [
      os.path.join(EXP, "20261209-mxrv-early-rays-tall", "large_probe.jsonl")),
     ("rays-file", "20261209-mxrv-rays-file-step0-latest", "DCM-2896-036c2a81", None,
      os.path.join(EXP, "20261209-mxrv-rays-file", "large_probe.jsonl")),
+    # Five ray_file branches, one after each residual block; ablated per branch. Probed with the ray runs' build so
+    # paired comparisons with R-mxrv's same-build records are the network's difference.
+    ("file-every-block", "20261211-mxrv-file-every-block-step0-latest", "DCM-2896-036c2a81", BLOCK_BRANCHES,
+     os.path.join(EXP, "20261211-mxrv-file-every-block", "large_probe.jsonl")),
     # Not an Engram run: R-mxrv at batch 1024, probed intact only, with its own build.
     ("rmxrv-b1024", "20261209-mxrv-b1024-latest", "DCM-2701-e5e79ab2", "plain",
      os.path.join(EXP, "20261209-mxrv-b1024", "large_probe.jsonl")),
@@ -111,6 +118,14 @@ def jobs():
         last = max(ck) if ck else None
         for s, path in ck.items():
             out.append((run, s, "intact", build, path, None, legacy if s not in have else None))
+            if sets is BLOCK_BRANCHES:
+                every = [b for _, b in sets]
+                out.append((run, s, "off", build, path, "branches=" + ",".join(every), None))
+                if s % 10000 == 0 or s == last:
+                    for name, b in sets:
+                        out.append((run, s, f"drop-{name}", build, path, "branches=" + b, None))
+                        out.append((run, s, f"only-{name}", build, path, "branches=" + ",".join(x for x in every if x != b), None))
+                continue
             out.append((run, s, "off", build, path, "all", None))
             if sets and (s % 10000 == 0 or s == last):
                 names = [n for n, _ in sets]
@@ -149,7 +164,8 @@ def run_job(job):
         model = path
         if zero_heads is not None:
             model = os.path.join(tmp, os.path.basename(path))
-            subprocess.run([sys.executable, os.path.join(X, "ablate.py"), path, model, "engram0", "tables", zero_heads],
+            branches, spec = (zero_heads[len("branches="):], "all") if zero_heads.startswith("branches=") else ("engram0", zero_heads)
+            subprocess.run([sys.executable, os.path.join(X, "ablate.py"), path, model, branches, "tables", spec],
                            check=True, capture_output=True)
         summary, positions = os.path.join(tmp, "summary.jsonl"), os.path.join(tmp, "positions.jsonl")
         p = subprocess.run([bin_of(build), "--probe-model", model, "--probe-set-file", LARGE, "--probe-out", summary,

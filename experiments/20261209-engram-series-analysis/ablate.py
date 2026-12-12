@@ -2,7 +2,7 @@
 """Writes an ablated copy of an Engram model file, everything else byte-identical, with the header's content hash
 (SHA-256 of the tensor-data region, which the loader verifies; SafetensorsFile.swift) rewritten to match.
 
-Two ablations, both on branch <branch>:
+Two ablations, both on branch <branch> (tables mode: a comma-separated list of branches, each zeroed by the same spec):
   value-columns <spec>   set columns of W_V (<branch>.value.weight, [C, sum(width), 1, 1]) to zero. "all" is the
                          analyzer's "memory off": v = 0, the network is exactly the plain network.
   tables <spec>          set whole tables <branch>.table<h>.weight to zero (spec = head indices, e.g. 0,1,2). That
@@ -44,16 +44,20 @@ def zero_region(f, name, column_ranges=None):
 
 shutil.copyfile(src, out)
 with open(out, "r+b") as f:
+    branches = branch.split(",")
     if mode == "value-columns":
+        assert len(branches) == 1, "value-columns takes one branch"
         c_in = header[f"{branch}.value.weight"]["shape"][1]
         ranges = [(0, c_in)] if spec == "all" else [tuple(map(int, r.split(":"))) for r in spec.split(",")]
         zero_region(f, f"{branch}.value.weight", ranges)
     elif mode == "tables":
-        heads = sorted(int(k[len(branch) + 6:-7]) for k in header if k.startswith(f"{branch}.table") and k.endswith(".weight"))
-        chosen = heads if spec == "all" else [int(h) for h in spec.split(",")]
-        for h in chosen:
-            assert h in heads, h
-            zero_region(f, f"{branch}.table{h}.weight")
+        for b in branches:
+            heads = sorted(int(k[len(b) + 6:-7]) for k in header if k.startswith(f"{b}.table") and k.endswith(".weight"))
+            assert heads, f"no tables for branch {b}"
+            chosen = heads if spec == "all" else [int(h) for h in spec.split(",")]
+            for h in chosen:
+                assert h in heads, h
+                zero_region(f, f"{b}.table{h}.weight")
     else:
         sys.exit(f"unknown mode {mode}")
     f.seek(8 + n)

@@ -1,0 +1,32 @@
+[PARAM] random_seed from --seed: 7039237889981393104 (overrides random_seed_mode and random_seed=0 for this process)
+[DERIVE] graft onto architecture: init_seed=6460695182397697709 (from run seed: seed=7039237889981393104 mode=seeded(--seed) derivation=v1) init_scheme=dcm-init-1
+[ARCH] size guidance (--derive-model graft onto architecture): parameters=2311215 dense_parameters=1819695 table_parameters=491520 physical_memory=64GB recommended_max=15000000 batch4096_max=20000000 batch512_max=56568542 verdict=within_recommended | Within the recommended size for this Mac (up to 15.0M parameters with 64 GB of memory). Engram tables (0.5M parameters) count only toward the memory limit; the sizes above are for the 1.8M other parameters.
+[DERIVE] 20261201-041023-20261201-3-MxRV-manual.safetensors (20261201-3-MxRV) -> 20261211-mxrv-file-every-block-step0-graft.safetensors (20261212-1087-eOrI) by graft onto architecture; source sha256 abb8368894c624e8236fbb9b6d4d54ecfc26573db286677de38bfb200f421695
+[DERIVE]   copied 85, initialized 25, dropped 0
+[DERIVE]   initialized engram0.table0.weight
+[DERIVE]   initialized engram0.table1.weight
+[DERIVE]   initialized engram0.table2.weight
+[DERIVE]   initialized engram0.value.weight
+[DERIVE]   initialized engram0.key.weight
+[DERIVE]   initialized engram1.table0.weight
+[DERIVE]   initialized engram1.table1.weight
+[DERIVE]   initialized engram1.table2.weight
+[DERIVE]   initialized engram1.value.weight
+[DERIVE]   initialized engram1.key.weight
+[DERIVE]   initialized engram2.table0.weight
+[DERIVE]   initialized engram2.table1.weight
+[DERIVE]   initialized engram2.table2.weight
+[DERIVE]   initialized engram2.value.weight
+[DERIVE]   initialized engram2.key.weight
+[DERIVE]   initialized engram3.table0.weight
+[DERIVE]   initialized engram3.table1.weight
+[DERIVE]   initialized engram3.table2.weight
+[DERIVE]   initialized engram3.value.weight
+[DERIVE]   initialized engram3.key.weight
+[DERIVE]   initialized engram4.table0.weight
+[DERIVE]   initialized engram4.table1.weight
+[DERIVE]   initialized engram4.table2.weight
+[DERIVE]   initialized engram4.value.weight
+[DERIVE]   initialized engram4.key.weight
+[DERIVE]   architecture: in basic25(25) -> stem 128 (5x5) . 5x[3x3+3x3 @128, no-SE, silu/pre, clean_add, no-ReZero, out:layer_norm, drop*1] . act silu . policy intermediate_conv(4864) . value WDL(24->FC128) . engram engram0(ray_file after_block 0, hash splitmix64_bit_slice seed 16011027850118655906, heads 3x4096x8, gate key_value_dot, storage model_compute_dtype); engram1(ray_file after_block 1, hash splitmix64_bit_slice seed 9083032618751562034, heads 3x4096x8, gate key_value_dot, storage model_compute_dtype); engram2(ray_file after_block 2, hash splitmix64_bit_slice seed 12177947910993337655, heads 3x4096x8, gate key_value_dot, storage model_compute_dtype); engram3(ray_file after_block 3, hash splitmix64_bit_slice seed 17719330318068999333, heads 3x4096x8, gate key_value_dot, storage model_compute_dtype); engram4(ray_file after_block 4, hash splitmix64_bit_slice seed 4100589798684149359, heads 3x4096x8, gate key_value_dot, storage model_compute_dtype) . bfloat16 policy-tail fp32_from_pre_bn . 2,311,215 params
+/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261211-mxrv-file-every-block-step0-graft.safetensors
