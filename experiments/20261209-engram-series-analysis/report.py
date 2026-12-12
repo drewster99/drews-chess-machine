@@ -20,6 +20,7 @@ RAYS = [r for r in ["rays", "rays-tall", "early-rays-tall", "rays-file", "file-e
 RAYS4 = ["rays", "rays-tall", "early-rays-tall"]   # the four-direction runs; rays-file has one set, no per-direction ablation
 POCS = ["poc-b", "poc-c", "poc-d", "poc-e", "poc-f", "poc-g", "poc-h"]
 ALL = POCS + RAYS
+NUM = {10: "Ten", 11: "Eleven", 12: "Twelve", 13: "Thirteen", 14: "Fourteen"}
 DIRS = ["rank", "file", "diagonal", "antidiagonal"]
 SETS3 = ["square", "pawn", "knight"]
 
@@ -354,9 +355,9 @@ a {{ color:var(--accent) }}
 :focus-visible {{ outline:2px solid var(--accent); outline-offset:2px }}
 </style>
 <main>
-<div class="eyebrow">DCM · Engram memory · 10 controlled runs · {A['n_puzzles']:,}-puzzle probe at every checkpoint</div>
+<div class="eyebrow">DCM · Engram memory · {len(ALL)} controlled runs · {A['n_puzzles']:,}-puzzle probe at every checkpoint</div>
 <h1>Engram Series Report</h1>
-<p class="lede">Ten runs added an Engram memory branch to R-mxrv's network and trained it on exactly R-mxrv's batches. The directional-ray memories are genuinely used: switching them off costs {mag(min(ray_rel))} to {mag(max(ray_rel))} pElo over each run's last 10,000 steps, almost all of it from the <b>file</b> rays. But none of the ten networks ends stronger than R-mxrv at the same step. The trunk trained beside a useful memory comes out weaker by about as much as the memory adds.</p>
+<p class="lede">{NUM[len(ALL)]} runs added an Engram memory branch to R-mxrv's network and trained it on exactly R-mxrv's batches. The directional-ray memories are genuinely used: switching them off costs {mag(min(ray_rel))} to {mag(max(ray_rel))} pElo over each run's last 10,000 steps, almost all of it from the <b>file</b> rays. But none of the {NUM[len(ALL)].lower()} networks ends stronger than R-mxrv at the same step. The trunk trained beside a useful memory comes out weaker by about as much as the memory adds.</p>
 
 <div class="tiles">
   <div class="tile"><span class="v">{f1(rr['rel_late'])}</span><span class="k">pElo the Rays memory is worth to its own network (on − off, mean of the last 10k steps; {rr['pos_rel']} of {rr['n']} checkpoints positive)</span></div>
@@ -389,7 +390,7 @@ a {{ color:var(--accent) }}
 
 <h3>How each checkpoint was measured</h3>
 <ul class="tight">
-<li>Every checkpoint ({sum(len(R[r]['rows']) for r in ALL)} across the ten runs, plus R-mxrv's) was probed on the large Lichess puzzle set: {A['n_puzzles']:,} puzzles in 13 themes, rated 400–3,000. pElo is the single rating that best explains which puzzles the network's top move solves; NLL is the mean negative log-probability of the right move.</li>
+<li>Every checkpoint ({sum(len(R[r]['rows']) for r in ALL)} across the {NUM[len(ALL)].lower()} runs, plus R-mxrv's) was probed on the large Lichess puzzle set: {A['n_puzzles']:,} puzzles in 13 themes, rated 400–3,000. pElo is the single rating that best explains which puzzles the network's top move solves; NLL is the mean negative log-probability of the right move.</li>
 <li><b>Memory off</b> at every checkpoint: all tables zeroed, which makes v = 0 and the network exactly the plain network with the trunk this run trained.</li>
 <li><b>Drop one / only one</b> feature set at every 10,000 steps and at each run's last checkpoint: that set's tables zeroed, or every other set's.</li>
 <li>Comparisons are paired: two networks on the same puzzles. ± values are 95% intervals; McNemar z compares puzzles solved by only one of the two. A paired interval covers the puzzle sample, not the training trajectory: two runs that differ only by chance drift apart by several pElo (section 4).</li>
@@ -439,7 +440,7 @@ a {{ color:var(--accent) }}
 </div>
 
 <h2>6 · What the branch does while training</h2>
-<p>The tables barely move. Across all ten runs the tables' share of the squared gradient stays between 10⁻⁷ and 2·10⁻⁴; at step 70,000 of Rays the median row had drifted 3·10⁻⁵ from its initial value, and in every run the table row norms (median and p99 per head) at the last step are within 0.001 of their values at step 1,000. In effect each table is a fixed random code per key, and the branch learns W_V and W_K to read it. The memory's worth comes from the keys: identical ray patterns share a code, so W_V can learn a linear readout of them.</p>
+<p>The tables barely move. Across all {NUM[len(ALL)].lower()} runs the tables' share of the squared gradient stays between 10⁻⁷ and 2·10⁻⁴; at step 70,000 of Rays the median row had drifted 3·10⁻⁵ from its initial value, and in every run the table row norms (median and p99 per head) at the last step are within 0.001 of their values at step 1,000. In effect each table is a fixed random code per key, and the branch learns W_V and W_K to read it. The memory's worth comes from the keys: identical ray patterns share a code, so W_V can learn a linear readout of them.</p>
 <div class="two">
 <figure><h3>Contribution of the memory to the trunk</h3>{c_contrib}<figcaption>|α·v| / |h| from the <code>[ENGRAM]</code> step lines. The ray memories grow from zero to about {tele_last['rays']['contrib']:.3f} (Rays) and {tele_last['rays-tall']['contrib']:.3f} (Rays-tall); POC-H and POC-F start louder and decay.</figcaption></figure>
 <figure><h3>Loud and quiet starts, POC-B to E</h3>{c_contrib_loud}<figcaption>Standard-init W_V (B, C) starts at a third of the trunk's size and the network learns to work around it; W_V std 0.02 (D, E) starts near zero and decays further under weight decay.</figcaption></figure>
