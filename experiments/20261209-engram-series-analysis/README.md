@@ -76,3 +76,28 @@ Early rays-tall (from 90,624) and Rays-file (from 59,663) were resumed exact at 
 | Rays-file | 60–70k | 250× | 11 | 1319.9 | 1317.8 | 1321.1 | +2.1 | −1.2 | −3.3 | +6.1 | −1.4 | −7.5 |
 
 Table drift (`analyze-engram/ae-early-95k.txt`, `ae-file-64k.txt`): after ~4,400 steps at 250× the median row drift is 20–35× its 1× value over the whole earlier run, but rows are still ≈ their random init (median drift ≈ 0.02% of norm). No measurable pElo change yet.
+
+## Update (2026-12-11): 250× table LR, more data
+
+Same method as the 2026-12-10 table (R-mxrv = its own probes at the same steps).
+
+| Run | Window | LR mult. | Ckpts | On | Off | R-mxrv | On−off | On−R-mxrv | Off−R-mxrv | NLL on vs off | NLL on vs R-mxrv |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Rays-file | 30–59k | 1× | 30 | 1259.8 | 1257.6 | 1260.3 | +2.2 | −0.5 | −2.6 | +6.9 | −1.0 |
+| Rays-file | 60–69k | 250× | 10 | 1315.5 | 1313.7 | 1317.3 | +1.8 | −1.8 | −3.6 | +5.9 | −2.3 |
+| Rays-file | 70–79k | 250× | 10 | 1332.5 | 1328.0 | 1332.5 | +4.5 | +0.0 | −4.5 | +9.0 | −0.9 |
+| Rays-file | 80–89k | 250× | 10 | 1351.3 | 1344.4 | 1352.2 | +6.9 | −0.9 | −7.8 | +13.1 | +0.8 |
+| Rays-file | 90–99k | 250× | 10 | 1383.9 | 1376.0 | 1383.1 | +7.9 | +0.8 | −7.1 | +15.7 | +3.3 |
+| Rays-file | 100–111k | 250× | 12 | 1409.1 | 1399.6 | 1406.7 | +9.5 | +2.4 | −7.1 | +18.3 | +5.1 |
+| Early rays-tall | 30–59k | 1× | 30 | 1259.2 | 1255.1 | 1260.3 | +4.1 | −1.1 | −5.2 | +9.6 | −0.1 |
+| Early rays-tall | 60–90k | 1× | 31 | 1337.0 | 1333.9 | 1336.3 | +3.1 | +0.7 | −2.4 | +6.4 | +1.0 |
+| Early rays-tall | 91–100k | 250× | 10 | 1383.5 | 1381.2 | 1382.9 | +2.3 | +0.6 | −1.7 | +6.2 | +2.6 |
+| Early rays-tall | 101–110k | 250× | 10 | 1401.6 | 1397.4 | 1403.8 | +4.2 | −2.2 | −6.4 | +10.0 | −3.8 |
+| Early rays-tall | 111–120k | 250× | 10 | 1427.0 | 1420.7 | 1423.5 | +6.3 | +3.5 | −2.8 | +12.1 | +6.6 |
+| Early rays-tall | 121–135k | 250× | 15 | 1441.7 | 1433.8 | 1441.3 | +7.9 | +0.4 | −7.5 | +15.8 | +0.2 |
+| Rays (control) | 60–90k | 1× | 31 | 1334.9 | 1328.1 | 1336.3 | +6.8 | −1.4 | −8.2 | +14.3 | −2.6 |
+| Rays-tall (control) | 60–90k | 1× | 31 | 1337.3 | 1331.7 | 1336.3 | +5.6 | +1.0 | −4.7 | +10.0 | +0.3 |
+
+Table drift (`analyze-engram/ae-file-latest.txt` at 113k, `ae-early-latest.txt` at 144k): median row drift 0.0015 (Rays-file) / 0.0019–0.0021 (Early), ~13× the early-250× reading, ≈0.1% of row norm; 1.3% (Rays-file) / 2.2–3.5% (Early) of rows moved >1%.
+
+Reading: 250× steadily raised how much each model relies on its memory (on−off 2.2 → 9.5 and 3.1 → 7.9; flat or falling at 1×), but the trunk without memory fell behind R-mxrv by about as much, so the net gain over R-mxrv is small: Rays-file −0.5 → +2.4 pElo and NLL −1.0 → +5.1; Early rays-tall flat within noise (−2.2 … +3.5).

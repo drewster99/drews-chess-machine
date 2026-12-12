@@ -1,0 +1,39 @@
+[ENGRAM-ANALYZE] positions: 4635 test-set positions (lichess-200, lichess-wide)
+== /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261209-mxrv-rays-file-step0-latest-step113000.safetensors
+   model 20261210-5605-XPHg  trainer step 113000  positions: 4635 test-set positions (lichess-200, lichess-wide) (4635 of 20000 requested: the bundled test sets hold 4635)
+   initial values: grafted lineage (graft 20261209-3130-uTOl from 20261201-3-MxRV, init seed 6460695182397697709): tables the graft drew are rebuilt, per table below
+   branch engram0  after_block:1  gate key_value_dot  feature sets ray_file  heads 3x131072x16
+     head rows x width       norm mean / p50 / p90 / p99 / max        never moved  moved>1%   drift p50 / max     sample rows  patterns  colliding rows  lookups in colliding rows
+     0    131072 x 16      1.969 / 1.959 / 2.424 / 2.826 / 3.692    0.07%        1.29%      0.001509 / 1.501    5460         5600      135             3.80%
+     1    131072 x 16      1.969 / 1.958 / 2.428 / 2.82 / 3.552     0.07%        1.32%      0.001484 / 1.691    5478         5600      120             6.76%
+     2    131072 x 16      1.967 / 1.957 / 2.423 / 2.824 / 3.677    0.07%        1.36%      0.001501 / 1.69     5486         5600      114             7.64%
+     head 0 initial values: rebuilt from init seed 6460695182397697709
+     head 1 initial values: rebuilt from init seed 6460695182397697709
+     head 2 initial values: rebuilt from init seed 6460695182397697709
+     head 0 most changed: row 100622 drift 1.501 norm 2.329->2.472; 4176 lookups, 1 patterns: -- - file=4 x4176
+     head 0 most changed: row 102270 drift 1.467 norm 2.303->3.054; 16 lookups, 1 patterns: -- Rq file=3 x16
+     head 0 most changed: row 30301 drift 1.377 norm 2.08->2.425; 4680 lookups, 1 patterns: -- - file=3 x4680
+     head 0 most shared: row 43342; 64 lookups, 3 patterns: -- RRr file=2 x40, -- Nnp file=6 x16, -- PbpB file=6 x8
+     head 0 most shared: row 26919; 40 lookups, 3 patterns: -- rPp file=3 x24, -- PPk file=4 x8, -- KPpqpr file=5 x8
+     head 0 most shared: row 26320; 32 lookups, 3 patterns: -- KN file=7 x16, -- KPNpb file=4 x8, -- KQBpk file=6 x8
+     head 1 most changed: row 80863 drift 1.691 norm 1.792->2.239; 16 lookups, 1 patterns: -- Rq file=3 x16
+     head 1 most changed: row 118002 drift 1.431 norm 1.572->1.607; 4176 lookups, 1 patterns: -- - file=4 x4176
+     head 1 most changed: row 4117 drift 1.406 norm 1.659->1.904; 1440 lookups, 1 patterns: -- R file=3 x1440
+     head 1 most shared: row 65739; 144 lookups, 3 patterns: -- Ppq file=4 x104, -- Bk file=4 x24, -- RNPpr file=0 x16
+     head 1 most shared: row 105862; 32 lookups, 3 patterns: -- qpr file=2 x16, -- PNQ file=1 x8, -- nPqr file=3 x8
+     head 1 most shared: row 41758; 3720 lookups, 2 patterns: -- - file=0 x3696, -- Pbk file=5 x24
+     head 2 most changed: row 84572 drift 1.69 norm 1.201->2.019; 16 lookups, 1 patterns: -- Rq file=3 x16
+     head 2 most changed: row 80460 drift 1.446 norm 1.509->2.217; 200 lookups, 1 patterns: -- Qq file=3 x200
+     head 2 most changed: row 130651 drift 1.326 norm 2.08->2.728; 192 lookups, 1 patterns: -- Rr file=2 x192
+     head 2 most shared: row 82495; 8336 lookups, 2 patterns: -- Pp file=7 x8312, -- KBPp file=7 x24
+     head 2 most shared: row 28213; 3192 lookups, 2 patterns: -- Pp file=5 x3160, -- Pppr file=5 x32
+     head 2 most shared: row 119461; 1600 lookups, 2 patterns: -- p file=7 x1592, -- BPNBpnr file=2 x8
+     value projection 128x48: sigma max 0.3591, effective rank 43.26 (entropy), 48 above 1% of max
+     key projection 128x48: sigma max 2.606, effective rank 45.37 (entropy), 48 above 1% of max
+     gate alpha: mean 0.5069 p10 0.2236 p50 0.4991 p90 0.8049 <0.05 0.0006 >0.95 0.0008
+       by centre: empty 0.516  my_pawn 0.481  my_knight 0.483  my_bishop 0.484  my_rook 0.584  my_queen 0.511  my_king 0.456  their_pawn 0.463  their_knight 0.480  their_bishop 0.480  their_rook 0.488  their_queen 0.484  their_king 0.482
+       by phase:  material_0-4 0.536 (n=709)  material_5-8 0.514 (n=1511)  material_9-14 0.494 (n=2134)  material_15-22 0.489 (n=281)
+   test sets, memory off (value projection zero) vs normal; delta = off - normal
+     engram0 off  lichess-200    pElo 1294.9->1289.7 (-5.2)  NLL 1.8170->1.8511 (+0.0341)  top1 -0.50%  top5 -2.00%
+     engram0 off  lichess-wide   pElo 1422.0->1409.2 (-12.8)  NLL 2.0579->2.0754 (+0.0174)  top1 -0.56%  top5 -0.27%
+
