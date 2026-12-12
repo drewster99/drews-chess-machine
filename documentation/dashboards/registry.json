@@ -2477,7 +2477,13 @@
           "label": "exact resume at 609,000 after the 2026-12-07 GPU fault",
           "cumstep_base": 609000,
           "date": "20261209",
-          "device": "M5 Max"
+          "device": "M5 Max",
+          "model_id": "20261210-1628-iEMZ",
+          "lineage_run_id": "5D17A5D6-0557-4563-904B-F9E4FBF8CE11",
+          "segment_id": "1AB12E59-E819-464F-AD07-D3F6BBCB634D",
+          "games_base": 59793938,
+          "elapsed_base_sec": 443521.94943344593,
+          "wall_base_sec": 488711.30027508736
         }
       ]
     }

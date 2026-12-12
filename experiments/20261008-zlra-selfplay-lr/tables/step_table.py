@@ -100,7 +100,11 @@ if which=="fp32fix": replay(["dcm_log_20261114-003038.txt","dcm_log_20261114-154
 if which=="lsA": replay(["dcm_log_20261122-115904-2.txt","dcm_log_20261122-153853.txt"],"Models/20261122-lsmode-A-*step*.safetensors")
 if which=="lsB": replay(["dcm_log_20261122-115904-3.txt","dcm_log_20261122-153923-2.txt"],"Models/20261122-lsmode-B-*step*.safetensors")
 if which=="lsC": replay(["dcm_log_20261122-115904.txt","dcm_log_20261122-153923.txt"],"Models/20261122-lsmode-C-*step*.safetensors")
-if which=="mxrv": replay(["dcm_log_20261130-221309.txt","dcm_log_20261130-222312.txt"],"Models/20261201-mxrv-elite-unlik-latest-step*.safetensors")
+# R-mxrv's segment logs come from the dashboard registry (one list, kept up to date there), not a copy here.
+if which=="mxrv":
+    import json as _json, os as _os
+    _reg = _json.load(open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../../documentation/dashboards/registry.json")))
+    replay([seg["log"] for seg in _reg["runs"]["rmxrv"]["segments"]], "Models/20261201-mxrv-elite-unlik-latest-step*.safetensors")
 if which=="unlik": replay(["dcm_log_20261122-235822.txt","dcm_log_20261124-181200.txt","dcm_log_20261126-155001.txt","dcm_log_20261127-192648.txt", "dcm_log_20261130-140213.txt"],"Models/20261123-zlra-elitecyc-unlik-latest-step*.safetensors")
 if which=="anneal": replay("dcm_log_20261025-142424.txt","Models/20261025-zlra-elitecyc-anneal-latest-step*.safetensors")
 if which=="elitefresh": replay(["dcm_log_20261012-153151.txt","dcm_log_20261014-201112-2.txt","dcm_log_20261017-145133.txt","dcm_log_20261017-201253-2.txt","dcm_log_20261017-235728-2.txt","dcm_log_20261018-142539.txt","dcm_log_20261018-190000.txt","dcm_log_20261019-230141.txt","dcm_log_20261023-072631.txt","dcm_log_20261024-224808-3.txt","dcm_log_20261028-213703.txt","dcm_log_20261029-230847.txt","dcm_log_20261101-193002.txt"],"Models/20261012-zlra-elitefresh-latest-step*.safetensors")
