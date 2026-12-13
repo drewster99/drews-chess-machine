@@ -723,6 +723,12 @@ struct DrewsChessMachineApp: App {
                     .disabled(!commandHub.chartZoomAutoAvailable)
             }
 
+            // Window menu: the Ablation Browser (an --ablation-map run folder).
+            CommandGroup(before: .windowList) {
+                Button("Ablation Browser…") { AblationBrowserLauncher.openWindow() }
+                Divider()
+            }
+
             // Train menu — the primary training-session lifecycle
             // plus the arena-stage controls. SwiftUI places
             // `CommandMenu` entries before Window; on a standard

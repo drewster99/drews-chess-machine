@@ -1,0 +1,131 @@
+import Foundation
+
+/// One `--ablation-map` run folder as the Ablation Browser reads it: the
+/// manifest's identity fields, every pass's summary (`units.jsonl`) and full
+/// breakdown (`breakdowns.jsonl`). Read-only; every statistic is the CLI's own
+/// (`AblationSummary`), never recomputed here.
+struct AblationRun: Sendable {
+    struct Manifest: Decodable, Sendable {
+        struct PuzzleSet: Decodable, Sendable {
+            let id: String
+            let puzzles: Int
+        }
+        struct Site: Decodable, Sendable {
+            let id: String
+            let units: Int
+        }
+        let modelID: String
+        let modelPath: String
+        let architecture: String
+        let build: Int
+        let set: PuzzleSet
+        let sites: [Site]
+        let methods: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case modelID = "model_id"
+            case modelPath = "model_path"
+            case architecture, build, set, sites, methods
+        }
+    }
+
+    /// One pass's `units.jsonl` line.
+    struct Pass: Decodable, Sendable, Identifiable {
+        let unit: String
+        let site: String
+        let index: Int?
+        let members: [Int]?
+        let method: String
+        let puzzles: Int
+        let intactSolved: Int
+        let solved: Int
+        let lost: Int
+        let gained: Int
+        let mcnemarP: Double
+        let meanDeltaNLL: Double
+        let meanDeltaNLLInterval: AblationSummary.Interval
+        let deltaPElo: Double?
+        let deltaPEloInterval: AblationSummary.Interval?
+        let value: AblationSummary.Value
+        /// The flagged cells only (the full table is in `breakdowns`).
+        let cells: [AblationSummary.Cell]
+        let specialists: [AblationSummary.Specialist]
+
+        var id: String { "\(unit).\(method)" }
+        var deltaSolved: Int { solved - intactSolved }
+    }
+
+    /// One pass's `breakdowns.jsonl` line.
+    struct Breakdown: Decodable, Sendable {
+        let unit: String
+        let method: String
+        let cells: [AblationSummary.Cell]
+    }
+
+    let folder: URL
+    let manifest: Manifest
+    let passes: [Pass]
+    /// Every cell of each pass, keyed by `Pass.id`.
+    let breakdowns: [String: [AblationSummary.Cell]]
+    /// The category keys every breakdown shares, sorted.
+    let categories: [String]
+
+    enum LoadError: Error, LocalizedError {
+        case missing(String)
+        case unreadable(file: String, line: Int, reason: String)
+
+        var errorDescription: String? {
+            switch self {
+            case .missing(let file):
+                return "\(file) is missing: the folder is not a finished --ablation-map run (rebuild its summaries with --resume --ablation-summaries-only)"
+            case .unreadable(let file, let line, let reason):
+                return "\(file) line \(line) cannot be read: \(reason)"
+            }
+        }
+    }
+
+    /// Reads the folder. Synchronous file work: call off the main actor
+    /// (`AblationBrowserModel.open` runs it on a GCD queue).
+    static func load(folder: URL) throws -> AblationRun {
+        func data(_ name: String) throws -> Data {
+            let url = folder.appendingPathComponent(name)
+            guard FileManager.default.fileExists(atPath: url.path) else { throw LoadError.missing(name) }
+            return try Data(contentsOf: url)
+        }
+        func lines<T: Decodable>(_ name: String, as type: T.Type) throws -> [T] {
+            let decoder = JSONDecoder()
+            var out: [T] = []
+            for (number, line) in try data(name).split(separator: UInt8(ascii: "\n")).enumerated() where !line.isEmpty {
+                do {
+                    out.append(try decoder.decode(T.self, from: Data(line)))
+                } catch {
+                    throw LoadError.unreadable(file: name, line: number + 1, reason: error.localizedDescription)
+                }
+            }
+            return out
+        }
+        let manifest = try JSONDecoder().decode(Manifest.self, from: data("manifest.json"))
+        let passes = try lines("units.jsonl", as: Pass.self)
+        var breakdowns: [String: [AblationSummary.Cell]] = [:]
+        for breakdown in try lines("breakdowns.jsonl", as: Breakdown.self) {
+            breakdowns["\(breakdown.unit).\(breakdown.method)"] = breakdown.cells
+        }
+        let categories = Set(breakdowns.values.flatMap { $0.filter { $0.kind == "category" }.map(\.key) }).sorted()
+        return AblationRun(folder: folder, manifest: manifest, passes: passes, breakdowns: breakdowns,
+                           categories: categories)
+    }
+
+    /// The passes of one site and method, single units only, by unit index.
+    func unitPasses(site: String, method: String) -> [Pass] {
+        passes.filter { $0.site == site && $0.method == method && $0.index != nil }
+            .sorted { ($0.index ?? 0) < ($1.index ?? 0) }
+    }
+
+    /// Each pass's change in solve rate per category, in `categories` order
+    /// (nil where the pass has no puzzles of that category).
+    func categoryDeltas(of pass: Pass) -> [Double?] {
+        let cells = breakdowns[pass.id] ?? []
+        let byKey = Dictionary(uniqueKeysWithValues: cells.filter { $0.kind == "category" }.map { ($0.key, $0.deltaSolveRate) })
+        return categories.map { byKey[$0] }
+    }
+}

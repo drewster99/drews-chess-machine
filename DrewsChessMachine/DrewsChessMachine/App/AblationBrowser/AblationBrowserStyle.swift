@@ -1,0 +1,25 @@
+import SwiftUI
+
+/// The Ablation Browser's colors and fonts, in one place. Cost and gain use
+/// the system's orange and blue, which adapt to light and dark; the neutral
+/// is the window's separator tone.
+enum AblationBrowserStyle {
+    static let cost = Color(nsColor: .systemOrange)
+    static let gain = Color(nsColor: .systemBlue)
+    static let neutral = Color(nsColor: .quaternaryLabelColor)
+    static let selection = Color(nsColor: .labelColor)
+    /// |change in solve rate| at full color.
+    static let fullScale = 0.20
+
+    static let title = Font.system(.title2, design: .default).weight(.semibold)
+    static let sectionTitle = Font.headline
+    static let caption = Font.caption
+    static let numbers = Font.system(.callout, design: .monospaced)
+
+    /// The heat-map color of a change in solve rate (nil: no puzzles).
+    static func color(forDelta delta: Double?) -> Color {
+        guard let delta else { return .clear }
+        let strength = min(1, abs(delta) / fullScale).squareRoot()
+        return (delta < 0 ? cost : gain).opacity(0.12 + 0.88 * strength)
+    }
+}
