@@ -450,6 +450,14 @@ enum AblationMapCLI {
             fail("error: \(outFlag) \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
         }
 
+        let exemplarsURL = outURL.appendingPathComponent("exemplars")
+        if !options.summariesOnly, !FileManager.default.fileExists(atPath: exemplarsURL.path) {
+            do {
+                _ = try FileSafety.createNewDirectory(at: exemplarsURL)
+            } catch {
+                fail("error: \(exemplarsURL.path): \(error.localizedDescription)", code: .outputUnusable)
+            }
+        }
         let classes = file.architecture.valueHeadClasses
         let encoding = file.architecture.inputEncoding
         let boards = probes.map { BoardEncoder.encode($0.state, encoding: encoding) }
@@ -578,11 +586,16 @@ enum AblationMapCLI {
             // The site's intact pass and its agreement with production.
             let intactURL = passesURL.appendingPathComponent("intact.\(site).bin")
             let intact: AblationPassRecord
+            let intactTop: [[AblationExemplar.TopMove]]
             do {
+                // Always run (for the exemplars' intact top moves); a resume
+                // keeps the stored record, which this run reproduces.
+                let run = try runPassWithTopMoves(network: network, probes: probes, boards: boards, feeds: [:], classes: classes)
+                intactTop = run.top
                 if options.resume, FileManager.default.fileExists(atPath: intactURL.path) {
                     intact = try readRecord(at: intactURL)
                 } else {
-                    intact = try runPass(network: network, probes: probes, boards: boards, feeds: [:], classes: classes)
+                    intact = run.record
                     let solveDifferences = zip(intact.solved, production.solved).filter { $0 != $1 }.count
                     let maxNLLDifference = zip(intact.nll, production.nll).map { abs(Double($0) - Double($1)) }.max() ?? 0
                     let agreement: [String: Any] = [
@@ -671,10 +684,17 @@ enum AblationMapCLI {
                         }
                     }
                     do {
-                        let record = try runPass(network: network, probes: probes, boards: boards,
-                                                 feeds: [site: ChessNetwork.AblationSiteFeed(keep: keep, fill: fill)],
-                                                 classes: classes)
+                        let run = try runPassWithTopMoves(
+                            network: network, probes: probes, boards: boards,
+                            feeds: [site: ChessNetwork.AblationSiteFeed(keep: keep, fill: fill)], classes: classes)
+                        let record = run.record
                         try writeRecord(record, to: recordURL)
+                        let exemplars = AblationExemplar.select(
+                            probes: probes, metadata: battery.puzzleMetadata, intact: intact, intactTop: intactTop,
+                            ablated: record, ablatedTop: run.top)
+                        _ = try FileSafety.publishNewFile(
+                            try JSONEncoder().encode(exemplars),
+                            to: exemplarsURL.appendingPathComponent("\(unit.name).\(method.rawValue).json"))
                         let delta = record.solvedCount - intact.solvedCount
                         say("\(number)/\(units.count) \(unit.name) \(method.rawValue): solved \(record.solvedCount) "
                             + "(\(delta >= 0 ? "+" : "")\(delta))")
@@ -734,7 +754,15 @@ enum AblationMapCLI {
     /// fails the pass (never an ordinary loss).
     static func runPass(network: ChessNetwork, probes: [TacticalProbe], boards: [[Float]],
                         feeds: [AblationSiteID: ChessNetwork.AblationSiteFeed], classes: Int) throws -> AblationPassRecord {
+        try runPassWithTopMoves(network: network, probes: probes, boards: boards, feeds: feeds, classes: classes).record
+    }
+
+    /// `runPass` with each puzzle's top-5 moves (for the exemplars).
+    static func runPassWithTopMoves(network: ChessNetwork, probes: [TacticalProbe], boards: [[Float]],
+                                    feeds: [AblationSiteID: ChessNetwork.AblationSiteFeed], classes: Int) throws
+        -> (record: AblationPassRecord, top: [[AblationExemplar.TopMove]]) {
         var record = AblationPassRecord(classes: classes)
+        var top: [[AblationExemplar.TopMove]] = []
         var start = 0
         while start < probes.count {
             let end = min(start + chunkPositions, probes.count)
@@ -743,10 +771,10 @@ enum AblationMapCLI {
             let result = try runBlocking {
                 try await network.evaluateAblationPass(boards: planes, count: count, feeds: feeds, readback: .outputs)
             }
-            try record.append(probes: probes[start..<end], policy: result.policy, valueProbs: result.valueProbs)
+            top += try record.append(probes: probes[start..<end], policy: result.policy, valueProbs: result.valueProbs)
             start = end
         }
-        return record
+        return (record, top)
     }
 
     /// The same puzzles through production inference (`ChessMPSNetwork`,
@@ -922,7 +950,11 @@ struct AblationPassRecord: Sendable, Equatable {
     init(classes: Int) { self.classes = classes }
 
     /// Score one chunk's raw outputs with the probe's CPU scorer.
-    mutating func append(probes: ArraySlice<TacticalProbe>, policy: [Float], valueProbs: [Float]) throws {
+    /// Returns each puzzle's top-5 legal moves (`AblationExemplar.TopMove`).
+    @discardableResult
+    mutating func append(probes: ArraySlice<TacticalProbe>, policy: [Float], valueProbs: [Float]) throws
+        -> [[AblationExemplar.TopMove]] {
+        var top: [[AblationExemplar.TopMove]] = []
         let policySize = ChessNetwork.policySize
         guard policy.count == probes.count * policySize, valueProbs.count == probes.count * classes, classes == 3 else {
             throw AblationError.passFailed("readback sizes do not match \(probes.count) positions")
@@ -934,7 +966,9 @@ struct AblationPassRecord: Sendable, Equatable {
                 throw AblationError.passFailed("non-finite outputs at puzzle \(probe.name)")
             }
             try append(result)
+            top.append(result.topMoves.map { AblationExemplar.TopMove(uci: $0.move.uci, prob: $0.prob) })
         }
+        return top
     }
 
     mutating func append(_ result: ProbeResult) throws {
@@ -994,5 +1028,58 @@ struct AblationPassRecord: Sendable, Equatable {
             nll.append(Float(bitPattern: take(UInt32.self)))
             for _ in 0..<classes { value.append(Float(bitPattern: take(UInt32.self))) }
         }
+    }
+}
+
+/// One puzzle a pass costs or gains, as the run saw it: the position, the
+/// right move, and the network's top-5 moves intact and ablated
+/// (`exemplars/<unit>.<method>.json`, read by the browser and the report).
+struct AblationExemplar: Codable, Sendable, Equatable {
+    struct TopMove: Codable, Sendable, Equatable {
+        let uci: String
+        let prob: Float
+    }
+
+    struct Lists: Codable, Sendable, Equatable {
+        /// Lost puzzles, largest NLL increase first.
+        let costed: [AblationExemplar]
+        /// Gained puzzles, largest NLL decrease first.
+        let gained: [AblationExemplar]
+    }
+
+    static let perList = 25
+
+    let puzzleIndex: Int
+    let puzzleID: String?
+    let rating: Int?
+    let category: String
+    /// The puzzle's FEN from its set file; nil for a puzzle without metadata.
+    let fen: String?
+    let rightMove: String
+    let intactRank: Int
+    let ablatedRank: Int
+    let intactNLL: Float
+    let ablatedNLL: Float
+    let intactTop: [TopMove]
+    let ablatedTop: [TopMove]
+
+    static func select(probes: [TacticalProbe], metadata: [String: LichessProbeData.PuzzleMetadata],
+                       intact: AblationPassRecord, intactTop: [[TopMove]],
+                       ablated: AblationPassRecord, ablatedTop: [[TopMove]]) -> Lists {
+        func exemplar(_ i: Int) -> AblationExemplar {
+            let meta = metadata[probes[i].name]
+            return AblationExemplar(
+                puzzleIndex: i, puzzleID: meta?.id, rating: meta?.rating, category: probes[i].category.rawValue,
+                fen: meta?.fen,
+                rightMove: probes[i].acceptable.map(\.uci).sorted().joined(separator: " "),
+                intactRank: Int(intact.rank[i]), ablatedRank: Int(ablated.rank[i]),
+                intactNLL: intact.nll[i], ablatedNLL: ablated.nll[i],
+                intactTop: intactTop[i], ablatedTop: ablatedTop[i])
+        }
+        let lost = probes.indices.filter { intact.solved[$0] == 1 && ablated.solved[$0] == 0 }
+            .sorted { (ablated.nll[$0] - intact.nll[$0]) > (ablated.nll[$1] - intact.nll[$1]) }
+        let gained = probes.indices.filter { intact.solved[$0] == 0 && ablated.solved[$0] == 1 }
+            .sorted { (ablated.nll[$0] - intact.nll[$0]) < (ablated.nll[$1] - intact.nll[$1]) }
+        return Lists(costed: lost.prefix(perList).map(exemplar), gained: gained.prefix(perList).map(exemplar))
     }
 }
