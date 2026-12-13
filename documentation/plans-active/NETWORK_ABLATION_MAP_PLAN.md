@@ -3,7 +3,16 @@
 Owner request 2026-12-12: a tool that removes pieces of a network one at a time (all of them, or the ones chosen),
 runs a puzzle set with each piece removed (the large set by default, the wide set when chosen), and maps what each
 piece is for: the network's strengths and weaknesses by category, rating and Lichess tag. Status: **approved to build (D8), not
-started** (starts after the analyzer coverage plan). Revision 2 (2026-12-13) folds in two independent reviews,
+started** -> **phase 1 in progress (2026-12-13)**: `--ablation-map` built (block branch / pre-activation / value fc1
+sites, zero and mean, reference sample, intact-vs-production check, records, resume, lock); controls pass (intact =
+production exactly; channel 13 reproduces -210 / -4.8724 pElo exactly; value-only unit leaves the policy unchanged;
+`experiments/20261201-mxrv-5x3x3-elite/ablation-phase1-controls-20261213/`). Phase 1 decisions: (a) scoring stays
+on the CPU scorer (`buildProbeResult`, the one `--probe-model` uses) for now: its tie order comes from an unstable
+sort, so an in-graph scorer cannot promise equal ranks, and the measured cost is acceptable on the wide set (a large
+pass about 6 s); revisit after the large-set pilot. (b) An ablation network refuses both recorders (export and
+audit). (c) Run folders live in `~/Library/Application Support/DrewsChessMachine/Ablation/` (out of the repo;
+`.gitignore` untouched); manifests and summaries are copied into the experiment folder. (d) means in `means.json`
+for now (safetensors with the full registry later). Revision 2 (2026-12-13) folds in two independent reviews,
 `NETWORK_ABLATION_MAP_PLAN_REVIEW_A_2026-12-13.md` and `NETWORK_ABLATION_MAP_PLAN_REVIEW_B_2026-12-13.md`; the
 changes they caused are listed at the end.
 
