@@ -89,6 +89,11 @@ enum LichessProbeData {
         let rating: Int
         let fen: String                // post-setup-move FEN
         let bestMoveUci: String
+        /// Every Lichess theme tag of the puzzle (the file's space-separated
+        /// `all_themes`); nil when the file has none. Not part of the set's
+        /// fingerprint, so adding it changed no set's identity; the ablation
+        /// map's per-tag breakdown reads it.
+        let allThemes: [String]?
     }
 
     /// One parsed set file: the set with its identity, and per-puzzle
@@ -123,6 +128,7 @@ enum LichessProbeData {
         let rating: Int
         let fen: String
         let bestMoveUci: String
+        let allThemes: String?
 
         enum CodingKeys: String, CodingKey {
             case id
@@ -130,6 +136,7 @@ enum LichessProbeData {
             case rating
             case fen
             case bestMoveUci = "best_move_uci"
+            case allThemes = "all_themes"
         }
     }
 
@@ -235,7 +242,8 @@ enum LichessProbeData {
                 theme: entry.theme,
                 rating: entry.rating,
                 fen: entry.fen,
-                bestMoveUci: entry.bestMoveUci
+                bestMoveUci: entry.bestMoveUci,
+                allThemes: entry.allThemes.map { $0.split(separator: " ").map(String.init) }
             )
             fingerprintText += Self.fingerprintLine(id: entry.id, theme: entry.theme, rating: entry.rating, fen: entry.fen, bestMoveUci: entry.bestMoveUci)
         }

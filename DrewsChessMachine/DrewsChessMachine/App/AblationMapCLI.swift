@@ -19,7 +19,7 @@ import Foundation
 ///     [--ablation-method zero|mean|both]
 ///     [--ablation-set large|wide|200 | --probe-set-file <set.json>]
 ///     [--ablation-reference-corpus <id or folder>] [--ablation-reference-positions <n>]
-///     [--resume]
+///     [--resume] [--ablation-summaries-only]
 /// ```
 ///
 /// Units (`--ablation-units`, comma-separated): an exact unit name
@@ -33,7 +33,11 @@ import Foundation
 ///   the intact pass's agreement with production inference, schema.
 /// - `means.json` (mean ablation): each site's per-unit fill.
 /// - `passes/<unit>.<method>.bin`: per-puzzle records (`AblationPassRecord`).
-/// - `units.jsonl`: one summary per finished pass, rebuilt from the records.
+/// - `units.jsonl`: one summary per finished pass, rebuilt from the records
+///   (`AblationSummary`: delta solved, McNemar, delta NLL and delta pElo with
+///   paired bootstrap intervals, value deltas, flagged cells, specialists).
+/// - `breakdowns.jsonl`: every pass's full breakdown table (category, rating
+///   bucket, tag).
 ///
 /// Exit status: 0 done; 150 usage; 151 model unusable; 152 output folder
 /// unusable (exists without `--resume`, locked, or a resume that does not
@@ -49,6 +53,7 @@ enum AblationMapCLI {
     static let referenceCorpusFlag = "--ablation-reference-corpus"
     static let referencePositionsFlag = "--ablation-reference-positions"
     static let resumeFlag = "--resume"
+    static let summariesOnlyFlag = "--ablation-summaries-only"
     static let defaultReferencePositions = 16_384
     /// Positions per forward pass (the probe's chunk size).
     static let chunkPositions = ProbeModelCLI.forwardChunkPositions
@@ -93,6 +98,10 @@ enum AblationMapCLI {
         var referenceCorpus: String?
         var referencePositions = AblationMapCLI.defaultReferencePositions
         var resume = false
+        /// Rebuild `units.jsonl` / `breakdowns.jsonl` from a run's records
+        /// with this build's statistics: no pass runs, so any build may do it
+        /// (a resume that runs passes must be the run's own build).
+        var summariesOnly = false
     }
 
     struct UsageError: Error, LocalizedError, Equatable {
@@ -109,9 +118,13 @@ enum AblationMapCLI {
                                        referenceCorpusFlag, referencePositionsFlag]
         while index < rawArgs.count {
             let token = rawArgs[index]
-            if token == listUnitsFlag || token == resumeFlag {
+            if token == listUnitsFlag || token == resumeFlag || token == summariesOnlyFlag {
                 guard seen.insert(token).inserted else { throw UsageError(message: "\(token) given more than once") }
-                if token == listUnitsFlag { options.listUnits = true } else { options.resume = true }
+                switch token {
+                case listUnitsFlag: options.listUnits = true
+                case resumeFlag: options.resume = true
+                default: options.summariesOnly = true
+                }
                 index += 1
                 continue
             }
@@ -166,7 +179,10 @@ enum AblationMapCLI {
         if !options.listUnits {
             guard options.outPath != nil else { throw UsageError(message: "\(flag) requires \(outFlag) <folder>") }
             guard !options.units.isEmpty else { throw UsageError(message: "\(flag) requires \(unitsFlag)") }
-            if options.methods.contains(.mean), options.referenceCorpus == nil {
+            if options.summariesOnly, !options.resume {
+                throw UsageError(message: "\(summariesOnlyFlag) requires \(resumeFlag) (it reads an existing run)")
+            }
+            if options.methods.contains(.mean), options.referenceCorpus == nil, !options.summariesOnly {
                 throw UsageError(message: "mean ablation requires \(referenceCorpusFlag) (the reference sample's corpus)")
             }
         }
@@ -333,6 +349,30 @@ enum AblationMapCLI {
         let encoding = file.architecture.inputEncoding
         let boards = probes.map { BoardEncoder.encode($0.state, encoding: encoding) }
 
+        if options.summariesOnly {
+            do {
+                let manifestURL = outURL.appendingPathComponent("manifest.json")
+                guard let stored = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any] else {
+                    fail("error: \(manifestURL.path) is not a manifest", code: .outputUnusable)
+                }
+                let set: [String: Any] = ["id": battery.label, "fingerprint_sha256": battery.testSet.fingerprintSHA256,
+                                          "puzzles": probes.count]
+                guard try jsonEqual(stored["model_content_sha256"], json(file.safetensorsProvenance?.contentSHA256)),
+                      try jsonEqual(stored["set"], set) else {
+                    fail("error: \(summariesOnlyFlag): the run's model or set differs from this one's", code: .outputUnusable)
+                }
+                let intact = try readRecord(at: passesURL.appendingPathComponent("intact.bin"))
+                try writeSummaries(units: units, methods: options.methods, intact: intact, probes: probes,
+                                   metadata: battery.puzzleMetadata, outURL: outURL, passesURL: passesURL)
+            } catch {
+                fail("error: rebuilding summaries: \(error.localizedDescription)", code: .outputUnusable)
+            }
+            say("summaries rebuilt: \(outURL.path)")
+            withExtendedLifetime(lockHandle) {}
+            SessionLogger.shared.shutdown()
+            Darwin.exit(0)
+        }
+
         // Means (mean ablation): reduced in the graph over the reference sample.
         var means: [AblationSiteID: [Float]] = [:]
         var referenceDescription: [String: Any] = ["used": false]
@@ -396,7 +436,9 @@ enum AblationMapCLI {
         let manifestURL = outURL.appendingPathComponent("manifest.json")
         do {
             if options.resume {
-                let stored = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any] ?? [:]
+                guard let stored = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any] else {
+                    fail("error: \(manifestURL.path) is not a manifest", code: .outputUnusable)
+                }
                 for key in ["model_content_sha256", "build", "set", "methods"]
                 where try !jsonEqual(stored[key], manifest[key]) {
                     fail("error: \(resumeFlag): the run's \(key) differs from this one's", code: .outputUnusable)
@@ -456,22 +498,13 @@ enum AblationMapCLI {
             }
         }
 
-        // Summaries, rebuilt from the records.
+        // Summaries, rebuilt from the records (the stored intact pass).
         do {
-            var lines = Data()
-            for unit in units {
-                for method in options.methods where method == .zero || unit.site.allowsMeanAblation {
-                    let record = try readRecord(at: passesURL.appendingPathComponent("\(unit.name).\(method.rawValue).bin"))
-                    lines.append(try encodeJSON(summary(unit: unit, method: method, record: record, intact: intact,
-                                                        probes: probes, metadata: battery.puzzleMetadata)))
-                    lines.append(Data("\n".utf8))
-                }
-            }
-            let unitsURL = outURL.appendingPathComponent("units.jsonl")
-            _ = try FileSafety.replaceRegularFile(lines, at: unitsURL,
-                                                  expectedIdentity: try FileSafety.existingItem(at: unitsURL)?.identity)
+            let storedIntact = try readRecord(at: passesURL.appendingPathComponent("intact.bin"))
+            try writeSummaries(units: units, methods: options.methods, intact: storedIntact, probes: probes,
+                               metadata: battery.puzzleMetadata, outURL: outURL, passesURL: passesURL)
         } catch {
-            fail("error: writing units.jsonl: \(error.localizedDescription)", code: .outputUnusable)
+            fail("error: writing summaries: \(error.localizedDescription)", code: .outputUnusable)
         }
         say("done: \(outURL.path)")
         // The lock is held until the process exits.
@@ -551,32 +584,70 @@ enum AblationMapCLI {
 
     // MARK: - Summaries
 
-    static func summary(unit: Unit, method: Method, record: AblationPassRecord, intact: AblationPassRecord,
-                        probes: [TacticalProbe], metadata: [String: LichessProbeData.PuzzleMetadata]) -> [String: Any] {
-        var lost = 0
-        var gained = 0
-        for i in record.solved.indices {
-            if intact.solved[i] == 1, record.solved[i] == 0 { lost += 1 }
-            if intact.solved[i] == 0, record.solved[i] == 1 { gained += 1 }
-        }
-        let meanNLL = record.nll.reduce(0.0) { $0 + Double($1) } / Double(max(record.nll.count, 1))
-        let intactNLL = intact.nll.reduce(0.0) { $0 + Double($1) } / Double(max(intact.nll.count, 1))
-        func pElo(_ solved: [UInt8]) -> Double {
-            let pairs: [(rating: Int, correct: Bool)] = probes.indices.compactMap { i in
-                metadata[probes[i].name].map { (rating: $0.rating, correct: solved[i] == 1) }
+    /// `units.jsonl` and `breakdowns.jsonl` from the records in `passesURL`.
+    static func writeSummaries(units: [Unit], methods: [Method], intact: AblationPassRecord, probes: [TacticalProbe],
+                               metadata: [String: LichessProbeData.PuzzleMetadata], outURL: URL, passesURL: URL) throws {
+        var lines = Data()
+        var breakdowns = Data()
+        let puzzles = summaryPuzzles(probes, metadata: metadata)
+        for unit in units {
+            for method in methods where method == .zero || unit.site.allowsMeanAblation {
+                let record = try readRecord(at: passesURL.appendingPathComponent("\(unit.name).\(method.rawValue).bin"))
+                let summarized = try summary(unit: unit, method: method, record: record, intact: intact, puzzles: puzzles)
+                lines.append(try encodeJSON(summarized.line))
+                lines.append(Data("\n".utf8))
+                breakdowns.append(try encodeJSON(summarized.breakdown))
+                breakdowns.append(Data("\n".utf8))
             }
-            return LichessProbeHistory.mlePuzzleElo(pairs: pairs)
         }
-        let ablated = pElo(record.solved)
-        let base = pElo(intact.solved)
-        return [
-            "unit": unit.name, "site": unit.site.description, "index": json(unit.index), "method": method.rawValue,
-            "puzzles": record.solved.count, "solved": record.solvedCount, "intact_solved": intact.solvedCount,
-            "delta_solved": record.solvedCount - intact.solvedCount, "lost": lost, "gained": gained,
-            "mean_nll": meanNLL, "delta_mean_nll": meanNLL - intactNLL,
-            "pelo": ablated.isFinite ? ablated : NSNull(), "intact_pelo": base.isFinite ? base : NSNull(),
-            "delta_pelo": ablated.isFinite && base.isFinite ? ablated - base : NSNull(),
-        ]
+        for (name, data) in [("units.jsonl", lines), ("breakdowns.jsonl", breakdowns)] {
+            let fileURL = outURL.appendingPathComponent(name)
+            _ = try FileSafety.replaceRegularFile(data, at: fileURL,
+                                                  expectedIdentity: try FileSafety.existingItem(at: fileURL)?.identity)
+        }
+    }
+
+    /// Each puzzle's breakdown keys, from the set's metadata.
+    static func summaryPuzzles(_ probes: [TacticalProbe],
+                               metadata: [String: LichessProbeData.PuzzleMetadata]) -> [AblationSummary.Puzzle] {
+        probes.map { probe in
+            let meta = metadata[probe.name]
+            return AblationSummary.Puzzle(category: probe.category.rawValue, rating: meta?.rating,
+                                          tags: meta?.allThemes ?? [])
+        }
+    }
+
+    /// A stable 64-bit seed from a pass's name (FNV-1a), so a pass's
+    /// bootstrap is the same in every run.
+    static func bootstrapSeed(_ name: String) -> UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in name.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x0000_0100_0000_01B3
+        }
+        return hash
+    }
+
+    /// One pass's summary line (`units.jsonl`): the overall statistics, the
+    /// flagged breakdown cells and the specialists; and its full breakdown
+    /// (`breakdowns.jsonl`).
+    static func summary(unit: Unit, method: Method, record: AblationPassRecord, intact: AblationPassRecord,
+                        puzzles: [AblationSummary.Puzzle]) throws -> (line: [String: Any], breakdown: [String: Any]) {
+        let result = AblationSummary.summarize(puzzles: puzzles, intact: intact, ablated: record,
+                                               seed: bootstrapSeed("\(unit.name).\(method.rawValue)"))
+        guard let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(result)) as? [String: Any],
+              let cells = encoded["cells"] as? [[String: Any]] else {
+            throw AblationError.passFailed("summary of \(unit.name) did not encode as an object")
+        }
+        var line = encoded
+        line["cells"] = cells.filter { $0["flagged"] as? Bool == true }
+        line["unit"] = unit.name
+        line["site"] = unit.site.description
+        line["index"] = json(unit.index)
+        line["method"] = method.rawValue
+        line["deltaSolved"] = result.solved - result.intactSolved
+        let breakdown: [String: Any] = ["unit": unit.name, "method": method.rawValue, "cells": cells]
+        return (line, breakdown)
     }
 
     // MARK: - Records
