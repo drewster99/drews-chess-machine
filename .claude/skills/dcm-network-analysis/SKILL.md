@@ -16,7 +16,7 @@ sharpness). Never run a subset and call it "full"; never write a one-off copy fo
    comparison), and evenly spaced ones across the run (about 8-10 in all). Enumerated files only
    (`<stem>-step<N>.safetensors`).
 2. Pick the build: the run's own frozen build (it reads the run's format and matches its training numerics). If it
-   predates build 2905, also pass `--network-build` with a 2905+ frozen build, so the per-checkpoint step runs
+   predates build 2917, also pass `--network-build` with a 2917+ frozen build (DCM-2917-2deaf56e: the analyzers cover every network feature), so the per-checkpoint step runs
    `--analyze-network` (the Debug menu's whole-network weight and value-head analyzers plus the numerics audit) and
    not only `--analyze-numerics`.
 3. Run in the background (minutes to an hour):
