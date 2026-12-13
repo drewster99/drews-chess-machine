@@ -16,6 +16,7 @@ Steps, in order:
 1. `replay.py derive-registry` (read-only): a NEW SEGMENT / NEW RUN line means a live run is not tracked.
 2. `refresh_dashboard.py` (live corpus-replay runs): probe missing checkpoints, log-backfill, render, copy the master
    dashboard to documentation/artifacts/.
+   Then `replay.py render` redraws the static dashboard (documentation/dashboards/dcm_dashboard.html).
 3. The step tables (`experiments/20261008-zlra-selfplay-lr/tables/refresh.sh`).
 4. Health of the two background feeders: the dashboard cron tick (`cron_tick.log`, every 5 min) and the Engram series
    loop (`hourly.sh` / `hourly.log`, every hour). Neither is started or restarted here.
@@ -56,6 +57,7 @@ GENERATED_OUTPUTS = [
     "documentation/dashboards/data",
     "documentation/dashboards/registry.json",
     "documentation/dashboards/dcm_master_hosted.html",
+    "documentation/dashboards/dcm_dashboard.html",
     "documentation/artifacts",
     "dcm_master.html",
     "experiments/20261008-zlra-selfplay-lr/tables",
@@ -146,6 +148,11 @@ def main():
     code, out = run("master dashboard", ["/usr/bin/python3", os.path.join(DASH, "refresh_dashboard.py")], env=env)
     if code:
         actions.append(f"dashboard: refresh_dashboard.py exited {code} (see its output above)")
+
+    # 2b. Static dashboard (the cron tick redraws it too; redrawn here so probes landed by step 2 show at once).
+    code, _ = run("static dashboard", ["/usr/bin/python3", os.path.join(DASH, "replay.py"), "render"], env=env)
+    if code:
+        actions.append(f"static dashboard: replay.py render exited {code}")
 
     # 3. Step tables.
     code, _ = run("step tables", ["/bin/zsh", os.path.join(TABLES, "refresh.sh")])

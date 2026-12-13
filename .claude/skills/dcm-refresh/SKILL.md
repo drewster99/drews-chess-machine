@@ -11,6 +11,7 @@ is the one checklist. Do every step; never report "up to date" from memory.
 | product | fed by | repo copy | published |
 |---|---|---|---|
 | Master dashboard (run CSVs in `documentation/dashboards/data/`, `registry.json`) | cron tick every 5 min (CSV rows), `refresh_dashboard.py` (probes, render, copy) | `documentation/artifacts/dcm-master-dashboard.html` | https://claude.ai/artifact/LfMS23HF3QEVo1r2N4GYaU |
+| Static dashboard (same CSVs and registry) | cron tick every 5 min and this script (`replay.py render`) | `documentation/dashboards/dcm_dashboard.html` (repo only, 17 MB: over the artifact page limit) | not published |
 | Training step tables | `experiments/20261008-zlra-selfplay-lr/tables/refresh.sh` | `documentation/artifacts/dcm-training-step-tables.html` | https://claude.ai/artifact/JBDkj3xWshHd6RARZ1HwLe |
 | Engram series report | `experiments/20261209-engram-series-analysis/hourly.sh` (probes, telemetry, analysis, report) | `documentation/artifacts/engram-series-report.html` | https://claude.ai/artifact/AaMq6FqoZbU9JHQgPE5hMX |
 
