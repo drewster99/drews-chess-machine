@@ -191,15 +191,15 @@ def main():
     for key, cfg in registry_runs.items():
         if "Engram" not in cfg.get("arch_blocks", ""):
             continue
-        run = key.replace("_", "-")
-        if run not in series_runs:
+        series_run = key.replace("_", "-")
+        if series_run not in series_runs:
             actions.append(f"engram report: registry run {key} is not in probe_all.py RUNS (add it there and to report.py)")
             continue
-        newest = max(probe_all.checkpoints(series_runs[run][1]), default=None)
-        reported = analysis.get(run, {}).get("final_step")
-        print(f"{run}: newest checkpoint {newest}, in the report to {reported}")
+        newest = max(probe_all.checkpoints(series_runs[series_run][1]), default=None)
+        reported = analysis.get(series_run, {}).get("final_step")
+        print(f"{series_run}: newest checkpoint {newest}, in the report to {reported}")
         if newest is not None and reported != newest:
-            actions.append(f"engram report: {run} reported to {reported}, newest checkpoint {newest} "
+            actions.append(f"engram report: {series_run} reported to {reported}, newest checkpoint {newest} "
                            "(the hourly loop catches up within the hour; if it stays behind, check hourly.log)")
 
     # 5. Artifacts.
