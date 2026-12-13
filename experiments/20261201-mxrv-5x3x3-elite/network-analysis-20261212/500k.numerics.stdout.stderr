@@ -1,0 +1,60 @@
+[NUMERICS] 1 checkpoint(s), bf16/fp16 under both policy tails, no corpus shard
+[NUMERICS] /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step500000.safetensors
+model file:20261201-mxrv-elite-unlik-latest-step500000.safetensors id 20261205-103-hWOT step 500000, compute bfloat16, policy tail fp32_from_pre_bn
+overall: fine
+value fc2 shared offset: mean-row ratio 0.1745 = 0.2467x init, bias mean 0.5971 (init 0.5964) -> fine
+policy final shared offset: mean-row ratio 0.2962 = 2.565x init, bias mean 1.541e-05 -> fine
+batch-norm stats: worst |mean|/std 12.32 at block2_bn1 channel 21 -> fine
+masters vs working: not compared (a saved model file holds one set of weights)
+layer health: scope=all_tensors reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=42.5@blocks.4.bn1[13] rvOver10xMedian=7 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none seZeroVel=none valueFC1ZeroVel=0/128 maxAbs=7.944@blocks.4.bn1.running_var
+  batch-norm sites — β/|γ|: dead < -3.00, mostly off < -2.00, always on > +3.00; classified for relu/leaky_relu only
+    site            act            ch   dead    off     on  zeroγ nonfin  min β/|γ| [ch]     max β/|γ| [ch]     rv max/median [ch]  rv≥10x
+    stem.bn         -             128    n/a    n/a    n/a      0      0     -0.64 [43]         +0.37 [114]           3.1 [89]           0
+    blocks.0.bn1    silu          128    n/a    n/a    n/a      0      0     -0.51 [90]         +0.27 [27]            3.8 [90]           0
+    blocks.0.bn2    silu          128    n/a    n/a    n/a      0      0     -0.60 [59]         +0.59 [108]           3.5 [113]          0
+    blocks.1.bn1    silu          128    n/a    n/a    n/a      0      0     -0.73 [2]          +0.15 [96]           21.0 [90]           1
+    blocks.1.bn2    silu          128    n/a    n/a    n/a      0      0     -1.22 [123]        +0.26 [45]           12.6 [49]           1
+    blocks.2.bn1    silu          128    n/a    n/a    n/a      0      0     -1.52 [21]         +0.06 [27]           26.6 [90]           1
+    blocks.2.bn2    silu          128    n/a    n/a    n/a      0      0     -0.96 [34]         +0.23 [73]            8.3 [107]          0
+    blocks.3.bn1    silu          128    n/a    n/a    n/a      0      0     -1.18 [68]         +0.12 [95]           23.9 [90]           1
+    blocks.3.bn2    silu          128    n/a    n/a    n/a      0      0     -0.56 [111]        +0.27 [22]            4.4 [45]           0
+    blocks.4.bn1    silu          128    n/a    n/a    n/a      0      0     -0.72 [94]         +0.36 [102]          42.5 [13]           1
+    blocks.4.bn2    silu          128    n/a    n/a    n/a      0      0     -0.54 [32]         +0.33 [67]            4.3 [75]           0
+    tower_final_bn  silu          128    n/a    n/a    n/a      0      0     -0.26 [24]         +0.55 [100]          14.0 [13]           1
+    policy.pre_bn   silu          128    n/a    n/a    n/a      0      0     -0.21 [58]         +0.47 [52]           12.1 [52]           1
+    value.bn        silu           24    n/a    n/a    n/a      0      0     -0.48 [2]          +0.05 [1]             2.1 [2]            0
+  parked channels — every activation: pass-through P = E|f'(γz+β)|, z ~ N(0,1); parked when P above its floor < 0.00135 of the range (Φ(-3)), mostly off < 0.02275 (Φ(-2)); equals dead / off for relu/leaky_relu
+    site            act            ch parked    off       min P   median P
+    blocks.0.bn1    silu          128      0      0    0.351621   0.496925
+    blocks.0.bn2    silu          128      0      0    0.325945   0.529811
+    blocks.1.bn1    silu          128      0      0    0.289711   0.481750
+    blocks.1.bn2    silu          128      0      0    0.185830   0.474919
+    blocks.2.bn1    silu          128      0      0    0.144300   0.450161
+    blocks.2.bn2    silu          128      0      0    0.237036   0.474218
+    blocks.3.bn1    silu          128      0      0    0.193074   0.456302
+    blocks.3.bn2    silu          128      0      0    0.338657   0.492549
+    blocks.4.bn1    silu          128      0      0    0.294568   0.504796
+    blocks.4.bn2    silu          128      0      0    0.343683   0.535699
+    tower_final_bn  silu          128      0      0    0.437545   0.582225
+    policy.pre_bn   silu          128      0      0    0.448094   0.525571
+    value.bn        silu           24      0      0    0.363061   0.499057
+  FC hidden-unit velocity — zero: every weight-velocity entry exactly 0; low: nonzero but < 5% of the layer's p90 unit norm
+    value.fc1.weight  silu  units 128  zero 0  low 0  median unit norm 0.01973
+    (no SE blocks)
+  ReZero: none
+  non-finite: 0 values in 0 of 142 tensors (3574574 values examined)
+  largest |value|: blocks.4.bn1.running_var 7.944, tower_final_bn.running_var 5.635, blocks.1.bn2.running_var 3.855, blocks.1.bn1.running_var 3.784, blocks.2.bn1.running_mean 3.58
+positions: 4097 (start 1, corpus 0, Lichess 4096 from 63 games; 4096 with a game result); corpus: no corpus shard was given
+value fp32: ties 0, CE 1.025 (delta 0), mean |dv| 0, argmax changed 0, shared logit median 0.6728, start W/D/L 0.619/0.067/0.314 -> fine
+value bf16/fp32_from_pre_bn: ties 0, CE 1.025 (delta -1.800e-04), mean |dv| 0.007277, argmax changed 0.004882, shared logit median 0.6736, start W/D/L 0.620/0.067/0.314 -> fine
+value bf16/mixed_final_projection: ties 0, CE 1.025 (delta -1.800e-04), mean |dv| 0.007277, argmax changed 0.004882, shared logit median 0.6736, start W/D/L 0.620/0.067/0.314 -> fine
+value fp16/fp32_from_pre_bn: ties 0, CE 1.025 (delta -1.302e-04), mean |dv| 6.749e-04, argmax changed 0, shared logit median 0.6725, start W/D/L 0.619/0.067/0.314 -> fine
+value fp16/mixed_final_projection: ties 0, CE 1.025 (delta -1.302e-04), mean |dv| 6.749e-04, argmax changed 0, shared logit median 0.6725, start W/D/L 0.619/0.067/0.314 -> fine
+policy fp32: KL 0, top-2 ties 0, top-1 changed 0, legal level median 14.96, legal spread median 1.19, all-move mean median 0.206 -> fine
+policy bf16/fp32_from_pre_bn: KL 3.714e-04, top-2 ties 0, top-1 changed 0.01831, legal level median 14.97, legal spread median 1.194, all-move mean median 0.2046 -> fine
+policy bf16/mixed_final_projection: KL 4.152e-04, top-2 ties 0, top-1 changed 0.01953, legal level median 14.97, legal spread median 1.194, all-move mean median 0.2045 -> fine
+policy fp16/fp32_from_pre_bn: KL 4.512e-06, top-2 ties 0, top-1 changed 0.002441, legal level median 14.96, legal spread median 1.189, all-move mean median 0.2055 -> fine
+policy fp16/mixed_final_projection: KL 5.198e-06, top-2 ties 0, top-1 changed 0.002441, legal level median 14.96, legal spread median 1.189, all-move mean median 0.2055 -> fine
+activation taps: 31
+findings: 0 BAD, 0 degraded
+
