@@ -2,8 +2,8 @@
 
 Owner request 2026-12-12: a tool that removes pieces of a network one at a time (all of them, or the ones chosen),
 runs a puzzle set with each piece removed (the large set by default, the wide set when chosen), and maps what each
-piece is for: the network's strengths and weaknesses by category, rating and Lichess tag. Status: **planned, not
-started** (waiting for the owner's "start"). Revision 2 (2026-12-13) folds in two independent reviews,
+piece is for: the network's strengths and weaknesses by category, rating and Lichess tag. Status: **approved to build (D8), not
+started** (starts after the analyzer coverage plan). Revision 2 (2026-12-13) folds in two independent reviews,
 `NETWORK_ABLATION_MAP_PLAN_REVIEW_A_2026-12-13.md` and `NETWORK_ABLATION_MAP_PLAN_REVIEW_B_2026-12-13.md`; the
 changes they caused are listed at the end.
 
@@ -17,6 +17,9 @@ changes they caused are listed at the end.
 - **D4 Every analysis type available, and pick and choose:** all levels, both methods and every measure are
   available; a run may select any subset of units and either method or both.
 - **D5 Choice of puzzle set:** the large set by default; the wide set, the 200 set or any curated set file when chosen.
+- **D7 Initial testing on the wide set (owner 2026-12-13):** the vertical slice, the controls and the first maps run on
+  the wide set to save time; the large set (still the CLI default) comes after the wide-set maps look right.
+- **D8 Build it (owner 2026-12-13):** approved to build after the analyzer coverage plan, if the plan is sound.
 - **D6 A browser for the results, both forms:** an in-app window with the full data and board drill-down, and a
   shareable HTML artifact of the summaries.
 
@@ -226,7 +229,8 @@ standing rule is to run no suite unasked: **open question Q3**.
    mean (in-graph reduction), `--ablation-map` on R-mxrv with a fixed selection, records, resume.
    **Controls:** the 2026-12-05 result (on 484,000, intact 44,390 solves, channel 13 off 44,180: −210, −4.87 pElo;
    first check which tensors that copy zeroed), one value-only unit (policy unchanged), one structural no-op
-   (identity result). **Pilot timing** on the full large set, alone and beside a trainer: setup, reference means,
+   (identity result); the channel-13 control alone runs on the large set, where its numbers were measured (D7).
+   **Pilot timing** on the wide set (D7), alone and beside a trainer: setup, reference means,
    masked forward, scoring, statistics, writes, peak memory, trainer slowdown. The measured wall time replaces every
    estimate here.
    Tests (`AblationSitesTests`): the intact pass vs production outputs (measured, with the tolerance); hand-edited
@@ -244,8 +248,8 @@ standing rule is to run no suite unasked: **open question Q3**.
    lists. Tests for the browser model (loading, refusal of mismatched sets, filtering, ordering); views checked by
    screenshot.
 5. **HTML report.**
-6. **First maps:** R-mxrv 782,000 on the large set (inputs, block branches and heads first; the channel sites after
-   that first map shows they are worth it); one wide-set run to compare sets; the browser's second release; then
+6. **First maps (D7: wide set first):** R-mxrv 782,000 on the wide set (inputs, block branches and heads first; the
+   channel sites after that first map shows they are worth it); then the large set, compared with the wide map; the browser's second release; then
    614,000 / 300,000 and an Engram run (replacing `ablate.py`). Add the map to the `dcm-network-analysis` skill.
 
 ## Validation
