@@ -21,8 +21,21 @@ import Foundation
 /// architecture and seed share one build.
 enum NumericsAuditCLI {
 
+    /// What a run analyzes per checkpoint.
+    enum Scope {
+        /// `--analyze-numerics`: the numerics audit only.
+        case numericsOnly
+        /// `--analyze-network`: the whole-network weight analyzer and the value
+        /// head analyzer — the analyses the GUI's Analyze Network Weights / Run
+        /// All Analyses run on a live network — then the numerics audit, all on
+        /// one load of the file and one init reference.
+        case network
+
+        var flag: String { self == .network ? "--analyze-network" : "--analyze-numerics" }
+    }
+
     static func runAndExit(
-        path: String, corpusShardPath: String?, outDirectory: String?, staticOnly: Bool
+        path: String, corpusShardPath: String?, outDirectory: String?, staticOnly: Bool, scope: Scope
     ) -> Never {
         SessionLogger.shared.start()
 
@@ -31,11 +44,11 @@ enum NumericsAuditCLI {
         do {
             targets = try resolveTargets(rootURL: rootURL)
         } catch {
-            FileHandle.standardError.write(Data("error: --analyze-numerics: \(error.localizedDescription)\n".utf8))
+            FileHandle.standardError.write(Data("error: \(scope.flag): \(error.localizedDescription)\n".utf8))
             Darwin.exit(83)
         }
         guard !targets.isEmpty else {
-            FileHandle.standardError.write(Data("error: --analyze-numerics found no .safetensors/.dcmmodel under \(rootURL.path)\n".utf8))
+            FileHandle.standardError.write(Data("error: \(scope.flag) found no .safetensors/.dcmmodel under \(rootURL.path)\n".utf8))
             Darwin.exit(84)
         }
         let corpusURL = corpusShardPath.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
@@ -86,11 +99,18 @@ enum NumericsAuditCLI {
                 let label = "file:\(target.lastPathComponent)"
                 let auditPositions = positions
                 let initialization = file.safetensorsProvenance?.lineage.record?.rng.initialization
+                // The reference's names are the builder's, in export (= plan)
+                // order, which is how `weights` is laid out.
+                let reference = try runBlocking {
+                    try await initReferences.reference(architecture: arch, initialization: initialization)
+                }
+                if scope == .network {
+                    try runWeightAnalyses(
+                        reference: reference, weights: weights, arch: arch, modelID: modelID, label: label,
+                        stepValue: stepValue, stepReading: stepReading, target: target, outURL: outURL)
+                }
                 let result = try runBlocking {
-                    // The reference's names are the builder's, in export
-                    // (= plan) order, which is how `weights` is laid out.
-                    let reference = try await initReferences.reference(architecture: arch, initialization: initialization)
-                    return try await NumericsAudit.run(
+                    try await NumericsAudit.run(
                         names: reference.variableNames,
                         weights: weights,
                         arch: arch,
@@ -118,6 +138,37 @@ enum NumericsAuditCLI {
 
         SessionLogger.shared.shutdown()
         Darwin.exit(failures == 0 ? 0 : 85)
+    }
+
+    /// `NetworkWeightAnalyzer` and `ValueHeadAnalyzer` on the file's weights,
+    /// as one `AnalyzedNetworkSnapshot` (role `modelFile`) over the same init
+    /// reference the numerics audit uses: each writes its JSON file beside the
+    /// audit's, its text summary to stderr and one line to stdout. Headless:
+    /// this thread is the CLI's own, so the analyzers run on it directly.
+    private static func runWeightAnalyses(
+        reference: AnalysisInitReference, weights: [[Float]], arch: NetworkArchitecture,
+        modelID: String?, label: String, stepValue: Int?, stepReading: ModelFileStepReading,
+        target: URL, outURL: URL
+    ) throws {
+        guard weights.count == reference.variableNames.count else {
+            throw AnalysisSnapshotError.weightCountMismatch(expected: reference.variableNames.count, got: weights.count)
+        }
+        let snapshot = AnalyzedNetworkSnapshot(
+            role: .modelFile, modelID: modelID, architecture: arch,
+            names: reference.variableNames, weights: weights,
+            trainableCount: reference.trainableCount, trainingStep: stepValue,
+            trainingStepSource: stepValue == nil
+                ? "the file states no training step"
+                : "the file's training step (\(stepReading.basis.rawValue))",
+            takenAt: Date(), initReference: reference)
+        let weightsResult = try NetworkWeightAnalyzer.run(snapshot: snapshot, modelLabel: label)
+        let weightsURL = try AnalysisJSONExport.publish(weightsResult, modelLabel: modelID ?? label, directory: outURL)
+        FileHandle.standardError.write(Data("[NETW] \(target.path)\n\(weightsResult.textSummary())\n\n".utf8))
+        emit(["event": "network_weights", "model": target.path, "json": weightsURL.path])
+        let valueResult = try ValueHeadAnalyzer.run(snapshot: snapshot, modelLabel: label)
+        let valueURL = try AnalysisJSONExport.publish(valueResult, modelLabel: modelID ?? label, directory: outURL)
+        FileHandle.standardError.write(Data("[VHEAD] \(target.path)\n\(valueResult.textSummary())\n\n".utf8))
+        emit(["event": "value_head", "model": target.path, "json": valueURL.path])
     }
 
     private static func resolveTargets(rootURL: URL) throws -> [URL] {

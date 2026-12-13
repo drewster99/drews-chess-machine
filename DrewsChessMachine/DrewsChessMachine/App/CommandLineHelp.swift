@@ -205,6 +205,13 @@ enum CommandLineHelp {
                                       ties and cross-entropy; bf16 and fp16 are each built under both
                                       policy tail precisions (fp32_from_pre_bn, mixed_final_projection). JSON per checkpoint (default: the analyses
                                       folder), one summary line each to stdout, then exit.
+      --analyze-network <path> [--numerics-corpus <shard>] [--numerics-out <dir>] [--numerics-static-only]
+                                      The whole-network weight analyzer and the value-head analyzer (the
+                                      Debug menu's Analyze Network Weights / Value Head Weights, on a file:
+                                      per-tensor stats and drift from the model's own init, per-channel conv
+                                      norms, BN dead channels, SE gates, the value head's fc2), then the
+                                      numerics audit above, on one load of each file. A JSON file per
+                                      analysis, one line each to stdout, text summaries to stderr.
       --replay-health-log <log> [<log> ...] [--learning-grace-steps <n>] [--lr-warmup-steps <n>]
                          [--segment-step-as-trainer-step]
                                       Run the training-health rules over saved session logs (read only; no

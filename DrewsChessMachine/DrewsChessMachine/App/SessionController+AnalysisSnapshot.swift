@@ -27,7 +27,7 @@ extension SessionController {
     /// Snapshot the session's `role` network as it is now, its init
     /// reference from `initReferences` (one cache per request).
     func analysisSnapshot(
-        of role: AnalyzedNetworkSnapshot.Role,
+        of role: SessionAnalysisNetwork,
         initReferences: AnalysisInitReferenceCache
     ) async throws -> AnalysisCapture {
         switch role {
@@ -163,14 +163,22 @@ extension SessionController {
     }
 }
 
+/// The session networks an analysis can snapshot live. A saved model file
+/// (`AnalyzedNetworkSnapshot.Role.modelFile`, `--analyze-network`) is not one:
+/// it is loaded by the CLI, never exported from the session.
+enum SessionAnalysisNetwork: String, Sendable {
+    case champion
+    case trainer
+}
+
 enum AnalysisSnapshotError: LocalizedError {
     case weightCountMismatch(expected: Int, got: Int)
     /// No such network is loaded.
-    case noNetwork(AnalyzedNetworkSnapshot.Role)
+    case noNetwork(SessionAnalysisNetwork)
     /// A weight replacement has begun and its identity is not recorded yet.
-    case weightsBeingReplaced(AnalyzedNetworkSnapshot.Role)
+    case weightsBeingReplaced(SessionAnalysisNetwork)
     /// A replacement began, or the network or its ID changed, during the export.
-    case changedDuringExport(AnalyzedNetworkSnapshot.Role)
+    case changedDuringExport(SessionAnalysisNetwork)
 
     var errorDescription: String? {
         switch self {

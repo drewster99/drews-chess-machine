@@ -241,7 +241,7 @@ struct DrewsChessMachineApp: App {
         // checked against float64 references; one JSON line per check.
         GraphAuditCLI.handleIfRequested(rawArgs: rawArgs)
 
-        // Pre-flight: headless numerics audit (--analyze-numerics). Checks a
+        // Pre-flight: headless numerics audit / network analysis (--analyze-numerics, --analyze-network). Checks a
         // checkpoint's (or a folder of checkpoints') weights and activations
         // against fp32 / bf16 / fp16, writing JSON per checkpoint. Exits
         // before SwiftUI / Metal GUI init.
@@ -1999,9 +1999,9 @@ struct DrewsChessMachineApp: App {
                                  replaceExistingOut: rawArgs.contains(replaceOutFlag))
     }
 
-    // MARK: - Numerics audit pre-flight (--analyze-numerics)
+    // MARK: - Numerics audit / network analysis pre-flight (--analyze-numerics, --analyze-network)
 
-    /// Inspects `rawArgs` for `--analyze-numerics`. If present, parses the
+    /// Inspects `rawArgs` for `--analyze-numerics` or `--analyze-network`. If present, parses the
     /// optional companions (`--numerics-corpus <shard>`, `--numerics-out
     /// <dir>`, `--numerics-static-only`) and hands control to
     /// `NumericsAuditCLI.runAndExit`, which never returns.
@@ -2014,8 +2014,18 @@ struct DrewsChessMachineApp: App {
     }
 
     private static func handleAnalyzeNumericsIfPresent(rawArgs: [String]) {
-        let flag = "--analyze-numerics"
-        guard rawArgs.contains(flag) else { return }
+        // `--analyze-network` runs the weight and value-head analyzers before
+        // the same audit (`NumericsAuditCLI.Scope`); both take the same options.
+        let scope: NumericsAuditCLI.Scope
+        switch (rawArgs.contains(NumericsAuditCLI.Scope.network.flag), rawArgs.contains(NumericsAuditCLI.Scope.numericsOnly.flag)) {
+        case (true, true):
+            FileHandle.standardError.write(Data("error: give one of --analyze-network and --analyze-numerics\n".utf8))
+            Darwin.exit(80)
+        case (true, false): scope = .network
+        case (false, true): scope = .numericsOnly
+        case (false, false): return
+        }
+        let flag = scope.flag
         let corpusFlag = "--numerics-corpus"
         let outFlag = "--numerics-out"
         let staticOnlyFlag = "--numerics-static-only"
@@ -2044,7 +2054,8 @@ struct DrewsChessMachineApp: App {
             path: path,
             corpusShardPath: value(after: corpusFlag),
             outDirectory: value(after: outFlag),
-            staticOnly: rawArgs.contains(staticOnlyFlag)
+            staticOnly: rawArgs.contains(staticOnlyFlag),
+            scope: scope
         )
     }
 

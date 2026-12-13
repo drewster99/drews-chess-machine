@@ -16,6 +16,9 @@ struct AnalyzedNetworkSnapshot: Sendable {
     enum Role: String, Codable, Sendable {
         case champion
         case trainer
+        /// A saved model file analyzed headless (`--analyze-network`): the
+        /// weights the file holds, not a live network.
+        case modelFile = "model_file"
     }
 
     let role: Role

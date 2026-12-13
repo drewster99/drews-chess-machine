@@ -51,7 +51,7 @@ extension SessionController {
     /// weight analysis and the numerics audit of it, JSON writes, log blocks
     /// and the alert. `buttonContext` is a short tag (e.g. "Champion" /
     /// "Trainer") that appears in the alert titles.
-    private func runNetworkWeightsAnalysis(of role: AnalyzedNetworkSnapshot.Role, buttonContext: String) {
+    private func runNetworkWeightsAnalysis(of role: SessionAnalysisNetwork, buttonContext: String) {
         guard beginAnalysis("Network Weights (\(buttonContext))") else { return }
         // The session's context, on the main actor; each file is stamped
         // with the analyzed weights below.
