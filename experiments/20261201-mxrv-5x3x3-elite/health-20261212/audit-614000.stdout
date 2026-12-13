@@ -1,0 +1,61 @@
+[NUMERICS] 1 checkpoint(s), bf16/fp16 under both policy tails, no corpus shard
+[NUMERICS] /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step614000.safetensors
+model file:20261201-mxrv-elite-unlik-latest-step614000.safetensors id 20261210-1628-iEMZ step 614000, compute bfloat16, policy tail fp32_from_pre_bn
+overall: fine
+value fc2 shared offset: mean-row ratio 0.1294 = 0.183x init, bias mean 0.5971 (init 0.5964) -> fine
+policy final shared offset: mean-row ratio 0.3078 = 2.666x init, bias mean -5.932e-06 -> fine
+batch-norm stats: worst |mean|/std 12 at block2_bn1 channel 21 -> fine
+masters vs working: not compared (a saved model file holds one set of weights)
+layer health: scope=all_tensors reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=49.5@blocks.4.bn1[13] rvOver10xMedian=9 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none seZeroVel=none valueFC1ZeroVel=0/128 maxAbs=8.204@blocks.4.bn1.running_var
+  batch-norm sites — β/|γ|: dead < -3.00, mostly off < -2.00, always on > +3.00; classified for relu/leaky_relu only
+    site            act            ch   dead    off     on  zeroγ nonfin  min β/|γ| [ch]     max β/|γ| [ch]     rv max/median [ch]  rv≥10x
+    stem.bn         -             128    n/a    n/a    n/a      0      0     -0.85 [43]         +0.45 [28]            3.1 [89]           0
+    blocks.0.bn1    silu          128    n/a    n/a    n/a      0      0     -0.58 [90]         +0.27 [27]            4.5 [90]           0
+    blocks.0.bn2    silu          128    n/a    n/a    n/a      0      0     -0.67 [59]         +0.64 [108]           3.7 [2]            0
+    blocks.1.bn1    silu          128    n/a    n/a    n/a      0      0     -0.82 [2]          +0.17 [96]           24.3 [90]           1
+    blocks.1.bn2    silu          128    n/a    n/a    n/a      0      0     -1.27 [123]        +0.29 [45]           12.5 [49]           1
+    blocks.2.bn1    silu          128    n/a    n/a    n/a      0      0     -1.61 [21]         +0.07 [27]           30.7 [90]           1
+    blocks.2.bn2    silu          128    n/a    n/a    n/a      0      0     -1.06 [34]         +0.27 [15]            7.9 [107]          0
+    blocks.3.bn1    silu          128    n/a    n/a    n/a      0      0     -1.33 [68]         +0.15 [95]           30.1 [90]           2
+    blocks.3.bn2    silu          128    n/a    n/a    n/a      0      0     -0.65 [111]        +0.32 [22]            4.6 [45]           0
+    blocks.4.bn1    silu          128    n/a    n/a    n/a      0      0     -0.84 [94]         +0.41 [102]          49.5 [13]           2
+    blocks.4.bn2    silu          128    n/a    n/a    n/a      0      0     -0.62 [32]         +0.39 [67]            4.2 [75]           0
+    tower_final_bn  silu          128    n/a    n/a    n/a      0      0     -0.29 [24]         +0.62 [100]          16.1 [13]           1
+    policy.pre_bn   silu          128    n/a    n/a    n/a      0      0     -0.25 [58]         +0.51 [52]           14.0 [52]           1
+    value.bn        silu           24    n/a    n/a    n/a      0      0     -0.53 [2]          +0.07 [12]            1.9 [2]            0
+  parked channels — every activation: pass-through P = E|f'(γz+β)|, z ~ N(0,1); parked when P above its floor < 0.00135 of the range (Φ(-3)), mostly off < 0.02275 (Φ(-2)); equals dead / off for relu/leaky_relu
+    site            act            ch parked    off       min P   median P
+    blocks.0.bn1    silu          128      0      0    0.330669   0.485786
+    blocks.0.bn2    silu          128      0      0    0.307821   0.528074
+    blocks.1.bn1    silu          128      0      0    0.268293   0.471304
+    blocks.1.bn2    silu          128      0      0    0.177871   0.466083
+    blocks.2.bn1    silu          128      0      0    0.133969   0.433572
+    blocks.2.bn2    silu          128      0      0    0.215054   0.467162
+    blocks.3.bn1    silu          128      0      0    0.168199   0.442471
+    blocks.3.bn2    silu          128      0      0    0.312221   0.486872
+    blocks.4.bn1    silu          128      0      0    0.263587   0.493920
+    blocks.4.bn2    silu          128      0      0    0.320733   0.534310
+    tower_final_bn  silu          128      0      0    0.423638   0.588536
+    policy.pre_bn   silu          128      0      0    0.434347   0.525493
+    value.bn        silu           24      0      0    0.347483   0.496738
+  FC hidden-unit velocity — zero: every weight-velocity entry exactly 0; low: nonzero but < 5% of the layer's p90 unit norm
+    value.fc1.weight  silu  units 128  zero 0  low 0  median unit norm 0.01925
+    (no SE blocks)
+  ReZero: none
+  non-finite: 0 values in 0 of 142 tensors (3574574 values examined)
+  largest |value|: blocks.4.bn1.running_var 8.204, tower_final_bn.running_var 6.126, policy.pre_bn.running_var 3.788, blocks.1.bn1.running_var 3.766, tower_final_bn.running_mean 3.635
+positions: 4097 (start 1, corpus 0, Lichess 4096 from 63 games; 4096 with a game result); corpus: no corpus shard was given
+value fp32: ties 0, CE 0.9839 (delta 0), mean |dv| 0, argmax changed 0, shared logit median 0.6294, start W/D/L 0.484/0.073/0.443 -> fine
+value bf16/fp32_from_pre_bn: ties 0, CE 0.9841 (delta 2.229e-04), mean |dv| 0.003666, argmax changed 0.002685, shared logit median 0.6318, start W/D/L 0.483/0.073/0.444 -> fine
+value bf16/mixed_final_projection: ties 0, CE 0.9841 (delta 2.229e-04), mean |dv| 0.003666, argmax changed 0.002685, shared logit median 0.6318, start W/D/L 0.483/0.073/0.444 -> fine
+value fp16/fp32_from_pre_bn: ties 0, CE 0.9839 (delta 2.048e-05), mean |dv| 4.421e-04, argmax changed 4.882e-04, shared logit median 0.6295, start W/D/L 0.484/0.073/0.443 -> fine
+value fp16/mixed_final_projection: ties 0, CE 0.9839 (delta 2.048e-05), mean |dv| 4.421e-04, argmax changed 4.882e-04, shared logit median 0.6295, start W/D/L 0.484/0.073/0.443 -> fine
+policy fp32: KL 0, top-2 ties 0, top-1 changed 0, legal level median 14.87, legal spread median 1.211, all-move mean median 0.1674 -> fine
+policy bf16/fp32_from_pre_bn: KL 3.739e-04, top-2 ties 0, top-1 changed 0.01977, legal level median 14.87, legal spread median 1.211, all-move mean median 0.1645 -> fine
+policy bf16/mixed_final_projection: KL 4.157e-04, top-2 ties 0, top-1 changed 0.02026, legal level median 14.87, legal spread median 1.21, all-move mean median 0.1646 -> fine
+policy fp16/fp32_from_pre_bn: KL 5.014e-06, top-2 ties 0, top-1 changed 0.002929, legal level median 14.87, legal spread median 1.211, all-move mean median 0.1669 -> fine
+policy fp16/mixed_final_projection: KL 5.684e-06, top-2 ties 0, top-1 changed 0.003417, legal level median 14.87, legal spread median 1.211, all-move mean median 0.1669 -> fine
+activation taps: 31
+findings: 0 BAD, 0 degraded
+
+{"event":"numerics","json":"\/Users\/andrew\/cursor\/drews-chess-machine\/experiments\/20261201-mxrv-5x3x3-elite\/health-20261212\/numerics_audit_20261212-225823_20261210-1628-iEMZ.json","layer_health_always_on_channels":0,"layer_health_dead_channels":0,"layer_health_mostly_off_channels":0,"layer_health_non_finite_values":0,"layer_health_running_variance_max_over_median":49.546271127610105,"layer_health_running_variance_worst_site":"blocks.4.bn1","layer_health_se_zero_velocity_units":0,"layer_health_value_fc1_zero_velocity_units":0,"model":"\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Models\/20261201-mxrv-elite-unlik-latest-step614000.safetensors","model_id":"20261210-1628-iEMZ","overall":"fine","policy_kl_bf16_fp32_from_pre_bn":0.00037388188152626004,"policy_kl_bf16_mixed_final_projection":0.00041572822559938892,"policy_kl_fp16_fp32_from_pre_bn":5.0141570647924115e-06,"policy_kl_fp16_mixed_final_projection":5.6837798694285015e-06,"policy_offset_ratio_to_init":2.6660054243975835,"policy_tail_precision":"fp32_from_pre_bn","policy_top2_ties_bf16_fp32_from_pre_bn":0,"policy_top2_ties_bf16_mixed_final_projection":0,"policy_top2_ties_fp16_fp32_from_pre_bn":0,"policy_top2_ties_fp16_mixed_final_projection":0,"positions":4097,"segment_step":5000,"stated_training_step":614000,"step_basis":"trainer_step","training_step":614000,"value_ce_delta_bf16_fp32_from_pre_bn":0.00022287785751939904,"value_ce_delta_bf16_mixed_final_projection":0.00022287785751939904,"value_ce_delta_fp16_fp32_from_pre_bn":2.0475278495690752e-05,"value_ce_delta_fp16_mixed_final_projection":2.0475278495690752e-05,"value_offset_ratio_to_init":0.18296394738186925,"value_ties_bf16_fp32_from_pre_bn":0,"value_ties_bf16_mixed_final_projection":0,"value_ties_fp16_fp32_from_pre_bn":0,"value_ties_fp16_mixed_final_projection":0}
