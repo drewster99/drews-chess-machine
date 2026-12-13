@@ -51,6 +51,20 @@ def build_data(run):
         })
     for s in sites:
         s["units"] = max([p["index"] for p in passes if p["site"] == s["id"] and p["index"] is not None], default=-1) + 1
+    # Exemplars of the 25 most costly single units per method (when the run recorded them).
+    exemplars = {}
+    for method in manifest["methods"]:
+        ranked = sorted((p for p in passes if p["method"] == method and p["index"] is not None), key=lambda p: p["dSolved"])[:25]
+        for p in ranked:
+            path = os.path.join(run, "exemplars", f"{p['unit']}.{method}.json")
+            if os.path.exists(path):
+                e = json.load(open(path))
+                exemplars[f"{p['unit']}.{method}"] = [
+                    {"id": x.get("puzzleID"), "rating": x.get("rating"), "move": x["rightMove"],
+                     "ranks": [x["intactRank"], x["ablatedRank"]],
+                     "intact": [f"{m['uci']} {m['prob']*100:.0f}%" for m in x["intactTop"][:3]],
+                     "ablated": [f"{m['uci']} {m['prob']*100:.0f}%" for m in x["ablatedTop"][:3]]}
+                    for x in e["costed"][:5]]
     intact = units[0]["intactSolved"] if units else None
     return {
         "model": manifest["model_id"], "modelPath": os.path.basename(manifest["model_path"]),
@@ -58,7 +72,7 @@ def build_data(run):
         "set": manifest["set"], "methods": manifest["methods"],
         "intactSolved": intact, "intactVsProduction": manifest["intact_vs_production"],
         "categories": categories, "categoryLabels": [CATEGORY_LABELS.get(c, c) for c in categories],
-        "sites": sites, "passes": passes,
+        "sites": sites, "passes": passes, "exemplars": exemplars,
     }
 
 
@@ -144,6 +158,7 @@ th, td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--rul
 th:first-child, td:first-child { text-align: left; font-family: var(--mono); }
 th { color: var(--muted); font-weight: 500; }
 .neg { color: var(--cost); } .pos { color: var(--gain); }
+a { color: var(--accent); } a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .note { color: var(--muted); font-size: .85rem; max-width: 70ch; }
 </style>
 <main>
@@ -162,6 +177,7 @@ th { color: var(--muted); font-weight: 500; }
   <div class="tables">
     <div class="tablewrap"><h2>Whole sites</h2><table id="whole"></table></div>
     <div class="tablewrap"><h2>Most costly units</h2><table id="costly"></table></div>
+    <div class="tablewrap" style="grid-column: 1 / -1"><h2>What the most costly units break</h2><p class="note" style="margin:0 0 6px">For each of the most costly units, the five puzzles it costs most: the right move, its rank intact and ablated, and the network's top three moves each way. Puzzle ids link to Lichess.</p><table id="exemplars"></table></div>
     <div class="tablewrap"><h2>Constant-offset units</h2><p class="note" style="margin:0 0 6px">Zero costs 100 or more; mean costs under a quarter of that.</p><table id="offsets"></table></div>
   </div>
 </main>
@@ -230,6 +246,13 @@ function render() {
   document.getElementById("costly").innerHTML = "<tr><th>Unit</th><th>Δ solved</th><th>Δ pElo (95%)</th><th>p</th></tr>" +
     data.passes.filter(p => p.index !== null && p.method === method).sort((a, b) => a.dSolved - b.dSolved).slice(0, 25).map(p =>
       `<tr><td>${p.unit}</td><td class="${cls(p.dSolved)}">${fmt(p.dSolved)}</td><td>${pelo(p)}</td><td>${fmtP(p.p)}</td></tr>`).join("");
+  const ex = data.exemplars || {};
+  const rowsEx = data.passes.filter(p => p.index !== null && p.method === method).sort((a, b) => a.dSolved - b.dSolved).slice(0, 25)
+    .flatMap(p => (ex[p.unit + "." + method] || []).map((x, i) =>
+      `<tr><td>${i === 0 ? p.unit : ""}</td><td>${x.id ? `<a href="https://lichess.org/training/${x.id}" target="_blank" rel="noopener">${x.id}</a>` : "?"}</td><td>${x.rating ?? ""}</td><td>${x.move}</td><td>${x.ranks[0]} → ${x.ranks[1]}</td><td style="text-align:left">${x.intact.join(", ")}</td><td style="text-align:left">${x.ablated.join(", ")}</td></tr>`));
+  document.getElementById("exemplars").innerHTML = rowsEx.length
+    ? "<tr><th>Unit</th><th>Puzzle</th><th>Rating</th><th>Right move</th><th>Rank</th><th style='text-align:left'>Intact top 3</th><th style='text-align:left'>Ablated top 3</th></tr>" + rowsEx.join("")
+    : "<tr><td>This run recorded no exemplars.</td></tr>";
   const by = {};
   for (const p of data.passes) if (p.index !== null) (by[p.unit] ??= {})[p.method] = p;
   const offsets = Object.entries(by).filter(([, m]) => m.zero && m.mean && m.zero.dSolved <= -100 && Math.abs(m.mean.dSolved) < 0.25 * Math.abs(m.zero.dSolved))
