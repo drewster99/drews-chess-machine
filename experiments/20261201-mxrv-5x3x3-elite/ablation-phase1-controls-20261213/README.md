@@ -22,3 +22,11 @@ Smoke run (R-mxrv 782,000, wide set, 4,435 puzzles; zero and mean, mean over 16,
 
 Timing (beside two trainers): wide set, 9 passes plus means and the production check in 10.2 s; large set, 3 passes
 (intact, production, one unit) in 22.1 s, peak 1.53 GB.
+
+## Determinism and resume (phase 2 sites)
+
+- Re-running `block2.state.ch000` and `tower.ch000` (zero and mean) into a new folder gives byte-identical pass
+  records (`cmp`), means included.
+- `--resume` of `smoke2-782k-wide` with one more unit ran only that unit's passes and rebuilt `units.jsonl`
+  (15 lines: 8 units x 2 methods, input plane zero only).
+- With the phase 2 sites the intact pass still equals production: 0 puzzles differ, max abs NLL difference 1.2e-5.
