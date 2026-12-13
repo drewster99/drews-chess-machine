@@ -31,6 +31,7 @@ head with its draw-prior init from the init reference; init-neutral head options
 | G8 | `scalar_tanh` value head: fc2 details silently nil (3-output assumption); no per-hidden-unit value fc1 read | `ValueHeadAnalyzer.swift:172–175, 283` | silent gap |
 | G9 | Stem detail: planes that can never fire (basic30's repetition planes, issue #10; the 10-plane tail) and the constant edge plane are not marked, so a low weight ratio reads as "ignored by the network"; label words mix `mover_*` / `my_*` | `Views/Board/InputEncoding+ChannelNames.swift:38–79` | misleading reading |
 | G10 | `fc_bottleneck` policy: no per-output-channel detail (not a conv) | `NetworkWeightAnalyzer.swift:561–591` | missing detail |
+| G11 | The init reference reads only the run's own `rng.initialization`. A run branched from a minted model (R-mxrv: a fresh corpus-replay lineage from the GUI-built `20261201-3-MxRV`, whose file records init seed 17026497628901686051, scheme dcm-init-1) has none, because the run did not draw its weights; the seed is in the record's `ancestry.runs[].initialization`. Same in the Engram analyzer's `EngramInitialValues.resolve` | `App/NumericsAuditCLI.swift` (`file.safetensorsProvenance?.lineage.record?.rng.initialization`), `App/SessionController+AnalysisSnapshot.swift`, `Engram/EngramSnapshotAnalysis.swift:114` | every "init" figure falls back to same-distribution draws ("~") although the exact start is recorded |
 
 ## Fixes
 
@@ -62,7 +63,13 @@ head with its draw-prior init from the init reference; init-neutral head options
 8. **G9:** the stem detail marks each plane's support from `InputEncoding` (can fire / never fires / constant), and
    the labels use one vocabulary.
 9. **G10:** per-policy-channel L2 of `policy_fc_weights` for `fc_bottleneck` (input-major `[K·64, 4864]`).
-10. **Coverage test:** one test builds a small model of every architecture feature combination the presets and the
+10. **G11:** one function, "the initialization the weights started from": the run's own `rng.initialization`, else,
+    when the run began by branching (no draw of its own), the initialization of the run it branched from, followed
+    through `ancestry` to the oldest run (unrecorded when `history_before_oldest_run` is not `none`); used by the
+    init reference (both analyzers, the numerics audit, GUI and CLI) and by `EngramInitialValues`. Test: R-mxrv's
+    782,000 file resolves to seed 17026497628901686051, and the rebuilt initial weights equal the minted file
+    `20261201-041023-20261201-3-MxRV-manual.safetensors` bit for bit.
+11. **Coverage test:** one test builds a small model of every architecture feature combination the presets and the
     format allow (both block styles, both SE styles, ReZero, both output norms, feature skips, three policy styles,
     both value styles, every input encoding, Engram with several feature sets and both gate modes) and asserts that
     both analyzers and the numerics audit run, section every variable without "other", and report no wrong-style
@@ -71,7 +78,7 @@ head with its draw-prior init from the init reference; init-neutral head options
 ## Phases
 
 One phase per fix group, each built, rechecked, independently reviewed, committed and pushed: (1) G1 + G2; (2) G3 +
-G4 (owner map, Engram section, bounded percentiles); (3) G5 + G6; (4) G7; (5) G8 + G9 + G10; (6) the coverage test,
+G4 (owner map, Engram section, bounded percentiles); (3) G5 + G6; (4) G7; (5) G8 + G9 + G10 + G11; (6) the coverage test,
 then rerun `--analyze-network` on R-mxrv's checkpoints and on one Engram run, and freeze a build.
 
 ## Validation
