@@ -2,7 +2,7 @@
 
 Owner request 2026-12-13: `--analyze-network` (the whole-network weight analyzer and the value-head analyzer, also
 the GUI's Debug ▸ Analyze Network Weights / Value Head Weights / Run All Analyses) must understand every network
-feature the app builds. Status: **phases 1-5 done (G1-G11), phase 6 next**. Decisions while building: the
+feature the app builds. Status: **done (G1-G11, coverage test), frozen as DCM-2917-2deaf56e; fix 12 (row-count memory) deferred; tests written, not run (owner question Q3)**. Validation: R-mxrv 782,000 per-tensor L2 and percentiles identical to build 2905, 57 of 57 trainables exact (41 before), BN 14 + LayerNorm 5 rows (19 BN rows before); minted file drift 0 everywhere (rebuilt start = file); POC-G 44,432 analyzes in 1.48 GB peak, every tensor in its section. Decisions while building: the
 section owner map is `NetworkArchitecture.weightTensorSections()`, read from the tensor plan by position (the plan's
 names cannot collide; graph names can); the numerics audit's static checks stay name-based (their tests feed
 hand-made tensors with no plan), and its ReZero lookup reads `block<i>_res_scale`, which no Engram name can end in;
