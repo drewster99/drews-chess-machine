@@ -6,6 +6,7 @@ generator lives when there is one. Republishing an artifact means updating its c
 
 | artifact | link | file | source / generator |
 |---|---|---|---|
+| File-every-block 80k Ablation Map (every unit incl. 5 Engram branches, heads and gates; wide set, zero and mean) | https://claude.ai/artifact/HSPR4Kj7SBzzZMSqyAwKcD | `ablation-map3-feb-80k-wide/index.html` + `data.json` | `scripts/dcm_ablation_report.py ~/Library/Application\ Support/DrewsChessMachine/Ablation/map3-feb-80k-wide --out <folder>` |
 | R-mxrv 782k Ablation Map 2 (input planes, stem, block mid and residual-stream channels, tower, policy, value conv; wide set, zero and mean) | https://claude.ai/artifact/St12jpWiC76dVKhbkugwg4 | `ablation-map2-782k-wide/index.html` + `data.json` | `scripts/dcm_ablation_report.py ~/Library/Application\ Support/DrewsChessMachine/Ablation/map2-782k-wide --out <folder>` |
 | R-mxrv 782k Ablation Map (ablation map 1: branch / pre-activation / value fc1 units, wide set, zero and mean, per-category heat strips) | https://claude.ai/artifact/EEbqBhPnYuHpZGLHp687fo | `ablation-map1-782k-wide/index.html` + `data.json` | `scripts/dcm_ablation_report.py ~/Library/Application\ Support/DrewsChessMachine/Ablation/map1-782k-wide --out <folder>` |
 | Leela Network 42850 (lc0 architecture analysis, comparison with DCM, ideas to borrow) | https://claude.ai/artifact/7jz9LioXaz6xvqmJGCRgD1 | `lc0-network-42850.html` | written by hand; this copy is the source |
