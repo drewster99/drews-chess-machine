@@ -288,6 +288,22 @@ def results_table():
                 f"<td class=n>{s['pos_rel']}/{s['n']}</td></tr>")
     return out
 
+# ---------- POC-A: the graft at 420,000 (not a controlled step-0 run, so outside ALL) ----------
+def poc_a_section():
+    if "poc-a" not in R:
+        return "<h2>7 · POC-A: a graft onto R-mxrv at 420,000</h2><p class=muted>Not probed yet.</p>"
+    row = R["poc-a"]["rows"][-1]
+    mx = {r["step"]: r["pelo"] for r in A["rmxrv"]["rows"]}
+    v = row.get("intact_vs_off")
+    start = int(min(R["poc-a"]["telemetry"]["replay"], key=int)) if R["poc-a"]["telemetry"]["replay"] else 420000
+    before, after = (row["step"] // 1000) * 1000, (row["step"] // 1000 + 1) * 1000
+    pair = (f"{f1(v['d_pelo'])} <span class=ci>{pm(v['d_pelo_se'])}</span> pElo, McNemar z {f1(v['mcnemar_z'])}" if v else "–")
+    return f"""<h2>7 · POC-A: a graft onto R-mxrv at 420,000</h2>
+<p>POC-A came before the controlled runs. It grafted a patch memory (3×3 patch + square keys, 3 × 2²⁰ × 4 tables, table init normal std 0.5, W_V zero, table LR 1×) after block 1 onto R-mxrv's trainer state at step 420,000 and continued R-mxrv's own run from there (an inexact resume: the graft). It trained {row['step'] - 420000:,} steps, to {row['step']:,}, and saved one checkpoint. Because it branches off R-mxrv mid-run, its steps are R-mxrv's clock, so it appears in no chart above.</p>
+<div class="tablebox"><table><thead><tr><th>Step</th><th>pElo, memory on</th><th>pElo, memory off</th><th>On − off (paired)</th><th>R-mxrv at {before:,}</th><th>R-mxrv at {after:,}</th></tr></thead>
+<tbody><tr><td class=n>{row['step']:,}</td><td class=n>{u1(row['intact_pelo'])}</td><td class=n>{u1(row['off_pelo'])}</td><td class=n>{pair}</td><td class=n>{u1(mx.get(before))}</td><td class=n>{u1(mx.get(after))}</td></tr></tbody></table></div>
+<p class="muted">R-mxrv has no checkpoint at {row['step']:,}; its neighbours are shown. POC-A was probed with its own build (DCM-2833), R-mxrv with DCM-2701, so the R-mxrv columns are not a paired comparison.</p>"""
+
 # ---------- page ----------
 rr, rt, er = (stats[r] for r in RAYS4)
 last_set_row = {r: [x for x in R[r]["rows"] if x.get("sets")][-1] for r in RAYS4}
@@ -472,6 +488,8 @@ a {{ color:var(--accent) }}
 </div>
 <figure><h3>Training policy loss on identical batches</h3>{c_ploss}<figcaption>Policy loss minus R-mxrv's on the same batch at the same step (centered 9-line mean of the 1,000-step lines). The ray runs stay within ±0.006 of R-mxrv throughout; POC-H runs up to 0.017 worse (9-line mean) over its first few thousand steps, while its loud early memory settles. On the training data the memory neither helps nor hurts the fit measurably.</figcaption></figure>
 <p>The gate sits at α ≈ 0.5 ± 0.2 in every run and never closes or saturates (at most 0.5% of squares below 0.05 or above 0.95 in any logged line).</p>
+
+{poc_a_section()}
 
 <h2>Conclusions</h2>
 <ol class="steps">

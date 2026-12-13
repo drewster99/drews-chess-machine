@@ -35,6 +35,7 @@ is the one checklist. Do every step; never report "up to date" from memory.
 
 ## When a new run or page appears
 
-Add it where the script looks, in the same commit that starts it: a corpus-replay run to `registry.json`; an Engram
-run to `probe_all.py` / `telemetry.py` / `report.py`; a new live artifact to `LIVE_ARTIFACTS` in
+Add it where the script looks, in the same commit that starts it: every corpus-replay run, Engram runs included, to
+`registry.json` (both dashboards show every model; owner 2026-12-12); an Engram run also to `probe_all.py` (its
+stem and build) and `report.py`, with `telemetry.py`'s `RUNS` (its logs come from the registry); a new live artifact to `LIVE_ARTIFACTS` in
 `scripts/dcm_refresh_all.py`. Never keep a second copy of a run's log list - read it from `registry.json`.

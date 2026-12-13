@@ -43,6 +43,9 @@ RUNS = [
       for a, b in [("b", "DCM-2826-4a5af699"), ("c", "DCM-2826-4a5af699"), ("d", "DCM-2848-93af3327"),
                    ("e", "DCM-2848-93af3327"), ("f", "DCM-2861-c700f54f"), ("g", "DCM-2870-82f210cb"),
                    ("h", "DCM-2870-82f210cb")]],
+    # POC-A: a graft of R-mxrv's trainer state at 420,000 (a fork of R-mxrv's lineage), one checkpoint at 420,828.
+    ("poc-a", "20261204-engram-poc-a-latest", "DCM-2833-4af774d5", None,
+     os.path.join(EXP, "20261204-engram-poc", "large_probe-a.jsonl")),
     ("rays", "20261207-mxrv-rays-step0-all-latest", "DCM-2896-036c2a81", RAY_SETS,
      os.path.join(EXP, "20261207-mxrv-rays", "large_probe.jsonl")),
     ("rays-tall", "20261208-mxrv-rays-tall-step0-all-latest", "DCM-2896-036c2a81", RAY_SETS,

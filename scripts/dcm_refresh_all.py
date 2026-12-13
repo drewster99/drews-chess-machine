@@ -178,6 +178,30 @@ def main():
         actions.append(f"engram series: last tick {series} (expected hourly)")
     print(f"engram series loop: running={alive}, last tick {series}")
 
+    # 4b. Engram report coverage: every Engram run in the registry is in the series pipeline (probe_all.py RUNS) and
+    # its newest checkpoint is in analysis.json, which report.py draws.
+    print("\n== engram report coverage")
+    sys.path.insert(0, SERIES)
+    import probe_all  # noqa: E402  (the series' one list of runs: stem and build)
+    series_runs = {r[0]: r for r in probe_all.RUNS}
+    with open(os.path.join(SERIES, "analysis.json")) as f:
+        analysis = json.load(f)["runs"]
+    with open(os.path.join(DASH, "registry.json")) as f:
+        registry_runs = json.load(f)["runs"]
+    for key, cfg in registry_runs.items():
+        if "Engram" not in cfg.get("arch_blocks", ""):
+            continue
+        run = key.replace("_", "-")
+        if run not in series_runs:
+            actions.append(f"engram report: registry run {key} is not in probe_all.py RUNS (add it there and to report.py)")
+            continue
+        newest = max(probe_all.checkpoints(series_runs[run][1]), default=None)
+        reported = analysis.get(run, {}).get("final_step")
+        print(f"{run}: newest checkpoint {newest}, in the report to {reported}")
+        if newest is not None and reported != newest:
+            actions.append(f"engram report: {run} reported to {reported}, newest checkpoint {newest} "
+                           "(the hourly loop catches up within the hour; if it stays behind, check hourly.log)")
+
     # 5. Artifacts.
     print("\n== artifacts")
     for name, source in COPIES.items():

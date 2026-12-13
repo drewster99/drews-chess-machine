@@ -11,6 +11,7 @@ outputs=(
     experiments/20261209-engram-series-analysis/analysis.json
     experiments/20261209-engram-series-analysis/report.html
     experiments/20261201-mxrv-5x3x3-elite/large_probe.jsonl
+    experiments/20261204-engram-poc/large_probe-a.jsonl
     experiments/20261209-mxrv-early-rays-tall/large_probe.jsonl
     experiments/20261209-mxrv-rays-file/large_probe.jsonl
     experiments/20261211-mxrv-file-every-block/large_probe.jsonl
