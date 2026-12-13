@@ -12,7 +12,19 @@ sort, so an in-graph scorer cannot promise equal ranks, and the measured cost is
 pass about 6 s); revisit after the large-set pilot. (b) An ablation network refuses both recorders (export and
 audit). (c) Run folders live in `~/Library/Application Support/DrewsChessMachine/Ablation/` (out of the repo;
 `.gitignore` untouched); manifests and summaries are copied into the experiment folder. (d) means in `means.json`
-for now (safetensors with the full registry later). Revision 2 (2026-12-13) folds in two independent reviews,
+for now (safetensors with the full registry later). Phase 2 (2026-12-13): every site R-mxrv has (input planes zero only, stem, pre-activation,
+mid, branch, skip projection, state, tower, policy intermediate, value conv, value fc1) and the Engram sites (value
+projection channels = the branch, heads and feature sets as unit groups over the joined row coordinates, gate);
+still to add: SE (whole and fc1 units) and feature-skip sites. (e) **Masks must not split fused bf16 work.** On
+POC-G a select on the Engram value projection's output moved 41 of 4,435 puzzles with every unit kept (max abs NLL
+0.14), a select on the rows moved NLL by 0.05; bisected with a temporary skip switch. Both sites now remove units
+through the convolutions' weights (output channels of the value projection, input columns of the value and key
+projections), which is exact for bias-free convolutions and leaves the activations unselected: intact = production
+again (0 puzzles, 1.8e-5). Engram rows (and their heads / feature sets) are zero ablation only. The intact-vs-
+production check stays the guard for every other site and architecture (SE and ReZero multiply before the branch
+mask). (f) Phase 3 statistics (`AblationSummary`) and the full selection grammar are done; phase 5's report
+(`scripts/dcm_ablation_report.py`) is done; maps 1 and 2 of R-mxrv 782,000 (wide) are written up in the experiment
+folder. Revision 2 (2026-12-13) folds in two independent reviews,
 `NETWORK_ABLATION_MAP_PLAN_REVIEW_A_2026-12-13.md` and `NETWORK_ABLATION_MAP_PLAN_REVIEW_B_2026-12-13.md`; the
 changes they caused are listed at the end.
 

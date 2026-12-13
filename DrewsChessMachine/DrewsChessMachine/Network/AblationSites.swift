@@ -41,6 +41,20 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
     case blockPreactivation(block: Int)
     /// The value head's hidden units: after fc1's bias and activation.
     case valueFC1
+    /// An Engram branch's value projection output, before the gate
+    /// multiplies it (`position`: -1 after the stem, i after block i):
+    /// removing a channel removes it from the contribution (gate · 0 = 0);
+    /// the whole site is the memory off. Masking the gated product itself
+    /// would split a fused multiply-add (`ChessNetwork.engramBranch`).
+    case engramContribution(branch: String, position: Int)
+    /// An Engram branch's gathered rows (every head's coordinates, joined),
+    /// before both the key and the value projection, so a removed coordinate
+    /// is gone from the value and the gate alike. Heads and feature sets are
+    /// unit groups (`AblationSite.unitGroups`).
+    case engramRows(branch: String, position: Int)
+    /// An Engram branch's gate α (`key_value_dot` branches): zero closes the
+    /// memory; mean fixes α at its reference mean.
+    case engramGate(branch: String, position: Int)
 
     /// The site's name, the prefix of its units' names (`block3.branch`).
     var description: String {
@@ -56,6 +70,9 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
         case .policyIntermediate: return "policy.pre"
         case .valueConv: return "value.conv"
         case .valueFC1: return "value.fc1"
+        case .engramContribution(let branch, _): return "engram.\(branch)"
+        case .engramRows(let branch, _): return "engram.\(branch).rows"
+        case .engramGate(let branch, _): return "engram.\(branch).gate"
         }
     }
 
@@ -64,6 +81,9 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
         switch self {
         case .inputPlanes: return "plane"
         case .valueFC1: return "u"
+        case .engramRows: return "e"
+        case .engramGate: return "g"
+        case .engramContribution: return "ch"
         case .stem, .blockPreactivation, .blockMid, .blockBranch, .blockSkipProjection, .blockState, .tower,
              .policyIntermediate, .valueConv:
             return "ch"
@@ -84,11 +104,20 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
         case .policyIntermediate: return (Int.max - 1, 1)
         case .valueConv: return (Int.max, 0)
         case .valueFC1: return (Int.max, 1)
+        // After its insertion point's last site (block i's state is (i, 4)).
+        case .engramRows(_, let position): return (position, 5)
+        case .engramContribution(_, let position): return (position, 6)
+        case .engramGate(_, let position): return (position, 7)
         }
     }
 
     /// Whether mean ablation applies (input planes: zero only).
-    var allowsMeanAblation: Bool { self != .inputPlanes }
+    var allowsMeanAblation: Bool {
+        switch self {
+        case .inputPlanes, .engramRows: return false
+        default: return true
+        }
+    }
 
     static func < (lhs: AblationSiteID, rhs: AblationSiteID) -> Bool { lhs.order < rhs.order }
 }
@@ -106,6 +135,9 @@ struct AblationSite: @unchecked Sendable {
     let id: AblationSiteID
     let layout: Layout
     let unitCount: Int
+    /// Named groups of units removed together (an Engram branch's heads and
+    /// feature sets), each a range of unit indices.
+    let unitGroups: [AblationUnitGroup]
     /// The site tensor's dtype; masks and fills are fed in it.
     let dataType: MPSDataType
     /// `[1, units, 1, 1]` (channels) / `[1, units]` (hidden units): a unit is
@@ -116,6 +148,10 @@ struct AblationSite: @unchecked Sendable {
     /// fp32 sum over the batch of the intact (pre-mask) site tensor, shaped
     /// like the fill: what the mean collector reads (`AblationRunner`).
     let batchSum: MPSGraphTensor
+    /// The fill is added to the site's output instead of selected (a site
+    /// masked through its convolution's weights, `maskConvolutionOutputChannels`):
+    /// the feed holds the fill on removed units and 0 on kept ones.
+    var fillIsAdditive = false
 
     /// Elements of one keep feed.
     var keepElementCount: Int { unitCount }
@@ -136,6 +172,13 @@ struct AblationSite: @unchecked Sendable {
     }
 }
 
+/// A named range of a site's units removed together (`engram.mem.rows.head1`).
+struct AblationUnitGroup: Sendable, Equatable {
+    /// The group's name after the site's (`head1`, `set.patch3x3_square`).
+    let name: String
+    let members: Range<Int>
+}
+
 /// Collects the ablation sites while `ChessNetwork` builds. Passed to the
 /// builders like `AnalysisTapRecorder`; a production network passes nil and
 /// builds no site nodes, so every production graph is unchanged.
@@ -148,7 +191,7 @@ final class AblationSiteRecorder {
     /// `id`: returns `select(keep ≠ 0, x, fill)`. Records the site with its
     /// placeholders and the fp32 batch sum of the intact `x`.
     func mask(_ x: MPSGraphTensor, at id: AblationSiteID, layout: AblationSite.Layout, units: Int,
-              ops: ForwardGraphOps) -> MPSGraphTensor {
+              groups: [AblationUnitGroup] = [], ops: ForwardGraphOps) -> MPSGraphTensor {
         precondition(!sites.contains { $0.id == id }, "ablation site \(id) recorded twice")
         let units = NSNumber(value: units)
         let keepShape: [NSNumber]
@@ -171,8 +214,72 @@ final class AblationSiteRecorder {
         let wide = x.dataType == .float32 ? x : ops.graph.cast(x, to: .float32, name: "\(name)_sum_input")
         let sum = ops.graph.reductionSum(with: wide, axis: 0, name: "\(name)_batch_sum")
         sites.append(AblationSite(
-            id: id, layout: layout, unitCount: units.intValue, dataType: x.dataType,
+            id: id, layout: layout, unitCount: units.intValue, unitGroups: groups, dataType: x.dataType,
             keepPlaceholder: keep, fillPlaceholder: fill, batchSum: sum))
         return ops.ablationSelect(x, keep: keep, fill: fill, name: name)
+    }
+
+    /// A site whose units are the input channels of one or more bias-free
+    /// convolutions (an Engram branch's joined row coordinates, read by the
+    /// value and the key projection): returns the keep tensor, `[1, units,
+    /// 1, 1]`, for `maskInputChannels` to apply to each convolution's
+    /// weights. Zeroing an input channel's weights removes exactly that
+    /// channel from every projection while the activations stay unselected
+    /// (a select on the rows moved NLL by up to 0.05 with every unit kept on
+    /// POC-G). Zero ablation only (`AblationSiteID.allowsMeanAblation`).
+    func inputChannelKeep(at id: AblationSiteID, units: Int, groups: [AblationUnitGroup], sumOf input: MPSGraphTensor,
+                          dataType: MPSDataType, ops: ForwardGraphOps) -> MPSGraphTensor {
+        precondition(!sites.contains { $0.id == id }, "ablation site \(id) recorded twice")
+        let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
+        let unitNumber = NSNumber(value: units)
+        let keep = ops.graph.placeholder(shape: [1, unitNumber, 1, 1], dataType: dataType, name: "\(name)_keep_feed")
+        // Never read in the graph (zero ablation only); fed like every site's.
+        let fillShape: [NSNumber] = [1, unitNumber, NSNumber(value: ChessNetwork.boardSize), NSNumber(value: ChessNetwork.boardSize)]
+        let fill = ops.graph.placeholder(shape: fillShape, dataType: dataType, name: "\(name)_fill_feed")
+        let wide = input.dataType == .float32 ? input : ops.graph.cast(input, to: .float32, name: "\(name)_sum_input")
+        let sum = ops.graph.reductionSum(with: wide, axis: 0, name: "\(name)_batch_sum")
+        sites.append(AblationSite(
+            id: id, layout: .channels, unitCount: units, unitGroups: groups, dataType: dataType,
+            keepPlaceholder: keep, fillPlaceholder: fill, batchSum: sum))
+        return keep
+    }
+
+    /// `weights` (`[out, in, kH, kW]`) with input channel i zeroed where
+    /// `keep` (`[1, in, 1, 1]`) is zero.
+    func maskInputChannels(_ weights: MPSGraphTensor, keep: MPSGraphTensor, name: String,
+                           ops: ForwardGraphOps) -> MPSGraphTensor {
+        ops.ablationSelect(weights, keep: keep, fill: ops.graph.constant(0, dataType: weights.dataType), name: name)
+    }
+
+    /// A site whose units are a convolution's output channels, removed
+    /// through the convolution's weights: `convolve` is called with the
+    /// weights masked per output channel (`select(keep ≠ 0, W, 0)`), and the
+    /// fill is then added (fed as the fill on removed channels and 0 on kept
+    /// ones). The convolution's output is never selected, so a fused
+    /// convolution epilogue stays fused: a select on the Engram value
+    /// projection's output moved 41 of 4,435 bf16 puzzles with every unit
+    /// kept (POC-G 44,432). Zeroing a bias-free convolution's output-channel
+    /// weights removes exactly that channel.
+    func maskConvolutionOutputChannels(
+        weights: MPSGraphTensor, at id: AblationSiteID, units: Int, ops: ForwardGraphOps,
+        convolve: (MPSGraphTensor) throws -> MPSGraphTensor
+    ) rethrows -> MPSGraphTensor {
+        precondition(!sites.contains { $0.id == id }, "ablation site \(id) recorded twice")
+        let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
+        let unitNumber = NSNumber(value: units)
+        let keep = ops.graph.placeholder(shape: [unitNumber, 1, 1, 1], dataType: weights.dataType, name: "\(name)_keep_feed")
+        let zero = ops.graph.constant(0, dataType: weights.dataType)
+        let masked = ops.ablationSelect(weights, keep: keep, fill: zero, name: "\(name)_weights")
+        let output = try convolve(masked)
+        let fillShape: [NSNumber] = [1, unitNumber, NSNumber(value: ChessNetwork.boardSize), NSNumber(value: ChessNetwork.boardSize)]
+        let fill = ops.graph.placeholder(shape: fillShape, dataType: output.dataType, name: "\(name)_fill_feed")
+        let wide = output.dataType == .float32 ? output : ops.graph.cast(output, to: .float32, name: "\(name)_sum_input")
+        let sum = ops.graph.reductionSum(with: wide, axis: 0, name: "\(name)_batch_sum")
+        var site = AblationSite(
+            id: id, layout: .channels, unitCount: units, unitGroups: [], dataType: output.dataType,
+            keepPlaceholder: keep, fillPlaceholder: fill, batchSum: sum)
+        site.fillIsAdditive = true
+        sites.append(site)
+        return ops.addition(output, fill, name: "\(name)_fill_add")
     }
 }

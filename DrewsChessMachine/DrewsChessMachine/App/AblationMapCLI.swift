@@ -218,12 +218,28 @@ enum AblationMapCLI {
 
     // MARK: - Units
 
-    /// One ablation: a site's whole tensor, or one unit of it.
+    /// One ablation: a site's whole tensor, one unit of it, or a named group
+    /// of its units (an Engram head or feature set).
     struct Unit: Equatable, Sendable {
         let name: String
         let site: AblationSiteID
-        /// nil: every unit of the site.
+        /// The one unit removed; nil for a whole site or a group.
         let index: Int?
+        /// The units a group removes; nil for a whole site or one unit.
+        var members: Range<Int>? = nil
+
+        /// The keep feed: 1 everywhere but the removed units.
+        func keep(unitCount: Int) -> [Float] {
+            var keep = [Float](repeating: 1, count: unitCount)
+            if let index {
+                keep[index] = 0
+            } else if let members {
+                for i in members { keep[i] = 0 }
+            } else {
+                keep = [Float](repeating: 0, count: unitCount)
+            }
+            return keep
+        }
     }
 
     /// Every unit the network's sites offer, in run order: per site, the
@@ -231,9 +247,16 @@ enum AblationMapCLI {
     static func allUnits(of sites: [AblationSite]) -> [Unit] {
         var units: [Unit] = []
         for site in sites.sorted(by: { $0.id < $1.id }) {
-            if case .blockBranch = site.id {
+            switch site.id {
+            case .blockBranch, .engramContribution, .engramGate:
                 units.append(Unit(name: site.id.description, site: site.id, index: nil))
+            default:
+                break
             }
+            for group in site.unitGroups {
+                units.append(Unit(name: "\(site.id).\(group.name)", site: site.id, index: nil, members: group.members))
+            }
+            if case .engramGate = site.id { continue }
             for i in 0..<site.unitCount {
                 units.append(Unit(name: site.unitName(i), site: site.id, index: i))
             }
@@ -248,7 +271,8 @@ enum AblationMapCLI {
     /// - a range inside one site (`block3.branch.ch000-031`, both ends inclusive);
     /// - a level keyword: `inputs`, `stem`, `blocks` (every block site's units
     ///   and whole branches), `channels` (every channel unit), `heads` (tower,
-    ///   policy and value sites);
+    ///   policy and value sites), `engram` (every Engram branch's sites:
+    ///   whole branch, gate, heads, feature sets, coordinates);
     /// - `-` before any of these removes it.
     /// Items apply left to right, from the empty set, or from every unit when
     /// the first item is a removal; duplicates collapse. An empty result, an
@@ -288,6 +312,13 @@ enum AblationMapCLI {
         case "blocks": matches = all.filter { isBlock($0.site) }
         case "channels": matches = all.filter { $0.index != nil && $0.site.unitPrefix == "ch" }
         case "heads": matches = all.filter { isHead($0.site) }
+        case "engram":
+            matches = all.filter { unit in
+                switch unit.site {
+                case .engramContribution, .engramRows, .engramGate: return true
+                default: return false
+                }
+            }
         default:
             if item.hasSuffix(".*") {
                 let site = String(item.dropLast(2))
@@ -540,9 +571,8 @@ enum AblationMapCLI {
                 guard let site = network.ablationSites.first(where: { $0.id == unit.site }) else {
                     fail("error: unit \(unit.name) names no site of this network", code: .passFailed)
                 }
-                var keep = [Float](repeating: 1, count: site.keepElementCount)
-                if let index = unit.index { keep[index] = 0 } else { keep = [Float](repeating: 0, count: site.keepElementCount) }
-                let fill: [Float]
+                let keep = unit.keep(unitCount: site.keepElementCount)
+                var fill: [Float]
                 switch method {
                 case .zero: fill = [Float](repeating: 0, count: site.fillElementCount)
                 case .mean:
@@ -550,6 +580,14 @@ enum AblationMapCLI {
                         fail("error: no reference mean for site \(site.id)", code: .passFailed)
                     }
                     fill = siteMeans
+                }
+                // An additive fill (a site masked through its weights) is the
+                // fill on removed units and 0 on kept ones.
+                if site.fillIsAdditive {
+                    let perUnit = site.fillElementCount / site.unitCount
+                    for unitIndex in 0..<site.unitCount where keep[unitIndex] != 0 {
+                        for k in 0..<perUnit { fill[unitIndex * perUnit + k] = 0 }
+                    }
                 }
                 do {
                     let record = try runPass(network: network, probes: probes, boards: boards,
@@ -727,6 +765,7 @@ enum AblationMapCLI {
         line["unit"] = unit.name
         line["site"] = unit.site.description
         line["index"] = json(unit.index)
+        line["members"] = unit.members.map { [$0.lowerBound, $0.upperBound - 1] } ?? NSNull()
         line["method"] = method.rawValue
         line["deltaSolved"] = result.solved - result.intactSolved
         let breakdown: [String: Any] = ["unit": unit.name, "method": method.rawValue, "cells": cells]

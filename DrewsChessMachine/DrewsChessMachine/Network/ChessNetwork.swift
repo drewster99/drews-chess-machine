@@ -838,7 +838,7 @@ final class ChessNetwork: @unchecked Sendable {
         let engramBuild = Self.EngramBuildContext(
             indices: engramIndicesPlaceholder, computeDataType: computeDType,
             modelComputeDataType: arch.computeDataType, conv1x1: conv1x1, bnMode: bnMode,
-            convolutionSplit: convolutionSplit, taps: taps, initializer: initializer)
+            convolutionSplit: convolutionSplit, taps: taps, ablation: ablation, initializer: initializer)
 
         // Build the forward graph into local arrays and assign to
         // `self.*` after everything is set. We can't use `self` methods
@@ -3325,6 +3325,7 @@ final class ChessNetwork: @unchecked Sendable {
         let bnMode: BNMode
         let convolutionSplit: ConvolutionWeightGradientWorkaround.Plan
         let taps: AnalysisTapRecorder?
+        let ablation: AblationSiteRecorder?
         let initializer: TensorInitializer
     }
 
@@ -3430,6 +3431,30 @@ final class ChessNetwork: @unchecked Sendable {
         if joined.dataType != context.computeDataType {
             joined = ops.cast(joined, to: context.computeDataType, name: "\(name)_rows_cast")
         }
+        let ablationPosition: Int
+        switch branch.insertion {
+        case .afterStem: ablationPosition = -1
+        case .afterBlock(let index): ablationPosition = index
+        }
+        var rowsKeep: MPSGraphTensor?
+        if let ablation = context.ablation {
+            // Heads and feature sets as unit groups over the joined coordinates.
+            var groups: [AblationUnitGroup] = []
+            var start = 0
+            for (head, spec) in branch.heads.enumerated() {
+                groups.append(AblationUnitGroup(name: "head\(head)", members: start..<(start + spec.width)))
+                start += spec.width
+            }
+            var setStart = 0
+            for set in branch.featureSets {
+                let setWidth = set.hash.heads.reduce(0) { $0 + $1.width }
+                groups.append(AblationUnitGroup(name: "set.\(set.featureSet.rawValue)", members: setStart..<(setStart + setWidth)))
+                setStart += setWidth
+            }
+            rowsKeep = ablation.inputChannelKeep(
+                at: .engramRows(branch: name, position: ablationPosition), units: joinedWidth, groups: groups,
+                sumOf: joined, dataType: context.computeDataType, ops: ops)
+        }
 
         let projectionShape = [channels, joinedWidth, 1, 1]
         let projectionShapeNumbers = projectionShape.map { NSNumber(value: $0) }
@@ -3440,9 +3465,24 @@ final class ChessNetwork: @unchecked Sendable {
             shape: projectionShapeNumbers, dataType: context.computeDataType, name: "\(name)_value_weights")
         trainables.append(valueWeights)
         shouldDecay.append(true)
-        let value = try convolution(
-            ops: ops, joined, weights: valueWeights, descriptor: context.conv1x1, name: "\(name)_value",
-            weightName: branch.valueTensorName, bnMode: context.bnMode, split: context.convolutionSplit)
+        // Ablation site: the value projection's output channels, removed
+        // through the projection's weights (`maskConvolutionOutputChannels`;
+        // gate · 0 = 0, so a removed value channel is gone from the
+        // contribution).
+        let convolveValue = { (weights: MPSGraphTensor) throws -> MPSGraphTensor in
+            try convolution(
+                ops: ops, joined, weights: weights, descriptor: context.conv1x1, name: "\(name)_value",
+                weightName: branch.valueTensorName, bnMode: context.bnMode, split: context.convolutionSplit)
+        }
+        // Removed row coordinates: zero input columns of the value weights.
+        let rowMaskedValueWeights = context.ablation.flatMap { ablation in
+            rowsKeep.map { ablation.maskInputChannels(valueWeights, keep: $0, name: "\(name)_value_rows_masked", ops: ops) }
+        } ?? valueWeights
+        let value = try context.ablation.map {
+            try $0.maskConvolutionOutputChannels(
+                weights: rowMaskedValueWeights, at: .engramContribution(branch: name, position: ablationPosition),
+                units: channels, ops: ops, convolve: convolveValue)
+        } ?? convolveValue(valueWeights)
         context.taps?.record("\(name)_trunk", trunk)
         context.taps?.record("\(name)_value", value)
 
@@ -3464,11 +3504,18 @@ final class ChessNetwork: @unchecked Sendable {
                 shape: projectionShapeNumbers, dataType: context.computeDataType, name: "\(name)_key_weights")
             trainables.append(keyWeights)
             shouldDecay.append(true)
+            let rowMaskedKeyWeights = context.ablation.flatMap { ablation in
+                rowsKeep.map { ablation.maskInputChannels(keyWeights, keep: $0, name: "\(name)_key_rows_masked", ops: ops) }
+            } ?? keyWeights
             let key = try convolution(
-                ops: ops, joined, weights: keyWeights, descriptor: context.conv1x1, name: "\(name)_key",
+                ops: ops, joined, weights: rowMaskedKeyWeights, descriptor: context.conv1x1, name: "\(name)_key",
                 weightName: branch.keyTensorName, bnMode: context.bnMode, split: context.convolutionSplit)
             context.taps?.record("\(name)_key", key)
-            let gate = engramGate(ops: ops, trunk: trunk, key: key, channels: channels, name: name)
+            var gate = engramGate(ops: ops, trunk: trunk, key: key, channels: channels, name: name)
+            if let ablation = context.ablation {
+                gate = ablation.mask(gate, at: .engramGate(branch: name, position: ablationPosition), layout: .channels,
+                                     units: 1, ops: ops)
+            }
             context.taps?.record("\(name)_gate", gate)
             let gateInComputeType = gate.dataType == context.computeDataType
                 ? gate
