@@ -1,0 +1,2 @@
+cum_step,meta_step,segment,elapsed_train_sec,wallclock_iso,ms_per_step,pElo,nll,loss,pLoss,vLoss,legalMass,pIllM,bn1Mean,gNorm,sae2,eff_alpha,pLogit_mean,pLogit_peak,frozen_file,note,wall_sec,games_fed,probe_build,train_step_sec
+420828,828,0,253377.8,2026-12-04T21:22:23,3322.3,1670.0,1.7156,1.8216,0.9741,0.846,0.9986,0.0014,0.4473,0.806,,,18.745,25.32916831970215,20261204-engram-poc-a-latest-step420828.safetensors,probe-backfill,282006.7,41370732,DCM-2898-4886bc9d.app@sha256:04d129c0cc7d,253292.537
