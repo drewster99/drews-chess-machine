@@ -8,9 +8,16 @@ Lichess tag. Status: **planned, not started** (waiting for the owner's "start").
 
 - **D1 Granularity, all four levels:** whole blocks; every channel; input planes; head parts.
 - **D2 Method, both:** zero-ablation and mean-ablation, every unit run twice.
-- **D3 In the app, as a CLI:** one load of the model, ablations applied inside the network graph, the large set run
+- **D3 In the app, as a CLI:** one load of the model, ablations applied inside the network graph, the puzzle set run
   in-process. No rewritten model files. (Replaces one-off file rewriting such as
   `experiments/20261209-engram-series-analysis/ablate.py` and the hand-made block-4 channel-13 copy of 2026-12-05.)
+- **D4 Every analysis type available, and pick and choose:** all levels, both methods and every measure are always
+  available; a run may select any subset of pieces (by level, site, block, channel range or an explicit list) and
+  either method or both.
+- **D5 Choice of puzzle set:** the large set by default; the wide set (or the 200 set, or any curated set file) when
+  chosen.
+- **D6 A browser for the results, both forms:** an in-app window with the full data and board drill-down, and a
+  shareable HTML artifact of the summaries.
 
 ## What a unit is
 
@@ -56,7 +63,8 @@ The means and the sample's identity (corpus, seed, positions) are written to the
 
 ## What is measured
 
-Per pass, per puzzle of the large set (90,378 puzzles, `lichess_probes_large.json`): rank of the right move (1 =
+Per pass, per puzzle of the chosen set (large: 90,378 puzzles, `lichess_probes_large.json`; wide: 4,435; 200; or a
+curated set file): rank of the right move (1 =
 solved), NLL of the right move, and the value head's W/D/L — the compact per-puzzle record `probe_all.py` already
 uses. Positions are encoded once per run and reused by every pass.
 
@@ -74,26 +82,65 @@ only after Benjamini–Hochberg control at 5% across that table.
 
 ```
 DrewsChessMachine --ablation-map <model file> --ablation-out <new folder>
-    [--ablation-levels inputs,stem,blocks,channels,heads,engram] [--ablation-method zero|mean|both]
-    [--probe-set-file <set.json>] [--ablation-reference-corpus <id or folder>] [--ablation-reference-positions <n>]
+    [--ablation-units <selection>] [--ablation-units-file <file>] [--ablation-list-units]
+    [--ablation-method zero|mean|both]
+    [--ablation-set large|wide|200 | --probe-set-file <set.json>]
+    [--ablation-reference-corpus <id or folder>] [--ablation-reference-positions <n>]
     [--resume]
 ```
 
-Defaults: every level, both methods, the large set, the model's training corpus, 16,384 positions. The output folder
+Defaults: every unit, both methods, the large set, the model's training corpus, 16,384 positions.
+
+**Selecting units (D4).** `--ablation-list-units` prints the model's unit names (one per line, in run order) and
+exits, so a selection can be written against them. Unit names are stable and readable: `input.plane07`,
+`stem.ch042`, `block3`, `block3.mid.ch017`, `block3.out.ch017`, `tower.ch100`, `policy.ch005`, `value.conv.ch12`,
+`value.fc1.u077`, `engram0`, `engram0.set.file`. `--ablation-units` takes a comma-separated selection; each item is a
+level (`inputs`, `stem`, `blocks`, `channels`, `heads`, `engram`), a site (`block3.mid`, `tower`, `value.fc1`), a
+unit, or a range (`block3.out.ch000-031`, `input.plane00-11`); a leading `-` removes items
+(`channels,-block0`). `--ablation-units-file` reads the same items one per line. The selection is resolved against
+the model's units before anything runs; an item that names no unit is refused with the list of near names, never
+skipped. The manifest records the selection and the units it resolved to.
+
+**Choosing the set (D5).** `--ablation-set large` (default), `wide` or `200`, or `--probe-set-file` for any curated
+set; the set's fingerprint is in the manifest, and the browser refuses to compare runs on different sets. The output folder
 holds `manifest.json` (model, build, units in order, reference sample, set fingerprint), `means.safetensors`, one
 per-puzzle record per pass, and `units.jsonl` (one summary line per pass). `--resume` continues a stopped run, skipping
 passes whose records exist; a finished pass is never redone. Refuses an existing folder without `--resume`.
 
-## Report
+## Browser (D6)
 
-`scripts/dcm_ablation_report.py <folder>` (reads only the app's output) writes `ablation.md` and an artifact page:
+### In-app: Window ▸ Ablation Browser
+
+Opens one or more ablation output folders (read only; `manifest.json` identifies each). One SwiftUI window, one
+`View` struct per file under `App/AblationBrowser/`, data loaded off the main actor into an `@Observable` model.
+
+- **Map:** heatmaps of unit × breakdown (category, rating bucket, Lichess tag), per site, colored by the change in
+  solve rate; zero / mean / their difference as a toggle. Channels can be ordered by index, by overall cost, or by
+  clustering on their theme profiles. Cells failing the false-discovery control are drawn muted.
+- **Unit detail:** select a unit (click a cell or row, or search its name): overall Δ pElo / Δ NLL / lost / gained /
+  McNemar z, and its full table by category, rating bucket and every tag, both methods side by side.
+- **Puzzles:** the puzzles a unit costs or gains, sortable by rating, theme, tag or NLL change; selecting one draws it
+  on the app's board view with the right move and the network's top moves (with probabilities) intact and ablated.
+  The ablated moves come from a single forward pass in the browser with that unit's mask (the same graph sites, the
+  model and means from the folder), so nothing per-move is stored.
+- **Compare:** two units, two methods, or the same unit across two folders (checkpoints or models on the same set):
+  the difference tables and a scatter of per-theme effects.
+- **Ranked lists:** most costly units, specialists, free units, zero-vs-mean disagreements; each row opens the unit.
+- Export: the current table as CSV; the current view's figure as PNG.
+
+### Shareable: HTML artifact
+
+`scripts/dcm_ablation_report.py <folder> [<folder> …]` (reads only the app's output) writes `ablation.md` and a
+self-contained HTML page for publishing (artifact-design and dataviz skills), from summaries only — the per-puzzle
+records stay in the folder:
 - block × category and input plane × category heatmaps (Δ solve rate), zero and mean side by side;
 - channel × category heatmap per site, channels ordered by clustering on their theme profiles;
 - ranked tables: the units whose removal costs most overall; "specialists" (large cost on one category or tag, small
   overall); "free" units (nothing measurable anywhere);
 - where zero and mean disagree (a unit that matters only through its scale);
 - value-head units: Δ W/D/L and value accuracy;
-- links each finding to its puzzles (ids, ratings, tags).
+- per unit: the full category / rating / tag table, and its 25 most-costed puzzles (id, rating, tags, Lichess link);
+- interactive: hover tooltips, unit search, method toggle; light and dark mode.
 
 ## Phases
 
@@ -111,10 +158,19 @@ test rules (focused classes only, no full suite unless asked).
 3. **`--ablation-map` CLI.** Encode the set once; intact pass; every unit × method; records, `units.jsonl`, resume;
    exit codes and refusals (`CommandLineHelp`); `--describe-model`-style identity checks. Tests: a tiny model's map
    over a tiny set — unit list, record count, resume skips finished passes, intact pass equals `--probe-model`.
-4. **Report.** `dcm_ablation_report.py` + artifact page (artifact-design skill); paired statistics shared with
-   `experiments/20261209-engram-series-analysis/analyze.py` (one implementation).
-5. **First map: R-mxrv 782,000**, then 614,000 (best) and 300,000 for how specialization changes; an Engram run to
-   replace `ablate.py`. Add the map to the `dcm-network-analysis` skill.
+   Unit selection grammar (`AblationUnitSelection`, pure; tests for every item form, ranges, removals, unknown names
+   refused, order kept) and set choice.
+4. **Statistics in the app.** The per-unit paired statistics and breakdowns (Δ pElo, Δ NLL, McNemar, per category /
+   rating / tag, false-discovery control) computed once in Swift (`AblationSummary`, pure, tested against hand-worked
+   cases) and written to `units.jsonl`, so the browser and the HTML report read the same numbers and never recompute
+   them.
+5. **In-app Ablation Browser.** Map, unit detail, puzzles with board drill-down and live ablated forward pass,
+   compare, ranked lists, export. Tests for the browser model (folder loading, refusal of mismatched sets, filtering
+   and ordering); views checked by screenshot.
+6. **HTML report.** `dcm_ablation_report.py` + artifact page from `units.jsonl` and the manifest.
+7. **First maps: R-mxrv 782,000** on the large set, then 614,000 (best) and 300,000 for how specialization changes,
+   and one wide-set run to compare sets; an Engram run to replace `ablate.py`. Add the map to the
+   `dcm-network-analysis` skill.
 
 ## Validation
 
@@ -128,8 +184,8 @@ test rules (focused classes only, no full suite unless asked).
 ## Cost
 
 R-mxrv: one large-set pass ≈ 2.3 s of GPU plus little CPU once positions are cached → 3,693 passes ≈ 2.5–3 hours per
-model, beside the trainers (they slow while it runs). Bigger models scale with parameters; `--ablation-levels`
-narrows a run.
+model, beside the trainers (they slow while it runs); on the wide set (4,435 puzzles) about 10 minutes. Bigger models
+scale with parameters; `--ablation-units` narrows a run.
 
 ## Open questions
 
