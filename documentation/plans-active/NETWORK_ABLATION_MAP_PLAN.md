@@ -1,7 +1,7 @@
 # Network ablation map
 
-Owner request 2026-12-12: a tool that knocks out each piece of a network in turn, runs the large puzzle set with
-each piece removed, and maps what each piece is for: the network's strengths and weaknesses by theme, rating and
+Owner request 2026-12-12: a tool that knocks out each piece of a network in turn (all of them, or the ones chosen), runs the large puzzle set with
+each piece removed (or the wide set, when chosen), and maps what each piece is for: the network's strengths and weaknesses by theme, rating and
 Lichess tag. Status: **planned, not started** (waiting for the owner's "start").
 
 ## Decisions (owner, 2026-12-12)
