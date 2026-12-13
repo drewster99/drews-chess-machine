@@ -2486,30 +2486,460 @@
           "wall_base_sec": 488711.30027508736
         }
       ]
+    },
+    "poc_a": {
+      "label": "POC-A — Engram on R-mxrv's network — 14.37M",
+      "color": "#b15928",
+      "n_blocks": 5,
+      "params": 14374959,
+      "arch_summary": "Engram POC-A: graft of R-mxrv's trainer state at 420,000 (--resume-exact --accept-inexact graft), branch after block 1, 3×3 patch + square keys, 3 × 2²⁰ × 4 tables; a fork of R-mxrv's own lineage, so its steps are R-mxrv's clock. Build 2833. Same seed, parameters, LR cycle and elite corpus batches as R-mxrv (batch hashes match). Tracked in experiments/20261209-engram-series-analysis (E-0031).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out + Engram after block 1 (patch+square, 3×2²⁰×4)",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261204-engram-poc-a-latest.safetensors",
+      "frozen_glob": "20261204-engram-poc-a-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261204-202524.txt",
+          "label": "graft of R-mxrv's trainer state at 420,000 (second launch)",
+          "lineage_run_id": "5D17A5D6-0557-4563-904B-F9E4FBF8CE11",
+          "segment_id": "4B0B4181-03A7-4927-B7D0-39AA9A32D601",
+          "model_id": "20261205-99-dzIn",
+          "date": "20261204",
+          "cumstep_base": 420000,
+          "games_base": 41291890,
+          "elapsed_base_sec": 250003.4879140854,
+          "wall_base_sec": 278632.38693904877,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "poc_b": {
+      "label": "POC-B — Engram on R-mxrv's network — 14.37M",
+      "color": "#cab2d6",
+      "n_blocks": 5,
+      "params": 14374959,
+      "arch_summary": "Engram POC-B: branch after block 1, 3×3 patch + square, 3 × 2²⁰ × 4 tables, standard (He) W_V init, table LR 1×. Build 2826. Same seed, parameters, LR cycle and elite corpus batches as R-mxrv (batch hashes match). Tracked in experiments/20261209-engram-series-analysis (E-0031).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out + Engram after block 1 (patch+square, 3×2²⁰×4)",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261204-engram-poc-b-latest.safetensors",
+      "frozen_glob": "20261204-engram-poc-b-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261204-173723.txt",
+          "label": "fresh graft of R-mxrv's step-0 model",
+          "lineage_run_id": "69919714-54CD-4C21-9ADF-02C5FB0DC8BF",
+          "segment_id": "98280408-AC9F-4FFF-9F2A-74675F92831D",
+          "model_id": "20261204-153-QTWQ",
+          "date": "20261204",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "poc_c": {
+      "label": "POC-C — Engram on R-mxrv's network — 14.37M",
+      "color": "#6a3d9a",
+      "n_blocks": 5,
+      "params": 14374959,
+      "arch_summary": "Engram POC-C: as POC-B with table LR 100×. Build 2826. Same seed, parameters, LR cycle and elite corpus batches as R-mxrv (batch hashes match). Tracked in experiments/20261209-engram-series-analysis (E-0031).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out + Engram after block 1 (patch+square, 3×2²⁰×4)",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261204-engram-poc-c-latest.safetensors",
+      "frozen_glob": "20261204-engram-poc-c-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261204-204131.txt",
+          "label": "fresh graft of R-mxrv's step-0 model",
+          "lineage_run_id": "21A86345-F7FD-4899-9B9F-B0C1375DE9F6",
+          "segment_id": "C415D8C9-F046-4DA1-B259-B193A59A356A",
+          "model_id": "20261205-100-3Nb5",
+          "date": "20261204",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "poc_d": {
+      "label": "POC-D — Engram on R-mxrv's network — 14.37M",
+      "color": "#fb9a99",
+      "n_blocks": 5,
+      "params": 14374959,
+      "arch_summary": "Engram POC-D: W_V normal std 0.02, table LR 100×, touched-row table updates without momentum. Build 2848. Same seed, parameters, LR cycle and elite corpus batches as R-mxrv (batch hashes match). Tracked in experiments/20261209-engram-series-analysis (E-0031).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out + Engram after block 1 (patch+square, 3×2²⁰×4)",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261204-engram-poc-d-latest.safetensors",
+      "frozen_glob": "20261204-engram-poc-d-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261205-024051.txt",
+          "label": "fresh graft of R-mxrv's step-0 model",
+          "lineage_run_id": "DA8F0F20-4025-42BB-BCFF-A9A986EB2994",
+          "segment_id": "924ECC4D-AC43-4905-81F3-A333821FA306",
+          "model_id": "20261205-112-1rFa",
+          "date": "20261205",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "poc_e": {
+      "label": "POC-E — Engram on R-mxrv's network — 14.37M",
+      "color": "#e31a1c",
+      "n_blocks": 5,
+      "params": 14374959,
+      "arch_summary": "Engram POC-E: as POC-D with dense table updates and momentum. Build 2848. Same seed, parameters, LR cycle and elite corpus batches as R-mxrv (batch hashes match). Tracked in experiments/20261209-engram-series-analysis (E-0031).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out + Engram after block 1 (patch+square, 3×2²⁰×4)",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261204-engram-poc-e-latest.safetensors",
+      "frozen_glob": "20261204-engram-poc-e-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261205-102134.txt",
+          "label": "fresh graft of R-mxrv's step-0 model",
+          "lineage_run_id": "A746CED3-F0B5-446F-A373-B987C7CE3B20",
+          "segment_id": "24AF1736-9F96-44F7-ABE3-AB3459944708",
+          "model_id": "20261205-121-ZQwB",
+          "date": "20261205",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "poc_f": {
+      "label": "POC-F — Engram on R-mxrv's network — 14.37M",
+      "color": "#ffff99",
+      "n_blocks": 5,
+      "params": 14374959,
+      "arch_summary": "Engram POC-F: W_V normal std 0.1, no W_V weight decay, table LR 100×, dense + momentum. Build 2861. Same seed, parameters, LR cycle and elite corpus batches as R-mxrv (batch hashes match). Tracked in experiments/20261209-engram-series-analysis (E-0031).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out + Engram after block 1 (patch+square, 3×2²⁰×4)",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261204-engram-poc-f-latest.safetensors",
+      "frozen_glob": "20261204-engram-poc-f-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261205-204352.txt",
+          "label": "fresh graft of R-mxrv's step-0 model",
+          "lineage_run_id": "C68C7839-2382-4A2B-9B6E-5948B24F44AA",
+          "segment_id": "00B9BC82-B8B3-4D06-B0F2-1659A303A5D5",
+          "model_id": "20261206-2-oq0g",
+          "date": "20261205",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "poc_g": {
+      "label": "POC-G — Engram on R-mxrv's network — 39.55M",
+      "color": "#33a02c",
+      "n_blocks": 5,
+      "params": 39546927,
+      "arch_summary": "Engram POC-G: three feature sets (patch+square, patch+pawn window 5×5, patch+knight squares), 3 sets × 3 × 2²⁰ × 4, branch after block 1. Build 2870. Same seed, parameters, LR cycle and elite corpus batches as R-mxrv (batch hashes match). Tracked in experiments/20261209-engram-series-analysis (E-0031).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out + Engram after block 1 (3 joint sets, 3×3×2²⁰×4)",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261204-engram-poc-g-latest.safetensors",
+      "frozen_glob": "20261204-engram-poc-g-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261205-213517.txt",
+          "label": "fresh graft of R-mxrv's step-0 model",
+          "lineage_run_id": "58500484-34A3-4C77-B84C-A50990F47AD5",
+          "segment_id": "40220939-FEC4-4BC4-992B-4783A7FE5639",
+          "model_id": "20261206-15-rd1V",
+          "date": "20261205",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261206-122722.txt",
+          "label": "exact resume at 40,000",
+          "lineage_run_id": "58500484-34A3-4C77-B84C-A50990F47AD5",
+          "segment_id": "4CAD3B50-ABFE-4492-90A3-7EB0B960E5A6",
+          "model_id": "20261206-30-X4VW",
+          "date": "20261206",
+          "cumstep_base": 40000,
+          "games_base": 4031639,
+          "elapsed_base_sec": 48514.0625692606,
+          "wall_base_sec": 53507.98251605034,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "poc_h": {
+      "label": "POC-H — Engram on R-mxrv's network — 39.55M",
+      "color": "#b2df8a",
+      "n_blocks": 5,
+      "params": 39546927,
+      "arch_summary": "Engram POC-H: as POC-G with the branch after block 5 (the last). Stopped by a GPU fault 2026-12-07. Build 2870. Same seed, parameters, LR cycle and elite corpus batches as R-mxrv (batch hashes match). Tracked in experiments/20261209-engram-series-analysis (E-0031).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out + Engram after block 5 (3 joint sets, 3×3×2²⁰×4)",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261204-engram-poc-h-latest.safetensors",
+      "frozen_glob": "20261204-engram-poc-h-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261206-140405.txt",
+          "label": "fresh graft of R-mxrv's step-0 model",
+          "lineage_run_id": "EDA61C90-671C-4701-A6AD-DF315D3E34E3",
+          "segment_id": "9437E596-7E51-4EB6-807E-6F89FF5A9275",
+          "model_id": "20261206-32-jpbL",
+          "date": "20261206",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "rays": {
+      "label": "Rays — Engram on R-mxrv's network — 8.13M",
+      "color": "#1f78b4",
+      "n_blocks": 5,
+      "params": 8129583,
+      "arch_summary": "Engram Rays: rank, file, diagonal and antidiagonal ray keys, 4 sets × 3 × 2¹⁵ × 16, branch after block 5, W_V zero-init, table LR 1×. Build 2896. Same seed, parameters, LR cycle and elite corpus batches as R-mxrv (batch hashes match). Tracked in experiments/20261209-engram-series-analysis (E-0031).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out + Engram after block 5 (4 ray sets, 4×3×2¹⁵×16)",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261207-mxrv-rays-step0-all-latest.safetensors",
+      "frozen_glob": "20261207-mxrv-rays-step0-all-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261207-195112-2.txt",
+          "label": "fresh graft of R-mxrv's step-0 model",
+          "lineage_run_id": "3B1D2CBF-5659-4DE5-90B2-AA5C379774F0",
+          "segment_id": "2358ADD6-09EF-480C-9335-F244CE9D63BD",
+          "model_id": "20261208-4-7KAx",
+          "date": "20261207",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261207-200106.txt",
+          "label": "exact resume at 845",
+          "lineage_run_id": "3B1D2CBF-5659-4DE5-90B2-AA5C379774F0",
+          "segment_id": "4A169BF5-5C44-4CE2-89F5-80691D9ED897",
+          "model_id": "20261208-5-5OhJ",
+          "date": "20261207",
+          "cumstep_base": 845,
+          "games_base": 93001,
+          "elapsed_base_sec": 510.5886597633362,
+          "wall_base_sec": 574.8583040237427,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "rays_tall": {
+      "label": "Rays-tall — Engram on R-mxrv's network — 8.11M",
+      "color": "#a6cee3",
+      "n_blocks": 5,
+      "params": 8105007,
+      "arch_summary": "Engram Rays-tall: as Rays with 4 sets × 3 × 2¹⁶ × 8 tables. Build 2896. Same seed, parameters, LR cycle and elite corpus batches as R-mxrv (batch hashes match). Tracked in experiments/20261209-engram-series-analysis (E-0031).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out + Engram after block 5 (4 ray sets, 4×3×2¹⁶×8)",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261208-mxrv-rays-tall-step0-all-latest.safetensors",
+      "frozen_glob": "20261208-mxrv-rays-tall-step0-all-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261208-001650.txt",
+          "label": "fresh graft of R-mxrv's step-0 model",
+          "lineage_run_id": "97986102-6D6D-4E99-9346-BCD7C2C103C1",
+          "segment_id": "6CEDA938-FC34-4C62-A76E-08B9586AA7BA",
+          "model_id": "20261208-7-I9ML",
+          "date": "20261208",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "early_rays_tall": {
+      "label": "Early rays-tall — Engram on R-mxrv's network — 8.11M",
+      "color": "#08306b",
+      "n_blocks": 5,
+      "params": 8105007,
+      "arch_summary": "Engram Early rays-tall: as Rays-tall with the branch after block 2; table LR 1× to 90,624, then 250×. Build 2896. Same seed, parameters, LR cycle and elite corpus batches as R-mxrv (batch hashes match). Tracked in experiments/20261209-engram-series-analysis (E-0031).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out + Engram after block 2 (4 ray sets, 4×3×2¹⁶×8)",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261209-mxrv-early-rays-tall-step0-all-latest.safetensors",
+      "frozen_glob": "20261209-mxrv-early-rays-tall-step0-all-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261209-010813.txt",
+          "label": "fresh graft of R-mxrv's step-0 model",
+          "lineage_run_id": "74914A6F-B770-4134-879A-256C9D3A69C1",
+          "segment_id": "FCEDA6F1-2954-49F0-8FFD-631C8BEA3D88",
+          "model_id": "20261209-106-SX5v",
+          "date": "20261209",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261210-094009.txt",
+          "label": "exact resume at 90,624, table LR 250×",
+          "lineage_run_id": "74914A6F-B770-4134-879A-256C9D3A69C1",
+          "segment_id": "A0C50A9B-FABE-45A9-AE3C-E734D8453F0B",
+          "model_id": "20261210-5611-Hh4L",
+          "date": "20261210",
+          "cumstep_base": 90624,
+          "games_base": 9002555,
+          "elapsed_base_sec": 109179.04981827736,
+          "wall_base_sec": 117045.96469390392,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "rays_file": {
+      "label": "Rays-file — Engram on R-mxrv's network — 8.09M",
+      "color": "#525252",
+      "n_blocks": 5,
+      "params": 8092719,
+      "arch_summary": "Engram Rays-file: file ray only, 1 set × 3 × 2¹⁷ × 16, branch after block 2; table LR 1× to 59,663, then 250×. Build 2896. Same seed, parameters, LR cycle and elite corpus batches as R-mxrv (batch hashes match). Tracked in experiments/20261209-engram-series-analysis (E-0031).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out + Engram after block 2 (file ray, 3×2¹⁷×16)",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261209-mxrv-rays-file-step0-latest.safetensors",
+      "frozen_glob": "20261209-mxrv-rays-file-step0-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261209-093517.txt",
+          "label": "fresh graft of R-mxrv's step-0 model",
+          "lineage_run_id": "5BDD73C0-046E-4CA7-AD49-F133E0FEB04B",
+          "segment_id": "F995C8A2-0ABF-4C11-AD53-1A5B8789602A",
+          "model_id": "20261209-3133-L4Zs",
+          "date": "20261209",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261210-093920.txt",
+          "label": "exact resume at 59,663, table LR 250×",
+          "lineage_run_id": "5BDD73C0-046E-4CA7-AD49-F133E0FEB04B",
+          "segment_id": "DA2EFE7E-B9FC-4A89-8ACA-F066CE352909",
+          "model_id": "20261210-5605-XPHg",
+          "date": "20261210",
+          "cumstep_base": 59663,
+          "games_base": 5984427,
+          "elapsed_base_sec": 81571.64206182957,
+          "wall_base_sec": 86620.70403897762,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "file_every_block": {
+      "label": "File every block — Engram on R-mxrv's network — 2.31M",
+      "color": "#dd3497",
+      "n_blocks": 5,
+      "params": 2311215,
+      "arch_summary": "Engram File every block: five file-ray branches, one after each residual block, each 3 × 2¹² × 8; table LR 250× from step 0. Build 2898. Same seed, parameters, LR cycle and elite corpus batches as R-mxrv (batch hashes match). Tracked in experiments/20261209-engram-series-analysis (E-0031).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out + 5 Engram branches, one per block (file ray, 3×2¹²×8 each)",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261211-mxrv-file-every-block-step0-latest.safetensors",
+      "frozen_glob": "20261211-mxrv-file-every-block-step0-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261211-210236-2.txt",
+          "label": "fresh graft of R-mxrv's step-0 model",
+          "lineage_run_id": "CF8B755C-A57C-4592-8A84-91C96BD9B9F5",
+          "segment_id": "205F374B-E740-4B31-9A6A-4292ED55698D",
+          "model_id": "20261212-1089-jjij",
+          "date": "20261211",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "rmxrv_b1024": {
+      "n_blocks": 5,
+      "params": 1788975,
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "trainset": "elite-2021_2025",
+      "label": "rmxrv-b1024 — R-mxrv from step 0 at batch 1024 — 1.79M",
+      "color": "#80cdc1",
+      "arch_summary": "R-mxrv-b1024: R-mxrv's model and settings from step 0 at training batch 1024 (R-mxrv: 4096); stopped by the owner at 9,365 (2026-12-09). Build 2701. Its step axis is not R-mxrv's work axis (a quarter of the positions per step); compare on games.",
+      "out_model": "20261209-mxrv-b1024-latest.safetensors",
+      "frozen_glob": "20261209-mxrv-b1024-latest-step*-frozen.safetensors",
+      "segments": [
+        {
+          "log": "dcm_log_20261209-212120.txt",
+          "label": "fresh start from 20261201-3-MxRV at batch 1024",
+          "lineage_run_id": "B0A5C8DA-7617-42C4-B720-C428EE4C209B",
+          "segment_id": "B4DBC4AD-4266-4DA4-9E00-D23098A8A2F4",
+          "model_id": "20261210-1202-rAFG",
+          "date": "20261209",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
     }
   },
   "excluded_lineage_runs": {
     "1AFCF318-868F-45DD-85E4-A6E491576EE3": "V-3 (lrB-relcapV3): 3,000-step validation rerun, byte-identical to lrB (E-0024)",
     "C378E0D2-0F13-490A-BE6A-FD44F9D78A0C": "seg-resume-check: 2,000-step resume test",
-    "E62E827B-BEEB-4A88-9FE5-F8B1116A1FA2": "LR arm C-leaky: ran away at 1,175 steps",
-    "B0A5C8DA-7617-42C4-B720-C428EE4C209B": "R-mxrv-b1024: R-mxrv from step 0 at batch 1024, stopped by the owner at 9,365 (2026-12-09); tracked in experiments/20261209-engram-series-analysis",
-    "21A86345-F7FD-4899-9B9F-B0C1375DE9F6": "Engram POC-C; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
-    "3B1D2CBF-5659-4DE5-90B2-AA5C379774F0": "Engram Rays; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
-    "58500484-34A3-4C77-B84C-A50990F47AD5": "Engram POC-G; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
-    "5BDD73C0-046E-4CA7-AD49-F133E0FEB04B": "Engram Rays-file; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
-    "69919714-54CD-4C21-9ADF-02C5FB0DC8BF": "Engram POC-B; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
-    "74914A6F-B770-4134-879A-256C9D3A69C1": "Engram Early rays-tall; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
-    "97986102-6D6D-4E99-9346-BCD7C2C103C1": "Engram Rays-tall; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
-    "A746CED3-F0B5-446F-A373-B987C7CE3B20": "Engram POC-E; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
-    "C68C7839-2382-4A2B-9B6E-5948B24F44AA": "Engram POC-F; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
-    "CF8B755C-A57C-4592-8A84-91C96BD9B9F5": "Engram File every block; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
-    "DA8F0F20-4025-42BB-BCFF-A9A986EB2994": "Engram POC-D; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
-    "EDA61C90-671C-4701-A6AD-DF315D3E34E3": "Engram POC-H; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard"
+    "E62E827B-BEEB-4A88-9FE5-F8B1116A1FA2": "LR arm C-leaky: ran away at 1,175 steps"
   },
   "excluded_segments": {
     "8136FF98-0199-4743-B202-E48CAD933865": "B-silu-ctl15: control fork that reproduces lrBsilu bit for bit through 22,030 (E-0020)",
     "B937F350-0468-44E7-AB87-43998AE8102E": "V-1 (lrBsilu-relcapV1): log-only rerun of lrBsilu 18,000-21,000, byte-identical (E-0024)",
-    "4B0B4181-03A7-4927-B7D0-39AA9A32D601": "Engram POC-A: graft of R-mxrv's trainer state at 420,828; Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard",
-    "3C46BA6C-940B-4C07-AF2B-E201D8D5823F": "Engram Rays (graft of R-mxrv at 609,000, first attempt); Engram run, tracked in experiments/20261209-engram-series-analysis, not this dashboard"
+    "3C46BA6C-940B-4C07-AF2B-E201D8D5823F": "Rays first graft attempt at R-mxrv 609,000: 4 step lines, abandoned; Rays was restarted as its own run (rays, lineage 3B1D2CBF)"
   }
 }
