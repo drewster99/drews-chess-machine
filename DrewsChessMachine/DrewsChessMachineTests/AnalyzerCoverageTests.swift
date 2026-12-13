@@ -479,4 +479,126 @@ final class AnalyzerCoverageTests: XCTestCase {
             modelLabel: "x")
         XCTAssertNil(other.policyFCDetail)
     }
+
+    // MARK: - Fix 11: every architecture feature, every analyzer
+
+    /// One small model per architecture feature (each feature in at least
+    /// one model, several together where the format combines them): both
+    /// block styles, the three SE styles, ReZero off, a LayerNorm output
+    /// norm, a width staircase, both feature-skip fusions and destinations,
+    /// the three policy styles, both value styles, every input encoding,
+    /// bf16, and Engram with two feature sets and both gate modes.
+    private static func coverageArchitectures() throws -> [(String, NetworkArchitecture)] {
+        let base = architecture(seStyle: .scaleAndBias)
+        var models: [(String, NetworkArchitecture)] = [("base", base)]
+        func variant(_ name: String, _ change: (inout NetworkArchitecture) throws -> Void) rethrows {
+            var arch = base
+            try change(&arch)
+            models.append((name, arch))
+        }
+        var post = architecture(seStyle: .scaleAndBias, activationStyle: .post)
+        post.blockGroups[0].branchOutputInit = .zeroLastBNGamma
+        models.append(("post-activation, zero last BN γ", post))
+        variant("SE none") { $0.blockGroups[0].seStyle = .none; $0.blockGroups[0].seActivation = .doesNotApply }
+        variant("SE attenuate-only") { $0.blockGroups[0].seStyle = .attenuateOnly }
+        variant("no ReZero") { $0.blockGroups[0].useRezero = false }
+        variant("LayerNorm output") { $0.blockGroups[0].outputNorm = .layerNorm }
+        variant("width staircase") { arch in
+            var wider = arch.blockGroups[0]
+            wider.channels = 32
+            arch.blockGroups.append(wider)
+        }
+        variant("policy simple_conv") { $0.policyHeadStyle = .simpleConv }
+        variant("policy fc_bottleneck") { $0.policyHeadStyle = .fcBottleneck; $0.policyPreConvChannels = 4 }
+        variant("scalar value head") { $0.valueHeadStyle = .scalarTanh }
+        for encoding in InputEncoding.allCases {
+            variant("encoding \(encoding.rawValue)") { $0.inputEncoding = encoding }
+        }
+        variant("feature skip concat to both heads") { arch in
+            arch.featureSkipSource = .stemOutput
+            arch.featureSkipFusion = .concatDirect
+            arch.featureSkipToPolicyHead = true
+            arch.featureSkipToValueHead = true
+        }
+        variant("feature skip compress to both heads") { arch in
+            arch.featureSkipSource = .stemOutput
+            arch.featureSkipFusion = .compressConvBNReLU
+            arch.featureSkipToPolicyHead = true
+            arch.featureSkipToValueHead = true
+            arch.featureSkipActivation = .relu
+        }
+        variant("feature skip concat to the final block") { arch in
+            arch.featureSkipSource = .stemOutput
+            arch.featureSkipFusion = .concatDirect
+            arch.featureSkipToFinalBlock = true
+        }
+        try variant("bf16") { arch in
+            arch = try arch.withComputeDataType(.bFloat16, tail: .mixedFinalProjection)
+        }
+        variant("Engram: two feature sets, key-value gate; one set, no gate") { arch in
+            func hash(_ seed: UInt64) -> EngramHash {
+                EngramHash(algorithm: .splitmix64BitSlice, seed: seed,
+                           heads: [EngramHead(rows: 1 << 9, width: 4), EngramHead(rows: 1 << 8, width: 4)])
+            }
+            arch.engram = EngramConfiguration(branches: [
+                EngramBranch(
+                    name: "mem", featureSets: [
+                        EngramFeatureSetHash(featureSet: .patch3x3Square, hash: hash(3)),
+                        EngramFeatureSetHash(featureSet: .patch3x3KnightSquares, hash: hash(4)),
+                    ],
+                    insertion: .afterStem, placement: .afterOutputNorm,
+                    tableInit: .normal(std: 0.35), valueInit: .standard, keyInit: .standard,
+                    gate: .keyValueDot, storage: .modelComputeDtype),
+                EngramBranch(
+                    name: "late", featureSet: .patch3x3Square, insertion: .afterBlock(index: 0),
+                    placement: .afterOutputNorm, hash: hash(5),
+                    tableInit: .normal(std: 0.35), valueInit: .zero, keyInit: .standard,
+                    gate: .none, storage: .modelComputeDtype),
+            ])
+        }
+        return models
+    }
+
+    /// Every model: both analyzers and the numerics audit's static checks
+    /// run; every variable is in exactly one section, none in "other", each
+    /// in its plan entry's section; every Engram head has a table row
+    /// summary; a W/D/L-only field is never filled for a scalar head; the BN
+    /// rows are exactly the layer-health sites.
+    func testEveryArchitectureFeatureIsAnalyzed() async throws {
+        try requireMetal()
+        for (name, arch) in try Self.coverageArchitectures() {
+            XCTAssertNoThrow(try arch.validate(), name)
+            let network = try ChessNetwork(arch: arch, bnMode: .training, initialization: .seeded(initSeed: 41))
+            let snapshot = try await Self.snapshot(network: network, initSeed: 41)
+            let weights = try NetworkWeightAnalyzer.run(snapshot: snapshot, modelLabel: name)
+            let sections = try arch.weightTensorSections()
+            XCTAssertFalse(weights.sections.contains { $0.sectionName == "other" }, name)
+            let variables = weights.sections.flatMap { section in section.variables.map { (section.sectionName, $0.name) } }
+            XCTAssertEqual(variables.count, snapshot.names.count, name)
+            XCTAssertEqual(Set(variables.map(\.1)).count, snapshot.names.count, "\(name): each variable once")
+            for (sectionName, variable) in variables {
+                let index = try XCTUnwrap(snapshot.names.firstIndex(of: variable), name)
+                XCTAssertEqual(sectionName, sections[index].description, "\(name): \(variable)")
+            }
+            let headCount = arch.engram?.branches.reduce(0) { $0 + $1.heads.count } ?? 0
+            XCTAssertEqual(weights.engramTableDetails.count, headCount, name)
+            XCTAssertEqual(weights.bnLayerDetails.map(\.layerName), LayerHealth.batchNormSites(for: arch).map(\.name), name)
+            XCTAssertEqual(weights.policyFCDetail != nil, arch.policyHeadStyle == .fcBottleneck, name)
+
+            let valueHead = try ValueHeadAnalyzer.run(snapshot: snapshot, modelLabel: name)
+            XCTAssertEqual(valueHead.headStyle, arch.valueHeadStyle, name)
+            if arch.valueHeadStyle == .scalarTanh {
+                XCTAssertNil(valueHead.fc2Bias, name)
+                XCTAssertNotNil(valueHead.scalarFC2Bias, name)
+            } else {
+                XCTAssertNotNil(valueHead.fc2Bias, name)
+                XCTAssertNil(valueHead.scalarFC2Bias, name)
+            }
+            XCTAssertNotNil(valueHead.fc1Units, name)
+
+            XCTAssertNoThrow(try NumericsAudit.runStatic(
+                names: snapshot.names, weights: snapshot.weights, arch: arch, masters: nil, mastersNote: "test",
+                biasInitialMean: { try snapshot.initReference.exactInitialMean(of: $0) }), name)
+        }
+    }
 }
