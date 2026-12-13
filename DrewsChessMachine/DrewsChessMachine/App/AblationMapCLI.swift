@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 /// `--ablation-map <model file> --ablation-out <new folder>`: remove pieces of
 /// a network one at a time inside the graph and run a puzzle set with each
@@ -240,25 +241,90 @@ enum AblationMapCLI {
         return units
     }
 
-    /// The units `items` name, in run order. Refuses an item naming nothing.
+    /// The units `items` name, in run order (the selection grammar,
+    /// `NETWORK_ABLATION_MAP_PLAN.md` "The CLI"):
+    /// - an exact unit name (`block3.branch.ch017`) or whole site (`block3.branch`);
+    /// - a site's every unit (`block3.mid.*`);
+    /// - a range inside one site (`block3.branch.ch000-031`, both ends inclusive);
+    /// - a level keyword: `inputs`, `stem`, `blocks` (every block site's units
+    ///   and whole branches), `channels` (every channel unit), `heads` (tower,
+    ///   policy and value sites);
+    /// - `-` before any of these removes it.
+    /// Items apply left to right, from the empty set, or from every unit when
+    /// the first item is a removal; duplicates collapse. An empty result, an
+    /// item naming nothing and a range outside its site are refused.
     static func selectUnits(_ items: [String], from all: [Unit]) throws -> [Unit] {
-        var chosen = Set<String>()
-        for item in items {
-            let matches: [Unit]
+        guard let first = items.first else { throw UsageError(message: "\(unitsFlag) names no unit") }
+        var chosen: Set<String> = first.hasPrefix("-") ? Set(all.map(\.name)) : []
+        for rawItem in items {
+            let removing = rawItem.hasPrefix("-")
+            let item = removing ? String(rawItem.dropFirst()) : rawItem
+            let matches = try unitsNamed(by: item, in: all)
+            if removing { chosen.subtract(matches.map(\.name)) } else { chosen.formUnion(matches.map(\.name)) }
+        }
+        let selected = all.filter { chosen.contains($0.name) }
+        guard !selected.isEmpty else { throw UsageError(message: "\(unitsFlag) selects no unit") }
+        return selected
+    }
+
+    /// The units one selection item (without its `-`) names.
+    static func unitsNamed(by item: String, in all: [Unit]) throws -> [Unit] {
+        func isHead(_ site: AblationSiteID) -> Bool {
+            switch site {
+            case .tower, .policyIntermediate, .valueConv, .valueFC1: return true
+            default: return false
+            }
+        }
+        func isBlock(_ site: AblationSiteID) -> Bool {
+            switch site {
+            case .blockPreactivation, .blockMid, .blockBranch, .blockSkipProjection, .blockState: return true
+            default: return false
+            }
+        }
+        let matches: [Unit]
+        switch item {
+        case "inputs": matches = all.filter { $0.site == .inputPlanes }
+        case "stem": matches = all.filter { $0.site == .stem }
+        case "blocks": matches = all.filter { isBlock($0.site) }
+        case "channels": matches = all.filter { $0.index != nil && $0.site.unitPrefix == "ch" }
+        case "heads": matches = all.filter { isHead($0.site) }
+        default:
             if item.hasSuffix(".*") {
                 let site = String(item.dropLast(2))
                 matches = all.filter { $0.site.description == site && $0.index != nil }
+            } else if let dash = item.lastIndex(of: "-"), item.firstIndex(of: "-") == dash,
+                      let range = try rangeMatches(item: item, dash: dash, in: all) {
+                matches = range
             } else {
                 matches = all.filter { $0.name == item }
             }
-            guard !matches.isEmpty else {
-                let near = all.map(\.name).filter { $0.hasPrefix(String(item.prefix(6))) }.prefix(5)
-                throw UsageError(message: "\(unitsFlag): '\(item)' names no unit"
-                    + (near.isEmpty ? "" : " (near: \(near.joined(separator: ", ")))"))
-            }
-            chosen.formUnion(matches.map(\.name))
         }
-        return all.filter { chosen.contains($0.name) }
+        guard !matches.isEmpty else {
+            let near = all.map(\.name).filter { $0.hasPrefix(String(item.prefix(6))) }.prefix(5)
+            throw UsageError(message: "\(unitsFlag): '\(item)' names no unit"
+                + (near.isEmpty ? "" : " (near: \(near.joined(separator: ", ")))"))
+        }
+        return matches
+    }
+
+    /// `site.<prefix><low>-<high>` as the units of `site` from low to high,
+    /// or nil when `item` is not of that form.
+    private static func rangeMatches(item: String, dash: String.Index, in all: [Unit]) throws -> [Unit]? {
+        let left = item[..<dash]
+        let right = item[item.index(after: dash)...]
+        guard let dot = left.lastIndex(of: ".") else { return nil }
+        let site = String(left[..<dot])
+        let lowText = left[left.index(after: dot)...]
+        let siteUnits = all.filter { $0.site.description == site && $0.index != nil }
+        guard let prefix = siteUnits.first?.site.unitPrefix, lowText.hasPrefix(prefix),
+              let low = Int(lowText.dropFirst(prefix.count)), let high = Int(right) else { return nil }
+        guard low <= high, low >= 0, high < siteUnits.count else {
+            throw UsageError(message: "\(unitsFlag): '\(item)' is outside \(site) (units 0-\(siteUnits.count - 1))")
+        }
+        return siteUnits.filter { unit in
+            guard let index = unit.index else { return false }
+            return index >= low && index <= high
+        }
     }
 
     // MARK: - Run
@@ -587,18 +653,35 @@ enum AblationMapCLI {
     /// `units.jsonl` and `breakdowns.jsonl` from the records in `passesURL`.
     static func writeSummaries(units: [Unit], methods: [Method], intact: AblationPassRecord, probes: [TacticalProbe],
                                metadata: [String: LichessProbeData.PuzzleMetadata], outURL: URL, passesURL: URL) throws {
+        let puzzles = summaryPuzzles(probes, metadata: metadata)
+        let passes = units.flatMap { unit in
+            methods.filter { $0 == .zero || unit.site.allowsMeanAblation }.map { (unit: unit, method: $0) }
+        }
+        // Each pass's summary is independent (its bootstrap is seeded by its
+        // name), so they run in parallel and are joined in run order.
+        let results = OSAllocatedUnfairLock<[Int: Result<(Data, Data), Error>]>(initialState: [:])
+        DispatchQueue.concurrentPerform(iterations: passes.count) { index in
+            let pass = passes[index]
+            let outcome = Result<(Data, Data), Error> {
+                let record = try readRecord(at: passesURL.appendingPathComponent("\(pass.unit.name).\(pass.method.rawValue).bin"))
+                let summarized = try summary(unit: pass.unit, method: pass.method, record: record, intact: intact,
+                                             puzzles: puzzles)
+                return (try encodeJSON(summarized.line), try encodeJSON(summarized.breakdown))
+            }
+            results.withLock { $0[index] = outcome }
+        }
         var lines = Data()
         var breakdowns = Data()
-        let puzzles = summaryPuzzles(probes, metadata: metadata)
-        for unit in units {
-            for method in methods where method == .zero || unit.site.allowsMeanAblation {
-                let record = try readRecord(at: passesURL.appendingPathComponent("\(unit.name).\(method.rawValue).bin"))
-                let summarized = try summary(unit: unit, method: method, record: record, intact: intact, puzzles: puzzles)
-                lines.append(try encodeJSON(summarized.line))
-                lines.append(Data("\n".utf8))
-                breakdowns.append(try encodeJSON(summarized.breakdown))
-                breakdowns.append(Data("\n".utf8))
+        let collected = results.withLock { $0 }
+        for index in passes.indices {
+            guard let outcome = collected[index] else {
+                throw AblationError.passFailed("summary \(index) was not computed")
             }
+            let (line, breakdown) = try outcome.get()
+            lines.append(line)
+            lines.append(Data("\n".utf8))
+            breakdowns.append(breakdown)
+            breakdowns.append(Data("\n".utf8))
         }
         for (name, data) in [("units.jsonl", lines), ("breakdowns.jsonl", breakdowns)] {
             let fileURL = outURL.appendingPathComponent(name)
