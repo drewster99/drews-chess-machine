@@ -708,6 +708,7 @@ final class ChessNetwork: @unchecked Sendable {
          reducedPrecisionFastMathRaw: UInt? = nil,
          analysisTaps: Bool = false,
          ablationSites: Bool = false,
+         ablationSiteFilter: Set<String>? = nil,
          graphRecorder: InferenceGraphRecorder? = nil) throws {
         try arch.validate()
         // An ablation network's masks have no recorded form (export or audit).
@@ -800,7 +801,7 @@ final class ChessNetwork: @unchecked Sendable {
         let taps: AnalysisTapRecorder? = analysisTaps ? AnalysisTapRecorder() : nil
         // Ablation sites (`AblationSiteRecorder`): nil (the production default)
         // builds no mask nodes, so every production graph is unchanged.
-        let ablation: AblationSiteRecorder? = ablationSites ? AblationSiteRecorder() : nil
+        let ablation: AblationSiteRecorder? = ablationSites ? AblationSiteRecorder(only: ablationSiteFilter) : nil
 
         // Hands every conv / FC weight its initial values by plan name and
         // checks the build covers the plan exactly (see `TensorInitializer`).
@@ -1108,8 +1109,15 @@ final class ChessNetwork: @unchecked Sendable {
         // (and off configs) read the bare tower output `x`.
         let policyHeadInput: MPSGraphTensor
         let valueHeadInput: MPSGraphTensor
+        // Ablation site: the stem output as the routed feature skip reads it.
+        let routedSkipSource: MPSGraphTensor
+        if let ablation, arch.featureSkipEnabled, arch.featureSkipToPolicyHead || arch.featureSkipToValueHead {
+            routedSkipSource = ablation.mask(stemOutputTensor, at: .featureSkip, layout: .channels, units: stemOutC, ops: ops)
+        } else {
+            routedSkipSource = stemOutputTensor
+        }
         if arch.featureSkipUsesCompressNode {
-            let concat = ops.concatTensors([x, stemOutputTensor], dimension: 1, name: "feature_skip_concat")
+            let concat = ops.concatTensors([x, routedSkipSource], dimension: 1, name: "feature_skip_concat")
             let fusionInC = arch.featureSkipCompressInputChannels
             let towerC = arch.towerOutputChannels
             let fusionConvW = ops.variable(
@@ -1134,7 +1142,7 @@ final class ChessNetwork: @unchecked Sendable {
             valueHeadInput = arch.featureSkipToValueHead ? f : x
         } else if arch.featureSkipEnabled, arch.featureSkipFusion == .concatDirect,
                   arch.featureSkipToPolicyHead || arch.featureSkipToValueHead {
-            let concat = ops.concatTensors([x, stemOutputTensor], dimension: 1, name: "feature_skip_concat")
+            let concat = ops.concatTensors([x, routedSkipSource], dimension: 1, name: "feature_skip_concat")
             policyHeadInput = arch.featureSkipToPolicyHead ? concat : x
             valueHeadInput = arch.featureSkipToValueHead ? concat : x
         } else {
@@ -3794,10 +3802,15 @@ final class ChessNetwork: @unchecked Sendable {
         dropoutRngState = dropoutStateLocal
 
         // SE channel attention (style-dependent; identity when .none).
-        let seOut = try applySE(ops: ops, arch: arch, spec: spec, z: z, prefix: prefix, planPrefix: planPrefix,
+        var seOut = try applySE(ops: ops, arch: arch, spec: spec, z: z, prefix: prefix, planPrefix: planPrefix,
             variableDataType: variableDataType,
             initializer: initializer,
+            ablation: ablation, blockIndex: blockIndex,
             trainables: &trainables, shouldDecay: &shouldDecay)
+        // Ablation site: the whole SE module bypassed (its input in its place).
+        if let ablation, spec.hasSEFC1 {
+            seOut = ablation.bypass(seOut, with: z, at: .blockSE(block: blockIndex), ops: ops)
+        }
 
         // ReZero branch scalar (optional), init `rezeroAlphaInit`, no weight decay.
         // Stored in `variableDataType`, the compute dtype of the branch it
@@ -3928,6 +3941,8 @@ final class ChessNetwork: @unchecked Sendable {
         planPrefix: String,
         variableDataType: MPSDataType,
         initializer: TensorInitializer,
+        ablation: AblationSiteRecorder?,
+        blockIndex: Int,
         trainables: inout [MPSGraphTensor], shouldDecay: inout [Bool]
     ) throws -> MPSGraphTensor {
         guard spec.hasSEFC1 else { return z }
@@ -3961,6 +3976,9 @@ final class ChessNetwork: @unchecked Sendable {
         s = ops.matrixMultiplication(primary: s, secondary: fc1, name: "\(prefix)_se_fc1")
         s = ops.addition(s, fc1b, name: "\(prefix)_se_fc1_bias_add")
         s = activation(ops, s, spec.seActivation, name: "\(prefix)_se_act")
+        if let ablation {
+            s = ablation.mask(s, at: .blockSEFC1(block: blockIndex), layout: .hiddenUnits, units: seReduced, ops: ops)
+        }
 
         // Excite FC2: C/r -> seExpand (Glorot, feeds the sigmoid gate). A
         // zero-β group draws the same Glorot matrix and then zeroes its β

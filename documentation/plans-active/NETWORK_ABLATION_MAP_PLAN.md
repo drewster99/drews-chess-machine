@@ -22,7 +22,13 @@ through the convolutions' weights (output channels of the value projection, inpu
 projections), which is exact for bias-free convolutions and leaves the activations unselected: intact = production
 again (0 puzzles, 1.8e-5). Engram rows (and their heads / feature sets) are zero ablation only. The intact-vs-
 production check stays the guard for every other site and architecture (SE and ReZero multiply before the branch
-mask). (f) Phase 3 statistics (`AblationSummary`) and the full selection grammar are done; phase 5's report
+mask). (g) **One network per site** (2026-12-13): a run builds each selected site's network on its own
+(`AblationSiteRecorder.only`), with its own intact pass checked against production; a site whose mask moves more
+than 1 in 1,000 puzzles with every unit kept is skipped and named (exit 156 after the summaries of the rest), or run
+with `--ablation-allow-intact-difference` (warned; recorded). Measured: R-mxrv (bf16 pre-activation) every site
+clean; an older SE / post-activation test model: stem, mid, state and the last block's SE intrusive, every other SE
+site clean. Each unit's summary pairs it with its own site's intact pass. SE sites added (whole SE bypassed, zero
+only; SE fc1 units) and the feature-skip site. (f) Phase 3 statistics (`AblationSummary`) and the full selection grammar are done; phase 5's report
 (`scripts/dcm_ablation_report.py`) is done; maps 1 and 2 of R-mxrv 782,000 (wide) are written up in the experiment
 folder. Revision 2 (2026-12-13) folds in two independent reviews,
 `NETWORK_ABLATION_MAP_PLAN_REVIEW_A_2026-12-13.md` and `NETWORK_ABLATION_MAP_PLAN_REVIEW_B_2026-12-13.md`; the

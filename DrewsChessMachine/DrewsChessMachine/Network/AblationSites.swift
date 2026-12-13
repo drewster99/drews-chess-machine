@@ -41,6 +41,15 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
     case blockPreactivation(block: Int)
     /// The value head's hidden units: after fc1's bias and activation.
     case valueFC1
+    /// A block's whole SE module, bypassed (its output replaced by its
+    /// input: gate 1, bias 0). Zero method only: "removed" means bypassed.
+    case blockSE(block: Int)
+    /// A block's SE excitation fc1 hidden units, after their activation.
+    case blockSEFC1(block: Int)
+    /// The stem's output as the routed feature skip reads it (into the heads'
+    /// concat or the compress node); the trunk and the final-block skip keep
+    /// it.
+    case featureSkip
     /// An Engram branch's value projection output, before the gate
     /// multiplies it (`position`: -1 after the stem, i after block i):
     /// removing a channel removes it from the contribution (gate · 0 = 0);
@@ -70,6 +79,9 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
         case .policyIntermediate: return "policy.pre"
         case .valueConv: return "value.conv"
         case .valueFC1: return "value.fc1"
+        case .blockSE(let block): return "block\(block).se"
+        case .blockSEFC1(let block): return "block\(block).se.fc1"
+        case .featureSkip: return "feature_skip"
         case .engramContribution(let branch, _): return "engram.\(branch)"
         case .engramRows(let branch, _): return "engram.\(branch).rows"
         case .engramGate(let branch, _): return "engram.\(branch).gate"
@@ -80,7 +92,9 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
     var unitPrefix: String {
         switch self {
         case .inputPlanes: return "plane"
-        case .valueFC1: return "u"
+        case .valueFC1, .blockSEFC1: return "u"
+        case .blockSE: return "all"
+        case .featureSkip: return "ch"
         case .engramRows: return "e"
         case .engramGate: return "g"
         case .engramContribution: return "ch"
@@ -97,24 +111,27 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
         case .stem: return (-1, 0)
         case .blockPreactivation(let block): return (block, 0)
         case .blockMid(let block): return (block, 1)
-        case .blockBranch(let block): return (block, 2)
-        case .blockSkipProjection(let block): return (block, 3)
-        case .blockState(let block): return (block, 4)
+        case .blockBranch(let block): return (block, 4)
+        case .blockSkipProjection(let block): return (block, 5)
+        case .blockState(let block): return (block, 6)
         case .tower: return (Int.max - 1, 0)
-        case .policyIntermediate: return (Int.max - 1, 1)
+        case .policyIntermediate: return (Int.max - 1, 2)
         case .valueConv: return (Int.max, 0)
         case .valueFC1: return (Int.max, 1)
+        case .blockSEFC1(let block): return (block, 2)
+        case .blockSE(let block): return (block, 3)
+        case .featureSkip: return (Int.max - 1, 1)
         // After its insertion point's last site (block i's state is (i, 4)).
-        case .engramRows(_, let position): return (position, 5)
-        case .engramContribution(_, let position): return (position, 6)
-        case .engramGate(_, let position): return (position, 7)
+        case .engramRows(_, let position): return (position, 7)
+        case .engramContribution(_, let position): return (position, 8)
+        case .engramGate(_, let position): return (position, 9)
         }
     }
 
     /// Whether mean ablation applies (input planes: zero only).
     var allowsMeanAblation: Bool {
         switch self {
-        case .inputPlanes, .engramRows: return false
+        case .inputPlanes, .engramRows, .blockSE: return false
         default: return true
         }
     }
@@ -186,12 +203,26 @@ struct AblationUnitGroup: Sendable, Equatable {
 /// Not thread-safe: used only on the building thread, inside `ChessNetwork.init`.
 final class AblationSiteRecorder {
     private(set) var sites: [AblationSite] = []
+    /// The sites to build, by name (`AblationSiteID.description`); nil builds
+    /// every site. A run builds only the sites its units use, so its intact
+    /// pass carries no other site's mask (a mask can move bf16 results even
+    /// with every unit kept where it splits fused work; the intact check then
+    /// names the run's own sites).
+    let only: Set<String>?
+
+    init(only: Set<String>? = nil) {
+        self.only = only
+    }
+
+    /// Whether site `id` is built.
+    func builds(_ id: AblationSiteID) -> Bool { only?.contains(id.description) ?? true }
 
     /// Mask `x` (a `[batch, units, 8, 8]` or `[batch, units]` tensor) at site
     /// `id`: returns `select(keep ≠ 0, x, fill)`. Records the site with its
     /// placeholders and the fp32 batch sum of the intact `x`.
     func mask(_ x: MPSGraphTensor, at id: AblationSiteID, layout: AblationSite.Layout, units: Int,
               groups: [AblationUnitGroup] = [], ops: ForwardGraphOps) -> MPSGraphTensor {
+        guard builds(id) else { return x }
         precondition(!sites.contains { $0.id == id }, "ablation site \(id) recorded twice")
         let units = NSNumber(value: units)
         let keepShape: [NSNumber]
@@ -219,6 +250,24 @@ final class AblationSiteRecorder {
         return ops.ablationSelect(x, keep: keep, fill: fill, name: name)
     }
 
+    /// A whole-module site (`blockSE`): `select(keep ≠ 0, x, alternative)`
+    /// with one keep value, so removing it puts `alternative` (the module's
+    /// input) in its place. Records a fill placeholder that is fed like every
+    /// site's and never read.
+    func bypass(_ x: MPSGraphTensor, with alternative: MPSGraphTensor, at id: AblationSiteID,
+                ops: ForwardGraphOps) -> MPSGraphTensor {
+        guard builds(id) else { return x }
+        precondition(!sites.contains { $0.id == id }, "ablation site \(id) recorded twice")
+        let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
+        let keep = ops.graph.placeholder(shape: [1, 1, 1, 1], dataType: x.dataType, name: "\(name)_keep_feed")
+        let fill = ops.graph.placeholder(shape: [1, 1], dataType: x.dataType, name: "\(name)_fill_feed")
+        let sum = ops.graph.constant(0, shape: [1, 1], dataType: .float32)
+        sites.append(AblationSite(
+            id: id, layout: .hiddenUnits, unitCount: 1, unitGroups: [], dataType: x.dataType,
+            keepPlaceholder: keep, fillPlaceholder: fill, batchSum: sum))
+        return ops.ablationSelect(x, keep: keep, fill: alternative, name: name)
+    }
+
     /// A site whose units are the input channels of one or more bias-free
     /// convolutions (an Engram branch's joined row coordinates, read by the
     /// value and the key projection): returns the keep tensor, `[1, units,
@@ -228,7 +277,8 @@ final class AblationSiteRecorder {
     /// (a select on the rows moved NLL by up to 0.05 with every unit kept on
     /// POC-G). Zero ablation only (`AblationSiteID.allowsMeanAblation`).
     func inputChannelKeep(at id: AblationSiteID, units: Int, groups: [AblationUnitGroup], sumOf input: MPSGraphTensor,
-                          dataType: MPSDataType, ops: ForwardGraphOps) -> MPSGraphTensor {
+                          dataType: MPSDataType, ops: ForwardGraphOps) -> MPSGraphTensor? {
+        guard builds(id) else { return nil }
         precondition(!sites.contains { $0.id == id }, "ablation site \(id) recorded twice")
         let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
         let unitNumber = NSNumber(value: units)
@@ -264,6 +314,7 @@ final class AblationSiteRecorder {
         weights: MPSGraphTensor, at id: AblationSiteID, units: Int, ops: ForwardGraphOps,
         convolve: (MPSGraphTensor) throws -> MPSGraphTensor
     ) rethrows -> MPSGraphTensor {
+        guard builds(id) else { return try convolve(weights) }
         precondition(!sites.contains { $0.id == id }, "ablation site \(id) recorded twice")
         let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
         let unitNumber = NSNumber(value: units)

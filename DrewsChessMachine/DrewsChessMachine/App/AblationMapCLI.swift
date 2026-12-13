@@ -55,6 +55,7 @@ enum AblationMapCLI {
     static let referencePositionsFlag = "--ablation-reference-positions"
     static let resumeFlag = "--resume"
     static let summariesOnlyFlag = "--ablation-summaries-only"
+    static let allowIntactDifferenceFlag = "--ablation-allow-intact-difference"
     static let defaultReferencePositions = 16_384
     /// Positions per forward pass (the probe's chunk size).
     static let chunkPositions = ProbeModelCLI.forwardChunkPositions
@@ -103,6 +104,10 @@ enum AblationMapCLI {
         /// with this build's statistics: no pass runs, so any build may do it
         /// (a resume that runs passes must be the run's own build).
         var summariesOnly = false
+        /// Run although the intact pass differs from production inference on
+        /// more than one puzzle in a thousand (a mask that splits fused bf16
+        /// work); warned and recorded in the manifest.
+        var allowIntactDifference = false
     }
 
     struct UsageError: Error, LocalizedError, Equatable {
@@ -119,11 +124,12 @@ enum AblationMapCLI {
                                        referenceCorpusFlag, referencePositionsFlag]
         while index < rawArgs.count {
             let token = rawArgs[index]
-            if token == listUnitsFlag || token == resumeFlag || token == summariesOnlyFlag {
+            if token == listUnitsFlag || token == resumeFlag || token == summariesOnlyFlag || token == allowIntactDifferenceFlag {
                 guard seen.insert(token).inserted else { throw UsageError(message: "\(token) given more than once") }
                 switch token {
                 case listUnitsFlag: options.listUnits = true
                 case resumeFlag: options.resume = true
+                case allowIntactDifferenceFlag: options.allowIntactDifference = true
                 default: options.summariesOnly = true
                 }
                 index += 1
@@ -248,7 +254,7 @@ enum AblationMapCLI {
         var units: [Unit] = []
         for site in sites.sorted(by: { $0.id < $1.id }) {
             switch site.id {
-            case .blockBranch, .engramContribution, .engramGate:
+            case .blockBranch, .engramContribution, .engramGate, .blockSE, .featureSkip:
                 units.append(Unit(name: site.id.description, site: site.id, index: nil))
             default:
                 break
@@ -256,7 +262,10 @@ enum AblationMapCLI {
             for group in site.unitGroups {
                 units.append(Unit(name: "\(site.id).\(group.name)", site: site.id, index: nil, members: group.members))
             }
-            if case .engramGate = site.id { continue }
+            switch site.id {
+            case .engramGate, .blockSE: continue
+            default: break
+            }
             for i in 0..<site.unitCount {
                 units.append(Unit(name: site.unitName(i), site: site.id, index: i))
             }
@@ -301,7 +310,8 @@ enum AblationMapCLI {
         }
         func isBlock(_ site: AblationSiteID) -> Bool {
             switch site {
-            case .blockPreactivation, .blockMid, .blockBranch, .blockSkipProjection, .blockState: return true
+            case .blockPreactivation, .blockMid, .blockBranch, .blockSkipProjection, .blockState, .blockSE, .blockSEFC1:
+                return true
             default: return false
             }
         }
@@ -365,27 +375,21 @@ enum AblationMapCLI {
         SessionLogger.shared.start()
         let modelURL = url(options.modelPath)
         let file: ModelCheckpointFile
-        let network: ChessNetwork
+        let catalog: ChessNetwork
         do {
             file = try CheckpointManager.loadModelFile(at: modelURL)
             guard file.architecture.valueHeadStyle == .wdlSoftmax else {
                 fail("error: phase 1 maps W/D/L value heads only", code: .modelUnusable)
             }
-            network = try ChessNetwork(arch: file.architecture, bnMode: .inference,
+            // Every site, to list and select units; never run, so no weights.
+            catalog = try ChessNetwork(arch: file.architecture, bnMode: .inference,
                                        initialization: .overwrittenByLoad, ablationSites: true)
-            network.commandQueue.label = "AblationMapCLI.network"
-            let baseCount = network.trainableVariables.count + network.bnRunningStatsVariables.count
-            guard file.weights.count >= baseCount else {
-                fail("error: \(modelURL.path) holds \(file.weights.count) tensors, fewer than the network's \(baseCount)",
-                     code: .modelUnusable)
-            }
-            try runBlocking { try await network.loadWeights(Array(file.weights.prefix(baseCount))) }
         } catch {
             fail("error: \(modelURL.path): \(error.localizedDescription)", code: .modelUnusable)
         }
-        let all = allUnits(of: network.ablationSites)
+        let all = allUnits(of: catalog.ablationSites)
         if options.listUnits {
-            for site in network.ablationSites {
+            for site in catalog.ablationSites {
                 print("\(site.id)\t\(site.unitCount) units\t\(site.layout == .channels ? "channels" : "hidden units")")
             }
             print("\(all.count) units in all")
@@ -417,10 +421,14 @@ enum AblationMapCLI {
         }
         let probes = battery.testSet.probes
         if options.methods.contains(.mean), units.contains(where: { !$0.site.allowsMeanAblation }) {
-            say("note: input planes are zero-ablated only (a fractional mean plane is no chess position)")
+            say("note: input planes, Engram rows and SE bypasses are zero ablation only")
         }
+        // The sites the units use, in run order: each gets its own network,
+        // intact pass and check (`AblationSiteRecorder.only`).
+        var sites: [AblationSiteID] = []
+        for unit in units where !sites.contains(unit.site) { sites.append(unit.site) }
         say("model \(file.modelID) (\(modelURL.lastPathComponent)), set \(battery.label) (\(probes.count) puzzles), "
-            + "\(units.count) units × \(options.methods.map(\.rawValue).joined(separator: "+"))")
+            + "\(units.count) units in \(sites.count) sites × \(options.methods.map(\.rawValue).joined(separator: "+"))")
 
         // The output folder, locked for this process.
         let outURL = url(options.outPath ?? "")
@@ -445,22 +453,63 @@ enum AblationMapCLI {
         let classes = file.architecture.valueHeadClasses
         let encoding = file.architecture.inputEncoding
         let boards = probes.map { BoardEncoder.encode($0.state, encoding: encoding) }
+        let setIdentity: [String: Any] = ["id": battery.label, "fingerprint_sha256": battery.testSet.fingerprintSHA256,
+                                          "puzzles": probes.count]
 
-        if options.summariesOnly {
-            do {
-                let manifestURL = outURL.appendingPathComponent("manifest.json")
+        // The manifest: written once for a new run; a resume (or a summary
+        // rebuild) must match its model and set, a resume also its build and
+        // methods.
+        let manifestURL = outURL.appendingPathComponent("manifest.json")
+        do {
+            if options.resume {
                 guard let stored = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any] else {
                     fail("error: \(manifestURL.path) is not a manifest", code: .outputUnusable)
                 }
-                let set: [String: Any] = ["id": battery.label, "fingerprint_sha256": battery.testSet.fingerprintSHA256,
-                                          "puzzles": probes.count]
                 guard try jsonEqual(stored["model_content_sha256"], json(file.safetensorsProvenance?.contentSHA256)),
-                      try jsonEqual(stored["set"], set) else {
-                    fail("error: \(summariesOnlyFlag): the run's model or set differs from this one's", code: .outputUnusable)
+                      try jsonEqual(stored["set"], setIdentity) else {
+                    fail("error: \(resumeFlag): the run's model or set differs from this one's", code: .outputUnusable)
                 }
-                let intact = try readRecord(at: passesURL.appendingPathComponent("intact.bin"))
-                try writeSummaries(units: units, methods: options.methods, intact: intact, probes: probes,
-                                   metadata: battery.puzzleMetadata, outURL: outURL, passesURL: passesURL)
+                if !options.summariesOnly {
+                    for key in ["build", "methods"] {
+                        let current: Any = key == "build" ? BuildInfo.buildNumber : options.methods.map(\.rawValue)
+                        guard try jsonEqual(stored[key], current) else {
+                            fail("error: \(resumeFlag): the run's \(key) differs from this one's", code: .outputUnusable)
+                        }
+                    }
+                }
+            } else {
+                let manifest: [String: Any] = [
+                    "schema": manifestSchema,
+                    "model_path": modelURL.path,
+                    "model_id": file.modelID,
+                    "model_content_sha256": json(file.safetensorsProvenance?.contentSHA256),
+                    "architecture": file.architecture.architectureSummary,
+                    "build": BuildInfo.buildNumber,
+                    "git": BuildInfo.gitHash,
+                    "set": setIdentity,
+                    "sites": catalog.ablationSites.filter { sites.contains($0.id) }
+                        .map { ["id": $0.id.description, "units": $0.unitCount] },
+                    "methods": options.methods.map(\.rawValue),
+                    "chunk_positions": chunkPositions,
+                    "intact": "per site: passes/intact.<site>.bin, agreement with production in passes/intact.<site>.json",
+                ]
+                _ = try FileSafety.writeNewFile(try encodeJSON(manifest), at: manifestURL)
+            }
+        } catch {
+            fail("error: the run's manifest: \(error.localizedDescription)", code: .outputUnusable)
+        }
+
+        if options.summariesOnly {
+            do {
+                var intactBySite: [AblationSiteID: AblationPassRecord] = [:]
+                for site in sites {
+                    let intactURL = passesURL.appendingPathComponent("intact.\(site).bin")
+                    guard FileManager.default.fileExists(atPath: intactURL.path) else { continue }
+                    intactBySite[site] = try readRecord(at: intactURL)
+                }
+                try writeSummaries(units: units.filter { intactBySite[$0.site] != nil }, methods: options.methods,
+                                   intactBySite: intactBySite, probes: probes, metadata: battery.puzzleMetadata,
+                                   outURL: outURL, passesURL: passesURL)
             } catch {
                 fail("error: rebuilding summaries: \(error.localizedDescription)", code: .outputUnusable)
             }
@@ -470,149 +519,187 @@ enum AblationMapCLI {
             Darwin.exit(0)
         }
 
-        // Means (mean ablation): reduced in the graph over the reference sample.
-        var means: [AblationSiteID: [Float]] = [:]
-        var referenceDescription: [String: Any] = ["used": false]
+        // The reference sample (mean ablation), read once.
+        var sample: EngramAnalysisPositions?
         if options.methods.contains(.mean), let corpus = options.referenceCorpus {
             guard let directory = DrewsChessMachineApp.resolveCorpusDirectory(corpus) else {
                 fail("error: \(referenceCorpusFlag): no corpus.json at '\(corpus)' or under \(CorpusPaths.corporaDir.path)",
                      code: .referenceUnusable)
             }
             do {
-                let sample = try EngramAnalysisPositions.corpus(directory: directory, requested: options.referencePositions)
-                guard sample.count == options.referencePositions else {
-                    fail("error: the reference corpus gives \(sample.count) positions, fewer than \(options.referencePositions); "
+                let read = try EngramAnalysisPositions.corpus(directory: directory, requested: options.referencePositions)
+                guard read.count == options.referencePositions else {
+                    fail("error: the reference corpus gives \(read.count) positions, fewer than \(options.referencePositions); "
                          + "lower \(referencePositionsFlag)", code: .referenceUnusable)
                 }
-                means = try collectMeans(network: network, sample: sample, encoding: encoding)
-                referenceDescription = sample.jsonObject
-                referenceDescription["used"] = true
+                sample = read
+                if !options.resume {
+                    _ = try FileSafety.writeNewFile(try encodeJSON(read.jsonObject),
+                                                    at: outURL.appendingPathComponent("reference_sample.json"))
+                }
             } catch {
                 fail("error: reference sample: \(error.localizedDescription)", code: .referenceUnusable)
             }
         }
 
-        // The intact pass (every site kept), and its agreement with production
-        // inference on the same file.
-        let intact: AblationPassRecord
-        let agreement: [String: Any]
+        // Production inference on the same file, once: what each site's intact
+        // pass must reproduce.
+        let production: AblationPassRecord
         do {
-            intact = try runPass(network: network, probes: probes, boards: boards, feeds: [:], classes: classes)
-            let production = try productionRecord(file: file, probes: probes, boards: boards, classes: classes)
+            production = try productionRecord(file: file, probes: probes, boards: boards, classes: classes)
+        } catch {
+            fail("error: production inference: \(error.localizedDescription)", code: .passFailed)
+        }
+
+        // Each site in turn: its network, intact pass and check, means, passes.
+        var intactBySite: [AblationSiteID: AblationPassRecord] = [:]
+        var skippedSites: [String] = []
+        var number = 0
+        for site in sites {
+            let siteUnits = units.filter { $0.site == site }
+            let network: ChessNetwork
+            do {
+                network = try ChessNetwork(arch: file.architecture, bnMode: .inference, initialization: .overwrittenByLoad,
+                                           ablationSites: true, ablationSiteFilter: [site.description])
+                network.commandQueue.label = "AblationMapCLI.network"
+                let baseCount = network.trainableVariables.count + network.bnRunningStatsVariables.count
+                guard file.weights.count >= baseCount else {
+                    fail("error: \(modelURL.path) holds \(file.weights.count) tensors, fewer than the network's \(baseCount)",
+                         code: .modelUnusable)
+                }
+                try runBlocking { try await network.loadWeights(Array(file.weights.prefix(baseCount))) }
+            } catch {
+                fail("error: \(site): building its network: \(error.localizedDescription)", code: .modelUnusable)
+            }
+            guard let siteRecord = network.ablationSites.first(where: { $0.id == site }) else {
+                fail("error: site \(site) was not built", code: .passFailed)
+            }
+
+            // The site's intact pass and its agreement with production.
+            let intactURL = passesURL.appendingPathComponent("intact.\(site).bin")
+            let intact: AblationPassRecord
+            do {
+                if options.resume, FileManager.default.fileExists(atPath: intactURL.path) {
+                    intact = try readRecord(at: intactURL)
+                } else {
+                    intact = try runPass(network: network, probes: probes, boards: boards, feeds: [:], classes: classes)
+                    let solveDifferences = zip(intact.solved, production.solved).filter { $0 != $1 }.count
+                    let maxNLLDifference = zip(intact.nll, production.nll).map { abs(Double($0) - Double($1)) }.max() ?? 0
+                    let agreement: [String: Any] = [
+                        "site": site.description, "solve_differences": solveDifferences,
+                        "max_nll_difference": maxNLLDifference, "intact_solved": intact.solvedCount,
+                        "production_solved": production.solvedCount,
+                    ]
+                    try writeRecord(intact, to: intactURL)
+                    _ = try FileSafety.publishNewFile(try encodeJSON(agreement),
+                                                      to: passesURL.appendingPathComponent("intact.\(site).json"))
+                }
+            } catch {
+                fail("error: \(site): intact pass: \(error.localizedDescription)", code: .passFailed)
+            }
             let solveDifferences = zip(intact.solved, production.solved).filter { $0 != $1 }.count
-            let maxNLLDifference = zip(intact.nll, production.nll).map { abs(Double($0) - Double($1)) }.max() ?? 0
-            agreement = ["solve_differences": solveDifferences, "max_nll_difference": maxNLLDifference,
-                         "intact_solved": intact.solvedCount, "production_solved": production.solvedCount]
-            say("intact pass: \(intact.solvedCount) solved; production \(production.solvedCount); "
-                + "\(solveDifferences) puzzles differ, max |Δ NLL| \(maxNLLDifference)")
-            // Until the Phase 1 pilot sets the threshold: one puzzle in a thousand.
-            guard solveDifferences * 1000 <= probes.count else {
-                fail("error: the intact ablation pass differs from production inference on \(solveDifferences) puzzles",
-                     code: .intactDisagrees)
-            }
-        } catch {
-            fail("error: intact pass: \(error.localizedDescription)", code: .passFailed)
-        }
-
-        // The manifest: written once for a new run; a resume must match it.
-        let manifest: [String: Any] = [
-            "schema": manifestSchema,
-            "model_path": modelURL.path,
-            "model_id": file.modelID,
-            "model_content_sha256": json(file.safetensorsProvenance?.contentSHA256),
-            "architecture": file.architecture.architectureSummary,
-            "build": BuildInfo.buildNumber,
-            "git": BuildInfo.gitHash,
-            "set": ["id": battery.label, "fingerprint_sha256": battery.testSet.fingerprintSHA256, "puzzles": probes.count],
-            "sites": network.ablationSites.map { ["id": $0.id.description, "units": $0.unitCount] },
-            "methods": options.methods.map(\.rawValue),
-            "reference_sample": referenceDescription,
-            "intact_vs_production": agreement,
-            "chunk_positions": chunkPositions,
-        ]
-        let manifestURL = outURL.appendingPathComponent("manifest.json")
-        do {
-            if options.resume {
-                guard let stored = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any] else {
-                    fail("error: \(manifestURL.path) is not a manifest", code: .outputUnusable)
+            // One puzzle in a thousand: beyond it this site's mask moves results
+            // with every unit kept (it splits fused bf16 work), and its passes
+            // would measure a slightly different network.
+            if solveDifferences * 1000 > probes.count {
+                guard options.allowIntactDifference else {
+                    say("SKIPPED \(site): its intact pass differs from production on \(solveDifferences) puzzles "
+                        + "(its mask changes the network's numerics); \(allowIntactDifferenceFlag) runs it anyway")
+                    skippedSites.append(site.description)
+                    number += siteUnits.count
+                    continue
                 }
-                for key in ["model_content_sha256", "build", "set", "methods"]
-                where try !jsonEqual(stored[key], manifest[key]) {
-                    fail("error: \(resumeFlag): the run's \(key) differs from this one's", code: .outputUnusable)
-                }
+                say("WARNING \(site): its intact pass differs from production on \(solveDifferences) puzzles; "
+                    + "continuing (\(allowIntactDifferenceFlag)), its passes paired with that intact pass")
             } else {
-                _ = try FileSafety.writeNewFile(try encodeJSON(manifest), at: manifestURL)
-                if !means.isEmpty {
-                    let object = Dictionary(uniqueKeysWithValues: means.map { ($0.key.description, $0.value.map(Double.init)) })
-                    _ = try FileSafety.writeNewFile(try encodeJSON(object), at: outURL.appendingPathComponent("means.json"))
-                }
-                try writeRecord(intact, to: passesURL.appendingPathComponent("intact.bin"))
+                say("\(site): intact = production (\(solveDifferences) puzzles differ)")
             }
-        } catch {
-            fail("error: writing the run's files: \(error.localizedDescription)", code: .outputUnusable)
-        }
+            intactBySite[site] = intact
 
-        // Every pass.
-        for (number, unit) in units.enumerated() {
-            for method in options.methods where method == .zero || unit.site.allowsMeanAblation {
-                let recordURL = passesURL.appendingPathComponent("\(unit.name).\(method.rawValue).bin")
-                // A resume skips a pass whose record exists and validates; a
-                // record that exists but does not validate stops the run
-                // (never overwritten, never trusted).
-                if options.resume, FileManager.default.fileExists(atPath: recordURL.path) {
-                    do {
-                        _ = try readRecord(at: recordURL)
-                        continue
-                    } catch {
-                        fail("error: \(recordURL.path): \(error.localizedDescription); remove it to rerun the pass",
-                             code: .outputUnusable)
-                    }
-                }
-                guard let site = network.ablationSites.first(where: { $0.id == unit.site }) else {
-                    fail("error: unit \(unit.name) names no site of this network", code: .passFailed)
-                }
-                let keep = unit.keep(unitCount: site.keepElementCount)
-                var fill: [Float]
-                switch method {
-                case .zero: fill = [Float](repeating: 0, count: site.fillElementCount)
-                case .mean:
-                    guard let siteMeans = means[site.id] else {
-                        fail("error: no reference mean for site \(site.id)", code: .passFailed)
-                    }
-                    fill = siteMeans
-                }
-                // An additive fill (a site masked through its weights) is the
-                // fill on removed units and 0 on kept ones.
-                if site.fillIsAdditive {
-                    let perUnit = site.fillElementCount / site.unitCount
-                    for unitIndex in 0..<site.unitCount where keep[unitIndex] != 0 {
-                        for k in 0..<perUnit { fill[unitIndex * perUnit + k] = 0 }
-                    }
-                }
+            // The site's means (mean ablation), in its own graph.
+            var siteMeans: [Float]?
+            if let sample, options.methods.contains(.mean), site.allowsMeanAblation {
+                let meansURL = passesURL.appendingPathComponent("means.\(site).json")
                 do {
-                    let record = try runPass(network: network, probes: probes, boards: boards,
-                                             feeds: [site.id: ChessNetwork.AblationSiteFeed(keep: keep, fill: fill)],
-                                             classes: classes)
-                    try writeRecord(record, to: recordURL)
-                    say("\(number + 1)/\(units.count) \(unit.name) \(method.rawValue): solved \(record.solvedCount) "
-                        + "(\(record.solvedCount - intact.solvedCount >= 0 ? "+" : "")\(record.solvedCount - intact.solvedCount))")
+                    if options.resume, FileManager.default.fileExists(atPath: meansURL.path) {
+                        guard let stored = try JSONSerialization.jsonObject(with: Data(contentsOf: meansURL)) as? [Double] else {
+                            fail("error: \(meansURL.path) is not a means file", code: .outputUnusable)
+                        }
+                        siteMeans = stored.map(Float.init)
+                    } else {
+                        guard let collected = try collectMeans(network: network, sample: sample, encoding: encoding)[site] else {
+                            fail("error: no reference mean for site \(site)", code: .passFailed)
+                        }
+                        siteMeans = collected
+                        _ = try FileSafety.publishNewFile(try encodeJSON(collected.map(Double.init)), to: meansURL)
+                    }
                 } catch {
-                    fail("error: pass \(unit.name) \(method.rawValue): \(error.localizedDescription)", code: .passFailed)
+                    fail("error: \(site): reference means: \(error.localizedDescription)", code: .referenceUnusable)
+                }
+            }
+
+            for unit in siteUnits {
+                number += 1
+                for method in options.methods where method == .zero || unit.site.allowsMeanAblation {
+                    let recordURL = passesURL.appendingPathComponent("\(unit.name).\(method.rawValue).bin")
+                    // A resume skips a pass whose record exists and validates; a
+                    // record that exists but does not validate stops the run
+                    // (never overwritten, never trusted).
+                    if options.resume, FileManager.default.fileExists(atPath: recordURL.path) {
+                        do {
+                            _ = try readRecord(at: recordURL)
+                            continue
+                        } catch {
+                            fail("error: \(recordURL.path): \(error.localizedDescription); remove it to rerun the pass",
+                                 code: .outputUnusable)
+                        }
+                    }
+                    let keep = unit.keep(unitCount: siteRecord.keepElementCount)
+                    var fill: [Float]
+                    switch method {
+                    case .zero: fill = [Float](repeating: 0, count: siteRecord.fillElementCount)
+                    case .mean:
+                        guard let siteMeans else { fail("error: no reference mean for site \(site)", code: .passFailed) }
+                        fill = siteMeans
+                    }
+                    // An additive fill (a site masked through its weights) is the
+                    // fill on removed units and 0 on kept ones.
+                    if siteRecord.fillIsAdditive {
+                        let perUnit = siteRecord.fillElementCount / siteRecord.unitCount
+                        for unitIndex in 0..<siteRecord.unitCount where keep[unitIndex] != 0 {
+                            for k in 0..<perUnit { fill[unitIndex * perUnit + k] = 0 }
+                        }
+                    }
+                    do {
+                        let record = try runPass(network: network, probes: probes, boards: boards,
+                                                 feeds: [site: ChessNetwork.AblationSiteFeed(keep: keep, fill: fill)],
+                                                 classes: classes)
+                        try writeRecord(record, to: recordURL)
+                        let delta = record.solvedCount - intact.solvedCount
+                        say("\(number)/\(units.count) \(unit.name) \(method.rawValue): solved \(record.solvedCount) "
+                            + "(\(delta >= 0 ? "+" : "")\(delta))")
+                    } catch {
+                        fail("error: pass \(unit.name) \(method.rawValue): \(error.localizedDescription)", code: .passFailed)
+                    }
                 }
             }
         }
 
-        // Summaries, rebuilt from the records (the stored intact pass).
+        // Summaries, rebuilt from the records (each site's stored intact pass).
         do {
-            let storedIntact = try readRecord(at: passesURL.appendingPathComponent("intact.bin"))
-            try writeSummaries(units: units, methods: options.methods, intact: storedIntact, probes: probes,
-                               metadata: battery.puzzleMetadata, outURL: outURL, passesURL: passesURL)
+            try writeSummaries(units: units.filter { intactBySite[$0.site] != nil }, methods: options.methods,
+                               intactBySite: intactBySite, probes: probes, metadata: battery.puzzleMetadata,
+                               outURL: outURL, passesURL: passesURL)
         } catch {
             fail("error: writing summaries: \(error.localizedDescription)", code: .outputUnusable)
         }
-        say("done: \(outURL.path)")
         // The lock is held until the process exits.
         withExtendedLifetime(lockHandle) {}
+        guard skippedSites.isEmpty else {
+            fail("done with \(skippedSites.count) site(s) skipped (intact pass differs from production): "
+                 + skippedSites.joined(separator: ", ") + "; summaries cover the rest: \(outURL.path)", code: .intactDisagrees)
+        }
+        say("done: \(outURL.path)")
         SessionLogger.shared.shutdown()
         Darwin.exit(0)
     }
@@ -689,8 +776,9 @@ enum AblationMapCLI {
     // MARK: - Summaries
 
     /// `units.jsonl` and `breakdowns.jsonl` from the records in `passesURL`.
-    static func writeSummaries(units: [Unit], methods: [Method], intact: AblationPassRecord, probes: [TacticalProbe],
-                               metadata: [String: LichessProbeData.PuzzleMetadata], outURL: URL, passesURL: URL) throws {
+    static func writeSummaries(units: [Unit], methods: [Method], intactBySite: [AblationSiteID: AblationPassRecord],
+                               probes: [TacticalProbe], metadata: [String: LichessProbeData.PuzzleMetadata],
+                               outURL: URL, passesURL: URL) throws {
         let puzzles = summaryPuzzles(probes, metadata: metadata)
         let passes = units.flatMap { unit in
             methods.filter { $0 == .zero || unit.site.allowsMeanAblation }.map { (unit: unit, method: $0) }
@@ -702,6 +790,9 @@ enum AblationMapCLI {
             let pass = passes[index]
             let outcome = Result<(Data, Data), Error> {
                 let record = try readRecord(at: passesURL.appendingPathComponent("\(pass.unit.name).\(pass.method.rawValue).bin"))
+                guard let intact = intactBySite[pass.unit.site] else {
+                    throw AblationError.passFailed("no intact pass for site \(pass.unit.site)")
+                }
                 let summarized = try summary(unit: pass.unit, method: pass.method, record: record, intact: intact,
                                              puzzles: puzzles)
                 return (try encodeJSON(summarized.line), try encodeJSON(summarized.breakdown))

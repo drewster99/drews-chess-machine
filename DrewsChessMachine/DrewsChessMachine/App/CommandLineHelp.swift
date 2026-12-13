@@ -258,13 +258,16 @@ enum CommandLineHelp {
       --ablation-map <file> --ablation-out <new folder> --ablation-units <u,…> [--ablation-list-units]
           [--ablation-method zero|mean|both] [--ablation-set large|wide|200 | --probe-set-file <set.json>]
           [--ablation-reference-corpus <id or folder>] [--ablation-reference-positions <n>] [--resume]
-          [--ablation-summaries-only]
+          [--ablation-summaries-only] [--ablation-allow-intact-difference]
                                       Network ablation map (phase 1): remove a block branch (whole or one
                                       channel), a pre-activation channel or a value fc1 unit inside the
                                       graph, zero or reference-mean filled, and run the puzzle set; per-
                                       puzzle records, units.jsonl summaries (solves lost/gained, NLL, pElo),
                                       resumable. --ablation-list-units lists the units; --resume
-                                      --ablation-summaries-only rebuilds the summaries from the records. Exit 150 usage,
+                                      --ablation-summaries-only rebuilds the summaries from the records;
+                                      only the selected units' sites are built, and a run whose intact pass
+                                      differs from production on >1 in 1000 puzzles stops (exit 156) unless
+                                      --ablation-allow-intact-difference. Exit 150 usage,
                                       151 model, 152 output folder, 153 set, 154 reference, 155 pass, 156
                                       intact pass disagrees with production inference.
       --describe-model <file> [<file> ...]
