@@ -220,7 +220,7 @@ enum ProbeBookmoveNLL {
 /// this graph an infinite logit is an overflow, not a certainty). The
 /// uniform fallback below would otherwise turn a NaN softmax into a
 /// plausible-looking result; callers record such a position as `.error`.
-private func buildProbeResult(
+func buildProbeResult(
     probe: TacticalProbe,
     rawLogits: [Float],
     wdl: (win: Float, draw: Float, loss: Float)

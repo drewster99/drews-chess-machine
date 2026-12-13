@@ -223,6 +223,11 @@ struct DrewsChessMachineApp: App {
         // exits before SwiftUI / Metal GUI init.
         EngramAnalyzerCLI.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: network ablation map (--ablation-map). Removes sites and
+        // units inside the graph one at a time and runs a puzzle set with each;
+        // writes a run folder. Exits before SwiftUI / Metal GUI init.
+        AblationMapCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: headless loss-surface sharpness probe (--sharpness).
         // λmax of the training loss's Hessian at saved trainer checkpoints,
         // through a trainer built in this process; one JSON line per

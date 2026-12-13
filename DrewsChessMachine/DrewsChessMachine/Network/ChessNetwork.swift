@@ -29,6 +29,12 @@ enum ChessNetworkError: LocalizedError {
     /// `init` was asked to record the inference graph of a training-mode
     /// network.
     case inferenceGraphRecordingOfTrainingGraph
+    /// An ablation network (`ablationSites`) was given a graph recorder: its
+    /// masks have no recorded form.
+    case ablationNetworkRecording
+    /// An ablation pass on a network built without ablation sites, or a
+    /// feed for a site it does not have / of the wrong size.
+    case ablationFeed(String)
     /// An Engram network was asked for its `engram_indices` feed array for a
     /// batch-input entry built without one — the network and its own feed
     /// cache disagree about whether it has Engram, a defect.
@@ -68,6 +74,10 @@ enum ChessNetworkError: LocalizedError {
             return "\(operation) on a network built to receive loaded weights, before any weights were loaded"
         case .inferenceGraphRecordingOfTrainingGraph:
             return "The inference graph can be recorded only from an inference-mode network"
+        case .ablationNetworkRecording:
+            return "An ablation network cannot be recorded (Core ML export or graph audit): its masks have no recorded form"
+        case .ablationFeed(let detail):
+            return "Ablation pass: \(detail)"
         case .engramIndexFeedMissing(let site):
             return "Engram index feed missing at \(site): the network has Engram branches but no index array to feed"
         case .engramBranchNotBuilt(let name):
@@ -383,6 +393,10 @@ final class ChessNetwork: @unchecked Sendable {
     /// and the head outputs. Empty on every network built without
     /// `analysisTaps`, which is every production network.
     let analysisTapReadbacks: [(name: String, tensor: MPSGraphTensor)]
+    /// The ablation sites the builder recorded, in build order
+    /// (`AblationSiteRecorder`). Empty on every network built without
+    /// `ablationSites`, which is every production network.
+    let ablationSites: [AblationSite]
     /// The inference forward pass as recorded while this network was built
     /// (`InferenceGraph`), when `init` was given a recorder; nil otherwise —
     /// every production network.
@@ -693,8 +707,13 @@ final class ChessNetwork: @unchecked Sendable {
          disableAutoLayoutConversion: Bool = false,
          reducedPrecisionFastMathRaw: UInt? = nil,
          analysisTaps: Bool = false,
+         ablationSites: Bool = false,
          graphRecorder: InferenceGraphRecorder? = nil) throws {
         try arch.validate()
+        // An ablation network's masks have no recorded form (export or audit).
+        if ablationSites, graphRecorder != nil {
+            throw ChessNetworkError.ablationNetworkRecording
+        }
         // An architecture file may leave an Engram hash seed out; only a
         // creation path, which knows the model's init seed, fills it in.
         // Building from one still unresolved would hash with no seed at all.
@@ -779,6 +798,9 @@ final class ChessNetwork: @unchecked Sendable {
         // Numerics-audit taps: nil (the production default) records nothing and
         // adds no graph nodes, so every production graph is unchanged.
         let taps: AnalysisTapRecorder? = analysisTaps ? AnalysisTapRecorder() : nil
+        // Ablation sites (`AblationSiteRecorder`): nil (the production default)
+        // builds no mask nodes, so every production graph is unchanged.
+        let ablation: AblationSiteRecorder? = ablationSites ? AblationSiteRecorder() : nil
 
         // Hands every conv / FC weight its initial values by plan name and
         // checks the build covers the plan exactly (see `TensorInitializer`).
@@ -997,6 +1019,7 @@ final class ChessNetwork: @unchecked Sendable {
                 bnMode: bnMode,
                 convolutionSplit: convolutionSplit,
                 taps: taps,
+                ablation: ablation,
                 variableDataType: computeDType,
                 initializer: initializer,
                 dropoutRate: dropoutRatePh,
@@ -1130,6 +1153,7 @@ final class ChessNetwork: @unchecked Sendable {
         let valueHeadOut = try Self.valueHead(
             ops: ops, arch: arch, input: valueHeadInput, inputChannels: arch.valueHeadInputChannels,
             descriptor: conv1x1, bnMode: bnMode, convolutionSplit: convolutionSplit, taps: taps,
+            ablation: ablation,
             variableDataType: computeDType,
             initializer: initializer,
             trainables: &trainables,
@@ -1158,6 +1182,7 @@ final class ChessNetwork: @unchecked Sendable {
         } else {
             analysisTapReadbacks = []
         }
+        self.ablationSites = ablation?.sites ?? []
 
         trainableVariables = trainables
         trainableShouldDecay = shouldDecay
@@ -2565,6 +2590,117 @@ final class ChessNetwork: @unchecked Sendable {
         }
     }
 
+    /// One site's feeds for an ablation pass: `keep` (`keepElementCount`
+    /// values, non-zero keeps the unit) and `fill` (`fillElementCount`, the
+    /// value a removed unit takes), in the site's layout.
+    struct AblationSiteFeed: Sendable {
+        let keep: [Float]
+        let fill: [Float]
+    }
+
+    /// What an ablation pass reads back.
+    enum AblationReadback: Sendable {
+        /// The policy logits (`count × policySize`) and value probabilities
+        /// (`count × valueHeadClasses`), position-major.
+        case outputs
+        /// Every site's fp32 sum over the batch of its intact tensor (the
+        /// mean collector; the masks do not change what the sums read, and
+        /// the pass runs with every site intact).
+        case siteSums
+    }
+
+    struct AblationPassResult: Sendable {
+        let policy: [Float]
+        let valueProbs: [Float]
+        let siteSums: [AblationSiteID: [Float]]
+    }
+
+    /// Run `count` boards through an ablation network (`ablationSites`) with
+    /// each site masked by `feeds`; a site absent from `feeds` is intact
+    /// (every unit kept). Serialized on the network's queue like every pass,
+    /// so a pass never sees another pass's masks.
+    func evaluateAblationPass(boards: [Float], count: Int, feeds: [AblationSiteID: AblationSiteFeed],
+                              readback: AblationReadback) async throws -> AblationPassResult {
+        try await enqueue {
+            try self.internalEvaluateAblationPass(boards: boards, count: count, feeds: feeds, readback: readback)
+        }
+    }
+
+    private func internalEvaluateAblationPass(
+        boards: [Float], count: Int, feeds siteFeeds: [AblationSiteID: AblationSiteFeed], readback: AblationReadback
+    ) throws -> AblationPassResult {
+        try requireLoadedWeights("evaluateAblationPass")
+        guard !ablationSites.isEmpty else {
+            throw ChessNetworkError.ablationFeed("this network was built without ablation sites")
+        }
+        let unknown = Set(siteFeeds.keys).subtracting(ablationSites.map(\.id))
+        guard unknown.isEmpty else {
+            throw ChessNetworkError.ablationFeed("no site \(unknown.map(\.description).sorted().joined(separator: ", ")) in this network")
+        }
+        guard count >= 1 else {
+            throw ChessNetworkError.boardSizeMismatch(expected: arch.inputPlanes * Self.boardSize * Self.boardSize, got: 0)
+        }
+        let expected = count * arch.inputPlanes * Self.boardSize * Self.boardSize
+        guard boards.count == expected else {
+            throw ChessNetworkError.boardSizeMismatch(expected: expected, got: boards.count)
+        }
+        let entry = try batchInputEntryAfterPendingBaseline(for: count, site: "evaluateAblationPass")
+        return try autoreleasepool {
+            Self.writeInferenceInput(boards, into: entry.ndArray)
+            try boards.withUnsafeBufferPointer { buf in
+                try writeEngramIndices(planes: buf, positions: count,
+                                       into: entry.engramIndicesNDArray, site: "evaluateAblationPass")
+            }
+            var feeds = entry.feeds
+            for site in ablationSites {
+                let feed = siteFeeds[site.id] ?? AblationSiteFeed(
+                    keep: [Float](repeating: 1, count: site.keepElementCount),
+                    fill: [Float](repeating: 0, count: site.fillElementCount))
+                guard feed.keep.count == site.keepElementCount, feed.fill.count == site.fillElementCount else {
+                    throw ChessNetworkError.ablationFeed(
+                        "site \(site.id): keep \(feed.keep.count) / fill \(feed.fill.count) values, "
+                        + "expected \(site.keepElementCount) / \(site.fillElementCount)")
+                }
+                guard let keepShape = site.keepPlaceholder.shape, let fillShape = site.fillPlaceholder.shape else {
+                    throw ChessNetworkError.variableShapeMissing("ablation site \(site.id)")
+                }
+                feeds[site.keepPlaceholder] = MPSGraphTensorData(
+                    device: graphDevice, data: Self.makeWeightData(feed.keep, dataType: site.dataType),
+                    shape: keepShape, dataType: site.dataType)
+                feeds[site.fillPlaceholder] = MPSGraphTensorData(
+                    device: graphDevice, data: Self.makeWeightData(feed.fill, dataType: site.dataType),
+                    shape: fillShape, dataType: site.dataType)
+            }
+            let targets: [MPSGraphTensor]
+            switch readback {
+            case .outputs: targets = [policyOutput, valueProbs]
+            case .siteSums: targets = ablationSites.map(\.batchSum)
+            }
+            let results = try GPUSubmission.runGraph(
+                graph, on: commandQueue, feeds: feeds, targetTensors: targets, targetOperations: nil,
+                stage: .ablationPass, work: .positions(count))
+            switch readback {
+            case .outputs:
+                guard let policyData = results[policyOutput], let probsData = results[valueProbs] else {
+                    throw ChessNetworkError.outputMissing("ablation pass policy / value")
+                }
+                return AblationPassResult(
+                    policy: Self.readFloatsFP32(from: policyData, count: count * Self.policySize),
+                    valueProbs: Self.readFloatsFP32(from: probsData, count: count * arch.valueHeadClasses),
+                    siteSums: [:])
+            case .siteSums:
+                var sums: [AblationSiteID: [Float]] = [:]
+                for site in ablationSites {
+                    guard let data = results[site.batchSum] else {
+                        throw ChessNetworkError.outputMissing("ablation site sum \(site.id)")
+                    }
+                    sums[site.id] = Self.readFloatsFP32(from: data, count: site.fillElementCount)
+                }
+                return AblationPassResult(policy: [], valueProbs: [], siteSums: sums)
+            }
+        }
+    }
+
     /// Overwrite this network's BN running_mean and running_var
     /// variables from caller-supplied per-layer batch stats. Used by
     /// the construction-time warmup path: a fresh `.inference` network
@@ -3399,6 +3535,7 @@ final class ChessNetwork: @unchecked Sendable {
         bnMode: BNMode,
         convolutionSplit: ConvolutionWeightGradientWorkaround.Plan,
         taps: AnalysisTapRecorder?,
+        ablation: AblationSiteRecorder?,
         variableDataType: MPSDataType,
         initializer: TensorInitializer,
         dropoutRate: MPSGraphTensor?,
@@ -3547,6 +3684,9 @@ final class ChessNetwork: @unchecked Sendable {
                 trainables: &trainables, shouldDecay: &shouldDecay, runningStats: &runningStats,
                 runningStatsAssignOps: &runningStatsAssignOps, batchMeans: &batchMeans, batchVars: &batchVars)
             h = activation(ops, h, spec.activationFunction, name: "\(prefix)_act1")
+            if let ablation {
+                h = ablation.mask(h, at: .blockPreactivation(block: blockIndex), layout: .channels, units: inC, ops: ops)
+            }
             skipProjInput = h
             let conv1W = try makeConvWeight("\(prefix)_conv1", planName: "\(planPrefix).conv1.weight", spec.conv1KernelSize, inC, outC)
             trainables.append(conv1W); shouldDecay.append(true)
@@ -3648,6 +3788,11 @@ final class ChessNetwork: @unchecked Sendable {
                 name: "\(prefix)_res_scale_tanh"
             )
             branch = ops.multiplication(seOut, alphaBounded, name: "\(prefix)_res_scaled")
+        }
+        // Ablation site: the branch's contribution, after SE and ReZero,
+        // before the skip add (the skip path still runs).
+        if let ablation {
+            branch = ablation.mask(branch, at: .blockBranch(block: blockIndex), layout: .channels, units: outC, ops: ops)
         }
 
         // Skip path: clean identity everywhere widths match; at a width
@@ -4042,6 +4187,7 @@ final class ChessNetwork: @unchecked Sendable {
         bnMode: BNMode,
         convolutionSplit: ConvolutionWeightGradientWorkaround.Plan,
         taps: AnalysisTapRecorder?,
+        ablation: AblationSiteRecorder?,
         variableDataType: MPSDataType,
         initializer: TensorInitializer,
         trainables: inout [MPSGraphTensor],
@@ -4109,6 +4255,9 @@ final class ChessNetwork: @unchecked Sendable {
         x = ops.matrixMultiplication(primary: x, secondary: fc1W, name: "value_fc1")
         x = ops.addition(x, fc1Bias, name: "value_fc1_bias_add")
         x = activation(ops, x, arch.valueHeadFC1HiddenActivation, name: "value_fc1_act")
+        if let ablation {
+            x = ablation.mask(x, at: .valueFC1, layout: .hiddenUnits, units: hidden, ops: ops)
+        }
         taps?.record("value_fc1_act", x)
 
         // FC2: hidden -> valueHeadClasses (3 = W/D/L logits, or 1 = scalar pre-tanh).

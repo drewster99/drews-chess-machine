@@ -382,6 +382,7 @@ enum GPUStage: String, Sendable, CaseIterable {
     case singleInference = "single-position inference"
     case valueDistribution = "value distribution"
     case analysisTaps = "analysis taps"
+    case ablationPass = "ablation pass"
     case bnBatchStats = "BN batch statistics"
     case bnRunningStatsLoad = "BN running-statistics load"
     case velocityRead = "velocity read"

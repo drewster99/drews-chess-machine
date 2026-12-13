@@ -246,6 +246,20 @@ struct ForwardGraphOps {
     // them.
 
     /// An Int32 placeholder (the Engram row indices, `engram_indices`).
+    /// An ablation site's mask (`AblationSiteRecorder`): `x` where `keep` is
+    /// non-zero, else `fill`, both broadcast against `x` and in its dtype. A
+    /// `select`, never `keep·x + fill`, so an infinite activation at a removed
+    /// unit cannot turn into NaN. No recording has a form for it: an ablation
+    /// network refuses a recorder (`ChessNetwork.init`), and this fails one
+    /// that slipped through.
+    func ablationSelect(_ x: MPSGraphTensor, keep: MPSGraphTensor, fill: MPSGraphTensor, name: String) -> MPSGraphTensor {
+        let zero = graph.constant(0, dataType: keep.dataType)
+        let predicate = graph.notEqual(keep, zero, name: "\(name)_keep")
+        let t = graph.select(predicate: predicate, trueTensor: x, falseTensor: fill, name: name)
+        recorder?.fail(.ablationNotSupported(site: name))
+        return t
+    }
+
     func indexPlaceholder(shape: [NSNumber]?, name: String?) -> MPSGraphTensor {
         let t = graph.placeholder(shape: shape, dataType: .int32, name: name)
         recorder?.fail(.engramNotSupported(detail: "the Int32 input '\(name ?? "")'"))
@@ -305,6 +319,8 @@ final class InferenceGraphRecorder {
         /// `ENGRAM_MEMORY_PLAN.md`, owner decision E10). `detail` names what
         /// was refused.
         case engramNotSupported(detail: String)
+        /// An ablation network's mask (`ForwardGraphOps.ablationSelect`).
+        case ablationNotSupported(site: String)
 
         var errorDescription: String? {
             switch self {
@@ -330,6 +346,8 @@ final class InferenceGraphRecorder {
                 return "Engram models are not supported by the inference-graph recording, the graph audit or "
                     + "Core ML export / benchmark / parity yet (no form for the row gather or the Int32 "
                     + "engram_indices input): \(detail)"
+            case .ablationNotSupported(let site):
+                return "inference graph recording: an ablation network's mask (\(site)) has no recorded form"
             }
         }
     }

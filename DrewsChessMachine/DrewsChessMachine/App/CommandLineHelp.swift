@@ -255,6 +255,16 @@ enum CommandLineHelp {
                                       centre-square content and material phase, and the test sets with the
                                       branch's memory off. Several files: a trend table. Refuses non-Engram
                                       files (exit 141).
+      --ablation-map <file> --ablation-out <new folder> --ablation-units <u,…> [--ablation-list-units]
+          [--ablation-method zero|mean|both] [--ablation-set large|wide|200 | --probe-set-file <set.json>]
+          [--ablation-reference-corpus <id or folder>] [--ablation-reference-positions <n>] [--resume]
+                                      Network ablation map (phase 1): remove a block branch (whole or one
+                                      channel), a pre-activation channel or a value fc1 unit inside the
+                                      graph, zero or reference-mean filled, and run the puzzle set; per-
+                                      puzzle records, units.jsonl summaries (solves lost/gained, NLL, pElo),
+                                      resumable. --ablation-list-units lists the units. Exit 150 usage,
+                                      151 model, 152 output folder, 153 set, 154 reference, 155 pass, 156
+                                      intact pass disagrees with production inference.
       --describe-model <file> [<file> ...]
                                       Print each model file as this build reads it, one JSON line per
                                       file (header only): the resolved architecture (format-version rules
