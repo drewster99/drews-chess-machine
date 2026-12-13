@@ -3,7 +3,11 @@
 Owner request 2026-12-12: a tool that removes pieces of a network one at a time (all of them, or the ones chosen),
 runs a puzzle set with each piece removed (the large set by default, the wide set when chosen), and maps what each
 piece is for: the network's strengths and weaknesses by category, rating and Lichess tag. Status: **approved to build (D8), not
-started** -> **phase 1 in progress (2026-12-13)**: `--ablation-map` built (block branch / pre-activation / value fc1
+started** -> **phases 1-5 done, phase 6 under way (2026-12-13)**: maps 1-2 (R-mxrv 782,000 wide), map 3
+(file-every-block 80,000 wide, every Engram site) written up; map 4 (R-mxrv 782,000 large, every site) running;
+exemplars recorded per pass and shown in the browser and the report; scoring parallel (large pass ~3 s). Left: the
+browser's second release (compare, clustering, CSV/PNG export), maps of 614,000 / 300,000, and an Engram run on the
+large set. Phase 1 log: `--ablation-map` built (block branch / pre-activation / value fc1
 sites, zero and mean, reference sample, intact-vs-production check, records, resume, lock); controls pass (intact =
 production exactly; channel 13 reproduces -210 / -4.8724 pElo exactly; value-only unit leaves the policy unchanged;
 `experiments/20261201-mxrv-5x3x3-elite/ablation-phase1-controls-20261213/`). Phase 1 decisions: (a) scoring stays
