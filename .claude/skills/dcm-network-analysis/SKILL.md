@@ -34,10 +34,26 @@ sharpness). Never run a subset and call it "full"; never write a one-off copy fo
    where puzzles were gained or lost. Name what is unexplained.
 6. Commit the output folder and push. Add a row to the run's README (results) linking it.
 
-## Planned
+## Ablation map (part of the kit)
 
-- The ablation map (`documentation/plans-active/NETWORK_ABLATION_MAP_PLAN.md`, `--ablation-map`) joins this kit
-  once built: every block, channel, input plane and head unit removed in turn, large set per unit.
+`--ablation-map` removes sites and units inside the graph one at a time and runs a puzzle set with each
+(`documentation/plans-active/NETWORK_ABLATION_MAP_PLAN.md`). Wide set first (owner D7), large set after.
+
+1. Pin a copy of a current build (`ditto` the app to the scratchpad): DerivedData changes on every rebuild.
+2. `<app> --ablation-map <model> --ablation-list-units` to see the sites; then
+   ```
+   <app> --ablation-map <model> --ablation-out "~/Library/Application Support/DrewsChessMachine/Ablation/<run>" \
+       --ablation-set wide --ablation-method both --ablation-reference-corpus <training corpus id> \
+       --ablation-units "inputs,stem,blocks,heads,engram"
+   ```
+   in the background (R-mxrv wide: about 0.3 s per pass; 3,000+ units per method). Each selected site gets its own
+   network and intact pass; a site whose mask moves more than 1 in 1,000 puzzles with every unit kept is skipped
+   (exit 156) unless `--ablation-allow-intact-difference`.
+3. `scripts/dcm_ablation_report.py <run folder> --out <folder>`; publish the page with its `data.json`; copy
+   `manifest.json`, `units.jsonl` and `ablation.md` into the run's experiment folder; the page to
+   `documentation/artifacts/` with a README row.
+4. Read: whole branches, constant-offset units (zero catastrophic, mean neutral), the most costly units and what
+   they break (exemplars), specialists; Window > Ablation Browser for the per-unit tables and boards.
 
 ## Notes
 
