@@ -113,6 +113,10 @@ enum NumericsAudit {
         let biasName: String
         let biasMean: Double
         let biasInitMean: Double
+        /// Whether `biasInitMean` is the model's own start; false when the
+        /// weights' start is unresolved (a derive or graft) and it is the
+        /// builder's value for the architecture.
+        var biasInitMeanExact: Bool = true
         let verdict: NumericsVerdict
     }
 
@@ -272,7 +276,7 @@ enum NumericsAudit {
                 do {
                     let staticResult = try runStatic(
                         names: names, weights: weights, arch: arch, masters: masters, mastersNote: mastersNote,
-                        biasInitialMean: initReference.exactInitialMean(of:))
+                        biasInitialMeanWithExactness: initReference.initialMean(of:))
                     let layerHealth = try LayerHealth.summarizePlanAligned(
                         arch: arch, baseWeights: weights, velocity: velocity)
                     continuation.resume(returning: (staticResult, layerHealth))
@@ -297,6 +301,22 @@ enum NumericsAudit {
         mastersNote: String?,
         biasInitialMean: (_ biasName: String) throws -> Double
     ) throws -> StaticResult {
+        try runStatic(names: names, weights: weights, arch: arch, masters: masters, mastersNote: mastersNote,
+                      biasInitialMeanWithExactness: { (try biasInitialMean($0), true) })
+    }
+
+    /// `runStatic` with each head-bias init mean and whether it is the
+    /// model's own start (the init reference's `initialMean(of:)`): a graft or
+    /// derive leaves no start exact, and the audit then reports the builder's
+    /// value flagged inexact instead of failing.
+    static func runStatic(
+        names: [String],
+        weights: [[Float]],
+        arch: NetworkArchitecture,
+        masters: [[Float]]?,
+        mastersNote: String?,
+        biasInitialMeanWithExactness biasInitialMean: (_ biasName: String) throws -> (mean: Double, exact: Bool)
+    ) throws -> StaticResult {
         guard names.count == weights.count else {
             throw NumericsAuditError.weightCountMismatch(names: names.count, weights: weights.count)
         }
@@ -310,31 +330,31 @@ enum NumericsAudit {
         let valueOffset: SharedOffsetReport?
         if arch.valueHeadStyle == .wdlSoftmax,
            let w = byName["value_wdl_fc2_weights"], let b = byName["value_wdl_fc2_bias"] {
-            let biasInitMean = try biasInitialMean("value_wdl_fc2_bias")
+            let biasInit = try biasInitialMean("value_wdl_fc2_bias")
             valueOffset = sharedOffset(
                 weightName: "value_wdl_fc2_weights", weights: w, layout: .inputMajor(outputs: b.count),
                 biasName: "value_wdl_fc2_bias", bias: b,
-                biasInitMean: biasInitMean
-            )
+                biasInitMean: biasInit.mean
+            ).map { var report = $0; report.biasInitMeanExact = biasInit.exact; return report }
         } else {
             valueOffset = nil
         }
 
         let policyOffset: SharedOffsetReport?
         if let w = byName["policy_conv_weights"], let b = byName["policy_conv_bias"] {
-            let biasInitMean = try biasInitialMean("policy_conv_bias")
+            let biasInit = try biasInitialMean("policy_conv_bias")
             policyOffset = sharedOffset(
                 weightName: "policy_conv_weights", weights: w, layout: .outputMajor(outputs: b.count),
                 biasName: "policy_conv_bias", bias: b,
-                biasInitMean: biasInitMean
-            )
+                biasInitMean: biasInit.mean
+            ).map { var report = $0; report.biasInitMeanExact = biasInit.exact; return report }
         } else if let w = byName["policy_fc_weights"], let b = byName["policy_fc_bias"] {
-            let biasInitMean = try biasInitialMean("policy_fc_bias")
+            let biasInit = try biasInitialMean("policy_fc_bias")
             policyOffset = sharedOffset(
                 weightName: "policy_fc_weights", weights: w, layout: .inputMajor(outputs: b.count),
                 biasName: "policy_fc_bias", bias: b,
-                biasInitMean: biasInitMean
-            )
+                biasInitMean: biasInit.mean
+            ).map { var report = $0; report.biasInitMeanExact = biasInit.exact; return report }
         } else {
             policyOffset = nil
         }
@@ -650,7 +670,7 @@ enum NumericsAudit {
         for report in [staticResult.valueHeadOffset, staticResult.policyHeadOffset].compactMap({ $0 }) where report.verdict != .fine {
             findings.append(Finding(
                 area: "head shared offset", subject: report.weightName, format: nil, verdict: report.verdict,
-                detail: "mean-row ratio \(fmt(report.ratio)) is \(fmt(report.ratioToInitExpectation))x init; bias mean \(fmt(report.biasMean)) (init \(fmt(report.biasInitMean)))"
+                detail: "mean-row ratio \(fmt(report.ratio)) is \(fmt(report.ratioToInitExpectation))x init; bias mean \(fmt(report.biasMean)) (init \(fmt(report.biasInitMean))\(report.biasInitMeanExact ? "" : "~"))"
             ))
         }
         for bn in staticResult.batchNormStats where bn.verdict != .fine {

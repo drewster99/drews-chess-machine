@@ -601,4 +601,23 @@ final class AnalyzerCoverageTests: XCTestCase {
                 biasInitialMean: { try snapshot.initReference.exactInitialMean(of: $0) }), name)
         }
     }
+
+    /// A head-bias init mean that is not the model's own (an unresolved
+    /// start: derive or graft) is reported flagged, not refused; the
+    /// exact-only form still treats every mean it is given as exact.
+    func testTheAuditFlagsAnInexactHeadBiasInitMean() throws {
+        let arch = Self.architecture(seStyle: .scaleAndBias)
+        let network = try ChessNetwork(arch: arch, bnMode: .training, initialization: .seeded(initSeed: 43))
+        let names = (network.trainableVariables + network.bnRunningStatsVariables).map { $0.operation.name }
+        let weights = try network.exportWeightsBlocking()
+        let inexact = try NumericsAudit.runStatic(
+            names: names, weights: weights, arch: arch, masters: nil, mastersNote: "test",
+            biasInitialMeanWithExactness: { _ in (0.5, false) })
+        XCTAssertEqual(inexact.valueHeadOffset?.biasInitMeanExact, false)
+        XCTAssertEqual(inexact.valueHeadOffset?.biasInitMean, 0.5)
+        let exact = try NumericsAudit.runStatic(
+            names: names, weights: weights, arch: arch, masters: nil, mastersNote: "test",
+            biasInitialMean: { _ in 0.5 })
+        XCTAssertEqual(exact.valueHeadOffset?.biasInitMeanExact, true)
+    }
 }

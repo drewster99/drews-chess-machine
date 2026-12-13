@@ -256,6 +256,15 @@ struct AnalysisInitReference: Sendable {
         }
     }
 
+    /// The mean of trainable `name`'s initial values and whether they are
+    /// the model's own (else the builder's values for an unresolved start).
+    func initialMean(of name: String) throws -> (mean: Double, exact: Bool) {
+        guard let values = initialValues[name], !values.isEmpty else {
+            throw AnalysisInitReferenceError.noInitialValues(name)
+        }
+        return (values.reduce(0.0) { $0 + Double($1) } / Double(values.count), exactNames.contains(name))
+    }
+
     /// The mean of trainable `name`'s initial values, which must be exact:
     /// the audit's head-bias yardstick.
     func exactInitialMean(of name: String) throws -> Double {

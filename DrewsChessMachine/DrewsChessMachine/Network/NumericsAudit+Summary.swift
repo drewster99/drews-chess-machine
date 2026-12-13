@@ -16,7 +16,7 @@ extension NumericsAudit.Result {
         lines.append("overall: \(overallVerdict.rawValue)")
 
         if let offset = staticChecks.valueHeadOffset {
-            lines.append("value fc2 shared offset: mean-row ratio \(A.fmt(offset.ratio)) = \(A.fmt(offset.ratioToInitExpectation))x init, bias mean \(A.fmt(offset.biasMean)) (init \(A.fmt(offset.biasInitMean))) -> \(offset.verdict.rawValue)")
+            lines.append("value fc2 shared offset: mean-row ratio \(A.fmt(offset.ratio)) = \(A.fmt(offset.ratioToInitExpectation))x init, bias mean \(A.fmt(offset.biasMean)) (init \(A.fmt(offset.biasInitMean))\(offset.biasInitMeanExact ? "" : "~")) -> \(offset.verdict.rawValue)")
         }
         if let offset = staticChecks.policyHeadOffset {
             lines.append("policy final shared offset: mean-row ratio \(A.fmt(offset.ratio)) = \(A.fmt(offset.ratioToInitExpectation))x init, bias mean \(A.fmt(offset.biasMean)) -> \(offset.verdict.rawValue)")
