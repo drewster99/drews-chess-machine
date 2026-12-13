@@ -2,7 +2,15 @@
 
 Owner request 2026-12-13: `--analyze-network` (the whole-network weight analyzer and the value-head analyzer, also
 the GUI's Debug ▸ Analyze Network Weights / Value Head Weights / Run All Analyses) must understand every network
-feature the app builds. Status: **planned**.
+feature the app builds. Status: **phases 1-5 done (G1-G11), phase 6 next**. Decisions while building: the
+section owner map is `NetworkArchitecture.weightTensorSections()`, read from the tensor plan by position (the plan's
+names cannot collide; graph names can); the numerics audit's static checks stay name-based (their tests feed
+hand-made tensors with no plan), and its ReZero lookup reads `block<i>_res_scale`, which no Engram name can end in;
+conv detail shapes come from the plan; the export metadata schema is v7. G11 (`WeightsInitialization`): the walk
+follows only branch departures; any derivation in the weights' history (precision derive, graft) leaves the start
+unresolved and, then, no tensor marked exact (independent review: a precision derive rounds the draw, a graft copies
+another model's biases); `--analyze-network` therefore gives a grafted model's tables no drift, which
+`--analyze-engram` still resolves per table.
 
 ## Why
 
@@ -68,17 +76,24 @@ head with its draw-prior init from the init reference; init-neutral head options
     through `ancestry` to the oldest run (unrecorded when `history_before_oldest_run` is not `none`); used by the
     init reference (both analyzers, the numerics audit, GUI and CLI) and by `EngramInitialValues`. Test: R-mxrv's
     782,000 file resolves to seed 17026497628901686051, and the rebuilt initial weights equal the minted file
-    `20261201-041023-20261201-3-MxRV-manual.safetensors` bit for bit.
+    `20261201-041023-20261201-3-MxRV-manual.safetensors` bit for bit. **Grafts too** (review of phases 1-2): a
+    tensor a graft added was drawn under the graft's seed, not the run's; the init reference takes each tensor's
+    origin from the derivation history the way `EngramInitialValues` does for tables (one function for both), so a
+    graft analyzed at once reports zero drift. Test: a fresh trainer-state graft's tables report every row unmoved.
 11. **Coverage test:** one test builds a small model of every architecture feature combination the presets and the
     format allow (both block styles, both SE styles, ReZero, both output norms, feature skips, three policy styles,
     both value styles, every input encoding, Engram with several feature sets and both gate modes) and asserts that
     both analyzers and the numerics audit run, section every variable without "other", and report no wrong-style
     figures. This test is what keeps the analyzers from going stale again.
+12. **Row-count memory** (review of phases 1-2): `EngramTableAnalysis` holds three `Double`s per row and
+    `EngramDistribution` sorts a copy (384 MB for a 2²⁴ × 1 table); its quantiles move to the bounded selection
+    (`FloatPercentiles`, extended to `Double` input or fed `Float` norms) in both analyzers. Test: the memory bound of
+    fix 4 holds for a 2²⁴ × 1 table.
 
 ## Phases
 
 One phase per fix group, each built, rechecked, independently reviewed, committed and pushed: (1) G1 + G2; (2) G3 +
-G4 (owner map, Engram section, bounded percentiles); (3) G5 + G6; (4) G7; (5) G8 + G9 + G10 + G11; (6) the coverage test,
+G4 (owner map, Engram section, bounded percentiles); (3) G5 + G6; (4) G7; (5) G8 + G9 + G10 + G11 (with grafts); (6) the coverage test and fix 12,
 then rerun `--analyze-network` on R-mxrv's checkpoints and on one Engram run, and freeze a build.
 
 ## Validation

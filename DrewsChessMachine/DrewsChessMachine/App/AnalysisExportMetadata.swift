@@ -35,8 +35,14 @@ struct AnalysisExportMetadata: Codable, Sendable {
     /// Build-time provenance — what binary produced this export.
     let build: Build
 
-    /// The session's champion and trainer at export time.
-    let model: Model
+    /// The session's champion and trainer at export time; nil for a
+    /// headless analysis of a saved file, which has no session
+    /// (`sourceFile` names the file instead).
+    let model: Model?
+
+    /// The saved model file a headless analysis (`--analyze-network`,
+    /// `--analyze-numerics`) read; nil for a live network's analysis.
+    var sourceFile: SourceFile? = nil
 
     /// The weights this file analyzed; nil for an export of no network.
     var analyzedWeights: AnalyzedWeights?
@@ -60,7 +66,16 @@ struct AnalysisExportMetadata: Codable, Sendable {
         let trainingStep: Int?
         let trainingStepSource: String
         let takenAtISO8601: String
-        let architecture: Architecture
+        /// The analyzed network's whole architecture as an architecture file
+        /// (`VersionedArchitectureFile`: every field, with its
+        /// `format_version`), so the file can be read back to the network it
+        /// describes. Decodes with a plain `JSONDecoder`.
+        let architecture: VersionedArchitectureFile
+        /// `NetworkArchitecture.architectureSummary`: the one-line glance.
+        let architectureSummary: String
+        /// Every persistent element, BN running statistics included
+        /// (`NetworkArchitecture.parameterCount`).
+        let parameterCount: Int
         /// What the analyzer's "init" figures are measured against
         /// (`AnalysisInitReference.basisDescription`): trainables only; BN
         /// running statistics have none.
@@ -74,7 +89,9 @@ struct AnalysisExportMetadata: Codable, Sendable {
             let iso = ISO8601DateFormatter()
             iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             takenAtISO8601 = iso.string(from: snapshot.takenAt)
-            architecture = Architecture(snapshot.architecture)
+            architecture = VersionedArchitectureFile(architecture: snapshot.architecture)
+            architectureSummary = snapshot.architecture.architectureSummary
+            parameterCount = snapshot.architecture.parameterCount
             initReference = snapshot.initReference.basisDescription
         }
     }
@@ -94,6 +111,36 @@ struct AnalysisExportMetadata: Codable, Sendable {
         let gitHash: String
         let gitBranch: String
         let gitIsDirty: Bool
+
+        /// This binary.
+        static var current: Build {
+            Build(buildNumber: BuildInfo.buildNumber, buildTimestamp: BuildInfo.buildTimestamp,
+                  gitHash: BuildInfo.gitHash, gitBranch: BuildInfo.gitBranch, gitIsDirty: BuildInfo.gitDirty)
+        }
+    }
+
+    // MARK: - Source file
+
+    /// The saved model file a headless analysis read.
+    struct SourceFile: Codable, Sendable {
+        let path: String
+        /// SHA-256 of the file's bytes as read.
+        let fileSHA256: String
+        /// The file's recorded `content_sha256` (the weights' identity in
+        /// lineage records), which its decode verified; nil when the writer
+        /// did not stamp one.
+        let contentSHA256: String?
+        let modelID: String?
+    }
+
+    /// The metadata of a headless analysis of `sourceFile`: this build, no
+    /// session blocks.
+    static func headless(sourceFile: SourceFile) -> AnalysisExportMetadata {
+        var metadata = AnalysisExportMetadata(
+            schemaVersion: currentSchemaVersion, build: .current, model: nil,
+            analyzedWeights: nil, selfPlay: nil, training: nil)
+        metadata.sourceFile = sourceFile
+        return metadata
     }
 
     // MARK: - Model
@@ -103,53 +150,6 @@ struct AnalysisExportMetadata: Codable, Sendable {
         let championModelID: String?
         /// `ModelID.description` of the session's trainer, if one exists.
         let trainerModelID: String?
-    }
-
-    // MARK: - Architecture
-
-    struct Architecture: Codable, Sendable {
-        /// Total persistent-tensor element count (`NetworkArchitecture.parameterCount`).
-        let parameterCount: Int
-        /// Every block in the tower, all groups summed (`NetworkArchitecture.numBlocks`).
-        let numBlocks: Int
-        /// The LAST group's width — the tower's output channels the heads read.
-        let channels: Int
-        /// The FIRST group's conv1 kernel.
-        let convKernelSize: Int
-        let inputPlanes: Int
-        let boardSize: Int
-        let policyChannels: Int
-        let policySize: Int
-        /// The first group's SE reduction ratio; omitted when that group has
-        /// no SE, where the stored ratio means nothing.
-        let seReductionRatio: Int?
-        let valueHead: ValueHead
-        /// Generated one-line summary (`NetworkArchitecture.architectureSummary`).
-        let summary: String
-
-        struct ValueHead: Codable, Sendable {
-            let classes: Int
-            let convChannels: Int
-            let hiddenUnits: Int
-        }
-
-        init(_ arch: NetworkArchitecture) {
-            parameterCount = arch.parameterCount
-            // `numBlocks` is the whole tower, `channels` the last group's
-            // width, `convKernelSize` / `seReductionRatio` the first group's;
-            // mixed towers carry the full structure in `summary`.
-            numBlocks = arch.numBlocks
-            channels = arch.towerOutputChannels
-            convKernelSize = arch.blockGroups[0].conv1KernelSize
-            inputPlanes = arch.inputPlanes
-            boardSize = arch.boardSize
-            policyChannels = arch.policyChannels
-            policySize = arch.policySize
-            seReductionRatio = arch.blockGroups[0].seStyle == .none ? nil : arch.blockGroups[0].seReductionRatio
-            valueHead = ValueHead(classes: arch.valueHeadClasses, convChannels: arch.valueHeadConvChannels,
-                                  hiddenUnits: arch.valueHeadHiddenUnits)
-            summary = arch.architectureSummary
-        }
     }
 
     // MARK: - Self-play
@@ -219,5 +219,12 @@ struct AnalysisExportMetadata: Codable, Sendable {
     /// the reference's stored initial mean (in the model's compute dtype).
     /// v6: the architecture drops `architectureVersion` (the retired
     /// v3/v4/v5 display label), and its `summary` no longer starts with it.
-    static let currentSchemaVersion = 6
+    /// v7: `analyzedWeights.architecture` is the whole architecture file
+    /// (`format_version` included) instead of a lossy digest, beside
+    /// `architectureSummary` and `parameterCount`; `model` is omitted and
+    /// `sourceFile` written for a headless analysis of a saved file; the
+    /// weight analyzer's sections come from the architecture (`engram:<branch>`
+    /// sections, no `other`), with Engram table rows, SE gates by SE style,
+    /// BN sites classified as layer health does and LayerNorm rows apart.
+    static let currentSchemaVersion = 7
 }

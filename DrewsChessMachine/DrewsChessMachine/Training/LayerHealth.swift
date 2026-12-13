@@ -301,8 +301,9 @@ enum LayerHealth {
 
     /// Where a summary's optimizer velocity comes from.
     enum VelocitySource: Sendable {
-        /// One velocity tensor per trainable, in trainable order — the tail
-        /// of a trainer-state export (`ChessTrainer.exportTrainerWeights`).
+        /// The velocity tensors of a trainer-state export
+        /// (`ChessTrainer.exportTrainerWeights`) in trainable order, in either
+        /// `TrainerVelocityLayout`; the count says which.
         case trainerVelocity([[Float]])
         /// No velocity; the reason is recorded in the summary.
         case unavailable(reason: String)

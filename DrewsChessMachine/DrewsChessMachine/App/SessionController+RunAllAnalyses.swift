@@ -266,13 +266,7 @@ extension SessionController {
 
         return AnalysisExportMetadata(
             schemaVersion: AnalysisExportMetadata.currentSchemaVersion,
-            build: AnalysisExportMetadata.Build(
-                buildNumber: BuildInfo.buildNumber,
-                buildTimestamp: BuildInfo.buildTimestamp,
-                gitHash: BuildInfo.gitHash,
-                gitBranch: BuildInfo.gitBranch,
-                gitIsDirty: BuildInfo.gitDirty
-            ),
+            build: .current,
             model: AnalysisExportMetadata.Model(
                 championModelID: network?.identifier?.description,
                 trainerModelID: trainer?.identifier?.description

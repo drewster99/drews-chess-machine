@@ -347,9 +347,13 @@ enum NumericsAudit {
         }
 
         var reZero: [ReZeroReport] = []
+        // ReZero α is `block<i>_res_scale` (`ChessNetwork`'s block builder);
+        // its block's spec gives the tanh ceiling. No other graph variable
+        // ends in `_res_scale` (an Engram branch's are `<branch>_table<h>`,
+        // `_value_weights`, `_key_weights`).
         for name in names where name.hasSuffix("_res_scale") {
             guard let values = byName[name], let alpha = values.first,
-                  let (spec, _) = NetworkWeightAnalyzer.blockSpec(forVariableNamed: name, arch: arch) else { continue }
+                  let spec = reZeroBlockSpec(variableName: name, arch: arch) else { continue }
             reZero.append(reZeroReport(name: name, alpha: Double(alpha), ceiling: spec.rezeroTanhCeiling))
         }
 
@@ -413,13 +417,22 @@ enum NumericsAudit {
             sq += d * d
         }
         let stdev = (sq / Double(n)).squareRoot()
-        let sortedAbs = values.map { abs(Double($0)) }.sorted()
-        let medianAbs = NetworkWeightAnalyzer.percentile(p: 50, sortedAscending: sortedAbs)
+        // Bounded memory: no sorted copy of a large tensor (an Engram table).
+        let medianAbs = FloatPercentiles.percentiles(of: values, [50], transform: .absoluteValue)[0]
         let spreadMatters = !multiplicativeSuffixes.contains { name.hasSuffix($0) }
         let fitness = NumericFormat.allCases.map { format in
             tensorFitness(values: values, format: format, maxAbs: maxAbs, medianAbs: medianAbs, stdev: stdev, spreadMatters: spreadMatters)
         }
         return TensorReport(name: name, elementCount: n, mean: mean, stdev: stdev, maxAbs: maxAbs, medianAbs: medianAbs, fitness: fitness)
+    }
+
+    /// The block spec of a `block<i>_res_scale` variable, nil for any other
+    /// name or a block index the architecture lacks.
+    static func reZeroBlockSpec(variableName name: String, arch: NetworkArchitecture) -> BlockGroup? {
+        guard name.hasPrefix("block"), name.hasSuffix("_res_scale") else { return nil }
+        let digits = name.dropFirst("block".count).dropLast("_res_scale".count)
+        guard let index = Int(digits), arch.expandedBlocks.indices.contains(index) else { return nil }
+        return arch.expandedBlocks[index]
     }
 
     /// Tensors used as multipliers (normalization scales and variances, the

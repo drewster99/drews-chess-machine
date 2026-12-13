@@ -65,7 +65,15 @@ enum NumericsAuditCLI {
             do {
                 // As stored: the audit measures the offset the file holds,
                 // which loading for play would remove.
-                let file = try CheckpointManager.loadModelFileAsStored(at: target)
+                // One read: the bytes hashed for the metadata are the bytes
+                // decoded, even if a rolling save replaces the path.
+                let fileBytes: Data
+                do {
+                    fileBytes = try Data(contentsOf: target)
+                } catch {
+                    throw CheckpointManagerError.readFailed(target, error)
+                }
+                let file = try CheckpointManager.loadModelFileAsStored(fromBytes: fileBytes, source: target.lastPathComponent)
                 let arch = file.architecture
                 var positions: NumericsAudit.PositionSet?
                 if !staticOnly {
@@ -98,18 +106,29 @@ enum NumericsAuditCLI {
                 let modelID = file.modelID.isEmpty ? nil : file.modelID
                 let label = "file:\(target.lastPathComponent)"
                 let auditPositions = positions
-                let initialization = file.safetensorsProvenance?.lineage.record?.rng.initialization
+                let initialization = file.safetensorsProvenance?.lineage.record?.weightsInitialization
+                    ?? .unresolved(reason: "the file has no lineage record", undrawnTensorsKnown: true)
                 // The reference's names are the builder's, in export (= plan)
                 // order, which is how `weights` is laid out.
                 let reference = try runBlocking {
-                    try await initReferences.reference(architecture: arch, initialization: initialization)
+                    try await initReferences.reference(architecture: arch, weightsInitialization: initialization)
                 }
+                // One snapshot and one metadata stamp for every file this
+                // model's analyses write: the architecture they describe, the
+                // file read (its bytes' SHA-256 and recorded content hash) and
+                // this build.
+                let snapshot = try makeSnapshot(
+                    reference: reference, weights: weights, arch: arch, modelID: modelID,
+                    stepValue: stepValue, stepReading: stepReading)
+                let metadata = AnalysisExportMetadata.headless(sourceFile: AnalysisExportMetadata.SourceFile(
+                    path: target.path,
+                    fileSHA256: SafetensorsFile.sha256Hex(fileBytes),
+                    contentSHA256: file.safetensorsProvenance?.contentSHA256,
+                    modelID: modelID)).describing(snapshot)
                 if scope == .network {
-                    try runWeightAnalyses(
-                        reference: reference, weights: weights, arch: arch, modelID: modelID, label: label,
-                        stepValue: stepValue, stepReading: stepReading, target: target, outURL: outURL)
+                    try runWeightAnalyses(snapshot: snapshot, metadata: metadata, label: label, target: target, outURL: outURL)
                 }
-                let result = try runBlocking {
+                var result = try runBlocking {
                     try await NumericsAudit.run(
                         names: reference.variableNames,
                         weights: weights,
@@ -125,6 +144,7 @@ enum NumericsAuditCLI {
                         trainingStep: stepValue
                     )
                 }
+                result.exportMetadata = metadata
                 // Headless: this thread is the CLI's own and waits on each
                 // audit anyway, so the encode and write run here directly.
                 let jsonURL = try AnalysisJSONExport.publish(result, modelLabel: modelID ?? label, directory: outURL)
@@ -140,20 +160,16 @@ enum NumericsAuditCLI {
         Darwin.exit(failures == 0 ? 0 : 85)
     }
 
-    /// `NetworkWeightAnalyzer` and `ValueHeadAnalyzer` on the file's weights,
-    /// as one `AnalyzedNetworkSnapshot` (role `modelFile`) over the same init
-    /// reference the numerics audit uses: each writes its JSON file beside the
-    /// audit's, its text summary to stderr and one line to stdout. Headless:
-    /// this thread is the CLI's own, so the analyzers run on it directly.
-    private static func runWeightAnalyses(
+    /// The file's weights as an `AnalyzedNetworkSnapshot` (role `modelFile`)
+    /// over the init reference the numerics audit uses.
+    private static func makeSnapshot(
         reference: AnalysisInitReference, weights: [[Float]], arch: NetworkArchitecture,
-        modelID: String?, label: String, stepValue: Int?, stepReading: ModelFileStepReading,
-        target: URL, outURL: URL
-    ) throws {
+        modelID: String?, stepValue: Int?, stepReading: ModelFileStepReading
+    ) throws -> AnalyzedNetworkSnapshot {
         guard weights.count == reference.variableNames.count else {
             throw AnalysisSnapshotError.weightCountMismatch(expected: reference.variableNames.count, got: weights.count)
         }
-        let snapshot = AnalyzedNetworkSnapshot(
+        return AnalyzedNetworkSnapshot(
             role: .modelFile, modelID: modelID, architecture: arch,
             names: reference.variableNames, weights: weights,
             trainableCount: reference.trainableCount, trainingStep: stepValue,
@@ -161,11 +177,24 @@ enum NumericsAuditCLI {
                 ? "the file states no training step"
                 : "the file's training step (\(stepReading.basis.rawValue))",
             takenAt: Date(), initReference: reference)
-        let weightsResult = try NetworkWeightAnalyzer.run(snapshot: snapshot, modelLabel: label)
+    }
+
+    /// `NetworkWeightAnalyzer` and `ValueHeadAnalyzer` on the file's
+    /// snapshot: each writes its JSON file (stamped with `metadata`) beside
+    /// the audit's, its text summary to stderr and one line to stdout.
+    /// Headless: this thread is the CLI's own, so the analyzers run on it
+    /// directly.
+    private static func runWeightAnalyses(
+        snapshot: AnalyzedNetworkSnapshot, metadata: AnalysisExportMetadata, label: String, target: URL, outURL: URL
+    ) throws {
+        let modelID = snapshot.modelID
+        var weightsResult = try NetworkWeightAnalyzer.run(snapshot: snapshot, modelLabel: label)
+        weightsResult.exportMetadata = metadata
         let weightsURL = try AnalysisJSONExport.publish(weightsResult, modelLabel: modelID ?? label, directory: outURL)
         FileHandle.standardError.write(Data("[NETW] \(target.path)\n\(weightsResult.textSummary())\n\n".utf8))
         emit(["event": "network_weights", "model": target.path, "json": weightsURL.path])
-        let valueResult = try ValueHeadAnalyzer.run(snapshot: snapshot, modelLabel: label)
+        var valueResult = try ValueHeadAnalyzer.run(snapshot: snapshot, modelLabel: label)
+        valueResult.exportMetadata = metadata
         let valueURL = try AnalysisJSONExport.publish(valueResult, modelLabel: modelID ?? label, directory: outURL)
         FileHandle.standardError.write(Data("[VHEAD] \(target.path)\n\(valueResult.textSummary())\n\n".utf8))
         emit(["event": "value_head", "model": target.path, "json": valueURL.path])

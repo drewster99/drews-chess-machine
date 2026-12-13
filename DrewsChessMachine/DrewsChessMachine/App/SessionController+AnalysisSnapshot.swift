@@ -97,8 +97,8 @@ extension SessionController {
     struct TrainerCut: Sendable {
         let state: ChessTrainer.AnalysisState
         let modelID: String?
-        /// How the weights' run drew its starting weights, nil when unknown.
-        let initialization: ModelInitRecord?
+        /// The initialization the weights started from (`WeightsInitialization`).
+        let initialization: WeightsInitialization
         let takenAt: Date
 
         var modelLabel: String { AnalyzedNetworkSnapshot.modelLabel(role: .trainer, modelID: modelID) }
@@ -111,7 +111,8 @@ extension SessionController {
             throw AnalysisSnapshotError.weightsBeingReplaced(.trainer)
         }
         let modelID = trainer.identifier
-        let initialization = lineageTracker?.startingInitialization
+        let initialization = lineageTracker?.weightsInitialization
+            ?? .unresolved(reason: "no lineage segment is open for the trainer", undrawnTensorsKnown: false)
         let state = try await trainer.exportAnalysisState()
         guard self.trainer === trainer, trainer.weightIdentityState == identityBefore, trainer.identifier == modelID else {
             throw AnalysisSnapshotError.changedDuringExport(.trainer)
@@ -123,20 +124,23 @@ extension SessionController {
     /// champion save's reading, `championFileTrainingStep`), where it comes
     /// from, and the init seed.
     private static func championAnalysisDescription(origin: ChampionOrigin?)
-        -> (trainingStep: Int?, stepSource: String, initialization: ModelInitRecord?) {
+        -> (trainingStep: Int?, stepSource: String, initialization: WeightsInitialization) {
         guard let origin else {
-            return (nil, "not known: \(LineageSegmentError.noChampionOrigin.localizedDescription)", nil)
+            let reason = "not known: \(LineageSegmentError.noChampionOrigin.localizedDescription)"
+            return (nil, reason, .unresolved(reason: reason, undrawnTensorsKnown: false))
         }
         let step = championFileTrainingStep(recordedOrigin: origin)
         switch origin {
         case .built(let record, _):
-            return (step, "built in this process; never trained", record)
+            return (step, "built in this process; never trained",
+                    .drawn(record, drawnBy: .thisRun))
         case .file(let source, _):
             return (step,
                     step == nil
                         ? "loaded or promoted from a file that states no training step"
                         : "the training step its source file or promotion states",
-                    source.lineage.record?.rng.initialization)
+                    source.lineage.record?.weightsInitialization
+                        ?? .unresolved(reason: "the champion's source file has no lineage record", undrawnTensorsKnown: true))
         }
     }
 
@@ -148,12 +152,12 @@ extension SessionController {
         role: AnalyzedNetworkSnapshot.Role, modelID: String?, architecture: NetworkArchitecture,
         names: [String], weights: [[Float]],
         trainableCount: Int, trainingStep: Int?, trainingStepSource: String, takenAt: Date,
-        initialization: ModelInitRecord?, initReferences: AnalysisInitReferenceCache
+        initialization: WeightsInitialization, initReferences: AnalysisInitReferenceCache
     ) async throws -> AnalyzedNetworkSnapshot {
         guard weights.count == names.count else {
             throw AnalysisSnapshotError.weightCountMismatch(expected: names.count, got: weights.count)
         }
-        let reference = try await initReferences.reference(architecture: architecture, initialization: initialization)
+        let reference = try await initReferences.reference(architecture: architecture, weightsInitialization: initialization)
         try reference.requireMatches(variableNames: names, trainableCount: trainableCount)
         return AnalyzedNetworkSnapshot(
             role: role, modelID: modelID, architecture: architecture,

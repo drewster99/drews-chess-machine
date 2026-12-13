@@ -143,6 +143,45 @@ enum InputEncoding: String, Codable, CaseIterable, Sendable, Hashable {
     /// for its layout, its encoder branch and its channel names.
     static let possibleRepetitionPlyDistances = [4, 6, 8, 10]
 
+    /// Whether an input plane can carry information, per plane.
+    enum PlaneSupport: String, Codable, Sendable {
+        /// The plane varies between positions.
+        case canFire = "can_fire"
+        /// The plane is 0 in every legal position: a temporal-repetition
+        /// plane at a ply distance no duplicate can occur at (odd, or under
+        /// four; `possibleRepetitionPlyDistances`, issue #10).
+        case neverFires = "never_fires"
+        /// The plane is 1 on every square in every position (`basic25`'s
+        /// board-edge marker).
+        case constant
+    }
+
+    /// Each plane's support, `planeCount` entries: what a stem weight on the
+    /// plane can mean (a never-firing plane's weights see no input and get no
+    /// gradient, so a ratio to init there says nothing about use; a constant
+    /// plane acts as a per-square bias).
+    var planeSupport: [PlaneSupport] {
+        var support = [PlaneSupport](repeating: .canFire, count: planeCount)
+        // The ten-ply temporal-repetition block: plane `start + i` = the
+        // position `i + 1` plies ago.
+        func markRepetitionBlock(startingAt start: Int) {
+            for i in 0..<10 where !Self.possibleRepetitionPlyDistances.contains(i + 1) {
+                support[start + i] = .neverFires
+            }
+        }
+        switch self {
+        case .basic20, .basic24, .full10ply200:
+            break
+        case .basic30:
+            markRepetitionBlock(startingAt: 20)
+        case .basic25:
+            support[24] = .constant
+        case .full10Ply10Reps210:
+            markRepetitionBlock(startingAt: 200)
+        }
+        return support
+    }
+
     /// Number of 8x8 planes — derived from `planeGroups`, never duplicated.
     var planeCount: Int { (planeGroups.last?.range.upperBound ?? -1) + 1 }
 
@@ -3277,6 +3316,75 @@ struct NetworkArchitecture: Sendable, Codable, Hashable {
     /// per-trainable velocity tensors follow.
     func trainableTensorPlan() -> [WeightTensorSpec] {
         weightTensorPlan().filter { $0.kind != .bnRunningStat }
+    }
+    /// The section each `weightTensorPlan()` entry belongs to, parallel to
+    /// the plan: the one owner map the weight analyzers and the numerics
+    /// audit file tensors by. Read from the plan's own names, whose
+    /// top-level families are disjoint by construction (an Engram branch may
+    /// not take a family's name, `EngramBranch.reservedNames`), and from the
+    /// Engram configuration for the branches' tensors — never from graph
+    /// variable names, where a branch named `value_mem` or `block3` would
+    /// read as a head's or a block's. Throws for a plan name it cannot place,
+    /// which only a new plan family without a section here can produce.
+    func weightTensorSections() throws -> [WeightTensorSection] {
+        var engramOwner: [String: String] = [:]
+        for branch in engram?.branches ?? [] {
+            for head in branch.heads.indices { engramOwner[branch.tableTensorName(head: head)] = branch.name }
+            engramOwner[branch.valueTensorName] = branch.name
+            engramOwner[branch.keyTensorName] = branch.name
+        }
+        return try weightTensorPlan().map { spec in
+            if let branch = engramOwner[spec.name] { return .engram(branch: branch) }
+            let components = spec.name.split(separator: ".", omittingEmptySubsequences: false)
+            switch components.first {
+            case "stem": return .stem
+            case "tower_final_bn": return .towerFinal
+            case "feature_skip": return .featureSkip
+            case "policy": return .policy
+            case "value": return .value
+            case "blocks":
+                if components.count > 2, let index = Int(components[1]), expandedBlocks.indices.contains(index) {
+                    return .block(index)
+                }
+            default:
+                break
+            }
+            throw WeightTensorSectionError.unplacedTensor(spec.name)
+        }
+    }
+}
+
+/// Where a weight tensor belongs in the network, for the analyzers' sections.
+enum WeightTensorSection: Hashable, Sendable, CustomStringConvertible {
+    case stem
+    case block(Int)
+    case towerFinal
+    case featureSkip
+    case policy
+    case value
+    case engram(branch: String)
+
+    /// The section's name in the analyzers' output.
+    var description: String {
+        switch self {
+        case .stem: return "stem"
+        case .block(let index): return "block_\(index)"
+        case .towerFinal: return "tower_final"
+        case .featureSkip: return "feature_skip"
+        case .policy: return "policy"
+        case .value: return "value"
+        case .engram(let branch): return "engram:\(branch)"
+        }
+    }
+}
+
+enum WeightTensorSectionError: Error, CustomStringConvertible, LocalizedError, Equatable {
+    case unplacedTensor(String)
+
+    var description: String { "weight tensor \(self.tensorName) belongs to no analyzer section" }
+    var errorDescription: String? { description }
+    private var tensorName: String {
+        switch self { case .unplacedTensor(let name): return name }
     }
 }
 

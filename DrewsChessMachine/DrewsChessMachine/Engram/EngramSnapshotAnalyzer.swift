@@ -709,6 +709,7 @@ extension EngramFileReport.Head {
                 "moved_norm_over_1pct_rows": drift.movedNormRows,
                 "moved_norm_over_1pct_fraction": Double(drift.movedNormRows) / Double(t.rows),
                 "distance": drift.distance.jsonObject,
+                "moved_rows_distance": drift.movedRowsDistance.jsonObject,
                 "most_changed": zip(drift.mostChanged, collisions.requested).map { changed, patterns -> [String: Any] in
                     ["row": changed.row, "drift": changed.drift, "initial_norm": changed.initialNorm, "norm": changed.norm,
                      "sample": Self.rowObject(patterns, featureSet: featureSet)]

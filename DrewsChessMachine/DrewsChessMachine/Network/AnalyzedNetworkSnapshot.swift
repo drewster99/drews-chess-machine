@@ -54,6 +54,32 @@ struct AnalyzedNetworkSnapshot: Sendable {
         names.firstIndex(of: name).map { weights[$0] }
     }
 
+    /// The architecture's tensor plan, checked to describe these variables
+    /// one for one: the same count, the trainables first (the plan puts the
+    /// running statistics last, as the export does), each the size of its
+    /// entry. Entry `i` is then variable `i`'s shape, kind and — through
+    /// `weightTensorSections()` — section, which is how the analyzers place
+    /// a variable instead of reading its graph name.
+    func matchingWeightTensorPlan() throws -> [WeightTensorSpec] {
+        let plan = architecture.weightTensorPlan()
+        let planTrainables = plan.filter { $0.kind != .bnRunningStat }.count
+        guard plan.count == names.count, planTrainables == trainableCount, weights.count == names.count else {
+            throw AnalysisInitReferenceError.planDiffers(plan: plan.count, variables: names.count)
+        }
+        for (i, spec) in plan.enumerated() {
+            guard (spec.kind == .bnRunningStat) == isRunningStatistic(at: i) else {
+                throw AnalysisInitReferenceError.planEntryDiffers(
+                    variable: names[i], planEntry: spec.name, detail: "trainable / running statistic order")
+            }
+            guard weights[i].count == spec.elementCount else {
+                throw AnalysisInitReferenceError.planEntryDiffers(
+                    variable: names[i], planEntry: spec.name,
+                    detail: "\(weights[i].count) values where the plan has \(spec.elementCount)")
+            }
+        }
+        return plan
+    }
+
     func isRunningStatistic(at index: Int) -> Bool {
         index >= trainableCount
     }
@@ -76,8 +102,11 @@ enum AnalysisOptimizerState: Sendable {
     /// An inference network (the champion): no masters, no velocity.
     case inferenceNetwork
     /// The trainer's fp32 masters (nil when it computes in fp32 and keeps
-    /// none), parallel to the snapshot's names, and its velocity, one tensor
-    /// per trainable — read in the same trainer-queue turn as the weights.
+    /// none), parallel to the snapshot's names, and its velocity in the
+    /// trainer's layout (one tensor per trainable, or per trainable but the
+    /// Engram tables when they train without momentum —
+    /// `TrainerVelocityLayout`) — read in the same trainer-queue turn as the
+    /// weights.
     case trainer(masters: [[Float]]?, velocity: [[Float]])
 }
 
@@ -113,11 +142,17 @@ struct AnalysisInitReference: Sendable {
     enum FallbackReason: Sendable, Hashable, CustomStringConvertible {
         case seedNotRecorded
         case otherScheme(String)
+        /// `WeightsInitialization.unresolved`'s reason, with whether the
+        /// tensors the builder does not draw still hold its values.
+        case unresolved(String, undrawnTensorsKnown: Bool)
 
         var description: String {
             switch self {
             case .seedNotRecorded: return "the model's init seed is not recorded"
             case .otherScheme(let scheme): return "the model's init scheme \(scheme) is not \(WeightInitScheme.current)"
+            case .unresolved(let reason, let undrawnKnown):
+                return "the weights' initialization is unresolved: \(reason)"
+                    + (undrawnKnown ? "" : " (no tensor's start is known exactly)")
             }
         }
     }
@@ -172,7 +207,16 @@ struct AnalysisInitReference: Sendable {
         initialValues = build.initialValues
         switch basis {
         case .modelInitSeed: exactNames = Set(build.initialValues.keys)
+        case .fallbackSeed(.unresolved(_, undrawnTensorsKnown: false)): exactNames = []
         case .fallbackSeed: exactNames = Set(build.initialValues.keys).subtracting(build.drawnNames)
+        }
+    }
+
+    /// The basis for weights whose start `weights` describes.
+    static func basis(for weights: WeightsInitialization) -> Basis {
+        switch weights {
+        case .drawn(let record, _): return basis(for: record)
+        case .unresolved(let reason, let undrawnKnown): return .fallbackSeed(.unresolved(reason, undrawnTensorsKnown: undrawnKnown))
         }
     }
 
@@ -274,7 +318,14 @@ final class AnalysisInitReferenceCache: Sendable {
     private let builds = SyncBox<[Key: Task<AnalysisInitReference.Build, Error>]>([:])
 
     func reference(architecture: NetworkArchitecture, initialization: ModelInitRecord?) async throws -> AnalysisInitReference {
-        let basis = AnalysisInitReference.basis(for: initialization)
+        try await reference(architecture: architecture, basis: AnalysisInitReference.basis(for: initialization))
+    }
+
+    func reference(architecture: NetworkArchitecture, weightsInitialization: WeightsInitialization) async throws -> AnalysisInitReference {
+        try await reference(architecture: architecture, basis: AnalysisInitReference.basis(for: weightsInitialization))
+    }
+
+    private func reference(architecture: NetworkArchitecture, basis: AnalysisInitReference.Basis) async throws -> AnalysisInitReference {
         let key = Key(architecture: architecture, seed: AnalysisInitReference.buildSeed(for: basis))
         // Creating the Task only schedules it; nothing in the locked section
         // suspends, and the Task body never touches the box.
@@ -292,6 +343,7 @@ enum AnalysisInitReferenceError: LocalizedError {
     case variablesDiffer(analyzed: Int, reference: Int, analyzedTrainables: Int, referenceTrainables: Int)
     case duplicateVariableName(String)
     case planDiffers(plan: Int, variables: Int)
+    case planEntryDiffers(variable: String, planEntry: String, detail: String)
     case exportCount(expected: Int, got: Int)
     case noInitialValues(String)
     case initialValuesNotExact(String)
@@ -304,6 +356,8 @@ enum AnalysisInitReferenceError: LocalizedError {
             return "The architecture's build has two variables named \(name)"
         case .planDiffers(let plan, let variables):
             return "The architecture's tensor plan has \(plan) entries for \(variables) graph variables"
+        case .planEntryDiffers(let variable, let planEntry, let detail):
+            return "Graph variable \(variable) does not match its tensor plan entry \(planEntry): \(detail)"
         case .exportCount(let expected, let got):
             return "The init reference's export returned \(got) tensors for \(expected) variables"
         case .noInitialValues(let name):

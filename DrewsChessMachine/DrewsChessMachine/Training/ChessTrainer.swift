@@ -5749,8 +5749,12 @@ final class ChessTrainer: @unchecked Sendable {
         /// fp32 masters parallel to `names`; nil when the trainer computes in
         /// fp32 and keeps none.
         let masters: [[Float]]?
-        /// Optimizer velocity, one tensor per trainable, in trainable order.
+        /// Optimizer velocity, one tensor per trainable `velocityLayout`
+        /// keeps a velocity for, in trainable order.
         let velocity: [[Float]]
+        /// Which trainables `velocity` covers: a trainer whose Engram tables
+        /// train without momentum keeps none for them (`TrainerVelocityLayout`).
+        let velocityLayout: TrainerVelocityLayout
     }
 
     /// The working weights, the step count, the fp32 masters and the optimizer
@@ -5789,14 +5793,20 @@ final class ChessTrainer: @unchecked Sendable {
                 throw ChessTrainerError.trainerWeightCountMismatch(
                     expected: "\(names.count) fp32 masters (one per network tensor)", got: masters.count)
             }
-            guard velocity.count == trainableCount else {
+            // The layout is read in this turn: the table optimizer changes
+            // only on this queue (`resetNetwork`, `rebuild`), together with
+            // `velocityVariables`.
+            let layout = velocityLayout
+            let expectedVelocityCount = layout.velocityTrainableIndices(network.arch).count
+            guard velocity.count == expectedVelocityCount else {
                 throw ChessTrainerError.trainerWeightCountMismatch(
-                    expected: "\(trainableCount) velocity tensors (one per trainable)", got: velocity.count)
+                    expected: "\(expectedVelocityCount) velocity tensors (layout \(layout.logToken))", got: velocity.count)
             }
             return AnalysisState(
                 names: names, trainableCount: trainableCount, architecture: network.arch,
                 weights: weights,
-                completedSteps: completedSteps, masters: masters.isEmpty ? nil : masters, velocity: velocity)
+                completedSteps: completedSteps, masters: masters.isEmpty ? nil : masters,
+                velocity: velocity, velocityLayout: layout)
         }
     }
 

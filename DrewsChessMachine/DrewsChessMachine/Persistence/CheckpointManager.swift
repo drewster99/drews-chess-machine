@@ -2004,8 +2004,15 @@ enum CheckpointManager {
         } catch {
             throw CheckpointManagerError.readFailed(url, error)
         }
-        let file = try decodeAnyModelFile(data, valueHead: .asStored, source: url.lastPathComponent)
-        logLegacyFileFacts(file, source: url.lastPathComponent)
+        return try loadModelFileAsStored(fromBytes: data, source: url.lastPathComponent)
+    }
+
+    /// `loadModelFileAsStored(at:)` on bytes the caller already read, for a
+    /// caller that also hashes them: the hash and the decoded file then
+    /// describe the same bytes even if the path is replaced meanwhile.
+    static func loadModelFileAsStored(fromBytes data: Data, source: String) throws -> ModelCheckpointFile {
+        let file = try decodeAnyModelFile(data, valueHead: .asStored, source: source)
+        logLegacyFileFacts(file, source: source)
         return file
     }
 

@@ -54,68 +54,6 @@ enum NetworkWeightAnalyzer {
 
     // MARK: - Section + fanIn helpers
 
-    /// Canonical section ordering in the JSON output. Block indices
-    /// match the code's 0-based numbering — `ChessNetwork` builds
-    /// residual blocks via `for i in 0..<arch.numBlocks`, so
-    /// variable names are `block0_conv1_weights` through
-    /// `block<numBlocks-1>_conv1_weights` and the section names mirror
-    /// that. Unknown variables fall through to `"other"` so nothing is
-    /// silently dropped.
-    static func sectionOrder(numBlocks: Int) -> [String] {
-        ["stem"]
-        + (0..<numBlocks).map { "block_\($0)" }
-        + ["tower_final", "feature_skip", "policy", "value", "other"]
-    }
-
-    /// 0-based section bucket for a variable. Drives both the
-    /// per-section summaries and the text-summary grouping.
-    static func section(forVariableNamed name: String) -> String {
-        if name.hasPrefix("stem_") { return "stem" }
-        if name.hasPrefix("tower_final_") { return "tower_final" }
-        if name.hasPrefix("feature_skip_") { return "feature_skip" }
-        if name.hasPrefix("policy_") { return "policy" }
-        if name.hasPrefix("value_") { return "value" }
-        if name.hasPrefix("block") {
-            let afterPrefix = name.dropFirst("block".count)
-            var digits = ""
-            for c in afterPrefix {
-                if c.isNumber { digits.append(c) } else { break }
-            }
-            if !digits.isEmpty { return "block_\(digits)" }
-        }
-        return "other"
-    }
-
-    /// The expanded block spec + its INPUT width for a `block<i>_*` variable
-    /// name, or `nil` for non-block names. Per-block fan-ins must come from
-    /// each block's OWN kernels and widths — with block groups the uniform
-    /// assumption is wrong, not just stale (this exact bug class shipped
-    /// once, ≤ build 1566, as a stale kernel area).
-    static func blockSpec(
-        forVariableNamed name: String, arch: NetworkArchitecture
-    ) -> (spec: BlockGroup, inChannels: Int)? {
-        guard name.hasPrefix("block") else { return nil }
-        var digits = ""
-        for ch in name.dropFirst("block".count) {
-            if ch.isNumber { digits.append(ch) } else { break }
-        }
-        guard let i = Int(digits) else { return nil }
-        let expanded = arch.expandedBlocks
-        guard i < expanded.count else { return nil }
-        // Fold in the final-block feature skip (+ source on the last block under a
-        // routed concatDirect skip) so the analyzer's conv1/skip_proj fan-in and shape
-        // match the builder/plan; zero for every other block.
-        let baseInC = i == 0 ? arch.stemOutputChannels : expanded[i - 1].channels
-        let inC = baseInC + arch.blockSkipExtraInputChannels(blockIndex: i)
-        return (expanded[i], inC)
-    }
-
-    /// Threshold for counting BN channels as "dead." Channels where
-    /// `|gamma|` is below this contribute essentially nothing to the
-    /// output of the BN layer (post-BN value ≈ beta independent of
-    /// input). 0.1 is conservative — production-trained channels
-    /// usually have gamma in [0.5, 2.0] range.
-    static let bnDeadGammaThreshold: Double = 0.1
 
     /// Thresholds for SE baseline-gate channel classification.
     /// A channel whose `sigmoid(SE_FC2_bias[c])` is below
@@ -192,6 +130,9 @@ enum NetworkWeightAnalyzer {
         struct StemInputChannelDetail: Codable, Sendable {
             let perInputChannelL2: [Double]
             let planeLabels: [String]
+            /// Each plane's support (`InputEncoding.planeSupport`): a
+            /// never-firing plane's ratio to init says nothing about use.
+            let planeSupport: [InputEncoding.PlaneSupport]
             /// Each input plane's L2 at init (init reference).
             let initPerInputChannelL2: [Double]
             /// Whether `initPerInputChannelL2` is the model's own start (else
@@ -220,17 +161,29 @@ enum NetworkWeightAnalyzer {
         /// BN layers are skipped (a one-element "distribution" has no
         /// shape); every multi-channel BN — including the widened
         /// `value_bn` — is summarized.
+        /// One BatchNorm site (`LayerHealth.batchNormSites`), with the
+        /// layer-health classification the training alarms use: by the
+        /// activation that consumes the BN output (β/|γ| for relu /
+        /// leaky_relu, pass-through for every activation), so a BN feeding no
+        /// activation — a post-activation block's bn2, which
+        /// `zero_last_bn_gamma` starts at γ = 0 — is never called dead.
         struct BNLayerDetail: Codable, Sendable {
-            /// Layer name without the `_gamma`/`_beta` suffix (e.g.
-            /// "stem_bn", "block0_bn2").
+            /// The site's plan module path, e.g. `blocks.2.bn1`.
             let layerName: String
             let gammaVariableName: String
             let betaVariableName: String
             let channelCount: Int
-            /// Count of channels where `|gamma| < deadThreshold`.
-            let deadChannelCount: Int
-            /// Threshold used (echoed for the JSON reader's benefit).
-            let deadThreshold: Double
+            /// The activation consuming the output; nil when none does.
+            let activation: ActivationFunction?
+            let classification: LayerHealthSummary.ActivationClassification
+            /// β/|γ| counts; nil when `classification` is not classified.
+            let deadChannelCount: Int?
+            let mostlyOffChannelCount: Int?
+            let alwaysOnChannelCount: Int?
+            /// Activation-aware counts; nil when no activation consumes the output.
+            let parkedChannelCount: Int?
+            let parkedMostlyOffChannelCount: Int?
+            let zeroGammaChannelCount: Int
             /// Percentiles of `|gamma|` across the layer's channels.
             let gammaPercentilesAbs: [Double]
             /// Percentiles of raw `beta` values across the layer's
@@ -247,6 +200,9 @@ enum NetworkWeightAnalyzer {
         struct SEAttentionDetail: Codable, Sendable {
             let blockName: String
             let seBiasVariableName: String
+            /// The block's SE style, which decides which FC2 bias entries
+            /// feed the sigmoid gate.
+            let seStyle: SEStyle
             let channelCount: Int
             let baselineGateMin: Double
             let baselineGateMean: Double
@@ -285,9 +241,91 @@ enum NetworkWeightAnalyzer {
         /// LayerNorms (`res_ln`). Only genuinely single-channel layers are
         /// excluded.
         let bnLayerDetails: [BNLayerDetail]
+        /// The residual LayerNorms (`output_norm: res_ln`): γ/β spread only;
+        /// a LayerNorm has no running statistics and no BN classification.
+        let layerNormDetails: [LayerNormDetail]
+
+        struct LayerNormDetail: Codable, Sendable {
+            /// The plan module path, e.g. `blocks.2.res_ln`.
+            let layerName: String
+            let gammaVariableName: String
+            let betaVariableName: String
+            let channelCount: Int
+            /// Percentiles of raw γ (it multiplies, so its sign matters).
+            let gammaPercentiles: [Double]
+            let betaPercentiles: [Double]
+        }
         /// One entry per residual block's SE module — `numBlocks`
         /// entries (block_0 .. block_<numBlocks-1>) in build order.
         let seAttentionDetails: [SEAttentionDetail]
+        /// One entry per Engram head's table, in build order: row norms and,
+        /// where the initial table is known exactly, row drift — the Engram
+        /// analyzer's own figures (`EngramTableAnalysis`, `--analyze-engram`),
+        /// because a whole-table L2 or drift is dominated by the rows no key
+        /// ever reaches.
+        let engramTableDetails: [EngramTableDetail]
+        /// The `fc_bottleneck` policy head's FC (`[K·64, 4864]`, input-major;
+        /// not a convolution, so it has no per-output-channel conv detail):
+        /// L2 per pre-conv channel (rows `k·64 ..< (k+1)·64`, the NCHW
+        /// flatten) and per policy channel (columns `c·64 ..< (c+1)·64`,
+        /// `PolicyEncoding`'s index), each against its own at init. nil for
+        /// the other policy styles.
+        let policyFCDetail: PolicyFCDetail?
+
+        struct PolicyFCDetail: Codable, Sendable {
+            let variableName: String
+            let perPreConvChannelL2: [Double]
+            let initPerPreConvChannelL2: [Double]
+            let perPolicyChannelL2: [Double]
+            let initPerPolicyChannelL2: [Double]
+            let initExact: Bool
+        }
+
+        struct EngramTableDetail: Codable, Sendable {
+            let variableName: String
+            let branch: String
+            let head: Int
+            let rows: Int
+            let width: Int
+            let rowNorms: Distribution
+            /// Nil when the initial table is not known exactly.
+            let drift: Drift?
+
+            /// `EngramDistribution`'s figures.
+            struct Distribution: Codable, Sendable {
+                let count: Int
+                let nonFinite: Int
+                let mean: Double?
+                let p10: Double?
+                let p50: Double?
+                let p90: Double?
+                let p99: Double?
+                let max: Double?
+
+                init(_ distribution: EngramDistribution) {
+                    count = distribution.count
+                    nonFinite = distribution.nonFinite
+                    mean = distribution.mean
+                    p10 = distribution.p10
+                    p50 = distribution.p50
+                    p90 = distribution.p90
+                    p99 = distribution.p99
+                    max = distribution.max
+                }
+            }
+
+            /// `EngramTableAnalysis.Drift`'s figures.
+            struct Drift: Codable, Sendable {
+                /// Rows bit-identical to their initial values (no update
+                /// reached them).
+                let neverMovedRows: Int
+                let movedNormRows: Int
+                /// Over every row.
+                let distance: Distribution
+                /// Over the rows that moved at all.
+                let movedRowsDistance: Distribution
+            }
+        }
     }
 
     // MARK: - Entry point
@@ -307,8 +345,16 @@ enum NetworkWeightAnalyzer {
     static func run(snapshot: AnalyzedNetworkSnapshot, modelLabel: String) throws -> Result {
         let arch = snapshot.architecture
 
-        // Pair (name, values, start) in build order for downstream lookups.
-        var perSection: [String: [VariableValues]] = [:]
+        // Each variable's plan entry (shape, kind) and section, by position:
+        // the snapshot's variables are the graph's trainables then its BN
+        // running statistics, the plan's order (`AnalyzedNetworkSnapshot`).
+        let plan = try snapshot.matchingWeightTensorPlan()
+        let planSections = try arch.weightTensorSections()
+
+        // Pair (name, values, start) in build order for downstream lookups;
+        // sections in the order the plan first reaches them (build order).
+        var sectionOrder: [WeightTensorSection] = []
+        var perSection: [WeightTensorSection: [VariableValues]] = [:]
         var allByName: [String: [Float]] = [:]
         var trainableStartByName: [String: (initial: [Float], exact: Bool)] = [:]
         for (i, name) in snapshot.names.enumerated() {
@@ -316,16 +362,18 @@ enum NetworkWeightAnalyzer {
             if case .trainable(let initial, let exact) = start {
                 trainableStartByName[name] = (initial, exact)
             }
-            perSection[section(forVariableNamed: name), default: []].append(
+            let section = planSections[i]
+            if perSection[section] == nil { sectionOrder.append(section) }
+            perSection[section, default: []].append(
                 VariableValues(name: name, values: snapshot.weights[i], start: start))
             allByName[name] = snapshot.weights[i]
         }
 
         // Per-section summaries.
         var sections: [Result.SectionSummary] = []
-        for sec in sectionOrder(numBlocks: arch.numBlocks) {
-            guard let vars = perSection[sec] else { continue }
-            sections.append(makeSectionSummary(sectionName: sec, variables: vars))
+        for section in sectionOrder {
+            guard let vars = perSection[section] else { continue }
+            sections.append(makeSectionSummary(sectionName: section.description, variables: vars))
         }
 
         // Stem per-input-channel detail.
@@ -337,61 +385,149 @@ enum NetworkWeightAnalyzer {
         }()
 
         // Per-output-channel L2 for every conv weight tensor — stem,
-        // block convs, policy, value. Walk the names in export order so
-        // the output list matches graph build order.
+        // block convs, skip projections, feature skip, policy, value, the
+        // Engram value / key projections — with the plan's OIHW shape. Walk
+        // in export order so the output list matches graph build order.
         var convDetails: [Result.ConvOutputChannelDetail] = []
-        for name in snapshot.names {
-            guard let values = allByName[name], let start = trainableStartByName[name] else { continue }
-            guard let shape = convShape(forVariableNamed: name, arch: arch) else { continue }
+        for (i, name) in snapshot.names.enumerated() where plan[i].kind == .conv {
+            guard let start = trainableStartByName[name] else { continue }
+            let shape = plan[i].shape
+            guard shape.count == 4 else {
+                throw NetworkWeightAnalyzerError.convShapeNotOIHW(variableName: name, shape: shape)
+            }
             if let detail = makeConvOutputChannelDetail(
                 variableName: name,
-                values: values,
+                values: snapshot.weights[i],
                 initialValues: start.initial,
                 initExact: start.exact,
-                outC: shape.outC,
-                inC: shape.inC,
-                kH: shape.kH,
-                kW: shape.kW
+                outC: shape[0],
+                inC: shape[1],
+                kH: shape[2],
+                kW: shape[3]
             ) {
                 convDetails.append(detail)
             }
         }
 
-        // BN layer details — find every `*_gamma` variable, pair with
-        // its `*_beta` sibling, build the summary. Skip genuinely
-        // single-channel BN layers, where the percentile distribution
-        // has no shape (the widened `value_bn` no longer falls here).
+        // BN sites from the architecture (`LayerHealth.batchNormSites`, in
+        // build order) and LayerNorms from the plan; tensors found by their
+        // plan names.
+        var indexOfPlanName: [String: Int] = [:]
+        for (i, spec) in plan.enumerated() { indexOfPlanName[spec.name] = i }
+        func variable(_ planName: String) throws -> (name: String, values: [Float]) {
+            guard let i = indexOfPlanName[planName] else {
+                throw NetworkWeightAnalyzerError.planTensorMissing(planName: planName)
+            }
+            return (snapshot.names[i], snapshot.weights[i])
+        }
         var bnDetails: [Result.BNLayerDetail] = []
-        for name in snapshot.names {
-            guard name.hasSuffix("_gamma") else { continue }
-            // Skip BN running_var (which also ends in _var, but
-            // doesn't match _gamma). Defensive check, just in case.
-            guard let gammaValues = allByName[name] else { continue }
-            let betaName = name.replacingOccurrences(of: "_gamma", with: "_beta")
-            guard let betaValues = allByName[betaName] else { continue }
-            guard gammaValues.count > 1 else { continue } // skip single-channel BN
-            let layerName = String(name.dropLast("_gamma".count))
-            bnDetails.append(makeBNLayerDetail(
-                layerName: layerName,
-                gammaVariableName: name,
-                gammaValues: gammaValues,
-                betaVariableName: betaName,
-                betaValues: betaValues
+        for site in LayerHealth.batchNormSites(for: arch) {
+            let gamma = try variable(site.gammaTensorName)
+            let beta = try variable(site.betaTensorName)
+            let runningVariance = try variable(site.runningVarianceTensorName)
+            let health = LayerHealth.batchNormSiteHealth(
+                site: site, gamma: gamma.values, beta: beta.values, runningVariance: runningVariance.values)
+            bnDetails.append(Result.BNLayerDetail(
+                layerName: site.name,
+                gammaVariableName: gamma.name,
+                betaVariableName: beta.name,
+                channelCount: site.channels,
+                activation: site.activation,
+                classification: health.classification,
+                deadChannelCount: health.deadChannelCount,
+                mostlyOffChannelCount: health.mostlyOffChannelCount,
+                alwaysOnChannelCount: health.alwaysOnChannelCount,
+                parkedChannelCount: health.parkedChannelCount,
+                parkedMostlyOffChannelCount: health.parkedMostlyOffChannelCount,
+                zeroGammaChannelCount: health.zeroGammaChannelCount,
+                gammaPercentilesAbs: FloatPercentiles.percentiles(
+                    of: gamma.values, percentileLabels.map(Double.init), transform: .absoluteValue),
+                betaPercentiles: FloatPercentiles.percentiles(of: beta.values, percentileLabels.map(Double.init))
             ))
+        }
+        var layerNormDetails: [Result.LayerNormDetail] = []
+        for spec in plan where spec.name.hasSuffix(".res_ln.weight") {
+            let module = String(spec.name.dropLast(".weight".count))
+            let gamma = try variable(spec.name)
+            let beta = try variable("\(module).bias")
+            layerNormDetails.append(Result.LayerNormDetail(
+                layerName: module, gammaVariableName: gamma.name, betaVariableName: beta.name,
+                channelCount: gamma.values.count,
+                gammaPercentiles: FloatPercentiles.percentiles(of: gamma.values, percentileLabels.map(Double.init)),
+                betaPercentiles: FloatPercentiles.percentiles(of: beta.values, percentileLabels.map(Double.init))))
         }
 
         // SE attention detail — one per block, walking blocks in order
         // (matching ChessNetwork's `for i in 0..<arch.numBlocks`
         // loop). The SE FC2 bias for a block is named "blockN_se_fc2_bias".
         var seDetails: [Result.SEAttentionDetail] = []
-        for blockIndex in 0..<arch.numBlocks {
+        for (blockIndex, block) in arch.expandedBlocks.enumerated() where block.seStyle != .none {
             let seBiasName = "block\(blockIndex)_se_fc2_bias"
-            guard let seBiasValues = allByName[seBiasName] else { continue }
-            seDetails.append(makeSEAttentionDetail(
+            guard let seBiasValues = allByName[seBiasName] else {
+                throw NetworkWeightAnalyzerError.missingSEBias(variableName: seBiasName)
+            }
+            seDetails.append(try makeSEAttentionDetail(
                 blockName: "block_\(blockIndex)",
                 seBiasVariableName: seBiasName,
-                seBiasValues: seBiasValues
+                seBiasValues: seBiasValues,
+                seStyle: block.seStyle,
+                channels: block.channels
             ))
+        }
+
+        // Engram tables, by plan kind and section.
+        var engramDetails: [Result.EngramTableDetail] = []
+        var headOfTable: [String: Int] = [:]
+        for branch in arch.engram?.branches ?? [] {
+            for head in branch.heads.indices { headOfTable[branch.tableTensorName(head: head)] = head }
+        }
+        for (i, name) in snapshot.names.enumerated() where plan[i].kind == .embeddingTable {
+            guard case .engram(let branch) = planSections[i], let head = headOfTable[plan[i].name],
+                  plan[i].shape.count == 2 else {
+                throw NetworkWeightAnalyzerError.engramTableNotPlaced(variableName: name)
+            }
+            let initial: [Float]?
+            if case .trainable(let values, true) = try snapshot.start(ofVariableAt: i) { initial = values } else { initial = nil }
+            let analysis = EngramTableAnalysis.analyze(
+                values: snapshot.weights[i], rows: plan[i].shape[0], width: plan[i].shape[1], initial: initial, topRows: 0)
+            engramDetails.append(Result.EngramTableDetail(
+                variableName: name, branch: branch, head: head,
+                rows: analysis.rows, width: analysis.width,
+                rowNorms: .init(analysis.norms),
+                drift: analysis.drift.map {
+                    .init(neverMovedRows: $0.neverMovedRows, movedNormRows: $0.movedNormRows, distance: .init($0.distance),
+                          movedRowsDistance: .init($0.movedRowsDistance))
+                }))
+        }
+
+        var policyFCDetail: Result.PolicyFCDetail?
+        if let i = indexOfPlanName["policy.fc.weight"] {
+            let shape = plan[i].shape
+            let squares = ChessNetwork.boardSize * ChessNetwork.boardSize
+            guard shape.count == 2, shape[0] % squares == 0, shape[1] % squares == 0,
+                  case .trainable(let initial, let exact) = try snapshot.start(ofVariableAt: i) else {
+                throw NetworkWeightAnalyzerError.planTensorMissing(planName: "policy.fc.weight [K·64, 4864]")
+            }
+            func blockL2(_ values: [Float], rowGroups: Bool) -> [Double] {
+                let rows = shape[0], columns = shape[1]
+                var sums = [Double](repeating: 0, count: (rowGroups ? rows : columns) / squares)
+                values.withUnsafeBufferPointer { v in
+                    for r in 0..<rows {
+                        for c in 0..<columns {
+                            let x = Double(v[r * columns + c])
+                            sums[(rowGroups ? r : c) / squares] += x * x
+                        }
+                    }
+                }
+                return sums.map { $0.squareRoot() }
+            }
+            policyFCDetail = Result.PolicyFCDetail(
+                variableName: snapshot.names[i],
+                perPreConvChannelL2: blockL2(snapshot.weights[i], rowGroups: true),
+                initPerPreConvChannelL2: blockL2(initial, rowGroups: true),
+                perPolicyChannelL2: blockL2(snapshot.weights[i], rowGroups: false),
+                initPerPolicyChannelL2: blockL2(initial, rowGroups: false),
+                initExact: exact)
         }
 
         let totalParamCount = sections.reduce(0) { $0 + $1.totalElementCount }
@@ -405,7 +541,10 @@ enum NetworkWeightAnalyzer {
             stemInputChannelDetail: stemInputDetail,
             convOutputChannelDetails: convDetails,
             bnLayerDetails: bnDetails,
-            seAttentionDetails: seDetails
+            layerNormDetails: layerNormDetails,
+            seAttentionDetails: seDetails,
+            engramTableDetails: engramDetails,
+            policyFCDetail: policyFCDetail
         )
     }
 
@@ -515,10 +654,8 @@ enum NetworkWeightAnalyzer {
         let l2 = sqrt(sumSq)
         let meanAbs = sumAbs / dN
 
-        let sorted = values.map { Double($0) }.sorted()
-        let percentiles = percentileLabels.map { p in
-            percentile(p: Double(p), sortedAscending: sorted)
-        }
+        // Bounded memory: no sorted copy of a large tensor (an Engram table).
+        let percentiles = FloatPercentiles.percentiles(of: values, percentileLabels.map(Double.init))
 
         let ratio: Double? = initL2.flatMap { $0 > 0 ? l2 / $0 : nil }
 
@@ -554,42 +691,6 @@ enum NetworkWeightAnalyzer {
 
     // MARK: - Detail builders
 
-    /// Shape (OIHW) of a conv weight tensor, looked up by name.
-    /// Returns `nil` for non-conv variables. Used by the per-output-
-    /// channel detail walker so it can iterate every conv tensor
-    /// without needing to inspect the MPSGraphTensor shape directly.
-    private static func convShape(
-        forVariableNamed name: String,
-        arch: NetworkArchitecture
-    ) -> (outC: Int, inC: Int, kH: Int, kW: Int)? {
-        let c0 = arch.stemOutputChannels
-        // The policy/value FIRST convs read the head INPUT width (widened by a
-        // routed concatDirect feature skip; == towerOutputChannels when off).
-        switch name {
-        case "stem_conv_weights":       return (c0, arch.inputPlanes, arch.stemConvKernelSize, arch.stemConvKernelSize)
-        case "policy_pre_conv_weights": return (arch.policyPreConvChannels, arch.policyHeadInputChannels, 1, 1)
-        case "policy_conv_weights":
-            return arch.policyHeadStyle == .simpleConv
-                ? (ChessNetwork.policyChannels, arch.policyHeadInputChannels, 1, 1)
-                : (ChessNetwork.policyChannels, arch.policyPreConvChannels, 1, 1)
-        case "value_conv_weights":      return (arch.valueHeadConvChannels, arch.valueHeadInputChannels, 1, 1)
-        case "feature_skip_conv_weights": return (arch.towerOutputChannels, arch.featureSkipCompressInputChannels, 1, 1)
-        default: break
-        }
-        if let (spec, inC) = blockSpec(forVariableNamed: name, arch: arch) {
-            if name.hasSuffix("_conv1_weights") {
-                return (spec.channels, inC, spec.conv1KernelSize, spec.conv1KernelSize)
-            }
-            if name.hasSuffix("_conv2_weights") {
-                return (spec.channels, spec.channels, spec.conv2KernelSize, spec.conv2KernelSize)
-            }
-            if name.hasSuffix("_skip_proj_weights") {
-                return (spec.channels, inC, 1, 1)
-            }
-        }
-        return nil
-    }
-
     private static func makeStemInputChannelDetail(
         stemConvValues: [Float],
         initialValues: [Float],
@@ -603,6 +704,7 @@ enum NetworkWeightAnalyzer {
         return Result.StemInputChannelDetail(
             perInputChannelL2: perInputPlaneL2(stemConvValues, outC: outC, inC: inC, kH: kH, kW: kW),
             planeLabels: Array(arch.inputEncoding.analyzerPlaneLabels.prefix(inC)),
+            planeSupport: Array(arch.inputEncoding.planeSupport.prefix(inC)),
             initPerInputChannelL2: perInputPlaneL2(initialValues, outC: outC, inC: inC, kH: kH, kW: kW),
             initExact: initExact
         )
@@ -659,48 +761,41 @@ enum NetworkWeightAnalyzer {
         return perOutputSumSq.map { sqrt($0) }
     }
 
-    private static func makeBNLayerDetail(
-        layerName: String,
-        gammaVariableName: String,
-        gammaValues: [Float],
-        betaVariableName: String,
-        betaValues: [Float]
-    ) -> Result.BNLayerDetail {
-        let gammaAbs = gammaValues.map { abs(Double($0)) }
-        let beta = betaValues.map { Double($0) }
-        let sortedGammaAbs = gammaAbs.sorted()
-        let sortedBeta = beta.sorted()
-        let gammaPct = percentileLabels.map {
-            percentile(p: Double($0), sortedAscending: sortedGammaAbs)
+    /// The FC2 bias entries that feed the SE sigmoid gate, per style, as
+    /// `ChessNetwork`'s SE builder slices FC2's output: scale-and-bias emits
+    /// `2·channels` (the first `channels` are the gate's `gammas`, the rest
+    /// the linear `betas`); attenuate-only emits `channels`, all of them the
+    /// gate. A bias of any other width is refused, never sliced by guess.
+    static func seGateBias(
+        _ seBiasValues: [Float], seStyle: SEStyle, channels: Int, variableName: String
+    ) throws -> [Float] {
+        let expectedWidth: Int
+        switch seStyle {
+        case .none:
+            throw NetworkWeightAnalyzerError.seBiasOnBlockWithoutSE(variableName: variableName)
+        case .attenuateOnly:
+            expectedWidth = channels
+        case .scaleAndBias:
+            expectedWidth = 2 * channels
         }
-        let betaPct = percentileLabels.map {
-            percentile(p: Double($0), sortedAscending: sortedBeta)
+        guard seBiasValues.count == expectedWidth else {
+            throw NetworkWeightAnalyzerError.seBiasWidthMismatch(
+                variableName: variableName, seStyle: seStyle, expected: expectedWidth, got: seBiasValues.count)
         }
-        var deadCount = 0
-        for g in gammaAbs where g < bnDeadGammaThreshold { deadCount += 1 }
-        return Result.BNLayerDetail(
-            layerName: layerName,
-            gammaVariableName: gammaVariableName,
-            betaVariableName: betaVariableName,
-            channelCount: gammaValues.count,
-            deadChannelCount: deadCount,
-            deadThreshold: bnDeadGammaThreshold,
-            gammaPercentilesAbs: gammaPct,
-            betaPercentiles: betaPct
-        )
+        return Array(seBiasValues.prefix(channels))
     }
 
     private static func makeSEAttentionDetail(
         blockName: String,
         seBiasVariableName: String,
-        seBiasValues: [Float]
-    ) -> Result.SEAttentionDetail {
-        // The scale-and-bias SE FC2 bias is `2·channels` wide: the first
-        // `channels` entries are the `gammas` (scale) half that feeds the
-        // sigmoid gate; the rest are the `betas` (linear bias) half. The
-        // baseline gate is `sigmoid(gammas_bias)`, so slice the first half.
-        let half = seBiasValues.count / 2
-        let gammaBias = half > 0 ? Array(seBiasValues.prefix(half)) : seBiasValues
+        seBiasValues: [Float],
+        seStyle: SEStyle,
+        channels: Int
+    ) throws -> Result.SEAttentionDetail {
+        // The baseline gate is sigmoid(gate bias): the gate at a zero FC1
+        // input, the network's "no-input" excitation.
+        let gammaBias = try seGateBias(
+            seBiasValues, seStyle: seStyle, channels: channels, variableName: seBiasVariableName)
         // sigmoid(x) = 1 / (1 + exp(-x))
         let gates: [Double] = gammaBias.map { v in
             let d = Double(v)
@@ -724,6 +819,7 @@ enum NetworkWeightAnalyzer {
         return Result.SEAttentionDetail(
             blockName: blockName,
             seBiasVariableName: seBiasVariableName,
+            seStyle: seStyle,
             channelCount: n,
             baselineGateMin: gMin,
             baselineGateMean: mean,
@@ -814,13 +910,20 @@ extension NetworkWeightAnalyzer.Result {
                 let label = i < stem.planeLabels.count ? stem.planeLabels[i] : "plane_\(i)"
                 let initL2 = i < stem.initPerInputChannelL2.count ? stem.initPerInputChannelL2[i] : 0
                 let ratioStr = initL2 > 0 ? String(format: "%6.3f", l2 / initL2) : "  --  "
+                let support: String
+                switch i < stem.planeSupport.count ? stem.planeSupport[i] : .canFire {
+                case .canFire: support = ""
+                case .neverFires: support = "   (never fires: no input, no gradient)"
+                case .constant: support = "   (constant 1: a per-square bias)"
+                }
                 out += String(
-                    format: "  %@ %@   L2=%6.3f   init=%@   ratio=%@\n",
+                    format: "  %@ %@   L2=%6.3f   init=%@   ratio=%@%@\n",
                     String(format: "%2d", i),
                     label.padded(26),
                     l2,
                     String(format: "%6.3f", initL2) + (stem.initExact ? "" : "~"),
-                    ratioStr
+                    ratioStr,
+                    support
                 )
             }
             out += "\n"
@@ -860,22 +963,47 @@ extension NetworkWeightAnalyzer.Result {
             out += "\n"
         }
 
-        // BN layer dead-channel summary.
+        // BN sites: the layer-health classification (activation-aware).
         if !bnLayerDetails.isEmpty {
-            out += "BN layer dead-channel summary (dead = |gamma| < \(String(format: "%.2f", bnLayerDetails.first?.deadThreshold ?? 0))):\n"
-            out += "  layer                  ch   dead   |gamma|p10  |gamma|p50  |gamma|p90  beta p10    beta p50    beta p90\n"
+            out += "BN sites (dead / off / on: beta/|gamma| for relu and leaky_relu; parked: activation-aware pass-through; -- = not classified: no activation, or a smooth one):\n"
+            out += "  layer                  ch   act         dead   off    on     parked  |gamma|p10  |gamma|p50  |gamma|p90  beta p10    beta p50    beta p90\n"
+            func count(_ value: Int?) -> String { value.map { formatInt($0) } ?? "--" }
             for b in bnLayerDetails {
                 out += String(
-                    format: "  %@  %@  %@  %@  %@  %@  %@  %@  %@\n",
+                    format: "  %@  %@  %@  %@  %@  %@  %@  %@  %@  %@  %@  %@  %@\n",
                     b.layerName.padded(20),
                     formatInt(b.channelCount).leftPadded(toLength: 4),
-                    formatInt(b.deadChannelCount).leftPadded(toLength: 5),
+                    (b.activation?.rawValue ?? "none").padded(10),
+                    count(b.deadChannelCount).leftPadded(toLength: 5),
+                    count(b.mostlyOffChannelCount).leftPadded(toLength: 5),
+                    count(b.alwaysOnChannelCount).leftPadded(toLength: 5),
+                    count(b.parkedChannelCount).leftPadded(toLength: 6),
                     String(format: "%6.3f", b.gammaPercentilesAbs[safe: 0] ?? 0).leftPadded(toLength: 10),
                     String(format: "%6.3f", b.gammaPercentilesAbs[safe: 1] ?? 0).leftPadded(toLength: 10),
                     String(format: "%6.3f", b.gammaPercentilesAbs[safe: 2] ?? 0).leftPadded(toLength: 10),
                     String(format: "%+6.3f", b.betaPercentiles[safe: 0] ?? 0).leftPadded(toLength: 10),
                     String(format: "%+6.3f", b.betaPercentiles[safe: 1] ?? 0).leftPadded(toLength: 10),
                     String(format: "%+6.3f", b.betaPercentiles[safe: 2] ?? 0).leftPadded(toLength: 10)
+                )
+            }
+            out += "\n"
+        }
+
+        // Residual LayerNorms: spread only.
+        if !layerNormDetails.isEmpty {
+            out += "Residual LayerNorms (gamma / beta spread; no running statistics, not classified):\n"
+            out += "  layer                  ch   gamma p10   gamma p50   gamma p90   beta p10    beta p50    beta p90\n"
+            for l in layerNormDetails {
+                out += String(
+                    format: "  %@  %@  %@  %@  %@  %@  %@  %@\n",
+                    l.layerName.padded(20),
+                    formatInt(l.channelCount).leftPadded(toLength: 4),
+                    String(format: "%+6.3f", l.gammaPercentiles[safe: 0] ?? 0).leftPadded(toLength: 10),
+                    String(format: "%+6.3f", l.gammaPercentiles[safe: 1] ?? 0).leftPadded(toLength: 10),
+                    String(format: "%+6.3f", l.gammaPercentiles[safe: 2] ?? 0).leftPadded(toLength: 10),
+                    String(format: "%+6.3f", l.betaPercentiles[safe: 0] ?? 0).leftPadded(toLength: 10),
+                    String(format: "%+6.3f", l.betaPercentiles[safe: 1] ?? 0).leftPadded(toLength: 10),
+                    String(format: "%+6.3f", l.betaPercentiles[safe: 2] ?? 0).leftPadded(toLength: 10)
                 )
             }
             out += "\n"
@@ -900,6 +1028,45 @@ extension NetworkWeightAnalyzer.Result {
                     String(format: "%6.3f", s.baselineGatePercentiles[safe: 2] ?? 0).leftPadded(toLength: 8),
                     formatInt(s.channelsSuppressedCount).leftPadded(toLength: 7),
                     formatInt(s.channelsPassThroughCount).leftPadded(toLength: 6)
+                )
+            }
+            out += "\n"
+        }
+
+        if let fc = policyFCDetail {
+            func ratios(_ current: [Double], _ initial: [Double]) -> String {
+                let r = zip(current, initial).compactMap { $1 > 0 ? $0 / $1 : nil }.sorted()
+                guard !r.isEmpty else { return "-- (every channel started at zero)" }
+                return String(format: "p10=%.3f p50=%.3f p90=%.3f",
+                              NetworkWeightAnalyzer.percentile(p: 10, sortedAscending: r),
+                              NetworkWeightAnalyzer.percentile(p: 50, sortedAscending: r),
+                              NetworkWeightAnalyzer.percentile(p: 90, sortedAscending: r))
+            }
+            let mark = fc.initExact ? "" : " (~ init from a same-distribution draw)"
+            out += "Policy FC (\(fc.variableName)) L2 / init L2\(mark):\n"
+            out += "  per pre-conv channel (\(fc.perPreConvChannelL2.count)): \(ratios(fc.perPreConvChannelL2, fc.initPerPreConvChannelL2))\n"
+            out += "  per policy channel (\(fc.perPolicyChannelL2.count)): \(ratios(fc.perPolicyChannelL2, fc.initPerPolicyChannelL2))\n\n"
+        }
+
+        // Engram tables: per head, row norms and row drift (the Engram
+        // analyzer's figures; whole-table L2 is dominated by unreached rows).
+        if !engramTableDetails.isEmpty {
+            out += "Engram tables (row norms; drift = ||row - initial row|| over the rows that moved; -- when no row moved, or the initial table is not known exactly):\n"
+            out += "  table                         rows       width  norm_p50  norm_p99  norm_max  never_moved  moved_norm  drift_p50  drift_p99\n"
+            func number(_ value: Double?) -> String { value.map { String(format: "%7.4f", $0) } ?? "   --  " }
+            for t in engramTableDetails {
+                out += String(
+                    format: "  %@  %@  %@  %@  %@  %@  %@  %@  %@  %@\n",
+                    t.variableName.padded(28),
+                    formatInt(t.rows).leftPadded(toLength: 9),
+                    formatInt(t.width).leftPadded(toLength: 5),
+                    number(t.rowNorms.p50).leftPadded(toLength: 8),
+                    number(t.rowNorms.p99).leftPadded(toLength: 8),
+                    number(t.rowNorms.max).leftPadded(toLength: 8),
+                    (t.drift.map { formatInt($0.neverMovedRows) } ?? "--").leftPadded(toLength: 11),
+                    (t.drift.map { formatInt($0.movedNormRows) } ?? "--").leftPadded(toLength: 10),
+                    number(t.drift?.movedRowsDistance.p50).leftPadded(toLength: 9),
+                    number(t.drift?.movedRowsDistance.p99).leftPadded(toLength: 9)
                 )
             }
         }
@@ -937,4 +1104,39 @@ private extension Array {
     subscript(safe index: Int) -> Element? {
         return (0..<count).contains(index) ? self[index] : nil
     }
+}
+
+/// Why the whole-network weight analyzer refused a snapshot.
+enum NetworkWeightAnalyzerError: Error, CustomStringConvertible, LocalizedError, Equatable {
+    /// A block whose architecture has SE carries no SE FC2 bias.
+    case missingSEBias(variableName: String)
+    /// An SE FC2 bias on a block whose architecture has no SE.
+    case seBiasOnBlockWithoutSE(variableName: String)
+    /// An SE FC2 bias whose width is not its style's.
+    case seBiasWidthMismatch(variableName: String, seStyle: SEStyle, expected: Int, got: Int)
+    /// A tensor an architecture-derived site names is not in the plan.
+    case planTensorMissing(planName: String)
+    /// An Engram table the plan does not place in a branch.
+    case engramTableNotPlaced(variableName: String)
+    /// A plan entry of kind conv whose shape is not OIHW.
+    case convShapeNotOIHW(variableName: String, shape: [Int])
+
+    var description: String {
+        switch self {
+        case .missingSEBias(let name):
+            return "the architecture has SE on this block but the weights hold no \(name)"
+        case .seBiasOnBlockWithoutSE(let name):
+            return "\(name) belongs to a block the architecture builds without SE"
+        case .seBiasWidthMismatch(let name, let style, let expected, let got):
+            return "\(name) holds \(got) values; a \(style.rawValue) SE FC2 bias holds \(expected)"
+        case .planTensorMissing(let name):
+            return "the architecture names \(name) but its tensor plan has no such tensor"
+        case .engramTableNotPlaced(let name):
+            return "\(name) is planned as an Engram table but belongs to no branch head"
+        case .convShapeNotOIHW(let name, let shape):
+            return "\(name) is planned as a convolution of shape \(shape), not [out, in, kH, kW]"
+        }
+    }
+
+    var errorDescription: String? { description }
 }

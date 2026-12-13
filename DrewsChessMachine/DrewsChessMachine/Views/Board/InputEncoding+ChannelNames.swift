@@ -109,7 +109,7 @@ extension InputEncoding {
         "mover_rook", "mover_queen", "mover_king",
         "opp_pawn", "opp_knight", "opp_bishop",
         "opp_rook", "opp_queen", "opp_king",
-        "my_kingside_castle", "my_queenside_castle",
+        "mover_kingside_castle", "mover_queenside_castle",
         "opp_kingside_castle", "opp_queenside_castle",
         "en_passant", "halfmove_clock",
         "rep_>=1", "rep_>=2",

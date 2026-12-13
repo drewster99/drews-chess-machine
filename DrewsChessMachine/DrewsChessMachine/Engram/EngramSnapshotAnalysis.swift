@@ -111,7 +111,11 @@ enum EngramInitialValues: Sendable, Equatable {
         guard let record = provenance.lineage.record else {
             return .unrecorded(reason: "the file has no lineage record (written before lineage existed)")
         }
-        return resolve(runInitialization: record.rng.initialization, history: record.derivationHistory)
+        // The run seed through branches (`WeightsInitialization`): a run that
+        // branched from a minted model records its draw only in ancestry.
+        let runInitialization = WeightsInitialization.runInitialization(
+            ownInitialization: record.rng.initialization, ancestry: record.ancestry).record
+        return resolve(runInitialization: runInitialization, history: record.derivationHistory)
     }
 
     /// The rules above over a run's init record and a derivation history
@@ -347,6 +351,10 @@ struct EngramTableAnalysis: Sendable, Equatable {
         let movedNormRows: Int
         /// ‖row − initial row‖ over every row.
         let distance: EngramDistribution
+        /// ‖row − initial row‖ over the rows that moved at all (not
+        /// bit-identical to their initial values): over every row, a few
+        /// thousand updated rows of a million leave every quantile at zero.
+        let movedRowsDistance: EngramDistribution
         /// The rows that moved farthest, farthest first.
         let mostChanged: [ChangedRow]
     }
@@ -376,6 +384,7 @@ struct EngramTableAnalysis: Sendable, Equatable {
         var initialNorms = [Double](repeating: 0, count: rows)
         var never = 0
         var movedNorm = 0
+        var movedDistances: [Double] = []
         values.withUnsafeBufferPointer { v in
             initial.withUnsafeBufferPointer { s in
                 for row in 0..<rows {
@@ -388,7 +397,7 @@ struct EngramTableAnalysis: Sendable, Equatable {
                         distance += d * d
                         start += Double(s[i]) * Double(s[i])
                     }
-                    if identical { never += 1 }
+                    if identical { never += 1 } else { movedDistances.append(distance.squareRoot()) }
                     let startNorm = start.squareRoot()
                     initialNorms[row] = startNorm
                     distances[row] = distance.squareRoot()
@@ -403,6 +412,7 @@ struct EngramTableAnalysis: Sendable, Equatable {
         return EngramTableAnalysis(
             rows: rows, width: width, norms: EngramDistribution(norms),
             drift: Drift(neverMovedRows: never, movedNormRows: movedNorm, distance: EngramDistribution(distances),
+                         movedRowsDistance: EngramDistribution(movedDistances),
                          mostChanged: farthest))
     }
 
