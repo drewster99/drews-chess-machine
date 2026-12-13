@@ -16,7 +16,18 @@ final class AblationBrowserModel {
     private(set) var state: State = .loading
     var method = "zero"
     /// The selected pass's `AblationRun.Pass.id`.
-    var selectedPassID: String?
+    var selectedPassID: String? {
+        didSet {
+            guard selectedPassID != oldValue else { return }
+            exemplars = nil
+            selectedExemplar = nil
+            if let selectedPassID { loadExemplars(passID: selectedPassID) }
+        }
+    }
+    /// The selected pass's exemplars (`exemplars/<unit>.<method>.json`); nil
+    /// while loading or when the run recorded none.
+    private(set) var exemplars: AblationExemplar.Lists?
+    var selectedExemplar: AblationExemplar?
 
     let folder: URL
 
@@ -44,6 +55,29 @@ final class AblationBrowserModel {
     }
 
     private static let loadQueue = DispatchQueue(label: "AblationBrowserModel.load", qos: .userInitiated)
+
+    /// Reads one pass's exemplars on the load queue; a run made before
+    /// exemplars were recorded has none (the list stays empty).
+    private func loadExemplars(passID: String) {
+        let url = folder.appendingPathComponent("exemplars").appendingPathComponent("\(passID).json")
+        Self.loadQueue.async { [weak self] in
+            let lists: AblationExemplar.Lists?
+            if FileManager.default.fileExists(atPath: url.path) {
+                do {
+                    lists = try JSONDecoder().decode(AblationExemplar.Lists.self, from: Data(contentsOf: url))
+                } catch {
+                    SessionLogger.shared.log("[ABLATION] browser: \(url.path) unreadable: \(error.localizedDescription)")
+                    lists = nil
+                }
+            } else {
+                lists = nil
+            }
+            Task { @MainActor in
+                guard let self, self.selectedPassID == passID else { return }
+                self.exemplars = lists
+            }
+        }
+    }
 
     var run: AblationRun? {
         if case .loaded(let run) = state { return run }

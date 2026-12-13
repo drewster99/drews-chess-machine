@@ -12,7 +12,7 @@ struct AblationBrowserLoadedView: View {
             HSplitView {
                 AblationSiteMapView(model: model, run: run)
                     .frame(minWidth: 520)
-                AblationUnitDetailView(run: run, pass: model.selectedPass)
+                AblationUnitDetailView(run: run, pass: model.selectedPass, model: model)
                     .frame(minWidth: 320)
             }
         }
