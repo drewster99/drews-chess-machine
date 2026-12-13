@@ -959,10 +959,19 @@ struct AblationPassRecord: Sendable, Equatable {
         guard policy.count == probes.count * policySize, valueProbs.count == probes.count * classes, classes == 3 else {
             throw AblationError.passFailed("readback sizes do not match \(probes.count) positions")
         }
-        for (offset, probe) in probes.enumerated() {
+        // Each position scores on its own (`buildProbeResult` is pure), so
+        // the chunk is scored in parallel and appended in order.
+        let chunk = Array(probes)
+        let scored = OSAllocatedUnfairLock<[ProbeResult?]>(initialState: Array(repeating: nil, count: chunk.count))
+        DispatchQueue.concurrentPerform(iterations: chunk.count) { offset in
             let logits = Array(policy[(offset * policySize)..<((offset + 1) * policySize)])
             let wdl = (win: valueProbs[offset * 3], draw: valueProbs[offset * 3 + 1], loss: valueProbs[offset * 3 + 2])
-            guard let result = buildProbeResult(probe: probe, rawLogits: logits, wdl: wdl) else {
+            let result = buildProbeResult(probe: chunk[offset], rawLogits: logits, wdl: wdl)
+            scored.withLock { $0[offset] = result }
+        }
+        let results = scored.withLock { $0 }
+        for (offset, probe) in chunk.enumerated() {
+            guard let result = results[offset] else {
                 throw AblationError.passFailed("non-finite outputs at puzzle \(probe.name)")
             }
             try append(result)
