@@ -820,9 +820,12 @@ final class ChessNetwork: @unchecked Sendable {
             name: "board_input"
         )
         inputPlaceholder = input
-        let computeInput = (Self.mpsDataType(for: arch) == .float32)
+        var computeInput = (Self.mpsDataType(for: arch) == .float32)
             ? input
             : ops.cast(input, to: Self.mpsDataType(for: arch), name: "board_input_cast")
+        if let ablation {
+            computeInput = ablation.mask(computeInput, at: .inputPlanes, layout: .channels, units: arch.inputPlanes, ops: ops)
+        }
 
         // Engram: the index input (only on an Engram network, so every other
         // graph is unchanged) and each branch with the index plane of its
@@ -895,6 +898,9 @@ final class ChessNetwork: @unchecked Sendable {
         // stem BN still bounds x_0, the skip highway's starting value).
         if arch.hasStemActivation {
             x = Self.activation(ops, x, arch.stemActivation, name: "stem_act")
+        }
+        if let ablation {
+            x = ablation.mask(x, at: .stem, layout: .channels, units: stemOutC, ops: ops)
         }
 
         // Hold the stem output for the optional feature skip (a single long concat
@@ -1040,6 +1046,9 @@ final class ChessNetwork: @unchecked Sendable {
                     placed, trunk: x, channels: spec.channels, ops: ops, context: engramBuild,
                     trainables: &trainables, shouldDecay: &shouldDecay, built: &builtEngramBranches)
             }
+            if let ablation {
+                x = ablation.mask(x, at: .blockState(block: i), layout: .channels, units: spec.channels, ops: ops)
+            }
             towerInC = spec.channels
             taps?.record("block\(i)_output", x)
         }
@@ -1079,6 +1088,9 @@ final class ChessNetwork: @unchecked Sendable {
                 batchVars: &batchVars
             )
             x = Self.activation(ops, x, arch.towerEndActivation, name: "tower_final_act")
+        }
+        if let ablation {
+            x = ablation.mask(x, at: .tower, layout: .channels, units: arch.towerOutputChannels, ops: ops)
         }
         taps?.record("tower_output", x)
 
@@ -1135,7 +1147,7 @@ final class ChessNetwork: @unchecked Sendable {
         let policy = try Self.policyHead(
             ops: ops, arch: arch, input: policyHeadInput, inputChannels: arch.policyHeadInputChannels,
             descriptor: conv1x1, bnMode: bnMode, convolutionSplit: convolutionSplit,
-            taps: taps, tailPrecision: arch.policyTailPrecision,
+            taps: taps, ablation: ablation, tailPrecision: arch.policyTailPrecision,
             variableDataType: computeDType,
             initializer: initializer,
             trainables: &trainables,
@@ -3698,6 +3710,9 @@ final class ChessNetwork: @unchecked Sendable {
                 runningStatsAssignOps: &runningStatsAssignOps, batchMeans: &batchMeans, batchVars: &batchVars)
             h = activation(ops, h, spec.activationFunction, name: "\(prefix)_act2")
             h = try applyChannelDropout(h)
+            if let ablation {
+                h = ablation.mask(h, at: .blockMid(block: blockIndex), layout: .channels, units: outC, ops: ops)
+            }
             let conv2W = try makeConvWeight("\(prefix)_conv2", planName: "\(planPrefix).conv2.weight", spec.conv2KernelSize, outC, outC)
             trainables.append(conv2W); shouldDecay.append(true)
             z = try Self.convolution(ops: ops, h, weights: conv2W, descriptor: conv2Desc, name: "\(prefix)_conv2",
@@ -3713,6 +3728,9 @@ final class ChessNetwork: @unchecked Sendable {
                 runningStatsAssignOps: &runningStatsAssignOps, batchMeans: &batchMeans, batchVars: &batchVars)
             h = activation(ops, h, spec.activationFunction, name: "\(prefix)_act1")
             h = try applyChannelDropout(h)
+            if let ablation {
+                h = ablation.mask(h, at: .blockMid(block: blockIndex), layout: .channels, units: outC, ops: ops)
+            }
             let conv2W = try makeConvWeight("\(prefix)_conv2", planName: "\(planPrefix).conv2.weight", spec.conv2KernelSize, outC, outC)
             trainables.append(conv2W); shouldDecay.append(true)
             h = try Self.convolution(ops: ops, h, weights: conv2W, descriptor: conv2Desc, name: "\(prefix)_conv2",
@@ -3819,6 +3837,10 @@ final class ChessNetwork: @unchecked Sendable {
                 ops: ops, skipProjInput, weights: projW, descriptor: projDesc,
                 name: "\(prefix)_skip_proj", weightName: "\(planPrefix).skip_proj.weight",
                 bnMode: bnMode, split: convolutionSplit)
+            if let ablation {
+                skipSource = ablation.mask(skipSource, at: .blockSkipProjection(block: blockIndex), layout: .channels,
+                                           units: outC, ops: ops)
+            }
         }
 
         // Merge with the skip.
@@ -3972,6 +3994,7 @@ final class ChessNetwork: @unchecked Sendable {
         bnMode: BNMode,
         convolutionSplit: ConvolutionWeightGradientWorkaround.Plan,
         taps: AnalysisTapRecorder?,
+        ablation: AblationSiteRecorder?,
         tailPrecision: PolicyTailPrecisionSetting,
         variableDataType: MPSDataType,
         initializer: TensorInitializer,
@@ -4061,6 +4084,9 @@ final class ChessNetwork: @unchecked Sendable {
                     runningStatsAssignOps: &runningStatsAssignOps, batchMeans: &batchMeans, batchVars: &batchVars)
             }
             x = activation(ops, x, arch.policyHeadActivation, name: "policy_pre_act")
+            if let ablation {
+                x = ablation.mask(x, at: .policyIntermediate, layout: .channels, units: pK, ops: ops)
+            }
             taps?.record("policy_pre_act", x)
             let convW = ops.variable(
                 with: try initializer.headFinalData(
@@ -4118,6 +4144,9 @@ final class ChessNetwork: @unchecked Sendable {
                     runningStatsAssignOps: &runningStatsAssignOps, batchMeans: &batchMeans, batchVars: &batchVars)
             }
             x = activation(ops, x, arch.policyHeadActivation, name: "policy_pre_act")
+            if let ablation {
+                x = ablation.mask(x, at: .policyIntermediate, layout: .channels, units: pK, ops: ops)
+            }
             taps?.record("policy_pre_act", x)
             let flatSize = pK * Self.boardSize * Self.boardSize
             x = ops.reshape(x, shape: [-1, NSNumber(value: flatSize)], name: "policy_flatten_pre")
@@ -4227,6 +4256,9 @@ final class ChessNetwork: @unchecked Sendable {
             batchVars: &batchVars
         )
         x = activation(ops, x, arch.valueHeadConvActivation, name: "value_act")
+        if let ablation {
+            x = ablation.mask(x, at: .valueConv, layout: .channels, units: convChannels, ops: ops)
+        }
 
         // Flatten: [batch, convChannels, 8, 8] -> [batch, convChannels*64]
         let flattenSize = Self.boardSize * Self.boardSize * convChannels

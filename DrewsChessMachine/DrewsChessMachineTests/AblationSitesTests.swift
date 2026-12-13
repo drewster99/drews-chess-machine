@@ -85,10 +85,14 @@ final class AblationSitesTests: XCTestCase {
         let production = try ChessNetwork(arch: arch, bnMode: .inference, initialization: .seeded(initSeed: 1))
         XCTAssertTrue(production.ablationSites.isEmpty)
         let ablation = try ChessNetwork(arch: arch, bnMode: .inference, initialization: .seeded(initSeed: 1), ablationSites: true)
+        XCTAssertEqual(ablation.ablationSites.map(\.id).sorted(), ablation.ablationSites.map(\.id), "build order")
         XCTAssertEqual(ablation.ablationSites.map(\.id),
-                       [.blockPreactivation(block: 0), .blockBranch(block: 0),
-                        .blockPreactivation(block: 1), .blockBranch(block: 1), .valueFC1])
-        XCTAssertEqual(ablation.ablationSites.map(\.unitCount), [16, 16, 16, 16, 16])
+                       [.inputPlanes, .stem,
+                        .blockPreactivation(block: 0), .blockMid(block: 0), .blockBranch(block: 0), .blockState(block: 0),
+                        .blockPreactivation(block: 1), .blockMid(block: 1), .blockBranch(block: 1), .blockState(block: 1),
+                        .tower, .policyIntermediate, .valueConv, .valueFC1])
+        XCTAssertEqual(ablation.ablationSites.map(\.unitCount),
+                       [arch.inputPlanes, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 4, 16])
         XCTAssertEqual(ablation.ablationSites.first?.unitName(3), "block0.preact.ch003")
         XCTAssertThrowsError(try ChessNetwork(arch: arch, bnMode: .inference, initialization: .seeded(initSeed: 1),
                                               ablationSites: true,

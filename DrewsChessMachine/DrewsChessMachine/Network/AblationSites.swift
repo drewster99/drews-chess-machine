@@ -7,6 +7,31 @@ import MetalPerformanceShadersGraph
 /// (`AblationSiteRecorder`); the unit list, the mean collector, the CLI's unit
 /// listing and the run manifest read that registry, never a second derivation.
 enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
+    /// The encoded input planes, before the stem. Zero ablation only (a
+    /// fractional mean plane is no chess position). On an Engram model the
+    /// CPU-computed Engram indices still see the original pieces.
+    case inputPlanes
+    /// The stem's output after its BN (and activation, post-activation
+    /// towers), before the feature skip captures it and before an after-stem
+    /// Engram branch: the channel is gone from the trunk and every skip.
+    case stem
+    /// A block's conv2 input, in both activation styles (pre-activation:
+    /// after bn2 + act2; post-activation: after bn1 + act1).
+    case blockMid(block: Int)
+    /// A width-change block's projected skip.
+    case blockSkipProjection(block: Int)
+    /// The residual stream after block i (after the merge, the output norm
+    /// and any Engram insertion).
+    case blockState(block: Int)
+    /// The tower's output after the tower-end BN / activation, before any
+    /// feature-skip fusion.
+    case tower
+    /// The policy head's K intermediate channels (`intermediate_conv`,
+    /// `fc_bottleneck`), after their activation.
+    case policyIntermediate
+    /// The value head's conv output after its BN and activation, before the
+    /// flatten.
+    case valueConv
     /// A residual block's branch immediately before the merge: after SE (both
     /// styles) and the bounded ReZero scale, before the skip add. The skip
     /// path, a gated merge's activation and the output norm still run.
@@ -20,8 +45,16 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
     /// The site's name, the prefix of its units' names (`block3.branch`).
     var description: String {
         switch self {
-        case .blockBranch(let block): return "block\(block).branch"
+        case .inputPlanes: return "input"
+        case .stem: return "stem"
         case .blockPreactivation(let block): return "block\(block).preact"
+        case .blockMid(let block): return "block\(block).mid"
+        case .blockBranch(let block): return "block\(block).branch"
+        case .blockSkipProjection(let block): return "block\(block).skip_proj"
+        case .blockState(let block): return "block\(block).state"
+        case .tower: return "tower"
+        case .policyIntermediate: return "policy.pre"
+        case .valueConv: return "value.conv"
         case .valueFC1: return "value.fc1"
         }
     }
@@ -29,19 +62,33 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
     /// A unit of the site is named `<site>.<unitPrefix><index>`.
     var unitPrefix: String {
         switch self {
-        case .blockBranch, .blockPreactivation: return "ch"
+        case .inputPlanes: return "plane"
         case .valueFC1: return "u"
+        case .stem, .blockPreactivation, .blockMid, .blockBranch, .blockSkipProjection, .blockState, .tower,
+             .policyIntermediate, .valueConv:
+            return "ch"
         }
     }
 
     /// Build order: the order sites (and so units) are listed and run.
     private var order: (Int, Int) {
         switch self {
+        case .inputPlanes: return (-2, 0)
+        case .stem: return (-1, 0)
         case .blockPreactivation(let block): return (block, 0)
-        case .blockBranch(let block): return (block, 1)
-        case .valueFC1: return (Int.max, 0)
+        case .blockMid(let block): return (block, 1)
+        case .blockBranch(let block): return (block, 2)
+        case .blockSkipProjection(let block): return (block, 3)
+        case .blockState(let block): return (block, 4)
+        case .tower: return (Int.max - 1, 0)
+        case .policyIntermediate: return (Int.max - 1, 1)
+        case .valueConv: return (Int.max, 0)
+        case .valueFC1: return (Int.max, 1)
         }
     }
+
+    /// Whether mean ablation applies (input planes: zero only).
+    var allowsMeanAblation: Bool { self != .inputPlanes }
 
     static func < (lhs: AblationSiteID, rhs: AblationSiteID) -> Bool { lhs.order < rhs.order }
 }

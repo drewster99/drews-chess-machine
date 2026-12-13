@@ -5,9 +5,10 @@ import Foundation
 /// a network one at a time inside the graph and run a puzzle set with each
 /// removed (`documentation/plans-active/NETWORK_ABLATION_MAP_PLAN.md`).
 ///
-/// Phase 1 (the vertical slice): sites `block<i>.branch` (whole and per
-/// channel), `block<i>.preact` (per channel, pre-activation blocks) and
-/// `value.fc1` (per unit); zero and mean ablation, means reduced in the graph
+/// Sites (`AblationSiteID`): input planes (zero only), stem, per block the
+/// pre-activation (pre-activation blocks), mid, branch (whole and per
+/// channel), skip projection (width changes) and state, tower, policy
+/// intermediate, value conv and value fc1; zero and mean ablation, means reduced in the graph
 /// over a corpus reference sample; the CPU probe scorer
 /// (`buildProbeResult`, the one `--probe-model` uses) scores every pass; per-
 /// puzzle records and a summary line per pass; resume.
@@ -302,6 +303,9 @@ enum AblationMapCLI {
             fail("error: puzzle set: \(error.localizedDescription)", code: .setUnusable)
         }
         let probes = battery.testSet.probes
+        if options.methods.contains(.mean), units.contains(where: { !$0.site.allowsMeanAblation }) {
+            say("note: input planes are zero-ablated only (a fractional mean plane is no chess position)")
+        }
         say("model \(file.modelID) (\(modelURL.lastPathComponent)), set \(battery.label) (\(probes.count) puzzles), "
             + "\(units.count) units × \(options.methods.map(\.rawValue).joined(separator: "+"))")
 
@@ -411,7 +415,7 @@ enum AblationMapCLI {
 
         // Every pass.
         for (number, unit) in units.enumerated() {
-            for method in options.methods {
+            for method in options.methods where method == .zero || unit.site.allowsMeanAblation {
                 let recordURL = passesURL.appendingPathComponent("\(unit.name).\(method.rawValue).bin")
                 // A resume skips a pass whose record exists and validates; a
                 // record that exists but does not validate stops the run
@@ -456,7 +460,7 @@ enum AblationMapCLI {
         do {
             var lines = Data()
             for unit in units {
-                for method in options.methods {
+                for method in options.methods where method == .zero || unit.site.allowsMeanAblation {
                     let record = try readRecord(at: passesURL.appendingPathComponent("\(unit.name).\(method.rawValue).bin"))
                     lines.append(try encodeJSON(summary(unit: unit, method: method, record: record, intact: intact,
                                                         probes: probes, metadata: battery.puzzleMetadata)))
