@@ -8,6 +8,10 @@ description: Bring every live DCM data product up to date and republish the live
 The live products are fed by different mechanisms, and each one has gone stale without anything saying so. This skill
 is the one checklist. Do every step; never report "up to date" from memory.
 
+**Cadence (owner standing order 2026-12-13):** at least once an hour whenever any run is training. At the start of a
+session with live training, schedule an hourly job (off the hour) that runs dcm-monitor then this checklist; a
+session's scheduled jobs end with it, so schedule again in each session.
+
 | product | fed by | repo copy | published |
 |---|---|---|---|
 | Master dashboard (run CSVs in `documentation/dashboards/data/`, `registry.json`) | cron tick every 5 min (CSV rows), `refresh_dashboard.py` (probes, render, copy) | `documentation/artifacts/dcm-master-dashboard.html` | https://claude.ai/artifact/LfMS23HF3QEVo1r2N4GYaU |
