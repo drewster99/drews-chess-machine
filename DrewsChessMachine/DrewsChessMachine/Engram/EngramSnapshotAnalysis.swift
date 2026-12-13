@@ -113,8 +113,14 @@ enum EngramInitialValues: Sendable, Equatable {
         }
         // The run seed through branches (`WeightsInitialization`): a run that
         // branched from a minted model records its draw only in ancestry.
-        let runInitialization = WeightsInitialization.runInitialization(
-            ownInitialization: record.rng.initialization, ancestry: record.ancestry).record
+        // Only without a derivation history: after a graft, the tables'
+        // origins are the graft's (copied or drawn under its seed), which the
+        // graft rules below resolve from the history; an ancestor's seed
+        // would rebuild copied tables from the wrong seed.
+        let runInitialization = record.derivationHistory.isEmpty
+            ? WeightsInitialization.runInitialization(
+                ownInitialization: record.rng.initialization, ancestry: record.ancestry).record
+            : record.rng.initialization
         return resolve(runInitialization: runInitialization, history: record.derivationHistory)
     }
 

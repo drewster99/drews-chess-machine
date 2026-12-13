@@ -139,8 +139,7 @@ extension SessionController {
                     step == nil
                         ? "loaded or promoted from a file that states no training step"
                         : "the training step its source file or promotion states",
-                    source.lineage.record?.weightsInitialization
-                        ?? .unresolved(reason: "the champion's source file has no lineage record", undrawnTensorsKnown: true))
+                    WeightsInitialization.of(lineage: source.lineage, derivationHistory: source.derivationHistory))
         }
     }
 

@@ -1,0 +1,40 @@
+# Lineage: record every start fact that is known for certain
+
+Owner request 2026-12-13: when a run starts from weights whose origin is known for certain (R-mxrv branched from a
+model minted in the GUI at step 0), the files should carry that fact, and any other fact of that kind. Status:
+**proposed** (a lineage schema change: needs the owner's go).
+
+## What is recorded today
+
+| fact | where it is recorded | read by | gap |
+|---|---|---|---|
+| Init seed and scheme of the weights' draw | the drawing run's `rng.initialization`; for a run that branched, `ancestry.runs[].initialization` | `WeightsInitialization` (analyzers, Engram analyzer) since build 2917 | none for analysis; before 2917 every reader looked only at the run's own field |
+| Where the init seed came from (`init_seed_source`: configured / command line / drawn / entered, schema 7) | the drawing run's `rng.init_seed_source` | `--describe-model` | **dropped at a branch**: `ancestry.runs[].initialization` keeps seed and scheme only, so R-mxrv's files no longer say how its seed was chosen |
+| How the BN running statistics started | nowhere | — | **not recorded**: a GUI build calibrates them on a warmup game drawn from the init seed (`ChessMPSNetwork.calibratedFreshNetwork`); a CLI `--new-model` / fresh trainer / graft starts them at mean 0, variance 1. So no analyzer can give running statistics an init figure (`AnalysisInitReference` type doc) |
+| Model name and starting preset | `model_naming`, carried through branches and resumes | title bar, `--describe-model` | none |
+| Totals behind the weights (steps, games, time over every run) | each run's totals plus `ancestry.runs[].totals_at_departure` | `scripts/dcm_lineage.py` `weights_totals` | none (Swift has no reader; Python computes it) |
+
+## Why not copy the seed into the branched run's own `rng.initialization`
+
+That field means "this run drew its weights": resume logic reads a null there as "this run started from a file"
+(`AncestorRun.initialization(of:)`), and a copy would be a second source of the same fact. The resolver
+(`WeightsInitialization`) reads the one source; it is the place "the seed the weights started from" is answered.
+
+## Proposed changes
+
+1. **Keep `init_seed_source` in ancestry.** `AncestorRun.Initialization` gains `init_seed_source` (the drawing run's
+   `Recorded<ModelInitSeedSource>`); records written before carry it as unrecorded. Lineage schema 8.
+2. **Record how BN running statistics started.** `ModelInitRecord` (and ancestry's copy) gains
+   `running_statistics_start`: `calibrated_warmup` (the warmup game's stream and ply count, so the calibration can be
+   replayed) or `unit` (mean 0, variance 1). Every fresh build path sets it. The init reference then gives running
+   statistics an init figure, flagged inexact for `calibrated_warmup` (a GPU result, not bit-reproducible across
+   chips and OS builds) and exact for `unit`.
+3. **A Swift `weightsTotals`** beside `WeightsInitialization`, so the app (title bar, `--describe-model`) reports the
+   totals behind the weights without the Python wrapper. Optional.
+
+## Validation
+
+- A branch of a fresh GUI-built model: its record's ancestry names the seed's source; `--describe-model` shows it.
+- A fresh CLI model and a fresh GUI model record `unit` and `calibrated_warmup`; `--analyze-network` on each gives
+  running statistics init figures (exact / flagged).
+- Records of schema 7 and older still decode, with the new facts unrecorded.

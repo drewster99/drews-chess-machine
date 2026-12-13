@@ -106,8 +106,9 @@ enum NumericsAuditCLI {
                 let modelID = file.modelID.isEmpty ? nil : file.modelID
                 let label = "file:\(target.lastPathComponent)"
                 let auditPositions = positions
-                let initialization = file.safetensorsProvenance?.lineage.record?.weightsInitialization
-                    ?? .unresolved(reason: "the file has no lineage record", undrawnTensorsKnown: true)
+                let initialization = file.safetensorsProvenance.map {
+                    WeightsInitialization.of(lineage: $0.lineage, derivationHistory: $0.derivationHistory)
+                } ?? .unresolved(reason: "a legacy .dcmmodel file carries no lineage record", undrawnTensorsKnown: true)
                 // The reference's names are the builder's, in export (= plan)
                 // order, which is how `weights` is laid out.
                 let reference = try runBlocking {

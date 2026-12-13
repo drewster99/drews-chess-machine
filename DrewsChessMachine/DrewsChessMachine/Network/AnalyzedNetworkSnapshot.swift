@@ -241,6 +241,8 @@ struct AnalysisInitReference: Sendable {
         switch basis {
         case .modelInitSeed(let seed):
             return "the model's own init seed \(seed) (\(WeightInitScheme.current)): exact initial values for every trainable; \(runningStatistics)"
+        case .fallbackSeed(.unresolved(let reason, undrawnTensorsKnown: false)):
+            return "the weights' initialization is unresolved: \(reason); every trainable's init figure is from a build of the same architecture, none exact (no drift); \(runningStatistics)"
         case .fallbackSeed(let reason):
             return "\(reason); trainables not drawn from the seed exact, drawn ones from a draw of the same distribution (no drift); \(runningStatistics)"
         }

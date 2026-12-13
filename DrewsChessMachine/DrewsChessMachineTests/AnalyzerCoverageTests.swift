@@ -508,7 +508,7 @@ final class AnalyzerCoverageTests: XCTestCase {
             wider.channels = 32
             arch.blockGroups.append(wider)
         }
-        variant("policy simple_conv") { $0.policyHeadStyle = .simpleConv }
+        variant("policy simple_conv") { $0.policyHeadStyle = .simpleConv; $0.policyHeadActivation = .doesNotApply }
         variant("policy fc_bottleneck") { $0.policyHeadStyle = .fcBottleneck; $0.policyPreConvChannels = 4 }
         variant("scalar value head") { $0.valueHeadStyle = .scalarTanh }
         for encoding in InputEncoding.allCases {
@@ -606,6 +606,7 @@ final class AnalyzerCoverageTests: XCTestCase {
     /// start: derive or graft) is reported flagged, not refused; the
     /// exact-only form still treats every mean it is given as exact.
     func testTheAuditFlagsAnInexactHeadBiasInitMean() throws {
+        try requireMetal()
         let arch = Self.architecture(seStyle: .scaleAndBias)
         let network = try ChessNetwork(arch: arch, bnMode: .training, initialization: .seeded(initSeed: 43))
         let names = (network.trainableVariables + network.bnRunningStatsVariables).map { $0.operation.name }

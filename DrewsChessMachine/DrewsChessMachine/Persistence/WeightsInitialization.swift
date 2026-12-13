@@ -94,6 +94,20 @@ enum WeightsInitialization: Sendable, Equatable {
     }
 }
 
+extension WeightsInitialization {
+    /// A file's weights' initialization from its lineage presence and its
+    /// derivation history (`LineageTracker.ParentFile.derivationHistory`,
+    /// which a pre-lineage file states in metadata): the record's resolution
+    /// when it has one; without one, unresolved, and with no tensor known
+    /// exactly when the file states any derivation (a pre-lineage
+    /// `--derive-model` output may have rounded or copied any tensor).
+    static func of(lineage: LineageRecord.Presence,
+                   derivationHistory: [ModelDerivation.DerivationRecord]) -> WeightsInitialization {
+        if let record = lineage.record { return record.weightsInitialization }
+        return .unresolved(reason: "the file has no lineage record", undrawnTensorsKnown: derivationHistory.isEmpty)
+    }
+}
+
 extension LineageRecord {
     /// `WeightsInitialization.resolve` over this record.
     var weightsInitialization: WeightsInitialization {
