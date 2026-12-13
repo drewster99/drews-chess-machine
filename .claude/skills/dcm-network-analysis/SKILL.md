@@ -15,7 +15,10 @@ sharpness). Never run a subset and call it "full"; never write a one-off copy fo
 1. Pick the checkpoints: the latest, the run's best (large-set pElo), any earlier analysis's checkpoints (for
    comparison), and evenly spaced ones across the run (about 8-10 in all). Enumerated files only
    (`<stem>-step<N>.safetensors`).
-2. Pick the build: the run's own frozen build (it reads the run's format and matches its training numerics).
+2. Pick the build: the run's own frozen build (it reads the run's format and matches its training numerics). If it
+   predates build 2905, also pass `--network-build` with a 2905+ frozen build, so the per-checkpoint step runs
+   `--analyze-network` (the Debug menu's whole-network weight and value-head analyzers plus the numerics audit) and
+   not only `--analyze-numerics`.
 3. Run in the background (minutes to an hour):
    ```
    /usr/bin/python3 scripts/dcm_network_analysis.py --run <registry run> --steps <N,N,...> \
@@ -30,6 +33,11 @@ sharpness). Never run a subset and call it "full"; never write a one-off copy fo
    running-variance outliers and their trend, zero-velocity units, non-finite), head offsets and bf16 fitness,
    where puzzles were gained or lost. Name what is unexplained.
 6. Commit the output folder and push. Add a row to the run's README (results) linking it.
+
+## Planned
+
+- The ablation map (`documentation/plans-active/NETWORK_ABLATION_MAP_PLAN.md`, `--ablation-map`) joins this kit
+  once built: every block, channel, input plane and head unit removed in turn, large set per unit.
 
 ## Notes
 

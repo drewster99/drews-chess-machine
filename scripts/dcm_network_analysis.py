@@ -15,7 +15,10 @@ its output already exists:
   <tag>.probe.jsonl        --probe-model --probe-set both (200 and lichess-wide), with
   <tag>.positions.jsonl    per-puzzle records (entropy, top-1 prob, illegal mass, value W/D/L, rank, NLL)
   <tag>.large.jsonl        --probe-model on the large puzzle set (OpsScripts/lichess_probes_large.json)
-  <tag>.numerics.stdout    --analyze-numerics (fp32/bf16/fp16 fitness, head offsets, ties, layer health)
+  <tag>.numerics.stdout    --analyze-network (the Debug menu's whole-network weight and value-head analyzers, then
+                           the numerics audit: fp32/bf16/fp16 fitness, head offsets, ties, layer health), JSON files
+                           in json-<tag>/; with a build older than 2905 (no --analyze-network) --analyze-numerics only.
+                           --network-build names a newer build for this step when the run's own build is older.
 Once for all checkpoints:
   eval_heldout.jsonl       --eval-corpus on the held-out elite games (October 2026, never trained on), 20,000 games
   eval_seen.jsonl          --eval-corpus on the run's training corpus, its last 20,000 games
@@ -68,6 +71,12 @@ def app_out(cmd, out_path, label):
         raise SystemExit(f"{label} failed (exit {code}); see {out_path}.stdout")
 
 
+def supports(binary, flag):
+    """Whether this build's --help lists `flag` (older frozen builds lack newer commands)."""
+    out = subprocess.run([binary, "--help"], capture_output=True, text=True)
+    return flag in out.stdout + out.stderr
+
+
 def collect(a, tags):
     B = a.build
     for tag, path in tags:
@@ -78,8 +87,10 @@ def collect(a, tags):
                  "--probe-positions-out", base + ".positions.jsonl"], base + ".probe.jsonl", "probe 200 + wide")
         app_out([B, "--probe-model", path, "--probe-set-file", LARGE_SET, "--probe-out", base + ".large.jsonl"],
                 base + ".large.jsonl", "probe large set")
-        sh([B, "--analyze-numerics", path, "--numerics-out", os.path.join(a.out, "numerics-json")],
-           base + ".numerics.stdout", "numerics audit")
+        nb = a.network_build or B
+        command = "--analyze-network" if supports(nb, "--analyze-network") else "--analyze-numerics"
+        sh([nb, command, path, "--numerics-out", os.path.join(a.out, f"json-{tag}")],
+           base + ".numerics.stdout", command.removeprefix("--"))
     models = [x for _, p in tags for x in ("--eval-model", p)]
     if a.eval:
         app_out([B, "--eval-corpus", HELDOUT_CORPUS, "--eval-games", str(EVAL_GAMES), *models,
@@ -142,7 +153,11 @@ def report(a, tags):
     probe = {t: {d["set"]: d for d in jsonl(os.path.join(a.out, t + ".probe.jsonl"))} for t in T}
     large = {t: (jsonl(os.path.join(a.out, t + ".large.jsonl")) or [None])[-1] for t in T}
     pos = {t: {(d["set"], d["puzzleId"]): d for d in jsonl(os.path.join(a.out, t + ".positions.jsonl"))} for t in T}
-    txt = {t: open(os.path.join(a.out, t + ".numerics.stdout")).read().splitlines() for t in T}
+    # The audit's JSON line is on stdout, its text summary on stderr (sh keeps them apart).
+    txt = {t: (open(os.path.join(a.out, t + ".numerics.stdout")).read()
+               + (open(os.path.join(a.out, t + ".numerics.stdout.stderr")).read()
+                  if os.path.exists(os.path.join(a.out, t + ".numerics.stdout.stderr")) else "")).splitlines()
+           for t in T}
     num = {t: json.loads([l for l in txt[t] if l.startswith('{"event":"numerics"')][-1]) for t in T}
     out = []
     p = out.append
@@ -242,6 +257,25 @@ def report(a, tags):
         if any(cells):
             row(s, cells)
 
+    netw = {}
+    for t in T:
+        files = sorted(f for f in os.listdir(os.path.join(a.out, f"json-{t}")) if f.startswith("network_weights_")) \
+            if os.path.isdir(os.path.join(a.out, f"json-{t}")) else []
+        if files:
+            netw[t] = json.load(open(os.path.join(a.out, f"json-{t}", files[-1])))
+    if netw:
+        p("\n## Section L2 norm / ratio to its own init (`--analyze-network`, whole-network weight analyzer)\n")
+        p("~ = the init includes same-distribution draws (the model's init seed is not recorded), not its exact start.\n")
+        hdr("section")
+        names = [sec["sectionName"] for sec in netw[max(netw)]["sections"]] if netw else []
+        for name in names:
+            cells = []
+            for t in T:
+                sec = next((x for x in netw.get(t, {}).get("sections", []) if x["sectionName"] == name), None)
+                cells.append(f'{sec["totalL2Norm"]:.2f} / {sec["totalL2RatioToInit"]:.3f}{"" if sec.get("initExact") else "~"}'
+                             if sec and sec.get("totalL2RatioToInit") is not None else "")
+            row(name, cells)
+
     p("\n## Weight and velocity norms per layer group (‖W‖, ‖v‖ momentum buffer)\n")
     hdr("group")
     norms = {}
@@ -319,6 +353,7 @@ def main():
     ap.add_argument("--no-eval", dest="eval", action="store_false")
     ap.add_argument("--no-sharpness", dest="sharpness", action="store_false")
     ap.add_argument("--report-only", action="store_true")
+    ap.add_argument("--network-build", help="build for --analyze-network when --build predates it (2905+)")
     a = ap.parse_args()
     reg = json.load(open(os.path.join(REPO, "documentation", "dashboards", "registry.json")))["runs"]
     if a.run not in reg:
