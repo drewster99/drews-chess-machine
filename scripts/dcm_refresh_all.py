@@ -55,6 +55,7 @@ COPIES = {"engram-series-report.html": os.path.join(SERIES, "report.html")}
 GENERATED_OUTPUTS = [
     "documentation/dashboards/data",
     "documentation/dashboards/registry.json",
+    "documentation/dashboards/dcm_master_hosted.html",
     "documentation/artifacts",
     "dcm_master.html",
     "experiments/20261008-zlra-selfplay-lr/tables",
