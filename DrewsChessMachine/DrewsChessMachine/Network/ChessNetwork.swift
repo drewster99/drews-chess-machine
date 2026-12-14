@@ -3510,7 +3510,9 @@ final class ChessNetwork: @unchecked Sendable {
         let value = try context.ablation.map {
             try $0.maskConvolutionOutputChannels(
                 weights: rowMaskedValueWeights, at: .engramContribution(branch: name, position: ablationPosition),
-                units: channels, ops: ops, convolve: convolveValue)
+                units: channels, wholeSiteMeanRefusal: branch.gate == .none ? nil
+                    : "a gated branch's site is its value projection; every channel at its mean leaves gate · mean(value), "
+                    + "not the contribution's mean", ops: ops, convolve: convolveValue)
         } ?? convolveValue(valueWeights)
         context.taps?.record("\(name)_trunk", trunk)
         context.taps?.record("\(name)_value", value)

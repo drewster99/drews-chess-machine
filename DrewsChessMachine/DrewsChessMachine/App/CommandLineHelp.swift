@@ -258,18 +258,25 @@ enum CommandLineHelp {
       --ablation-map <file> --ablation-out <new folder> --ablation-units <u,…> [--ablation-list-units]
           [--ablation-method zero|mean|both] [--ablation-set large|wide|200 | --probe-set-file <set.json>]
           [--ablation-reference-corpus <id or folder>] [--ablation-reference-positions <n>] [--resume]
-          [--ablation-summaries-only] [--ablation-allow-intact-difference]
-                                      Network ablation map (phase 1): remove a block branch (whole or one
-                                      channel), a pre-activation channel or a value fc1 unit inside the
-                                      graph, zero or reference-mean filled, and run the puzzle set; per-
-                                      puzzle records, units.jsonl summaries (solves lost/gained, NLL, pElo),
-                                      resumable. --ablation-list-units lists the units; --resume
-                                      --ablation-summaries-only rebuilds the summaries from the records;
-                                      only the selected units' sites are built, and a run whose intact pass
-                                      differs from production on >1 in 1000 puzzles stops (exit 156) unless
-                                      --ablation-allow-intact-difference. Exit 150 usage,
+          [--ablation-allow-intact-difference]
+      --ablation-map <file> --ablation-out <run folder> --resume --ablation-summaries-only
+                                      Network ablation map: remove a unit (an input plane, a channel, a
+                                      hidden unit, a whole block branch, SE module, feature skip or Engram
+                                      branch, an Engram head or feature set) inside the graph, zero or
+                                      reference-mean filled, and run the puzzle set; per-puzzle records,
+                                      units.jsonl summaries (solves lost/gained, NLL, pElo), resumable.
+                                      --ablation-list-units lists the units. Only the selected units'
+                                      sites are built, each with its own intact pass; a site whose intact
+                                      pass differs from production on >1 in 1000 puzzles is skipped (exit
+                                      156 after the rest) unless --ablation-allow-intact-difference.
+                                      --resume refuses another model file, set, build, methods or
+                                      reference sample, a narrower selection (a wider one is recorded as
+                                      the union) and an intact pass that differs from the stored one.
+                                      --resume --ablation-summaries-only rebuilds the summaries of the
+                                      run's recorded selection and methods from its records (any build;
+                                      takes no --ablation-units or --ablation-method). Exit 150 usage,
                                       151 model, 152 output folder, 153 set, 154 reference, 155 pass, 156
-                                      intact pass disagrees with production inference.
+                                      intact pass disagrees with production inference or the stored one.
       --describe-model <file> [<file> ...]
                                       Print each model file as this build reads it, one JSON line per
                                       file (header only): the resolved architecture (format-version rules

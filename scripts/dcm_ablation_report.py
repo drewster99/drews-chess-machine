@@ -2,8 +2,11 @@
 """Ablation map report: a self-contained page (plus data.json beside it) and ablation.md from one
 `--ablation-map` run folder (NETWORK_ABLATION_MAP_PLAN.md, phase 5).
 
-Reads only the run's manifest.json, units.jsonl and breakdowns.jsonl (category cells); every statistic comes from
-the app's AblationSummary, never recomputed here.
+Reads only the run's manifest.json, units.jsonl, breakdowns.jsonl (category cells), the intact agreements
+(passes/intact.<site>.json, or the manifest's intact_vs_production for a run with one network), the reference sample
+(the manifest's reference_sample, or reference_sample.json beside it) and exemplars/; every statistic comes from the
+app's AblationSummary, never recomputed here. Each unit is compared with its own site's intact pass, so the intact
+solve count is reported per site.
 
     scripts/dcm_ablation_report.py <run folder> --out <new folder> [--title <name>]
 """
@@ -65,31 +68,83 @@ def build_data(run):
                      "intact": [f"{m['uci']} {m['prob']*100:.0f}%" for m in x["intactTop"][:3]],
                      "ablated": [f"{m['uci']} {m['prob']*100:.0f}%" for m in x["ablatedTop"][:3]]}
                     for x in e["costed"][:5]]
-    intact = units[0]["intactSolved"] if units else None
+    # Each site's intact solve count (every pass of a site carries its site's own).
+    intact_by_site = {}
+    for u in units:
+        seen = intact_by_site.setdefault(u["site"], u["intactSolved"])
+        if seen != u["intactSolved"]:
+            raise SystemExit(f"{run}: site {u['site']} has passes against different intact counts ({seen}, {u['intactSolved']})")
+    for s in sites:
+        s["intactSolved"] = intact_by_site[s["id"]]
     return {
         "model": manifest["model_id"], "modelPath": os.path.basename(manifest["model_path"]),
         "architecture": manifest["architecture"], "build": manifest["build"],
         "set": manifest["set"], "methods": manifest["methods"],
-        "intactSolved": intact, "intactVsProduction": intact_vs_production(run, manifest),
+        "intactBySite": intact_by_site, "intactVsProduction": intact_vs_production(run, manifest, set(intact_by_site)),
+        "reference": reference_sample(run, manifest),
         "categories": categories, "categoryLabels": [CATEGORY_LABELS.get(c, c) for c in categories],
         "sites": sites, "passes": passes, "exemplars": exemplars,
     }
 
 
-def intact_vs_production(run, manifest):
+def intact_vs_production(run, manifest, mapped_sites):
     """The intact pass's agreement with production: one manifest entry for a run
-    with one network, or (one network per site) the worst site's
-    `passes/intact.<site>.json`, with every site's count kept."""
+    with one network, or (one network per site) the worst of the mapped sites'
+    `passes/intact.<site>.json`, with every mapped site's count kept. A site the
+    run skipped (its intact pass differed from production, no passes) is listed
+    apart and never the worst site of the map."""
     if "intact_vs_production" in manifest:
-        return manifest["intact_vs_production"]
+        return dict(manifest["intact_vs_production"], skipped={})
     folder = os.path.join(run, "passes")
     per_site = [json.load(open(os.path.join(folder, name)))
                 for name in sorted(os.listdir(folder)) if name.startswith("intact.") and name.endswith(".json")]
-    if not per_site:
-        raise SystemExit(f"{run}: no intact agreement (neither manifest intact_vs_production nor passes/intact.*.json)")
-    worst = max(per_site, key=lambda e: (e["solve_differences"], e["max_nll_difference"]))
+    mapped = [e for e in per_site if e["site"] in mapped_sites]
+    missing = sorted(mapped_sites - {e["site"] for e in mapped})
+    if missing:
+        raise SystemExit(f"{run}: no intact agreement for mapped site(s) {', '.join(missing)}")
+    if not mapped:
+        raise SystemExit(f"{run}: no mapped site (units.jsonl is empty)")
+    worst = max(mapped, key=lambda e: (e["solve_differences"], e["max_nll_difference"]))
     return {"solve_differences": worst["solve_differences"], "max_nll_difference": worst["max_nll_difference"],
-            "worst_site": worst["site"], "sites": {e["site"]: e["solve_differences"] for e in per_site}}
+            "worst_site": worst["site"], "sites": {e["site"]: e["solve_differences"] for e in mapped},
+            "skipped": {e["site"]: e["solve_differences"] for e in per_site if e["site"] not in mapped_sites}}
+
+
+def reference_sample(run, manifest):
+    """The mean-ablation reference sample as the run recorded it (positions used, corpus), or None for a run that
+    recorded none (zero ablation only)."""
+    sample = manifest.get("reference_sample")
+    path = os.path.join(run, "reference_sample.json")
+    if sample is None and os.path.exists(path):
+        sample = json.load(open(path))
+    if sample is None:
+        if "mean" in manifest["methods"]:
+            raise SystemExit(f"{run}: a mean-ablation run without a recorded reference sample")
+        return None
+    used = sample["used"]
+    if isinstance(used, bool):
+        # Maps 1-3 recorded `used: true` beside `requested`; their build refused a sample short of the request, so
+        # the count is the request.
+        if not used:
+            raise SystemExit(f"{run}: the reference sample is recorded as not used")
+        used = sample["requested"]
+    return {"positions": used, "corpus": sample.get("corpus_id")}
+
+
+def intact_text(data):
+    """The intact solve count: one number when every mapped site's intact pass agrees, else the range."""
+    counts = sorted(set(data["intactBySite"].values()))
+    if len(counts) == 1:
+        return f"{counts[0]:,}"
+    return f"{counts[0]:,} to {counts[-1]:,} (per site)"
+
+
+def pelo_text(p):
+    """Delta pElo with its interval; the point estimate alone when the interval is unavailable."""
+    if p["dPElo"] is None:
+        return "n/a"
+    ci = p["ci"]
+    return f"{p['dPElo']:+.0f} ({ci['low']:+.0f} to {ci['high']:+.0f})" if ci else f"{p['dPElo']:+.0f} (interval n/a)"
 
 
 def fmt_p(p):
@@ -97,24 +152,28 @@ def fmt_p(p):
 
 
 def markdown(data, title):
+    agreement = data["intactVsProduction"]
+    skipped = agreement.get("skipped") or {}
     lines = [f"# {title}", "",
              f"Model {data['model']} (`{data['modelPath']}`), set {data['set']['id']} ({data['set']['puzzles']:,} puzzles), "
-             f"intact {data['intactSolved']:,} solved, build {data['build']}. Intact pass vs production: "
-             f"{data['intactVsProduction']['solve_differences']} puzzles differ.", "",
-             "## Whole sites", "", "| unit | method | delta solved | delta pElo (95% interval) | McNemar p |", "|---|---|---:|---|---:|"]
+             f"intact {intact_text(data)} solved, build {data['build']}. Intact pass vs production: "
+             f"{agreement['solve_differences']} puzzles differ"
+             + (f" (worst mapped site {agreement['worst_site']})" if "worst_site" in agreement else "") + "."
+             + ("" if not skipped else " Skipped (intact pass differs from production): "
+                + ", ".join(f"{k} ({v} puzzles)" for k, v in sorted(skipped.items())) + "."), "",
+             "## Sites", "", "| site | units | intact solved |", "|---|---:|---:|"]
+    for site in data["sites"]:
+        lines.append(f"| {site['id']} | {site['units']:,} | {site['intactSolved']:,} |")
+    lines += ["", "## Whole sites", "", "| unit | method | delta solved | delta pElo (95% interval) | McNemar p |", "|---|---|---:|---|---:|"]
     for p in data["passes"]:
         if p["index"] is None:
-            ci = p["ci"]
-            pelo = f"{p['dPElo']:+.0f} ({ci['low']:+.0f} to {ci['high']:+.0f})" if p["dPElo"] is not None and ci else "n/a"
-            lines.append(f"| {p['unit']} | {p['method']} | {p['dSolved']:+,} | {pelo} | {fmt_p(p['p'])} |")
+            lines.append(f"| {p['unit']} | {p['method']} | {p['dSolved']:+,} | {pelo_text(p)} | {fmt_p(p['p'])} |")
     lines += ["", "## Most costly units (top 30 by delta solved)", "",
               "| unit | method | delta solved | lost | gained | delta pElo (95% interval) | McNemar p |",
               "|---|---|---:|---:|---:|---|---:|"]
     channel = [p for p in data["passes"] if p["index"] is not None]
     for p in sorted(channel, key=lambda p: p["dSolved"])[:30]:
-        ci = p["ci"]
-        pelo = f"{p['dPElo']:+.0f} ({ci['low']:+.0f} to {ci['high']:+.0f})" if p["dPElo"] is not None and ci else "n/a"
-        lines.append(f"| {p['unit']} | {p['method']} | {p['dSolved']:+,} | {p['lost']:,} | {p['gained']:,} | {pelo} | {fmt_p(p['p'])} |")
+        lines.append(f"| {p['unit']} | {p['method']} | {p['dSolved']:+,} | {p['lost']:,} | {p['gained']:,} | {pelo_text(p)} | {fmt_p(p['p'])} |")
     by = {}
     for p in channel:
         by.setdefault(p["unit"], {})[p["method"]] = p
@@ -184,7 +243,7 @@ a { color: var(--accent); } a:focus-visible { outline: 2px solid var(--accent); 
   </div>
   <p class="note">Each strip is one ablation site. Columns are its units (channels or hidden units), rows are the puzzle categories.
   Color is the change in solve rate when that unit is removed: orange where the network loses puzzles, blue where it gains, grey where nothing moves.
-  Zero replaces the unit with 0; mean replaces it with its average over 16,384 training positions, so a unit that only carries a constant offset costs little under mean.</p>
+  <span id="method-note"></span></p>
   <div class="controls">
     <div class="seg" role="group" aria-label="Ablation method"><button id="m-zero" aria-pressed="true">Zero</button><button id="m-mean" aria-pressed="false">Mean</button></div>
     <div class="legend"><span>-20 pts</span><canvas id="legend" width="160" height="10"></canvas><span>+20 pts</span></div>
@@ -212,7 +271,7 @@ function color(delta) {
 }
 const fmt = (v, d = 0) => (v > 0 ? "+" : "") + v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
 const fmtP = p => p === 0 ? "<1e-300" : p < 0.001 ? p.toExponential(1) : p.toFixed(3);
-let data, method = "zero";
+let data, method;
 const tip = document.getElementById("tip");
 
 function drawLegend() {
@@ -230,7 +289,7 @@ function render() {
     const box = document.createElement("section"); box.className = "site";
     const worst = passes.reduce((a, b) => (a.dSolved < b.dSolved ? a : b));
     const costly = passes.filter(p => p.dSolved <= -20).length;
-    box.innerHTML = `<header><b>${site.id}</b><span>${passes.length} units · ${costly} cost 20+ puzzles · worst ${worst.unit.split(".").pop()} ${fmt(worst.dSolved)}</span></header>`;
+    box.innerHTML = `<header><b>${site.id}</b><span>intact ${site.intactSolved.toLocaleString()} solved · ${passes.length} units · ${costly} cost 20+ puzzles · worst ${worst.unit.split(".").pop()} ${fmt(worst.dSolved)}</span></header>`;
     const strip = document.createElement("div"); strip.className = "strip";
     const labels = document.createElement("div"); labels.className = "labels";
     labels.innerHTML = data.categoryLabels.map(l => `<div>${l}</div>`).join("");
@@ -254,7 +313,7 @@ function render() {
     canvas.setAttribute("aria-label", `${site.id}: change in solve rate per unit and category, ${method} ablation`);
     strip.append(labels, canvas); box.append(strip); root.append(box);
   }
-  const pelo = p => p.dPElo === null || !p.ci ? "n/a" : `${fmt(p.dPElo)} (${fmt(p.ci.low)} to ${fmt(p.ci.high)})`;
+  const pelo = p => p.dPElo === null ? "n/a" : p.ci ? `${fmt(p.dPElo)} (${fmt(p.ci.low)} to ${fmt(p.ci.high)})` : `${fmt(p.dPElo)} (interval n/a)`;
   const cls = v => v < 0 ? "neg" : v > 0 ? "pos" : "";
   document.getElementById("whole").innerHTML = "<tr><th>Unit</th><th>Δ solved</th><th>Δ pElo (95%)</th></tr>" +
     data.passes.filter(p => p.index === null && p.method === method).map(p =>
@@ -285,12 +344,23 @@ function setMethod(m) {
 
 fetch("data.json").then(r => r.json()).then(d => {
   data = d;
+  const counts = [...new Set(Object.values(d.intactBySite))].sort((a, b) => a - b);
+  const intact = counts.length === 1 ? counts[0].toLocaleString()
+    : `${counts[0].toLocaleString()} to ${counts[counts.length - 1].toLocaleString()} (per site)`;
+  const skipped = Object.entries(d.intactVsProduction.skipped || {});
   document.getElementById("facts").innerHTML =
     `<span>Model <b>${d.model}</b></span><span>Set <b>${d.set.id}</b> · <b>${d.set.puzzles.toLocaleString()}</b> puzzles</span>` +
-    `<span>Intact <b>${d.intactSolved.toLocaleString()}</b> solved</span><span>Passes <b>${d.passes.length.toLocaleString()}</b></span>` +
-    `<span>Intact vs production <b>${d.intactVsProduction.solve_differences}</b> puzzles differ</span>`;
-  if (!d.methods.includes("mean")) document.getElementById("m-mean").disabled = true;
-  drawLegend(); render();
+    `<span>Intact <b>${intact}</b> solved</span><span>Passes <b>${d.passes.length.toLocaleString()}</b></span>` +
+    `<span>Intact vs production <b>${d.intactVsProduction.solve_differences}</b> puzzles differ${d.intactVsProduction.worst_site ? ` (worst site ${d.intactVsProduction.worst_site})` : ""}</span>` +
+    (skipped.length ? `<span>Skipped <b>${skipped.map(([s, n]) => `${s} (${n})`).join(", ")}</b></span>` : "");
+  const note = ["Each unit is compared with its own site's intact pass."];
+  if (d.methods.includes("zero")) note.push("Zero replaces the unit with 0.");
+  // A mean run always has its reference sample (build_data refuses one without).
+  if (d.methods.includes("mean")) note.push(`Mean replaces it with its average over ${d.reference.positions.toLocaleString()} positions${d.reference.corpus ? ` of corpus ${d.reference.corpus}` : ""}, so a unit that only carries a constant offset costs little under mean.`);
+  document.getElementById("method-note").textContent = note.join(" ");
+  for (const id of ["zero", "mean"]) document.getElementById("m-" + id).disabled = !d.methods.includes(id);
+  setMethod(d.methods[0]);
+  drawLegend();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawLegend(); render(); });
   new MutationObserver(() => { drawLegend(); render(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 });

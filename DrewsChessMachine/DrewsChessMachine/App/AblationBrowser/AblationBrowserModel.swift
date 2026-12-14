@@ -14,7 +14,16 @@ final class AblationBrowserModel {
     }
 
     private(set) var state: State = .loading
-    var method = "zero"
+    /// The method the map shows. Switching it moves the selection to the
+    /// same unit's pass of the new method (none when that unit has no such
+    /// pass), so the detail, the exemplars and the board always show the
+    /// method the map does.
+    var method = "zero" {
+        didSet {
+            guard method != oldValue, let passID = selectedPassID else { return }
+            selectedPassID = Self.passID(matching: passID, method: method, in: run)
+        }
+    }
     /// The selected pass's `AblationRun.Pass.id`.
     var selectedPassID: String? {
         didSet {
@@ -87,6 +96,13 @@ final class AblationBrowserModel {
     var selectedPass: AblationRun.Pass? {
         guard let run, let id = selectedPassID else { return nil }
         return run.passes.first { $0.id == id }
+    }
+
+    /// The pass of `method` for the unit of pass `passID` (`<unit>.<method>`),
+    /// or nil when the run has none.
+    static func passID(matching passID: String, method: String, in run: AblationRun?) -> String? {
+        guard let run, let pass = run.passes.first(where: { $0.id == passID }) else { return nil }
+        return run.passes.first { $0.unit == pass.unit && $0.method == method }?.id
     }
 
     /// The category label (`ProbeCategory.lichessThemeID`, else the raw key).

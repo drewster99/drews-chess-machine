@@ -53,10 +53,63 @@ final class AblationRunTests: XCTestCase {
         XCTAssertEqual(run.categoryDeltas(of: passes[0]), [nil, 0.05])
     }
 
-    func testAFolderWithoutSummariesIsRefusedByName() throws {
+    func testAFolderWithoutAManifestIsRefusedByName() throws {
         let url = try folder()
         XCTAssertThrowsError(try AblationRun.load(folder: url)) { error in
             XCTAssertTrue(error.localizedDescription.contains("manifest.json"))
         }
+    }
+
+    /// A valid manifest without its summaries is refused, naming the
+    /// missing summary file (`units.jsonl`, then `breakdowns.jsonl`).
+    func testAFolderWithAManifestButNoSummariesIsRefusedByName() throws {
+        let url = try folder()
+        try writeManifest(to: url)
+        XCTAssertThrowsError(try AblationRun.load(folder: url)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("units.jsonl"), error.localizedDescription)
+        }
+        try write([pass("stem.ch000", site: "stem", index: 0, method: "zero", solved: 45)],
+                  to: url.appendingPathComponent("units.jsonl"))
+        XCTAssertThrowsError(try AblationRun.load(folder: url)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("breakdowns.jsonl"), error.localizedDescription)
+        }
+    }
+
+    private func writeManifest(to url: URL) throws {
+        let manifest: [String: Any] = ["model_id": "m", "model_path": "/tmp/m.safetensors", "architecture": "a",
+                                       "build": 1, "set": ["id": "wide", "puzzles": 100],
+                                       "sites": [["id": "stem", "units": 2]], "methods": ["zero", "mean"]]
+        try JSONSerialization.data(withJSONObject: manifest).write(to: url.appendingPathComponent("manifest.json"))
+    }
+
+    /// Switching the browser's method moves the selection to the same
+    /// unit's pass of that method (none when the unit has no such pass), so
+    /// the detail never shows the other method's pass.
+    @MainActor
+    func testSwitchingTheMethodSelectsTheSameUnitsPass() async throws {
+        let url = try folder()
+        try writeManifest(to: url)
+        try write([pass("stem.ch000", site: "stem", index: 0, method: "zero", solved: 45),
+                   pass("stem.ch000", site: "stem", index: 0, method: "mean", solved: 48),
+                   pass("stem.ch001", site: "stem", index: 1, method: "zero", solved: 40)],
+                  to: url.appendingPathComponent("units.jsonl"))
+        try write([["unit": "stem.ch000", "method": "zero", "cells": []], ["unit": "stem.ch000", "method": "mean", "cells": []],
+                   ["unit": "stem.ch001", "method": "zero", "cells": []]],
+                  to: url.appendingPathComponent("breakdowns.jsonl"))
+        let model = AblationBrowserModel(folder: url)
+        model.open()
+        for _ in 0..<500 where model.run == nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertNotNil(model.run, "the run loads")
+        model.selectedPassID = "stem.ch000.zero"
+        model.method = "mean"
+        XCTAssertEqual(model.selectedPassID, "stem.ch000.mean")
+        XCTAssertEqual(model.selectedPass?.method, "mean")
+        model.method = "zero"
+        XCTAssertEqual(model.selectedPassID, "stem.ch000.zero")
+        model.selectedPassID = "stem.ch001.zero"
+        model.method = "mean"
+        XCTAssertNil(model.selectedPassID, "stem.ch001 has no mean pass")
     }
 }

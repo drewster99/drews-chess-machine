@@ -113,7 +113,9 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
         case .blockMid(let block): return (block, 1)
         case .blockBranch(let block): return (block, 4)
         case .blockSkipProjection(let block): return (block, 5)
-        case .blockState(let block): return (block, 6)
+        // After an Engram branch at the same point: the state site masks the
+        // trunk after the branch's add (`ChessNetwork` builds it last).
+        case .blockState(let block): return (block, 9)
         case .tower: return (Int.max - 1, 0)
         case .policyIntermediate: return (Int.max - 1, 2)
         case .valueConv: return (Int.max, 0)
@@ -121,22 +123,38 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
         case .blockSEFC1(let block): return (block, 2)
         case .blockSE(let block): return (block, 3)
         case .featureSkip: return (Int.max - 1, 1)
-        // After its insertion point's last site (block i's state is (i, 4)).
-        case .engramRows(_, let position): return (position, 7)
-        case .engramContribution(_, let position): return (position, 8)
-        case .engramGate(_, let position): return (position, 9)
+        // After its insertion point's block sites (the stem's, or block i's
+        // skip projection) and before block i's state, in the order the
+        // branch builds them: rows, value projection, gate.
+        case .engramRows(_, let position): return (position, 6)
+        case .engramContribution(_, let position): return (position, 7)
+        case .engramGate(_, let position): return (position, 8)
         }
     }
 
-    /// Whether mean ablation applies (input planes: zero only).
-    var allowsMeanAblation: Bool {
+    /// Why mean ablation does not apply to any unit of the site, or nil
+    /// when it does (a unit may still refuse it:
+    /// `AblationSite.wholeSiteMeanRefusal`).
+    var meanRefusal: String? {
         switch self {
-        case .inputPlanes, .engramRows, .blockSE: return false
-        default: return true
+        case .inputPlanes: return "an input plane is zero ablation only (a fractional plane is no chess position)"
+        case .engramRows: return "Engram rows are removed through the projections' weights (zero ablation only)"
+        case .blockSE: return "a whole SE module is bypassed, not filled (zero ablation only)"
+        default: return nil
         }
     }
 
-    static func < (lhs: AblationSiteID, rhs: AblationSiteID) -> Bool { lhs.order < rhs.order }
+    /// Whether mean ablation applies to the site's units.
+    var allowsMeanAblation: Bool { meanRefusal == nil }
+
+    /// Build order, then the name: a total order, so the run order never
+    /// depends on sort stability (two sites share a build position only if
+    /// two Engram branches shared an insertion point, which `validate()`
+    /// refuses).
+    static func < (lhs: AblationSiteID, rhs: AblationSiteID) -> Bool {
+        if lhs.order != rhs.order { return lhs.order < rhs.order }
+        return lhs.description < rhs.description
+    }
 }
 
 /// One recorded site: its tensors in the graph and its shape.
@@ -169,6 +187,14 @@ struct AblationSite: @unchecked Sendable {
     /// masked through its convolution's weights, `maskConvolutionOutputChannels`):
     /// the feed holds the fill on removed units and 0 on kept ones.
     var fillIsAdditive = false
+    /// Why mean ablation of the whole site is not the whole site's mean, or
+    /// nil when it is. A gated Engram branch's site is its value projection
+    /// (before the gate): removing every channel with its mean leaves
+    /// gate(position) · mean(value), not the contribution's mean
+    /// mean(gate · value) that "the branch replaced by its mean" means, so
+    /// the whole-branch unit is zero ablation only. Its single channels keep
+    /// mean ablation: a value channel replaced by its own mean, still gated.
+    var wholeSiteMeanRefusal: String?
 
     /// Elements of one keep feed.
     var keepElementCount: Int { unitCount }
@@ -183,7 +209,7 @@ struct AblationSite: @unchecked Sendable {
     /// Unit `index`'s name, zero-padded to the site's width (`ch042`;
     /// `ch0042` at 1,000 units or more).
     func unitName(_ index: Int) -> String {
-        let width = max(3, String(unitCount - 1).count)
+        let width = max(3, String(unitCount).count)
         let digits = String(index)
         return "\(id).\(id.unitPrefix)\(String(repeating: "0", count: max(0, width - digits.count)))\(digits)"
     }
@@ -310,9 +336,12 @@ final class AblationSiteRecorder {
     /// projection's output moved 41 of 4,435 bf16 puzzles with every unit
     /// kept (POC-G 44,432). Zeroing a bias-free convolution's output-channel
     /// weights removes exactly that channel.
+    ///
+    /// `wholeSiteMeanRefusal`: why the whole site's mean ablation is not its
+    /// mean (`AblationSite.wholeSiteMeanRefusal`), or nil.
     func maskConvolutionOutputChannels(
-        weights: MPSGraphTensor, at id: AblationSiteID, units: Int, ops: ForwardGraphOps,
-        convolve: (MPSGraphTensor) throws -> MPSGraphTensor
+        weights: MPSGraphTensor, at id: AblationSiteID, units: Int, wholeSiteMeanRefusal: String?,
+        ops: ForwardGraphOps, convolve: (MPSGraphTensor) throws -> MPSGraphTensor
     ) rethrows -> MPSGraphTensor {
         guard builds(id) else { return try convolve(weights) }
         precondition(!sites.contains { $0.id == id }, "ablation site \(id) recorded twice")
@@ -330,6 +359,7 @@ final class AblationSiteRecorder {
             id: id, layout: .channels, unitCount: units, unitGroups: [], dataType: output.dataType,
             keepPlaceholder: keep, fillPlaceholder: fill, batchSum: sum)
         site.fillIsAdditive = true
+        site.wholeSiteMeanRefusal = wholeSiteMeanRefusal
         sites.append(site)
         return ops.addition(output, fill, name: "\(name)_fill_add")
     }

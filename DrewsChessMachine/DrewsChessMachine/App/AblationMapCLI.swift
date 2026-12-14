@@ -23,27 +23,36 @@ import os
 ///     [--resume] [--ablation-summaries-only]
 /// ```
 ///
-/// Units (`--ablation-units`, comma-separated): an exact unit name
-/// (`block3.branch.ch017`, `value.fc1.u005`), a whole site (`block3.branch`),
-/// or a site's every unit (`block3.preact.*`). Phase 3 replaces this with the
-/// full selection grammar.
+/// Units (`--ablation-units`, comma-separated): the selection grammar of
+/// `selectUnits` (exact names, whole sites, `site.*`, ranges, level keywords,
+/// `-` removals).
 ///
-/// Output folder (new; `--resume` reopens one):
-/// - `manifest.json`: model path and content SHA-256, architecture summary,
-///   build, set id / fingerprint / count, sites, methods, reference sample,
-///   the intact pass's agreement with production inference, schema.
-/// - `means.json` (mean ablation): each site's per-unit fill.
-/// - `passes/<unit>.<method>.bin`: per-puzzle records (`AblationPassRecord`).
-/// - `units.jsonl`: one summary per finished pass, rebuilt from the records
-///   (`AblationSummary`: delta solved, McNemar, delta NLL and delta pElo with
-///   paired bootstrap intervals, value deltas, flagged cells, specialists).
-/// - `breakdowns.jsonl`: every pass's full breakdown table (category, rating
-///   bucket, tag).
+/// Output folder (new; `--resume` reopens one; `AblationRunFolder`):
+/// - `manifest.json` (schema 2): model path, file SHA-256 and content hash,
+///   architecture, build, OS, set (id, fingerprint, count, breakdown
+///   fingerprint), the selection (units and their sites; a resume that widens
+///   it records the union), methods, the reference sample's identity with its
+///   positions' digest.
+/// - `passes/intact.<site>.json` then `passes/intact.<site>.bin`: each
+///   site's agreement with production inference and its intact record.
+/// - `passes/means.<site>.json` (mean ablation): the site's per-unit fill,
+///   tied to the sample and model, with the values' digest.
+/// - `exemplars/<unit>.<method>.json` then `passes/<unit>.<method>.bin`: a
+///   pass's exemplars and its per-puzzle record (`AblationPassRecord`).
+/// - `units.jsonl` / `breakdowns.jsonl`: one summary and one full breakdown
+///   table per pass, rebuilt from the records (`AblationSummary`).
+///
+/// A resume refuses another model file, set, build, methods or reference
+/// sample, a narrower selection, and an intact pass that differs from the
+/// stored one. `--resume --ablation-summaries-only` rebuilds the summaries of
+/// the run's recorded selection from its records with any build (schema-1
+/// runs included: maps made before resume validation).
 ///
 /// Exit status: 0 done; 150 usage; 151 model unusable; 152 output folder
 /// unusable (exists without `--resume`, locked, or a resume that does not
 /// match); 153 puzzle set unusable; 154 reference sample unusable; 155 a pass
-/// failed; 156 the intact pass disagrees with production inference.
+/// failed; 156 the intact pass disagrees with production inference (or, on a
+/// resume, with the stored intact pass).
 enum AblationMapCLI {
     static let flag = "--ablation-map"
     static let outFlag = "--ablation-out"
@@ -147,7 +156,8 @@ enum AblationMapCLI {
             case flag: options.modelPath = value
             case outFlag: options.outPath = value
             case unitsFlag:
-                options.units = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                options.units = value.split(separator: ",", omittingEmptySubsequences: false)
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
                 guard !options.units.contains(where: \.isEmpty) else {
                     throw UsageError(message: "\(unitsFlag) holds an empty item")
                 }
@@ -185,11 +195,21 @@ enum AblationMapCLI {
         guard !options.modelPath.isEmpty else { throw UsageError(message: "\(flag) requires a model file") }
         if !options.listUnits {
             guard options.outPath != nil else { throw UsageError(message: "\(flag) requires \(outFlag) <folder>") }
-            guard !options.units.isEmpty else { throw UsageError(message: "\(flag) requires \(unitsFlag)") }
-            if options.summariesOnly, !options.resume {
-                throw UsageError(message: "\(summariesOnlyFlag) requires \(resumeFlag) (it reads an existing run)")
+            if options.summariesOnly {
+                guard options.resume else {
+                    throw UsageError(message: "\(summariesOnlyFlag) requires \(resumeFlag) (it reads an existing run)")
+                }
+                // A rebuild summarizes the run's own selection and methods
+                // with the records it holds: nothing here may change them.
+                for refused in [unitsFlag, methodFlag, referenceCorpusFlag, referencePositionsFlag, allowIntactDifferenceFlag]
+                where seen.contains(refused) {
+                    throw UsageError(message: "\(summariesOnlyFlag) rebuilds the run's recorded selection and methods; "
+                        + "it takes no \(refused)")
+                }
+                return options
             }
-            if options.methods.contains(.mean), options.referenceCorpus == nil, !options.summariesOnly {
+            guard !options.units.isEmpty else { throw UsageError(message: "\(flag) requires \(unitsFlag)") }
+            if options.methods.contains(.mean), options.referenceCorpus == nil {
                 throw UsageError(message: "mean ablation requires \(referenceCorpusFlag) (the reference sample's corpus)")
             }
         }
@@ -232,7 +252,25 @@ enum AblationMapCLI {
         /// The one unit removed; nil for a whole site or a group.
         let index: Int?
         /// The units a group removes; nil for a whole site or one unit.
-        var members: Range<Int>? = nil
+        let members: Range<Int>?
+        /// Why mean ablation does not apply to this unit, or nil when it
+        /// does (`AblationSiteID.meanRefusal`, and a whole site's
+        /// `AblationSite.wholeSiteMeanRefusal`).
+        let meanRefusal: String?
+
+        init(name: String, site: AblationSiteID, index: Int?, members: Range<Int>?, meanRefusal: String?) {
+            self.name = name
+            self.site = site
+            self.index = index
+            self.members = members
+            self.meanRefusal = meanRefusal
+        }
+
+        /// The methods of `requested` this unit runs (zero always; mean
+        /// unless refused).
+        func methods(_ requested: [Method]) -> [Method] {
+            requested.filter { $0 == .zero || meanRefusal == nil }
+        }
 
         /// The keep feed: 1 everywhere but the removed units.
         func keep(unitCount: Int) -> [Float] {
@@ -253,21 +291,24 @@ enum AblationMapCLI {
     static func allUnits(of sites: [AblationSite]) -> [Unit] {
         var units: [Unit] = []
         for site in sites.sorted(by: { $0.id < $1.id }) {
+            let siteRefusal = site.id.meanRefusal
             switch site.id {
             case .blockBranch, .engramContribution, .engramGate, .blockSE, .featureSkip:
-                units.append(Unit(name: site.id.description, site: site.id, index: nil))
+                units.append(Unit(name: site.id.description, site: site.id, index: nil, members: nil,
+                                  meanRefusal: siteRefusal ?? site.wholeSiteMeanRefusal))
             default:
                 break
             }
             for group in site.unitGroups {
-                units.append(Unit(name: "\(site.id).\(group.name)", site: site.id, index: nil, members: group.members))
+                units.append(Unit(name: "\(site.id).\(group.name)", site: site.id, index: nil, members: group.members,
+                                  meanRefusal: siteRefusal))
             }
             switch site.id {
             case .engramGate, .blockSE: continue
             default: break
             }
             for i in 0..<site.unitCount {
-                units.append(Unit(name: site.unitName(i), site: site.id, index: i))
+                units.append(Unit(name: site.unitName(i), site: site.id, index: i, members: nil, meanRefusal: siteRefusal))
             }
         }
         return units
@@ -376,11 +417,18 @@ enum AblationMapCLI {
         let modelURL = url(options.modelPath)
         let file: ModelCheckpointFile
         let catalog: ChessNetwork
+        let model: AblationRunFolder.ModelIdentity
         do {
+            // The whole file's hash names the model a run maps (a resume
+            // refuses another file, header changes included).
+            let fileSHA256 = try AblationRunFolder.fileSHA256(at: modelURL)
             file = try CheckpointManager.loadModelFile(at: modelURL)
             guard file.architecture.valueHeadStyle == .wdlSoftmax else {
-                fail("error: phase 1 maps W/D/L value heads only", code: .modelUnusable)
+                fail("error: the ablation map reads W/D/L value heads only", code: .modelUnusable)
             }
+            model = AblationRunFolder.ModelIdentity(fileSHA256: fileSHA256,
+                                                    contentSHA256: file.safetensorsProvenance?.contentSHA256,
+                                                    modelID: file.modelID)
             // Every site, to list and select units; never run, so no weights.
             catalog = try ChessNetwork(arch: file.architecture, bnMode: .inference,
                                        initialization: .overwrittenByLoad, ablationSites: true)
@@ -395,12 +443,6 @@ enum AblationMapCLI {
             print("\(all.count) units in all")
             SessionLogger.shared.shutdown()
             Darwin.exit(0)
-        }
-        let units: [Unit]
-        do {
-            units = try selectUnits(options.units, from: all)
-        } catch {
-            fail("error: \(error.localizedDescription)", code: .usage)
         }
 
         // The puzzle set.
@@ -420,19 +462,17 @@ enum AblationMapCLI {
             fail("error: puzzle set: \(error.localizedDescription)", code: .setUnusable)
         }
         let probes = battery.testSet.probes
-        if options.methods.contains(.mean), units.contains(where: { !$0.site.allowsMeanAblation }) {
-            say("note: input planes, Engram rows and SE bypasses are zero ablation only")
-        }
-        // The sites the units use, in run order: each gets its own network,
-        // intact pass and check (`AblationSiteRecorder.only`).
-        var sites: [AblationSiteID] = []
-        for unit in units where !sites.contains(unit.site) { sites.append(unit.site) }
-        say("model \(file.modelID) (\(modelURL.lastPathComponent)), set \(battery.label) (\(probes.count) puzzles), "
-            + "\(units.count) units in \(sites.count) sites × \(options.methods.map(\.rawValue).joined(separator: "+"))")
+        let puzzles = summaryPuzzles(probes, metadata: battery.puzzleMetadata)
+        let setIdentity = AblationRunFolder.SetIdentity(
+            id: battery.label, fingerprintSHA256: battery.testSet.fingerprintSHA256, puzzles: probes.count,
+            breakdownFingerprintSHA256: AblationRunFolder.breakdownFingerprint(puzzles))
+        let classes = file.architecture.valueHeadClasses
 
         // The output folder, locked for this process.
         let outURL = url(options.outPath ?? "")
         let passesURL = outURL.appendingPathComponent("passes")
+        let exemplarsURL = outURL.appendingPathComponent("exemplars")
+        let manifestURL = outURL.appendingPathComponent("manifest.json")
         let lockHandle: FileHandle
         do {
             if options.resume {
@@ -444,91 +484,76 @@ enum AblationMapCLI {
             } else {
                 _ = try FileSafety.createNewDirectory(at: outURL)
                 _ = try FileSafety.createNewDirectory(at: passesURL)
+                _ = try FileSafety.createNewDirectory(at: exemplarsURL)
                 lockHandle = try FileSafety.createNewFileHoldingExclusiveLock(at: outURL.appendingPathComponent(".lock")).handle
             }
         } catch {
             fail("error: \(outFlag) \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
         }
 
-        let exemplarsURL = outURL.appendingPathComponent("exemplars")
-        if !options.summariesOnly, !FileManager.default.fileExists(atPath: exemplarsURL.path) {
+        // A resumed run's manifest: its model and set must be this one's.
+        var stored: AblationRunFolder.StoredRun?
+        if options.resume {
             do {
-                _ = try FileSafety.createNewDirectory(at: exemplarsURL)
-            } catch {
-                fail("error: \(exemplarsURL.path): \(error.localizedDescription)", code: .outputUnusable)
-            }
-        }
-        let classes = file.architecture.valueHeadClasses
-        let encoding = file.architecture.inputEncoding
-        let boards = probes.map { BoardEncoder.encode($0.state, encoding: encoding) }
-        let setIdentity: [String: Any] = ["id": battery.label, "fingerprint_sha256": battery.testSet.fingerprintSHA256,
-                                          "puzzles": probes.count]
-
-        // The manifest: written once for a new run; a resume (or a summary
-        // rebuild) must match its model and set, a resume also its build and
-        // methods.
-        let manifestURL = outURL.appendingPathComponent("manifest.json")
-        do {
-            if options.resume {
-                guard let stored = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any] else {
+                guard let object = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any] else {
                     fail("error: \(manifestURL.path) is not a manifest", code: .outputUnusable)
                 }
-                guard try jsonEqual(stored["model_content_sha256"], json(file.safetensorsProvenance?.contentSHA256)),
-                      try jsonEqual(stored["set"], setIdentity) else {
-                    fail("error: \(resumeFlag): the run's model or set differs from this one's", code: .outputUnusable)
-                }
-                if !options.summariesOnly {
-                    for key in ["build", "methods"] {
-                        let current: Any = key == "build" ? BuildInfo.buildNumber : options.methods.map(\.rawValue)
-                        guard try jsonEqual(stored[key], current) else {
-                            fail("error: \(resumeFlag): the run's \(key) differs from this one's", code: .outputUnusable)
-                        }
-                    }
-                }
-            } else {
-                let manifest: [String: Any] = [
-                    "schema": manifestSchema,
-                    "model_path": modelURL.path,
-                    "model_id": file.modelID,
-                    "model_content_sha256": json(file.safetensorsProvenance?.contentSHA256),
-                    "architecture": file.architecture.architectureSummary,
-                    "build": BuildInfo.buildNumber,
-                    "git": BuildInfo.gitHash,
-                    "set": setIdentity,
-                    "sites": catalog.ablationSites.filter { sites.contains($0.id) }
-                        .map { ["id": $0.id.description, "units": $0.unitCount] },
-                    "methods": options.methods.map(\.rawValue),
-                    "chunk_positions": chunkPositions,
-                    "intact": "per site: passes/intact.<site>.bin, agreement with production in passes/intact.<site>.json",
-                ]
-                _ = try FileSafety.writeNewFile(try encodeJSON(manifest), at: manifestURL)
-            }
-        } catch {
-            fail("error: the run's manifest: \(error.localizedDescription)", code: .outputUnusable)
-        }
-
-        if options.summariesOnly {
-            do {
-                var intactBySite: [AblationSiteID: AblationPassRecord] = [:]
-                for site in sites {
-                    let intactURL = passesURL.appendingPathComponent("intact.\(site).bin")
-                    guard FileManager.default.fileExists(atPath: intactURL.path) else { continue }
-                    intactBySite[site] = try readRecord(at: intactURL)
-                }
-                try writeSummaries(units: units.filter { intactBySite[$0.site] != nil }, methods: options.methods,
-                                   intactBySite: intactBySite, probes: probes, metadata: battery.puzzleMetadata,
-                                   outURL: outURL, passesURL: passesURL)
+                let run = try AblationRunFolder.StoredRun(manifest: object)
+                try run.requireSameModel(model)
+                for note in try run.requireSameSet(setIdentity) { say("note: \(note)") }
+                stored = run
             } catch {
-                fail("error: rebuilding summaries: \(error.localizedDescription)", code: .outputUnusable)
+                fail("error: \(resumeFlag) \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
             }
-            say("summaries rebuilt: \(outURL.path)")
-            withExtendedLifetime(lockHandle) {}
-            SessionLogger.shared.shutdown()
-            Darwin.exit(0)
         }
 
-        // The reference sample (mean ablation), read once.
+        if options.summariesOnly, let stored {
+            rebuildSummariesAndExit(run: stored, all: all, probes: probes, puzzles: puzzles,
+                                    outURL: outURL, passesURL: passesURL, classes: classes, lockHandle: lockHandle)
+        }
+
+        // The selection: this invocation's, widened to the run's on a resume
+        // (a narrower one is refused).
+        let requested: [Unit]
+        do {
+            requested = try selectUnits(options.units, from: all)
+        } catch {
+            fail("error: \(error.localizedDescription)", code: .usage)
+        }
+        var units = requested
+        var widened = false
+        if let stored {
+            do {
+                if !stored.methods.elementsEqual(options.methods) {
+                    throw AblationRunFolder.FolderError.mismatch(
+                        "the run's methods (\(stored.methods.map(\.rawValue).joined(separator: "+"))) differ from this one's "
+                        + "(\(options.methods.map(\.rawValue).joined(separator: "+")))")
+                }
+                guard stored.manifest["build"] as? Int == BuildInfo.buildNumber else {
+                    throw AblationRunFolder.FolderError.mismatch(
+                        "the run's build (\(stored.manifest["build"] ?? "?")) differs from this one's (\(BuildInfo.buildNumber)); "
+                        + "only \(summariesOnlyFlag) may use another build")
+                }
+                (units, widened) = try stored.resumedSelection(requested: requested, all: all)
+            } catch {
+                fail("error: \(resumeFlag) \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
+            }
+        }
+        if options.methods.contains(.mean), let refused = units.first(where: { $0.meanRefusal != nil }),
+           let reason = refused.meanRefusal {
+            say("note: some units are zero ablation only (e.g. \(refused.name): \(reason))")
+        }
+        // The sites the units use, in run order: each gets its own network,
+        // intact pass and check (`AblationSiteRecorder.only`).
+        var sites: [AblationSiteID] = []
+        for unit in units where !sites.contains(unit.site) { sites.append(unit.site) }
+        say("model \(file.modelID) (\(modelURL.lastPathComponent)), set \(battery.label) (\(probes.count) puzzles), "
+            + "\(units.count) units in \(sites.count) sites × \(options.methods.map(\.rawValue).joined(separator: "+"))")
+
+        // The reference sample (mean ablation), read once; a resume's must be
+        // the run's (source, count, positions digest).
         var sample: EngramAnalysisPositions?
+        var reference: (object: [String: Any], positionsSHA256: String)?
         if options.methods.contains(.mean), let corpus = options.referenceCorpus {
             guard let directory = DrewsChessMachineApp.resolveCorpusDirectory(corpus) else {
                 fail("error: \(referenceCorpusFlag): no corpus.json at '\(corpus)' or under \(CorpusPaths.corporaDir.path)",
@@ -541,14 +566,75 @@ enum AblationMapCLI {
                          + "lower \(referencePositionsFlag)", code: .referenceUnusable)
                 }
                 sample = read
-                if !options.resume {
-                    _ = try FileSafety.writeNewFile(try encodeJSON(read.jsonObject),
-                                                    at: outURL.appendingPathComponent("reference_sample.json"))
-                }
+                reference = AblationRunFolder.referenceIdentity(read, encoding: file.architecture.inputEncoding,
+                                                                chunkPositions: referenceChunkPositions)
             } catch {
                 fail("error: reference sample: \(error.localizedDescription)", code: .referenceUnusable)
             }
         }
+        if let stored {
+            // The path is where the corpus is now; the identity is the rest.
+            func identity(_ object: Any?) -> Any? {
+                guard var dictionary = object as? [String: Any] else { return object is NSNull ? nil : object }
+                dictionary["corpus_path"] = nil
+                return dictionary
+            }
+            let same: Bool
+            do {
+                same = try jsonEqual(identity(stored.manifest["reference_sample"]), identity(reference?.object))
+            } catch {
+                fail("error: comparing reference samples: \(error.localizedDescription)", code: .referenceUnusable)
+            }
+            guard same else {
+                fail("error: \(resumeFlag): the reference sample (corpus, count or positions) differs from the run's",
+                     code: .outputUnusable)
+            }
+        }
+
+        // The manifest: written once for a new run; a resume that widens the
+        // selection records the union (the browser and the report read it).
+        do {
+            var manifest: [String: Any]
+            if let stored {
+                manifest = stored.manifest
+            } else {
+                manifest = [
+                    "schema": AblationRunFolder.currentSchema,
+                    "model_path": modelURL.path,
+                    "model_id": file.modelID,
+                    "model_file_sha256": model.fileSHA256,
+                    "model_content_sha256": json(model.contentSHA256),
+                    "architecture": file.architecture.architectureSummary,
+                    "build": BuildInfo.buildNumber,
+                    "git": BuildInfo.gitHash,
+                    "os": ProcessInfo.processInfo.operatingSystemVersionString,
+                    "set": setIdentity.jsonObject,
+                    "methods": options.methods.map(\.rawValue),
+                    "chunk_positions": chunkPositions,
+                    "reference_sample": json(reference?.object),
+                    "allow_intact_difference": options.allowIntactDifference,
+                    "intact": "per site: passes/intact.<site>.bin, agreement with production in passes/intact.<site>.json",
+                ]
+            }
+            if stored == nil || widened {
+                manifest["units"] = units.map(\.name)
+                manifest["sites"] = catalog.ablationSites.filter { sites.contains($0.id) }
+                    .map { ["id": $0.id.description, "units": $0.unitCount] }
+            }
+            if options.allowIntactDifference { manifest["allow_intact_difference"] = true }
+            if stored == nil {
+                _ = try FileSafety.writeNewFile(try encodeJSON(manifest), at: manifestURL)
+            } else if widened || options.allowIntactDifference {
+                _ = try FileSafety.replaceRegularFile(try encodeJSON(manifest), at: manifestURL,
+                                                      expectedIdentity: try FileSafety.existingItem(at: manifestURL)?.identity)
+                if widened { say("selection widened to \(units.count) units (recorded in the manifest)") }
+            }
+        } catch {
+            fail("error: the run's manifest: \(error.localizedDescription)", code: .outputUnusable)
+        }
+
+        let encoding = file.architecture.inputEncoding
+        let boards = probes.map { BoardEncoder.encode($0.state, encoding: encoding) }
 
         // Production inference on the same file, once: what each site's intact
         // pass must reproduce.
@@ -583,38 +669,38 @@ enum AblationMapCLI {
                 fail("error: site \(site) was not built", code: .passFailed)
             }
 
-            // The site's intact pass and its agreement with production.
-            let intactURL = passesURL.appendingPathComponent("intact.\(site).bin")
+            // The site's intact pass and its agreement with production. A
+            // resume reruns it and refuses a result that differs from the
+            // stored one (its passes would be paired with another baseline).
+            let intactURL = AblationRunFolder.intactRecordURL(passesURL, site: site.description)
+            let agreementURL = AblationRunFolder.intactAgreementURL(passesURL, site: site.description)
             let intact: AblationPassRecord
             let intactTop: [[AblationExemplar.TopMove]]
             do {
-                // Always run (for the exemplars' intact top moves); a resume
-                // keeps the stored record, which this run reproduces.
                 let run = try runPassWithTopMoves(network: network, probes: probes, boards: boards, feeds: [:], classes: classes)
                 intactTop = run.top
-                if options.resume, FileManager.default.fileExists(atPath: intactURL.path) {
-                    intact = try readRecord(at: intactURL)
+                intact = run.record
+                if FileManager.default.fileExists(atPath: intactURL.path) {
+                    let storedIntact = try AblationPassRecord.read(at: intactURL, rows: probes.count, classes: classes)
+                    if let difference = AblationRunFolder.firstDifference(storedIntact, intact) {
+                        fail("error: \(site): this run's intact pass differs from the stored one (\(difference)); "
+                             + "its passes would be paired with another baseline", code: .intactDisagrees)
+                    }
+                    guard FileManager.default.fileExists(atPath: agreementURL.path) else {
+                        fail("error: \(agreementURL.path) is missing beside its intact record", code: .outputUnusable)
+                    }
                 } else {
-                    intact = run.record
-                    let solveDifferences = zip(intact.solved, production.solved).filter { $0 != $1 }.count
-                    let maxNLLDifference = zip(intact.nll, production.nll).map { abs(Double($0) - Double($1)) }.max() ?? 0
-                    let agreement: [String: Any] = [
-                        "site": site.description, "solve_differences": solveDifferences,
-                        "max_nll_difference": maxNLLDifference, "intact_solved": intact.solvedCount,
-                        "production_solved": production.solvedCount,
-                    ]
+                    // The agreement first: an intact record on disk always has it.
+                    try AblationRunFolder.publishReplacingLeftover(
+                        try encodeJSON(AblationRunFolder.agreement(site: site.description, intact: intact, production: production)),
+                        at: agreementURL)
                     try writeRecord(intact, to: intactURL)
-                    _ = try FileSafety.publishNewFile(try encodeJSON(agreement),
-                                                      to: passesURL.appendingPathComponent("intact.\(site).json"))
                 }
             } catch {
                 fail("error: \(site): intact pass: \(error.localizedDescription)", code: .passFailed)
             }
             let solveDifferences = zip(intact.solved, production.solved).filter { $0 != $1 }.count
-            // One puzzle in a thousand: beyond it this site's mask moves results
-            // with every unit kept (it splits fused bf16 work), and its passes
-            // would measure a slightly different network.
-            if solveDifferences * 1000 > probes.count {
+            if AblationRunFolder.intactOutsideTolerance(solveDifferences: solveDifferences, puzzles: probes.count) {
                 guard options.allowIntactDifference else {
                     say("SKIPPED \(site): its intact pass differs from production on \(solveDifferences) puzzles "
                         + "(its mask changes the network's numerics); \(allowIntactDifferenceFlag) runs it anyway")
@@ -629,22 +715,25 @@ enum AblationMapCLI {
             }
             intactBySite[site] = intact
 
-            // The site's means (mean ablation), in its own graph.
+            // The site's means (mean ablation), in its own graph, tied to the
+            // sample and model they come from.
             var siteMeans: [Float]?
-            if let sample, options.methods.contains(.mean), site.allowsMeanAblation {
-                let meansURL = passesURL.appendingPathComponent("means.\(site).json")
+            if let sample, let reference, options.methods.contains(.mean), siteUnits.contains(where: { $0.meanRefusal == nil }) {
+                let meansURL = AblationRunFolder.meansURL(passesURL, site: site.description)
                 do {
-                    if options.resume, FileManager.default.fileExists(atPath: meansURL.path) {
-                        guard let stored = try JSONSerialization.jsonObject(with: Data(contentsOf: meansURL)) as? [Double] else {
-                            fail("error: \(meansURL.path) is not a means file", code: .outputUnusable)
-                        }
-                        siteMeans = stored.map(Float.init)
+                    if FileManager.default.fileExists(atPath: meansURL.path) {
+                        siteMeans = try AblationRunFolder.SiteMeans.read(
+                            at: meansURL, site: site.description, referencePositionsSHA256: reference.positionsSHA256,
+                            modelFileSHA256: model.fileSHA256).values
                     } else {
                         guard let collected = try collectMeans(network: network, sample: sample, encoding: encoding)[site] else {
                             fail("error: no reference mean for site \(site)", code: .passFailed)
                         }
                         siteMeans = collected
-                        _ = try FileSafety.publishNewFile(try encodeJSON(collected.map(Double.init)), to: meansURL)
+                        let means = AblationRunFolder.SiteMeans(
+                            site: site.description, referencePositionsSHA256: reference.positionsSHA256,
+                            modelFileSHA256: model.fileSHA256, values: collected)
+                        _ = try FileSafety.publishNewFile(try JSONEncoder().encode(means), to: meansURL)
                     }
                 } catch {
                     fail("error: \(site): reference means: \(error.localizedDescription)", code: .referenceUnusable)
@@ -653,19 +742,25 @@ enum AblationMapCLI {
 
             for unit in siteUnits {
                 number += 1
-                for method in options.methods where method == .zero || unit.site.allowsMeanAblation {
-                    let recordURL = passesURL.appendingPathComponent("\(unit.name).\(method.rawValue).bin")
-                    // A resume skips a pass whose record exists and validates; a
-                    // record that exists but does not validate stops the run
-                    // (never overwritten, never trusted).
-                    if options.resume, FileManager.default.fileExists(atPath: recordURL.path) {
+                for method in unit.methods(options.methods) {
+                    let recordURL = AblationRunFolder.recordURL(passesURL, unit: unit.name, method: method)
+                    let unitExemplarsURL = AblationRunFolder.exemplarsURL(exemplarsURL, unit: unit.name, method: method)
+                    // A pass is done when its record exists and validates (its
+                    // exemplars are published first, so they exist too); a
+                    // record that does not validate stops the run (never
+                    // overwritten, never trusted).
+                    if FileManager.default.fileExists(atPath: recordURL.path) {
                         do {
-                            _ = try readRecord(at: recordURL)
-                            continue
+                            _ = try AblationPassRecord.read(at: recordURL, rows: probes.count, classes: classes)
                         } catch {
                             fail("error: \(recordURL.path): \(error.localizedDescription); remove it to rerun the pass",
                                  code: .outputUnusable)
                         }
+                        guard FileManager.default.fileExists(atPath: unitExemplarsURL.path) else {
+                            fail("error: \(unitExemplarsURL.path) is missing beside its record; remove the record to rerun the pass",
+                                 code: .outputUnusable)
+                        }
+                        continue
                     }
                     let keep = unit.keep(unitCount: siteRecord.keepElementCount)
                     var fill: [Float]
@@ -678,23 +773,19 @@ enum AblationMapCLI {
                     // An additive fill (a site masked through its weights) is the
                     // fill on removed units and 0 on kept ones.
                     if siteRecord.fillIsAdditive {
-                        let perUnit = siteRecord.fillElementCount / siteRecord.unitCount
-                        for unitIndex in 0..<siteRecord.unitCount where keep[unitIndex] != 0 {
-                            for k in 0..<perUnit { fill[unitIndex * perUnit + k] = 0 }
-                        }
+                        fill = additiveFill(fill, keep: keep, unitCount: siteRecord.unitCount)
                     }
                     do {
                         let run = try runPassWithTopMoves(
                             network: network, probes: probes, boards: boards,
                             feeds: [site: ChessNetwork.AblationSiteFeed(keep: keep, fill: fill)], classes: classes)
                         let record = run.record
-                        try writeRecord(record, to: recordURL)
                         let exemplars = AblationExemplar.select(
                             probes: probes, metadata: battery.puzzleMetadata, intact: intact, intactTop: intactTop,
                             ablated: record, ablatedTop: run.top)
-                        _ = try FileSafety.publishNewFile(
-                            try JSONEncoder().encode(exemplars),
-                            to: exemplarsURL.appendingPathComponent("\(unit.name).\(method.rawValue).json"))
+                        // Exemplars first: a record on disk always has them.
+                        try AblationRunFolder.publishReplacingLeftover(try JSONEncoder().encode(exemplars), at: unitExemplarsURL)
+                        try writeRecord(record, to: recordURL)
                         let delta = record.solvedCount - intact.solvedCount
                         say("\(number)/\(units.count) \(unit.name) \(method.rawValue): solved \(record.solvedCount) "
                             + "(\(delta >= 0 ? "+" : "")\(delta))")
@@ -708,8 +799,8 @@ enum AblationMapCLI {
         // Summaries, rebuilt from the records (each site's stored intact pass).
         do {
             try writeSummaries(units: units.filter { intactBySite[$0.site] != nil }, methods: options.methods,
-                               intactBySite: intactBySite, probes: probes, metadata: battery.puzzleMetadata,
-                               outURL: outURL, passesURL: passesURL)
+                               intactBySite: intactBySite, puzzles: puzzles, outURL: outURL, passesURL: passesURL,
+                               classes: classes)
         } catch {
             fail("error: writing summaries: \(error.localizedDescription)", code: .outputUnusable)
         }
@@ -722,6 +813,41 @@ enum AblationMapCLI {
         say("done: \(outURL.path)")
         SessionLogger.shared.shutdown()
         Darwin.exit(0)
+    }
+
+    /// `--resume --ablation-summaries-only`: the run's own selection and
+    /// methods, summarized from the records it holds with this build's
+    /// statistics (`AblationRunFolder.recordedPasses`).
+    @MainActor
+    private static func rebuildSummariesAndExit(run: AblationRunFolder.StoredRun, all: [Unit], probes: [TacticalProbe],
+                                                puzzles: [AblationSummary.Puzzle], outURL: URL, passesURL: URL,
+                                                classes: Int, lockHandle: FileHandle) -> Never {
+        do {
+            let recorded = try AblationRunFolder.recordedPasses(of: run, all: all, passesURL: passesURL,
+                                                                rows: probes.count, classes: classes)
+            for note in recorded.notes { say("note: \(note)") }
+            for skipped in recorded.skippedSites { say("skipped by the run: \(skipped)") }
+            try writeSummaries(units: recorded.units, methods: run.methods, intactBySite: recorded.intactBySite,
+                               puzzles: puzzles, outURL: outURL, passesURL: passesURL, classes: classes)
+            say("summaries rebuilt: \(recorded.units.count) units, \(outURL.path)")
+        } catch {
+            fail("error: rebuilding summaries: \(error.localizedDescription)", code: .outputUnusable)
+        }
+        withExtendedLifetime(lockHandle) {}
+        SessionLogger.shared.shutdown()
+        Darwin.exit(0)
+    }
+
+    /// An additive site's fill feed (`AblationSite.fillIsAdditive`): `fill`
+    /// on the removed units, 0 on the kept ones (the fill is added to the
+    /// site's output, so a kept unit must add nothing).
+    static func additiveFill(_ fill: [Float], keep: [Float], unitCount: Int) -> [Float] {
+        var out = fill
+        let perUnit = fill.count / unitCount
+        for unitIndex in 0..<unitCount where keep[unitIndex] != 0 {
+            for k in 0..<perUnit { out[unitIndex * perUnit + k] = 0 }
+        }
+        return out
     }
 
     // MARK: - Passes
@@ -804,20 +930,21 @@ enum AblationMapCLI {
     // MARK: - Summaries
 
     /// `units.jsonl` and `breakdowns.jsonl` from the records in `passesURL`.
+    ///
+    /// Every pass's record must exist and validate against `puzzles` and
+    /// `classes`: a missing one is an error naming it, never a shorter file.
     static func writeSummaries(units: [Unit], methods: [Method], intactBySite: [AblationSiteID: AblationPassRecord],
-                               probes: [TacticalProbe], metadata: [String: LichessProbeData.PuzzleMetadata],
-                               outURL: URL, passesURL: URL) throws {
-        let puzzles = summaryPuzzles(probes, metadata: metadata)
-        let passes = units.flatMap { unit in
-            methods.filter { $0 == .zero || unit.site.allowsMeanAblation }.map { (unit: unit, method: $0) }
-        }
+                               puzzles: [AblationSummary.Puzzle], outURL: URL, passesURL: URL, classes: Int) throws {
+        let passes = units.flatMap { unit in unit.methods(methods).map { (unit: unit, method: $0) } }
         // Each pass's summary is independent (its bootstrap is seeded by its
         // name), so they run in parallel and are joined in run order.
         let results = OSAllocatedUnfairLock<[Int: Result<(Data, Data), Error>]>(initialState: [:])
         DispatchQueue.concurrentPerform(iterations: passes.count) { index in
             let pass = passes[index]
             let outcome = Result<(Data, Data), Error> {
-                let record = try readRecord(at: passesURL.appendingPathComponent("\(pass.unit.name).\(pass.method.rawValue).bin"))
+                let record = try AblationPassRecord.read(
+                    at: AblationRunFolder.recordURL(passesURL, unit: pass.unit.name, method: pass.method),
+                    rows: puzzles.count, classes: classes)
                 guard let intact = intactBySite[pass.unit.site] else {
                     throw AblationError.passFailed("no intact pass for site \(pass.unit.site)")
                 }
@@ -897,9 +1024,6 @@ enum AblationMapCLI {
         _ = try FileSafety.publishNewFile(record.encoded(), to: url)
     }
 
-    static func readRecord(at url: URL) throws -> AblationPassRecord {
-        try AblationPassRecord(decoding: Data(contentsOf: url))
-    }
 
     // MARK: - JSON
 
@@ -1005,6 +1129,21 @@ struct AblationPassRecord: Sendable, Equatable {
         }
         data.append(contentsOf: SHA256.hash(data: data))
         return data
+    }
+
+    /// The record at `url`, refused unless it holds `rows` puzzles of
+    /// `classes` value outputs (a checksum-valid record of another set or
+    /// head is still not this run's). A missing file is named.
+    static func read(at url: URL, rows: Int, classes: Int) throws -> AblationPassRecord {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw AblationError.recordUnreadable("\(url.path) is missing")
+        }
+        let record = try AblationPassRecord(decoding: Data(contentsOf: url))
+        guard record.solved.count == rows, record.classes == classes else {
+            throw AblationError.recordUnreadable("\(url.path) holds \(record.solved.count) rows of \(record.classes) value "
+                + "classes; the run has \(rows) puzzles and \(classes) classes")
+        }
+        return record
     }
 
     init(decoding data: Data) throws {

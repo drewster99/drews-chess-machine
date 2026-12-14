@@ -36,7 +36,44 @@ only; SE fc1 units) and the feature-skip site. (f) Phase 3 statistics (`Ablation
 (`scripts/dcm_ablation_report.py`) is done; maps 1 and 2 of R-mxrv 782,000 (wide) are written up in the experiment
 folder. Revision 2 (2026-12-13) folds in two independent reviews,
 `NETWORK_ABLATION_MAP_PLAN_REVIEW_A_2026-12-13.md` and `NETWORK_ABLATION_MAP_PLAN_REVIEW_B_2026-12-13.md`; the
-changes they caused are listed at the end.
+changes they caused are listed at the end. **Code review fixes (2026-12-14)**, from two independent code reviews:
+- **Run folders, manifest schema 2** (`App/AblationRunFolder.swift`): the model is named by the SHA-256 of the whole
+  file (the safetensors content hash covers only the data region and is absent on hashless files; two absent hashes
+  no longer match); the set by its fingerprint plus a new breakdown fingerprint (category, rating, distinct tags per
+  puzzle; a change to `all_themes` alone moves it); the reference sample by its source, count and a digest of the
+  encoded input planes; the resolved selection is recorded. A resume refuses another model file, set, build,
+  methods or reference sample, refuses a narrower selection and records the union of a wider one (manifest `units`
+  and `sites`, which the browser and summaries read), and reruns each site's intact pass and refuses any difference
+  from the stored record (naming the puzzle and field). Means files (`passes/means.<site>.json`) carry the sample
+  digest, the model file hash and a digest of their values (the plan's "means digest"), checked on reuse.
+- **Crash windows:** a pass's exemplars are published before its record, a site's agreement before its intact
+  record, so a record on disk always has its companion; a companion left by an interrupted pass is replaced.
+- **`--ablation-summaries-only`** rebuilds the run's recorded selection and methods (it takes no `--ablation-units`
+  or `--ablation-method`; before, it used the default zero-only method and the given units). It reads schema-1
+  runs: maps 1-3 (`passes/intact.bin`, manifest `intact_vs_production`) and per-site runs (map 4,
+  `persite-se-wide`); a schema-1 run's selection is every unit of its sites with a record. A missing pass record or
+  intact record is an error naming it, never a smaller rebuild (before, maps 1-3 rebuilt to empty summaries).
+  Records are validated against the run's row and value-class counts.
+- **Whole gated Engram branch, mean ablation refused** (zero only): the site is the value projection before the
+  gate, so every channel at its mean leaves gate(position) × mean(value), not the contribution's mean
+  mean(gate × value). Single value channels keep mean ablation (a channel replaced by its own mean, still gated);
+  an ungated branch's whole mean is the contribution's mean and stays. **Map 3's affected rows** (file-every-block
+  80,000 wide; Δ solved): `engram.engram0` mean −16, `engram1` −17, `engram2` −21, `engram3` −39, `engram4` −65.
+  A summary rebuild of map 3 leaves them out, with a note.
+- **Statistics:** the specialist contrast uses Student's t with Welch–Satterthwaite df (the normal tail understated
+  p on 30-puzzle categories); Wilcoxon is exact up to 50 non-zero differences (the permutation distribution of the
+  tie-averaged ranks, so ties are exact), normal above; a tag repeated in one puzzle's `all_themes` counts once.
+  `--ablation-units` refuses empty items. Site order is total (build order, then name) and matches the build
+  order on Engram models (the state site after the branch). Unit names pad to four digits from 1,000 units (as
+  this plan says; the code padded only from 1,001; no mapped model has a site that size).
+- **Report:** intact solves per site (a range in the headline when sites differ), the pElo point estimate shown
+  without its interval, the reference sample's count and corpus from the run, a mean-only run opens on Mean, the
+  worst agreement over mapped sites only with skipped sites listed apart. **Browser:** switching zero / mean selects
+  the same unit's pass of the new method.
+- **Tests:** oracles for mean fills (hidden unit, per-square channel fill, constant channel fill), post-activation
+  mid, SE bypass (both styles), skip projection, feature skip, Engram value channel / head / feature set / gate /
+  whole branch, the additive fill, Engram intact = production and build order; selection through `allUnits(of:)`;
+  run-folder checks on temporary folders of both schemas.
 
 ## Decisions (owner, 2026-12-12)
 
@@ -213,10 +250,15 @@ DrewsChessMachine --ablation-map <model file> --ablation-out <new folder>
     top 5 moves and probabilities, intact and ablated (recorded during the pass, so the HTML report and the browser
     show exactly what the run saw).
 - **Resume:** one writer per folder (an exclusive lock); each pass record is staged and published through
-  `FileSafety` and validated (header, row count, checksum) before it counts; `units.jsonl` is rebuilt from the
-  records, never trusted alone. `--resume` checks the manifest's model SHA, build, set fingerprints, site registry
-  version, methods, means digest and selection, and refuses any mismatch. Extending a run with more units is
-  `--resume` with a wider selection (the manifest records the union); a narrower selection is refused.
+  `FileSafety` and validated (header, row count, value classes, checksum) before it counts, and only with its
+  exemplars beside it (published first); `units.jsonl` is rebuilt from the records, never trusted alone. `--resume`
+  checks the manifest's model file SHA-256, build, set fingerprints (set and breakdown), methods, reference sample
+  (source, count, positions digest) and selection, and refuses any mismatch; each site's intact pass is rerun and
+  must equal the stored one; means files must match the sample, the model and their own digest. Extending a run
+  with more units is `--resume` with a wider selection (the manifest records the union); a narrower selection is
+  refused. `--resume --ablation-summaries-only` rebuilds the recorded selection with any build. (Implemented
+  2026-12-14, manifest schema 2; there is no site registry version: the model file hash and the build pin the
+  sites.)
 - Exit codes assigned in `CommandLineHelp`, as for the other CLIs.
 
 ## Browser (D6)

@@ -38,6 +38,72 @@ final class AblationSummaryTests: XCTestCase {
         XCTAssertGreaterThan(AblationSummary.wilcoxonSignedRankP([1, -1, 2, -2, 3, -3]), 0.9)
     }
 
+    /// Small samples are exact: five equal positive differences (one tie
+    /// group, W+ = 15 is the largest of the 32 equally likely sign
+    /// assignments) give 2 · 1/32 = 0.0625, where the normal approximation
+    /// gave 0.0253 and crossed 5%; six distinct positives give 2/64; ties
+    /// [1, 1, 2] (ranks 1.5, 1.5, 3, W+ = 6 the largest of 8) give 2/8;
+    /// zero differences are dropped first.
+    func testWilcoxonIsExactForSmallSamples() {
+        XCTAssertEqual(AblationSummary.wilcoxonSignedRankP([1, 1, 1, 1, 1]), 0.0625, accuracy: 1e-12)
+        XCTAssertEqual(AblationSummary.wilcoxonSignedRankP([1, 2, 3, 4, 5, 6]), 2.0 / 64, accuracy: 1e-12)
+        XCTAssertEqual(AblationSummary.wilcoxonSignedRankP([1, 1, 2]), 0.25, accuracy: 1e-12)
+        XCTAssertEqual(AblationSummary.wilcoxonSignedRankP([0, 1, 0, 1, 2, 0]), 0.25, accuracy: 1e-12)
+        // One negative among six: W+ = 2+...+6 = 20 of 21; P(W+ >= 20) = 2/64.
+        XCTAssertEqual(AblationSummary.wilcoxonSignedRankP([-1, 2, 3, 4, 5, 6]), 2 * 2.0 / 64, accuracy: 1e-12)
+        // Symmetric in sign.
+        XCTAssertEqual(AblationSummary.wilcoxonSignedRankP([-1, -1, -1, -1, -1]), 0.0625, accuracy: 1e-12)
+    }
+
+    /// Student's t against table values: t(0.975, 29) = 2.045230 and
+    /// t(0.975, 1) = 12.7062 are p = 0.05; a huge df is the normal 1.959964.
+    func testStudentTTwoSidedP() {
+        XCTAssertEqual(AblationSummary.studentTTwoSidedP(t: 2.045230, degreesOfFreedom: 29), 0.05, accuracy: 1e-6)
+        XCTAssertEqual(AblationSummary.studentTTwoSidedP(t: -2.045230, degreesOfFreedom: 29), 0.05, accuracy: 1e-6)
+        XCTAssertEqual(AblationSummary.studentTTwoSidedP(t: 12.7062, degreesOfFreedom: 1), 0.05, accuracy: 1e-5)
+        XCTAssertEqual(AblationSummary.studentTTwoSidedP(t: 1.959964, degreesOfFreedom: 90_000), 0.05, accuracy: 1e-5)
+        XCTAssertEqual(AblationSummary.studentTTwoSidedP(t: 0, degreesOfFreedom: 10), 1, accuracy: 1e-12)
+    }
+
+    /// Welch's specialist contrast uses the t tail with the Welch–
+    /// Satterthwaite df: 4 gained of 30 inside a category and nothing moving
+    /// in 100 outside is t = 2.1122 on 29 df, p = 0.04340 (the normal tail
+    /// gave 0.03467).
+    func testWelchUsesTheTDistribution() {
+        let inside = [Double](repeating: 1, count: 4) + [Double](repeating: 0, count: 26)
+        let outside = [Double](repeating: 0, count: 100)
+        let (difference, p) = AblationSummary.welch(inside, outside)
+        XCTAssertEqual(difference, 4.0 / 30, accuracy: 1e-12)
+        XCTAssertEqual(p, 0.043397, accuracy: 2e-6)
+        XCTAssertEqual(AblationSummary.welch([0, 0, 0], [0, 0]).p, 1)
+        XCTAssertEqual(AblationSummary.welch([1, 1, 1], [0, 0]).p, 0)
+    }
+
+    /// A tag a puzzle's `all_themes` repeats counts the puzzle once: 15
+    /// puzzles tagged "fork fork" make a 15-puzzle (small) cell, not a
+    /// 30-puzzle one with doubled discordant pairs.
+    func testARepeatedTagCountsThePuzzleOnce() throws {
+        let probe = try XCTUnwrap(LichessProbeData.set200.probes.first)
+        func record(_ solved: [UInt8]) throws -> AblationPassRecord {
+            var record = AblationPassRecord(classes: 3)
+            for s in solved {
+                try record.append(ProbeResult(
+                    probe: probe, topMoves: [], expectedRank: s == 1 ? 1 : 3, expectedProb: s == 1 ? 0.6 : 0.1,
+                    legalCount: 20, legalEntropyNats: 1, uniformLegalEntropy: 3, illegalMass: 0,
+                    valueWDL: (0.5, 0.3, 0.2), verdict: s == 1 ? .correctAndConfident : .wrong))
+            }
+            return record
+        }
+        let puzzles = (0..<15).map { _ in AblationSummary.Puzzle(category: "fork", rating: 1500, tags: ["fork", "fork"]) }
+        let intact = try record([UInt8](repeating: 1, count: 15))
+        let ablated = try record([UInt8](repeating: 1, count: 10) + [UInt8](repeating: 0, count: 5))
+        let result = AblationSummary.summarize(puzzles: puzzles, intact: intact, ablated: ablated, seed: 1)
+        let fork = try XCTUnwrap(result.cells.first { $0.kind == "tag" && $0.key == "fork" })
+        XCTAssertEqual(fork.puzzles, 15)
+        XCTAssertEqual(fork.lost, 5)
+        XCTAssertTrue(fork.small)
+    }
+
     /// The grouped rating equals `LichessProbeHistory.mlePuzzleElo` on the
     /// same puzzles, and keeps its edge cases.
     func testGroupedPuzzleEloEqualsTheRatingRule() {
@@ -104,10 +170,17 @@ final class AblationSummaryTests: XCTestCase {
         XCTAssertEqual(result.value.wilcoxonP, 1)
         let again = AblationSummary.summarize(puzzles: puzzles, intact: intact, ablated: ablated, seed: 7)
         XCTAssertEqual(again, result, "the bootstrap is reproducible from its seed")
+        // No puzzle is gained, so every resample's ablated solves are at most
+        // its intact solves at every rating: every resampled delta is <= 0
+        // (a percentile interval need not contain the point estimate, so
+        // that is not asserted). A resample missing all 20 lost puzzles has
+        // probability (125/145)^145, about 1e-9: the low end is below 0.
         let interval = try XCTUnwrap(result.deltaPEloInterval)
         let delta = try XCTUnwrap(result.deltaPElo)
-        XCTAssertLessThanOrEqual(interval.low, delta)
-        XCTAssertGreaterThanOrEqual(interval.high, delta)
+        XCTAssertLessThan(delta, 0)
+        XCTAssertLessThanOrEqual(interval.low, interval.high)
+        XCTAssertLessThanOrEqual(interval.high, 0)
+        XCTAssertLessThan(interval.low, 0)
         XCTAssertTrue(result.specialists.contains { $0.category == "fork" })
     }
 }
