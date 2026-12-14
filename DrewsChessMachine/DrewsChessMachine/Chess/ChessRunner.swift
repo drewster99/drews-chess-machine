@@ -100,12 +100,25 @@ final class ChessRunner: @unchecked Sendable {
     }
 
     /// Numerically stable softmax over the full vector.
+    ///
+    /// Written over buffer pointers: the probes fold every position of a
+    /// large set through it (90,378 × 4,864 values per checkpoint), and the
+    /// generic `map` / `reduce` it replaced dominated that in an unoptimized
+    /// build. The arithmetic is the same and in the same order (each value's
+    /// `expf`, then one left-to-right sum from 0, then each value divided), so
+    /// the results are bit for bit the earlier ones.
     static func softmax(_ logits: [Float]) -> [Float] {
         guard let maxLogit = logits.max() else { return logits }
-        var out = logits.map { expf($0 - maxLogit) }
-        let sum = out.reduce(0, +)
-        if sum > 0 {
-            for i in out.indices { out[i] /= sum }
+        var out = [Float](repeating: 0, count: logits.count)
+        logits.withUnsafeBufferPointer { source in
+            out.withUnsafeMutableBufferPointer { target in
+                for i in 0..<source.count { target[i] = expf(source[i] - maxLogit) }
+                var sum: Float = 0
+                for i in 0..<target.count { sum += target[i] }
+                if sum > 0 {
+                    for i in 0..<target.count { target[i] /= sum }
+                }
+            }
         }
         return out
     }
