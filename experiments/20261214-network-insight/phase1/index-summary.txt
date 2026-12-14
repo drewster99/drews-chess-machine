@@ -1,0 +1,4 @@
+map1-782k-wide exit=0 seconds=15
+map2-782k-wide exit=0 seconds=20
+map3-feb-80k-wide exit=0 seconds=47
+map4-782k-large exit=0 seconds=707

@@ -1,0 +1,2 @@
+note: the run (schema 1) recorded no breakdown fingerprint: categories, ratings and tags are read from the set as it is now
+indexed 3402 records (3402 read, 0 reused) in 19.4 s: 1888110 bytes of rows, /Users/andrew/Library/Application Support/DrewsChessMachine/Ablation/map2-782k-wide/index/solved.bits

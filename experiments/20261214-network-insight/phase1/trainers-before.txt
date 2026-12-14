@@ -1,0 +1,4 @@
+01:57:39.165  [REPLAY] saved trainer model (autosave) step=258000 trainerStep=867000 nextGame=12038881 shard=33 epoch=5 -> 20261201-mxrv-eli
+01:57:39.220  [REPLAY] enumerated checkpoint -> 20261201-mxrv-elite-unlik-latest-step867000.safetensors
+01:53:28.318  [REPLAY] step=101150 loss=1.8956 pLoss=1.0173 vLoss=0.8754 pEnt=2.290 pIllM=0.0029 playedP=0.241 pW=0.437 pD=0.133 pL=0.430 vA
+01:56:44.247  [REPLAY] step=101260 loss=1.8845 pLoss=1.0328 vLoss=0.8486 pEnt=2.288 pIllM=0.0031 playedP=0.238 pW=0.439 pD=0.123 pL=0.438 vA

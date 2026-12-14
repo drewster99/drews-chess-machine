@@ -22,7 +22,7 @@ Sizes are base-2 (1 KB = 1024 B, 1 MB = 1024² B, 1 GB = 1024³ B), with exact b
 
 | Phase | State | Notes |
 |---|---|---|
-| 1 — Basics and run-folder index | code done 2026-12-14 (tests pass, Codex-reviewed); data below | decisions, deviations and review verdicts: `insight-plan-notes.md` "Phase 1" |
+| 1 — Basics and run-folder index | done 2026-12-14 (code `34ed1d7f`, frozen DCM-2971-34ed1d7f); maps 1-4 indexed (map 4: 70,646,394 B of rows, 702.9 s cold); map 4 `stem` replay accepted bit-identical | decisions, deviations, review verdicts: `insight-plan-notes.md` "Phase 1"; data: `experiments/20261214-network-insight/README.md`. Left: on-screen checks of the browser glossary and the report tip (V-R3) |
 | 2-11 | not started | |
 
 ## What changed in revision 3

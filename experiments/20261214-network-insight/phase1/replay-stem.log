@@ -1,0 +1,23 @@
+note: the run (schema 1) recorded no breakdown fingerprint: categories, ratings and tags are read from the set as it is now
+replay stem intact.stem.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay stem stem.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay stem stem.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay stem stem.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+      246.51 real      1282.59 user         8.55 sys
+          1447919616  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              530176  page reclaims
+                 503  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  59  voluntary context switches
+              527486  involuntary context switches
+      12761977576850  instructions retired
+       2457145782938  cycles elapsed
+          2794588152  peak memory footprint
