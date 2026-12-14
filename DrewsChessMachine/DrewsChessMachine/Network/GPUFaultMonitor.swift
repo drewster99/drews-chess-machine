@@ -79,6 +79,11 @@ final class GPUFaultMonitor: @unchecked Sendable {
     /// again has been forgotten.
     static let seenHorizonSeconds: TimeInterval = 60
 
+    /// How far before a start a fault still counts (a fault during the model
+    /// or session load just before it): the monitor's start window and every
+    /// run's `GPUFaultWatch.windowStart`.
+    static let startLookBackSeconds: TimeInterval = 60
+
     /// The text every counted message contains: Metal's name for a command
     /// buffer's failure callback (`…Hang`, `…InnocentVictim`, `…PageFault`,
     /// `…Timeout`, …).
@@ -222,7 +227,7 @@ final class GPUFaultMonitor: @unchecked Sendable {
     /// faults logged from `lookBack` before now (`startWindow`), so a fault
     /// just before the run started is still seen and one from before that is
     /// not counted. Does nothing while already polling.
-    func start(lookBack: TimeInterval = 60) {
+    func start(lookBack: TimeInterval = GPUFaultMonitor.startLookBackSeconds) {
         queue.async { [weak self] in
             self?.startOnQueue(lookBack: lookBack)
         }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// One training run's view of `GPUFaultLedger`: the faults recorded since the
-/// run began, and the barrier every training path runs before it makes state
+/// run began that happened inside its window, and the barrier every training path runs before it makes state
 /// durable or authoritative (GPU fault forensics plan, A3 and A5).
 ///
 /// The rule it serves: a GPU fault while the trainer is active means the
@@ -15,9 +15,16 @@ import Foundation
 struct GPUFaultWatch: Sendable {
     let ledger: GPUFaultLedger
     let monitor: GPUFaultMonitor
-    /// The ledger's newest sequence when the run began; faults after it are
-    /// this run's.
+    /// The ledger's newest sequence when the run began; faults recorded
+    /// after it are candidates for this run's. A fault recorded before the
+    /// run began is never this run's, whatever its time: between GUI runs
+    /// the monitor is paused, and its closing poll records a fault from the
+    /// previous run's last seconds as that run's
+    /// (`StoppedRunGPUFaultWatch`).
     let baselineSequence: Int
+    /// The earliest time a fault of this run can have: the monitor's look-back
+    /// before the run began.
+    let windowStart: Date
 
     /// Starts the process's fault and memory monitors (once per process) and
     /// begins watching from the ledger's current end.
@@ -31,12 +38,21 @@ struct GPUFaultWatch: Sendable {
         self.ledger = ledger
         self.monitor = monitor
         self.baselineSequence = ledger.latestSequence
+        self.windowStart = Date().addingTimeInterval(-GPUFaultMonitor.startLookBackSeconds)
     }
 
-    /// The faults recorded since the run began, oldest first. In memory; no
-    /// log read.
+    /// The run's faults, oldest first: recorded since the run began and
+    /// happened inside its window. In memory; no log read.
+    ///
+    /// Both conditions, because the ledger records a system-log fault when a
+    /// poll finds it, which can be minutes after it happened: a monitor that
+    /// was already polling when the run began (a second run in one process)
+    /// can record during this run a fault from before it. Such a fault
+    /// touched no state this run made, so it must not stop the run or appear
+    /// in its report (2026-12-13: a corpus-replay test stopped, unsaved, on
+    /// an entry written 2.4 minutes before it started).
     var faultsSinceStart: [GPUFaultLedger.Fault] {
-        ledger.faults(after: baselineSequence)
+        ledger.faults(after: baselineSequence).filter { $0.time >= windowStart }
     }
 
     /// The first fault since the run began, if any.

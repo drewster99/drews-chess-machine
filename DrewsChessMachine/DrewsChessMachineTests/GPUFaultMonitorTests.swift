@@ -74,8 +74,10 @@ final class GPUFaultMonitorTests: XCTestCase {
         XCTAssertEqual(none.faults, [])
         XCTAssertNil(none.stoppedAtTrainerStep)
 
+        // A time inside the run's window (a watch counts only those), on a
+        // half second so the report's millisecond formatting is checked.
         ledger.record(.systemLog(message: Self.incidentMessages[0]),
-                      at: Date(timeIntervalSince1970: 1_791_597_429.5))
+                      at: Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down) + 0.5))
         let report = watch.report(stoppedAtTrainerStep: 45_975, crashDumps: ["/tmp/dump"])
         XCTAssertEqual(report.faults.count, 1)
         XCTAssertEqual(report.faults[0].source, "system log")
@@ -348,9 +350,13 @@ final class GPUFaultMonitorTests: XCTestCase {
     /// began never was.
     func testAStoppedRunOwnsOnlyFaultsUpToItsTail() {
         let ledger = GPUFaultLedger()
-        let stoppedAt = Date(timeIntervalSince1970: 1_791_600_000)
+        // The run starts now and stops two minutes later; a watch counts
+        // faults from its window (the monitor's look-back before the start).
+        let startedAt = Date()
+        let stoppedAt = startedAt + 120
         let tail = StoppedRunGPUFaultWatch.tailSeconds
-        ledger.record(.systemLog(message: Self.incidentMessages[0]), at: stoppedAt - 30)
+        ledger.record(.systemLog(message: Self.incidentMessages[0]),
+                      at: startedAt - GPUFaultMonitor.startLookBackSeconds - 30)
         let watch = GPUFaultWatch(ledger: ledger, monitor: GPUFaultMonitor(ledger: ledger))
         let stopped = StoppedRunGPUFaultWatch(watch: watch, stoppedAt: stoppedAt)
         XCTAssertNil(stopped.firstRunFault, "a fault recorded before the run began")
