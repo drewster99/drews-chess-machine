@@ -287,16 +287,48 @@ enum FailureAtlas {
         return Array(pool.prefix(fitSampleSize))
     }
 
-    /// Every pairwise distance; rows computed in parallel.
+    /// Every pairwise distance (`Gower.distance`, the same terms in the same
+    /// order), rows computed in parallel over flat copies of the features: in
+    /// an unoptimized build, reading each item's arrays per pair dominated the
+    /// stability fits.
     static func distanceMatrix(_ items: [Features], gower: Gower) -> [[Double]] {
         let n = items.count
+        guard let first = items.first else { return [] }
+        let categoricalCount = first.categorical.count, numericCount = first.numeric.count
+        let categorical = items.flatMap(\.categorical)
+        let numeric = items.flatMap(\.numeric)
+        let ranges = gower.ranges
+        let featureCount = Double(categoricalCount + numericCount)
         let rows = OSAllocatedUnfairLock<[[Double]]>(initialState: [[Double]](repeating: [], count: n))
         DispatchQueue.concurrentPerform(iterations: n) { i in
             var row = [Double](repeating: 0, count: n)
-            var j = 0
-            while j < n {
-                if j != i { row[j] = gower.distance(items[i], items[j]) }
-                j += 1
+            categorical.withUnsafeBufferPointer { cat in
+                numeric.withUnsafeBufferPointer { num in
+                    ranges.withUnsafeBufferPointer { range in
+                        row.withUnsafeMutableBufferPointer { out in
+                            var j = 0
+                            while j < n {
+                                if j != i {
+                                    var total = 0.0
+                                    var f = 0
+                                    while f < categoricalCount {
+                                        if cat[i * categoricalCount + f] != cat[j * categoricalCount + f] { total += 1 }
+                                        f += 1
+                                    }
+                                    f = 0
+                                    while f < numericCount {
+                                        if range[f] > 0 {
+                                            total += abs(num[i * numericCount + f] - num[j * numericCount + f]) / range[f]
+                                        }
+                                        f += 1
+                                    }
+                                    out[j] = total / featureCount
+                                }
+                                j += 1
+                            }
+                        }
+                    }
+                }
             }
             let finished = row
             rows.withLock { $0[i] = finished }
@@ -314,15 +346,22 @@ enum FailureAtlas {
 
     /// Each item's nearest medoid.
     static func nearest(_ items: [Features], medoids: [Features], gower: Gower) -> [Int] {
-        items.map { item in
+        // Items in parallel (every stability split assigns the whole
+        // population twice); ties go to the first medoid.
+        let assigned = OSAllocatedUnfairLock<[Int]>(initialState: [Int](repeating: 0, count: items.count))
+        DispatchQueue.concurrentPerform(iterations: items.count) { i in
             var best = 0
             var bestDistance = Double.infinity
-            for (c, medoid) in medoids.enumerated() {
-                let d = gower.distance(item, medoid)
+            var c = 0
+            while c < medoids.count {
+                let d = gower.distance(items[i], medoids[c])
                 if d < bestDistance { bestDistance = d; best = c }
+                c += 1
             }
-            return best
+            let chosen = best
+            assigned.withLock { $0[i] = chosen }
         }
+        return assigned.withLock { $0 }
     }
 
     /// The k (2…`maximumK`, at most the sample size − 1) with the highest

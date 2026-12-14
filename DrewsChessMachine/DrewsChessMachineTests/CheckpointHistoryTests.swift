@@ -143,6 +143,15 @@ final class CheckpointHistoryTests: XCTestCase {
         let b = FailureAtlas.Features(categorical: [0, 2], numeric: [10, 5])
         let gower = FailureAtlas.Gower([a, b])
         XCTAssertEqual(gower.distance(a, b), (0 + 1 + 1 + 0) / 4.0, accuracy: 1e-12)
+        // The matrix (flat, parallel) holds exactly the pairwise distances.
+        let c = FailureAtlas.Features(categorical: [1, 1], numeric: [4, 5])
+        let all = FailureAtlas.Gower([a, b, c])
+        let matrix = FailureAtlas.distanceMatrix([a, b, c], gower: all)
+        for (i, x) in [a, b, c].enumerated() {
+            for (j, y) in [a, b, c].enumerated() {
+                XCTAssertEqual(matrix[i][j], i == j ? 0 : all.distance(x, y), "\(i), \(j)")
+            }
+        }
     }
 
     /// Protects: the move played instead is classified by its relation to the right move.
