@@ -1,28 +1,65 @@
-# Ablation browser, second release: puzzle types, similarity, spatial units, propagation, 3D
+# Network insight tools: ablation browser second release and interpretability analyses
 
-Owner request 2026-12-13. Builds on `NETWORK_ABLATION_MAP_PLAN.md` (the map, its run folders and the first
-browser) and replaces that plan's "second release" line. Status: **proposed**; implementation starts after the
-review fixes of the first release land.
+Owner requests 2026-12-13 / 2026-12-14. Builds on `NETWORK_ABLATION_MAP_PLAN.md` (the ablation map, its run
+folders and the first browser). Status: **planned** (owner 2026-12-14: do every item the owner asked for, plus every
+analysis all three idea lists proposed, folding them together where they overlap); implementation starts after
+the first release's review fixes land.
 
-## What the owner asked for, and the answer
+## Scope
 
-| # | Request | Feasible? | Data needed | Where |
-|---|---|---|---|---|
-| R1 | Per unit: which puzzle types it affects, net and split into lost / gained | Yes, data on disk | `breakdowns.jsonl` cells (solved, lost, gained, q per theme / category / rating) | Unit detail |
-| R2 | Similarity of units' behaviour when ablated | Yes | per-puzzle effect vectors from the pass records | New Similarity view |
-| R3 | Dismiss the overlay after tapping the heat grid | Yes (bug) | — | Heat canvas |
-| R4 | A heat grid of units × puzzle types, losses and gains as two grids | Yes, data on disk | `breakdowns.jsonl` | New Theme grid view |
-| R5 | What each named tensor is | Yes | `ArchitectureDescription` (the one description of every site) | Glossary + tooltips |
-| R6 | Ablate single ranks / files / squares of the 8×8, not only channels | Yes, new map runs | new unit kinds | Map CLI + browser |
-| R7 | Means, norms and similar for every unit | Yes | reference-sample activation statistics + weights | Unit detail |
-| R8 | How an ablation changes the rest of the network | Yes, new map runs | per-site activation deltas (`.siteSums` readback exists) | Propagation view |
-| R9 | 3D view of the network | Yes, after R8 | R7 + R8 | 3D window |
-| R10 | What each input plane is | Yes | `InputEncoding` plane names and meanings | Everywhere a plane shows |
-| R11 | Pick one or several puzzle types (click / hover / multi-select) and see which parts of the whole model affect them most, visually and as exact numbers | Yes, data on disk | pass records (per-puzzle solve bits) + puzzle themes | Model-wide puzzle filter |
-| R12 | The same, filtered by puzzle rating range | Yes, data on disk | pass records + puzzle ratings | Same filter |
+Two sources, numbered so every later reference is unambiguous:
 
-## Design
+- **R1-R12**: what the owner asked for (2026-12-13/14).
+- **A1-A11**: the analyses proposed independently by all three idea lists (this session, Codex, agy;
+  `analysis-ideas-20261214/`). Their numbers in the merged candidate table at the end are given as "cand. #".
 
+| ID | Item | Folded into | Phase |
+|---|---|---|---|
+| R1 | Per unit: puzzle types affected, net and split into lost / gained | Puzzle-type views | 2 |
+| R2 | Similarity of units' behaviour when ablated | Similarity | 4 |
+| R3 | Dismiss the heat-grid overlay | Basics | 1 |
+| R4 | Unit × puzzle-type heat grids, losses and gains separately | Puzzle-type views | 2 |
+| R5 | What each named tensor (site) is | Basics | 1 |
+| R6 | Ablate single ranks / files / squares of the 8×8 | Spatial units | 6 |
+| R7 | Means, norms and similar for every unit | Activation statistics + feature cards | 5 |
+| R8 | How an ablation changes the rest of the network | Propagation + patching | 8 |
+| R9 | 3D view of the network | 3D | 11 |
+| R10 | What each input plane is | Basics | 1 |
+| R11 | Pick puzzle types (click / hover / multi-select); see which parts of the model affect them, visually and exactly | Puzzle filter | 2 |
+| R12 | The same with a puzzle rating range | Puzzle filter | 2 |
+| A1 | Puzzle learning and forgetting across checkpoints (cand. #1) | Checkpoint history | 3 |
+| A2 | Failure atlas: persistent miss clusters, with the move played instead (cand. #2, #10) | Checkpoint history | 3 |
+| A3 | Linear probes for chess concepts per block (cand. #5) | Concept probes | 7 |
+| A4 | Logit lens / tuned lens per block (cand. #6) | Concept probes | 7 |
+| A5 | Channel feature cards: top-activating boards and matched quiet ones (cand. #7) | Activation statistics + feature cards | 5 |
+| A6 | Board saliency for a chosen move (cand. #8) | Saliency + heads | 9 |
+| A7 | Policy vs value disagreement and calibration (cand. #9) | Saliency + heads | 9 |
+| A8 | Representation similarity (CKA) and channel identity across checkpoints, runs, architectures (cand. #11) | Concept probes | 7 |
+| A9 | Minimal board edits that flip a decision, and activation patching on them (cand. #12) | Propagation + patching | 8 |
+| A10 | Pairwise and cumulative ablations (cand. #13) | Similarity | 4 |
+| A11 | Unit card, puzzle card, position microscope (cand. #24) | Cards | 10 |
+
+## Shared foundations (phase 0)
+
+Built once, used by many items; each is the one source for what it provides.
+
+- **F1 Board labels** (`BoardConceptLabels`, pure Swift, tested against hand-built positions): per position and
+  square — material balance, side in check, squares attacked by each side, pinned pieces (absolute), passed /
+  isolated / doubled pawns, king-ring squares and their attackers, hanging pieces, mobility, legal-move count,
+  game phase (material-based), and per move — moving piece, capture / check / promotion / underpromotion /
+  castling / quiet. Used by A2, A3, A6, A7, A9 and the puzzle filter's extra facets.
+- **F2 Puzzle-results store**: per checkpoint and puzzle set, per puzzle: solved, rank and NLL of the right move,
+  the move played and its probability, top-5 legal moves, value W/D/L. One binary file per checkpoint
+  (`PuzzleResults`, versioned, written by `--probe-model --record-puzzles`), read by A1, A2, A7, R11/R12. The
+  probe loop writes it at every probed checkpoint from now on; a backfill command fills past checkpoints.
+- **F3 Activation dump**: `--dump-activations <model> --positions <n> --sites <list>` writes, per site, the
+  activations of n sampled positions (corpus games, one position per game, fixed seed; the puzzle sets
+  optionally) as fp16, with an index of positions. 10-20k positions × every site of R-mxrv ≈ 1-2 GB, streamed to
+  disk. Read by R7, A3, A4, A5, A8. Positions and their F1 labels are written beside it.
+- **F4 Intervention hook**: generalizes the ablation masks to per-position fills (activation injection) and
+  readback of every site in one pass. Used by R6, R8, A6, A9, A10.
+
+## Design: owner items
 ### R1 / R4 — puzzle types (no new runs)
 
 - Unit detail gets a **theme profile**: for each theme with ≥ 30 puzzles, Δ solve rate, lost, gained, q, flagged.
@@ -112,15 +149,88 @@ and size from one chosen quantity: activation mean / std (R7), the selected unit
 cost. Orbit, zoom, slice by channel or by square, click a cube to select its unit. Built after R7 / R8, since
 without them it has nothing new to show.
 
-## Phases (each: build → targeted tests → recheck + Codex + fresh-agent review → commit → push)
+## Design: the analyses all three lists proposed
 
-1. R3, R5, R10 (overlay fix, glossary, plane meanings).
-2. R1, R4, R11, R12 (theme profile, theme grids, the model-wide puzzle-type and rating filter).
-3. R2 (similarity files, neighbours, clustering).
-4. R7 (activation statistics in the means pass; weights stats in detail).
-5. R6 (spatial units; a spatial map of R-mxrv 782,000 on the wide set first).
-6. R8 (propagation readback; timing measured on the wide set before the large set).
-7. R9 (3D window).
+### A1 / A2 — checkpoint history and the failure atlas
+
+- From F2 over R-mxrv's checkpoints (every 20k steps on the wide set, then 1k steps around transitions; the large
+  set at a few milestones): a puzzle × checkpoint raster (solved / missed, shaded by right-move rank), sortable by
+  first solve, last solve, number of flips. Classes: durable, flapping (with the LR cycle — phase-folded on the
+  schedule), late, forgotten, never.
+- Failure atlas: never-solved and forgotten puzzles clustered by F1 features (motif, phase, moving piece, move
+  type, legal-move count, rating) and by the move played instead (same piece wrong square, wrong piece same
+  target, capture instead of quiet, check instead, missed underpromotion). Each cluster shows representative
+  boards and its nearest solved counterparts.
+- Browser: a Checkpoints tab (raster + class filters); each puzzle opens its puzzle card (A11).
+
+### A3 / A4 / A8 — concept probes, logit lens, representation similarity
+
+- A3: ridge / logistic probes from F3 activations to F1 labels, per site (per square for square labels, pooled for
+  global ones), with held-out positions split by game; controls: input-only probe and a randomly initialized
+  network of the same architecture. Output: probe accuracy by site and checkpoint ("pins become readable at
+  block 2").
+- A4: at each block, the policy head applied to the residual stream (logit lens) and a small fitted readout per
+  block (tuned lens); per puzzle, the right move's rank by depth; per theme, the depth where it reaches rank 1.
+- A8: linear CKA between sites on the same F3 positions — across checkpoints of one run, across runs
+  (R-mxrv vs file-every-block, bf16 vs fp32) — and channel identity matching (Hungarian on activation
+  correlation) so per-channel results can be followed across checkpoints.
+
+### A5 — feature cards (with R7)
+
+Per channel, from F3: the top-activating positions and squares and an equal number of matched positions where it
+stays quiet (same piece configuration near the square), shown as boards with the square highlighted, plus R7's
+statistics and the channel's ablation themes.
+
+### A6 / A7 — saliency and the two heads
+
+- A6: for a puzzle, occlusion saliency (remove each piece / blank each square, 64 passes) and gradient × input
+  on (right-move logit − rival logit), shown on the board; aggregated per theme aligned on the moving piece;
+  sanity check against a randomly initialized network.
+- A7: for misses, the value of the position after the right move and after the played move (from the mover's
+  view): how often value prefers the right move; value calibration (predicted W/D/L against held-out game results,
+  by phase and material); policy calibration (top-1 probability against puzzle accuracy).
+
+### A9 — minimal edits and activation patching (with R8)
+
+Mine legal position pairs differing by one change (a blocker, a pinned defender, a pawn's blocker) where the
+decision flips; with F4, patch one site's activations at one square from the clean board into the edited one,
+block by block, and measure how much of the decision returns; controls: self-patch (must reproduce inference) and
+an unrelated square.
+
+### A10 — pairwise and cumulative ablations (with R2)
+
+Pairs chosen from R2's similarity (correlated, anticorrelated, unrelated) and the top units by cost: interaction =
+joint Δ − sum of single Δ, per puzzle; redundant backups and synergistic pairs; cumulative top-k ablation curves.
+
+### A11 — cards
+
+- Unit card: ablation result and theme profile (R1), statistics (R7), feature card (A5), similarity neighbours
+  (R2), probes it carries (A3), propagation (R8), checkpoint history of its cost.
+- Puzzle card: board with saliency (A6), right / played / top-5 moves, logit lens by depth (A4), the units whose
+  removal breaks it, its checkpoint history (A1), value-head view (A7).
+- Every view links to these two cards; the position microscope is the puzzle card for any position (paste a FEN or
+  edit the board), evaluated live.
+
+
+## Phases
+
+Each phase: build → its tests (and all `Ablation*` classes) → recheck → independent reviews (Codex, a fresh
+agent, agy) → fixes → commit → push. Data-producing phases run their commands on R-mxrv 782,000 first (wide set),
+then wider.
+
+0. **Foundations**: F1 board labels, F2 puzzle-results store (+ probe-loop writing, backfill), F3 activation
+   dump, F4 intervention hook.
+1. **Basics**: R3 overlay, R5 site glossary, R10 input-plane meanings.
+2. **Puzzle types**: R1 theme profile, R4 theme grids, R11 / R12 puzzle-type and rating filter.
+3. **Checkpoint history**: A1 learning and forgetting, A2 failure atlas.
+4. **Similarity**: R2 unit similarity and clustering, A10 pairwise / cumulative ablations.
+5. **Statistics and feature cards**: R7, A5.
+6. **Spatial units**: R6.
+7. **Concept probes**: A3, A4, A8.
+8. **Propagation and patching**: R8, A9.
+9. **Saliency and heads**: A6, A7.
+10. **Cards**: A11 (unit card, puzzle card, position microscope).
+11. **3D**: R9.
 
 ## Validation
 
@@ -139,6 +249,33 @@ without them it has nothing new to show.
   the analysis taps.
 - R9: the scene's instance count and colours match R7 / R8 data for a small network (test); screenshot check.
 - Every phase: all `Ablation*` test classes pass; the full suite before the last commit.
+- F1: every label checked on hand-built positions (pins through each piece type, en passant, promotions,
+  discovered checks); legal moves agree with the move generator on 10k corpus positions.
+- F2: a recorded checkpoint's per-puzzle results reproduce `--probe-model`'s totals exactly; the file round-trips;
+  a backfilled checkpoint equals one recorded live.
+- F3: dumped activations equal the analysis taps for the same positions; the position index maps back to boards.
+- F4: an injection of a position's own activations reproduces inference exactly (self-patch); a zero injection
+  equals the existing zero ablation.
+- A1 / A2: raster totals per checkpoint equal the checkpoint's solved counts; clusters are stable on a second
+  disjoint puzzle sample.
+- A3: probes beat the input-only and random-network controls on held-out games before any is reported.
+- A4: the logit lens at the last block equals the network's own policy.
+- A6: occlusion of a square with no piece and no effect on the move gives ~0; saliency fails the randomization
+  sanity check on a random network (it must change).
+- A7: value of a terminal child equals the game rule (mate = loss for the side to move).
+- A8: CKA of a site with itself = 1; across two seeds of one architecture well above a random-network baseline.
+- A9: self-patch reproduces inference bit for bit (fp32) or within the intact tolerance (bf16).
+- A10: a pair's joint pass with one unit kept equals that unit's single pass.
+- A11: card numbers equal the views they summarize (tests read both).
+
+## Not planned (proposed by one or two lists; kept for later)
+
+From the merged candidate table: Engram help by board geometry (cand. #3), dose-response for harmful units such
+as block1.branch ch011 (cand. #4), training dynamics folded on the LR cycle (cand. #14), checkpoint averaging
+(cand. #15), mirror invariance (cand. #16), illegal-move mass anatomy (cand. #17), multi-move puzzle continuation
+(cand. #18), puzzle gains vs ordinary play (cand. #19), Engram key frequency and collisions (cand. #20),
+Stockfish centipawn-loss curves (cand. #21), negative-advantage signal audit (cand. #22), weight spectra and
+effective rank (cand. #23).
 
 ## Candidate analyses beyond the browser (2026-12-14)
 
