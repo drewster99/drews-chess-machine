@@ -68,10 +68,10 @@ final class CheckpointHistoryTests: XCTestCase {
             .appendingPathComponent("experiments/20261201-mxrv-5x3x3-elite/insight/checkpoints.json")
         guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("no frozen list at \(url.path)") }
         let list = try CheckpointList.read(at: url).list
-        // Frozen 2026-12-14 from large_probe.jsonl's 892 checkpoints (steps 765 … 887,000).
-        XCTAssertEqual(list.entries.count, 892)
+        // Frozen 2026-12-14 from large_probe.jsonl's 895 checkpoints (steps 765 … 890,000).
+        XCTAssertEqual(list.entries.count, 895)
         XCTAssertEqual(list.entries.first?.trainerStep, 765)
-        XCTAssertEqual(list.entries.last?.trainerStep, 887_000)
+        XCTAssertEqual(list.entries.last?.trainerStep, 890_000)
         XCTAssertEqual(list.modelIDs.count, 7)
         let offGrid = list.entries.map(\.trainerStep).filter { $0 % 1_000 != 0 }
         XCTAssertEqual(offGrid, [765, 106_140, 382_386, 440_982, 502_757])

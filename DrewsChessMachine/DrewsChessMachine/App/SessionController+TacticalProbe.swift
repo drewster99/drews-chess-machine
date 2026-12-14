@@ -1,3 +1,4 @@
+import os
 import Foundation
 
 // MARK: - Tactical Probe — Types
@@ -524,10 +525,12 @@ private static func foldBatch(
     // emits raw logits — `policyFlat` is pre-softmax — so this is the
     // same quantity the trainer reduces, just measured on the probe set.
     // Callers aggregate (mean / peak) over whichever subset they report.
-    var logitAbsMaxPerPos: [Float] = []
-    logitAbsMaxPerPos.reserveCapacity(probes.count)
-    var nonFinitePositions = 0
-    for (j, probe) in probes.enumerated() {
+    // Each position folds on its own (`buildProbeResult` is pure), so the
+    // positions are folded in parallel and collected in order: a large set
+    // (90,378 positions) folded serially is minutes of CPU per checkpoint.
+    let folded = OSAllocatedUnfairLock<[(result: ProbeResult?, absMax: Float)?]>(
+        initialState: Array(repeating: nil, count: probes.count))
+    DispatchQueue.concurrentPerform(iterations: probes.count) { j in
         let pLo = j * policySize
         let rawLogits = Array(policyFlat[pLo..<pLo + policySize])
         var posMax: Float = 0
@@ -535,14 +538,23 @@ private static func foldBatch(
             let a = abs(v)
             if a > posMax { posMax = a }
         }
-        logitAbsMaxPerPos.append(posMax)
         let wLo = j * 3
         let wdl = (win: wdlFlat[wLo], draw: wdlFlat[wLo + 1], loss: wdlFlat[wLo + 2])
-        if let result = buildProbeResult(probe: probe, rawLogits: rawLogits, wdl: wdl) {
+        let result = buildProbeResult(probe: probes[j], rawLogits: rawLogits, wdl: wdl)
+        let absMax = posMax
+        folded.withLock { $0[j] = (result, absMax) }
+    }
+    var logitAbsMaxPerPos: [Float] = []
+    logitAbsMaxPerPos.reserveCapacity(probes.count)
+    var nonFinitePositions = 0
+    for (j, entry) in folded.withLock({ $0 }).enumerated() {
+        guard let entry else { preconditionFailure("concurrentPerform folds every position") }
+        logitAbsMaxPerPos.append(entry.absMax)
+        if let result = entry.result {
             results.append(result)
         } else {
             nonFinitePositions += 1
-            results.append(Self.errorResult(for: probe))
+            results.append(Self.errorResult(for: probes[j]))
         }
     }
     return (results, Self.msSince(postStart), logitAbsMaxPerPos, nonFinitePositions)

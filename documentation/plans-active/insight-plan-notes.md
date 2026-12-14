@@ -265,7 +265,14 @@ the plan and their reasons, and what was left for the owner.
 | 27 | Tests that could not fail for their regression | valid | three-move fixture, multi-chunk calibration, production job router and Hash in the cache key, pinned list count, raster columns; the three-checkpoint raster-vs-positions check is a data check (`phase3/check_records.py`) |
 | 28 | Live loop not updated; list not frozen; 892 ≠ 866 | partly | loop gains `PROBE_RECORDS_OUT` (default binary switched only between runs, decision below); the list is frozen in the data step from all 892 lines (decision 14) |
 
-14. **The frozen list holds 892 checkpoints, not 866.** `large_probe.jsonl` had grown to 892 distinct files (steps 765 …
-    887,000; R-mxrv keeps training) when the list was frozen. Every one is a listed R-mxrv checkpoint with the same seven
-    model IDs and five off-grid steps, so the list is the plan's population plus 26 newer checkpoints; nothing was
-    dropped to reach 866.
+15. **The probe's CPU fold runs in parallel.** The pilot (one large-set checkpoint on DCM-2993) took 176 s, 173 s of it
+    the serial `TacticalProbeRunner.foldBatch` (softmax over 4,864 logits per position in the unoptimized build); at
+    that rate 895 checkpoints are 44 h. The fold now runs each position on its own (`concurrentPerform`, collected in
+    order; the same per-position arithmetic, so results are unchanged) — commit after `3325e982`, frozen anew.
+
+14. **The frozen list holds 895 checkpoints, not 866.** `large_probe.jsonl` had grown to 895 distinct files (steps 765 …
+    890,000; R-mxrv keeps training) when the list was frozen (snapshot kept beside it:
+    `experiments/20261201-mxrv-5x3x3-elite/insight/large_probe-snapshot-20261214.jsonl`). Every one is a listed R-mxrv
+    checkpoint with the same seven model IDs and five off-grid steps, so the list is the plan's population plus 29
+    newer checkpoints; nothing was dropped to reach 866. List SHA-256
+    `136c3cd7947cdc189728b6f57b20b757afcd6260062d37702a8f490a03329727`.
