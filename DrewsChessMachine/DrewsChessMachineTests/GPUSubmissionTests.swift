@@ -171,12 +171,14 @@ final class GPUSubmissionTests: XCTestCase {
         let input = (0..<(64 * 64)).map { Float($0 % 13) / 13 }
         for depth in [1, 400] {
             let (graph, placeholder, output) = Self.chainGraph(depth: depth)
-            let executable = graph.compile(
+            let feedTypes = [placeholder: MPSGraphShapedType(shape: [64, 64], dataType: .float32)]
+            let compiled = graph.compile(
                 with: MPSGraphDevice(mtlDevice: device),
-                feeds: [placeholder: MPSGraphShapedType(shape: [64, 64], dataType: .float32)],
+                feeds: feedTypes,
                 targetTensors: [output], targetOperations: nil, compilationDescriptor: nil)
+            let executable = try CheckedExecutable(compiled, compiledFrom: feedTypes, stage: .batchedInference)
             let inputs = [Self.tensorData(input, shape: [64, 64], device: device)]
-            let unchecked = executable.run(with: queue, inputs: inputs, results: nil, executionDescriptor: nil)
+            let unchecked = executable.executable.run(with: queue, inputs: inputs, results: nil, executionDescriptor: nil)
             let checked = try GPUSubmission.runExecutable(
                 executable, on: queue, inputs: inputs, results: nil, stage: .batchedInference,
                 work: .notPerPosition)
@@ -193,12 +195,14 @@ final class GPUSubmissionTests: XCTestCase {
         let input = (0..<(64 * 64)).map { Float($0 % 11) / 11 }
         for depth in [1, 400] {
             let (graph, placeholder, output) = Self.chainGraph(depth: depth)
-            let executable = graph.compile(
+            let feedTypes = [placeholder: MPSGraphShapedType(shape: [64, 64], dataType: .float32)]
+            let compiled = graph.compile(
                 with: MPSGraphDevice(mtlDevice: device),
-                feeds: [placeholder: MPSGraphShapedType(shape: [64, 64], dataType: .float32)],
+                feeds: feedTypes,
                 targetTensors: [output], targetOperations: nil, compilationDescriptor: nil)
+            let executable = try CheckedExecutable(compiled, compiledFrom: feedTypes, stage: .batchedInference)
             let inputs = [Self.tensorData(input, shape: [64, 64], device: device)]
-            let expected = executable.run(with: queue, inputs: inputs, results: nil, executionDescriptor: nil)
+            let expected = executable.executable.run(with: queue, inputs: inputs, results: nil, executionDescriptor: nil)
             let owned = Self.tensorData([Float](repeating: 0, count: 64 * 64), shape: [64, 64], device: device)
             _ = try GPUSubmission.runExecutable(
                 executable, on: queue, inputs: inputs, results: [owned], stage: .valueBaseline,

@@ -2396,7 +2396,7 @@ final class ChessTrainer: @unchecked Sendable {
     /// (experiments/20261122-memory-footprint): always computing the
     /// diagnostics costs ≈ 1.7 ms of GPU per step and the stash ≈ 0.5 ms
     /// (≈ 0.9 % together, 366.3 → 369.7 ms), for ≈ 8 GB less GPU memory.
-    private var trainingExecutables: [Int: MPSGraphExecutable] = [:]
+    private var trainingExecutables: [Int: CheckedExecutable] = [:]
     /// Training-executable compiles awaiting their first step, for the
     /// `[GPU-ALLOC]` line each writes. Same `executionQueue` discipline as
     /// `trainingExecutables`, and cleared with it.
@@ -8509,34 +8509,6 @@ final class ChessTrainer: @unchecked Sendable {
         interval > 0 && stepIndex % interval == 0
     }
 
-    /// Walk backward from `targets` through producing operations' input
-    /// tensors, returning every leaf tensor with no producing operation
-    /// (placeholders, variables, constants) reached along the way.
-    ///
-    /// Used to restrict the KL probe's `graph.run` feed dict to placeholders
-    /// the two KL scalars actually depend on — `feeds` at the call site is
-    /// the full training-step feed dict (labels, advantage, LR, ...), most of
-    /// which a forward-only KL readout never touches.
-    private func reachableLeaves(from targets: [MPSGraphTensor]) -> Set<MPSGraphTensor> {
-        // Every MPSGraphTensor has a non-optional `.operation`, including
-        // placeholders/variables/constants — those are "source" operations
-        // with an empty `inputTensors`. A leaf is a tensor whose producing
-        // operation has no inputs, not a tensor with no operation.
-        var visitedTensors = Set<MPSGraphTensor>()
-        var leaves = Set<MPSGraphTensor>()
-        var stack = targets
-        while let tensor = stack.popLast() {
-            guard visitedTensors.insert(tensor).inserted else { continue }
-            let producingOperation = tensor.operation
-            if producingOperation.inputTensors.isEmpty {
-                leaves.insert(tensor)
-            } else {
-                stack.append(contentsOf: producingOperation.inputTensors)
-            }
-        }
-        return leaves
-    }
-
     /// Return the compiled training-step executable for `batchSize`,
     /// compiling and caching it on first use. Must run on `executionQueue`
     /// (same discipline as `feedCache`/`trainingExecutables`).
@@ -8554,7 +8526,7 @@ final class ChessTrainer: @unchecked Sendable {
         batchSize: Int,
         targets: [MPSGraphTensor],
         feeds: [MPSGraphTensor: MPSGraphTensorData]
-    ) throws -> MPSGraphExecutable {
+    ) throws -> CheckedExecutable {
         if let existing = trainingExecutables[batchSize] {
             return existing
         }
@@ -8602,7 +8574,9 @@ final class ChessTrainer: @unchecked Sendable {
         // compile traverses the full op DAG (now including the gradient ops),
         // so a deep tower can overflow the default dispatch-worker stack here as
         // well. See `withLargeBuildStack`.
-        let (executable, compileAllocation) = try GPUAllocationChange.measure(on: network.metalDevice) {
+        try CheckedExecutable.requireCompileFeeds(
+            of: network.graph, feedShapes, targetTensors: targets, targetOperations: targetOps, stage: .trainingStep)
+        let (compiled, compileAllocation) = try GPUAllocationChange.measure(on: network.metalDevice) {
             try withLargeBuildStack {
                 self.network.graph.compile(
                     with: MPSGraphDevice(mtlDevice: self.network.metalDevice),
@@ -8613,6 +8587,7 @@ final class ChessTrainer: @unchecked Sendable {
                 )
             }
         }
+        let executable = try CheckedExecutable(compiled, compiledFrom: feedShapes, stage: .trainingStep)
         trainingExecutables[batchSize] = executable
         trainingAllocationLedger.recordCompile(of: batchSize, compileAllocation)
         SessionLogger.shared.log(
@@ -8660,6 +8635,8 @@ final class ChessTrainer: @unchecked Sendable {
             }
             advanceFeeds[indexPlaceholder] = indexData
         }
+        try GPUSubmission.requireFeeds(of: network.graph, advanceFeeds, targetTensors: [stateVariable],
+                                       targetOperations: [advance], stage: .dropoutAdvance)
         let advanceSubmission = try GPUSubmission(queue: network.commandQueue, stage: .dropoutAdvance, work: .positions(batchSize))
         network.weightAccessLock.wait()
         _ = network.graph.encode(
@@ -8819,26 +8796,13 @@ final class ChessTrainer: @unchecked Sendable {
         // Bind inputs in the executable's OWN feed order (ordering-safe: we map
         // each of the executable's feed tensors to its bound data rather than
         // guessing positions).
-        guard let feedTensors = executable.feedTensors else {
-            throw ChessTrainerError.lossOutputMissing
-        }
-        var inputs: [MPSGraphTensorData] = []
-        inputs.reserveCapacity(feedTensors.count)
-        for tensor in feedTensors {
-            // GPU→GPU vBaseline handoff: when the caller supplies a baseline
-            // buffer (the real-data path's value-only forward output), bind it
-            // directly to the vBaseline placeholder instead of the cached
-            // CPU-staged feed — no CPU round-trip. fp32 [batch,1], matching the
-            // placeholder. See GPU_UTILIZATION_PLAN.md.
-            if let vBaselineOverride, tensor === vBaselinePlaceholder {
-                inputs.append(vBaselineOverride)
-                continue
-            }
-            guard let data = feeds[tensor] else {
-                preconditionFailure("ChessTrainer.runPreparedStep: executable feed tensor has no bound data")
-            }
-            inputs.append(data)
-        }
+        // GPU→GPU vBaseline handoff: when the caller supplies a baseline
+        // buffer (the real-data path's value-only forward output), bind it
+        // directly to the vBaseline placeholder instead of the cached
+        // CPU-staged feed — no CPU round-trip. fp32 [batch,1], matching the
+        // placeholder. See GPU_UTILIZATION_PLAN.md.
+        let overrides: [MPSGraphTensor: MPSGraphTensorData] = vBaselineOverride.map { [vBaselinePlaceholder: $0] } ?? [:]
+        let inputs = try executable.inputs(from: feeds, overriding: overrides, stage: .trainingStep)
         // Phase 3, Increment 1: encode into a command buffer we own, commit,
         // and wait — instead of the synchronous `executable.run`. Functionally
         // identical to `run` (which is encode+commit+wait internally) and the
@@ -8856,7 +8820,7 @@ final class ChessTrainer: @unchecked Sendable {
         // `trainingExecutable` above, so no compile cost is folded into encodeMs.
         let firstRunAllocation = trainingAllocationLedger.beginFirstRun(of: batchSize, device: network.metalDevice)
         let encodeStart = CFAbsoluteTimeGetCurrent()
-        let resultArray = executable.encode(
+        let resultArray = executable.executable.encode(
             to: stepSubmission.commandBuffer,
             inputs: inputs,
             results: nil,
@@ -8954,6 +8918,8 @@ final class ChessTrainer: @unchecked Sendable {
             // identical to `graph.run`.
             let syncSubmission: GPUSubmission
             do {
+                try GPUSubmission.requireFeeds(of: network.graph, syncFeeds, targetTensors: [dummyTarget],
+                                               targetOperations: workingSyncOps, stage: .workingWeightSync)
                 syncSubmission = try GPUSubmission(queue: network.commandQueue, stage: .workingWeightSync, work: .notPerPosition)
             } catch {
                 try failAfterStepLanded(error)
@@ -9273,7 +9239,12 @@ final class ChessTrainer: @unchecked Sendable {
                 // training step it rides alongside.
                 let probe = klProbeGraph(batchSize: batchSize)
                 let targets = [probe.klMean, probe.klMeanSquare]
-                let reachable = reachableLeaves(from: targets)
+                // Only the placeholders the two KL scalars depend on: `feeds`
+                // is the whole training-step feed dict (labels, advantage,
+                // LR, ...), most of which a forward-only readout never
+                // touches. The submissions' own feed check walks the same way.
+                let reachable = Set(GraphFeedRequirementCache.reachablePlaceholders(
+                    of: network.graph, targetTensors: targets, targetOperations: [], stoppingAt: []))
                 var runFeeds: [MPSGraphTensor: MPSGraphTensorData] = [:]
                 runFeeds.reserveCapacity(reachable.count)
                 for (placeholder, tensorData) in feeds where reachable.contains(placeholder) {
@@ -9287,6 +9258,8 @@ final class ChessTrainer: @unchecked Sendable {
                 // the variables an `exportWeights` probe could be writing.
                 // Wait inside the lock, verify after it (the lock section
                 // must not throw).
+                try GPUSubmission.requireFeeds(of: network.graph, runFeeds, targetTensors: targets,
+                                               targetOperations: nil, stage: .klProbe)
                 let klSubmission = try GPUSubmission(queue: network.commandQueue, stage: .klProbe, work: .positions(batchSize))
                 let klFirstRunAllocation = klProbeAllocationLedger.beginFirstRun(
                     of: batchSize, device: network.metalDevice)

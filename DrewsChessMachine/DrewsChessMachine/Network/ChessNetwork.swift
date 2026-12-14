@@ -35,6 +35,10 @@ enum ChessNetworkError: LocalizedError {
     /// An ablation pass on a network built without ablation sites, or a
     /// feed for a site it does not have / of the wrong size.
     case ablationFeed(String)
+    /// A submission's feeds miss a graph input its targets need, or don't
+    /// match an executable's compiled inputs (`GPUSubmission.requireFeeds` /
+    /// `requireInputs`); MPSGraph itself would abort the process.
+    case graphInputsNotFed(stage: String, detail: String)
     /// An Engram network was asked for its `engram_indices` feed array for a
     /// batch-input entry built without one — the network and its own feed
     /// cache disagree about whether it has Engram, a defect.
@@ -78,6 +82,8 @@ enum ChessNetworkError: LocalizedError {
             return "An ablation network cannot be recorded (Core ML export or graph audit): its masks have no recorded form"
         case .ablationFeed(let detail):
             return "Ablation pass: \(detail)"
+        case .graphInputsNotFed(let stage, let detail):
+            return "GPU submission \(stage): \(detail)"
         case .engramIndexFeedMissing(let site):
             return "Engram index feed missing at \(site): the network has Engram branches but no index array to feed"
         case .engramBranchNotBuilt(let name):
@@ -558,7 +564,7 @@ final class ChessNetwork: @unchecked Sendable {
     /// the shared variables in place, which the executable observes (proven in
     /// MPSGraphExecutableVariableSemanticsTests). Accessed only on
     /// `executionQueue`, like `batchInputCache`. See GPU_UTILIZATION_PLAN.md.
-    private var inferenceExecutables: [Int: MPSGraphExecutable] = [:]
+    private var inferenceExecutables: [Int: CheckedExecutable] = [:]
 
     /// Compiled value-only executables for the trainer's GPU→GPU baseline
     /// forward, keyed by batch size. Targets just `valueOutput` (no policy /
@@ -567,7 +573,7 @@ final class ChessNetwork: @unchecked Sendable {
     /// inference executable). Shares the graph's weight variables like every
     /// other executable. Lives for the network's lifetime (the graph is never
     /// rebuilt), same as `inferenceExecutables`.
-    private var valueBaselineExecutables: [Int: MPSGraphExecutable] = [:]
+    private var valueBaselineExecutables: [Int: CheckedExecutable] = [:]
     /// Inference and value-baseline compiles awaiting their first run, for the
     /// `[GPU-ALLOC]` line each writes (`GPUAllocationFirstRunLedger`). Same
     /// `executionQueue` discipline as the caches they describe.
@@ -1794,18 +1800,8 @@ final class ChessNetwork: @unchecked Sendable {
             // size's first run (`GPUWorkSize`).
             let inferenceWork: GPUWorkSize = inferenceExecutables[count] == nil
                 ? .positionsOnNewlyCompiledShape(count) : .positions(count)
-            let executable = inferenceExecutable(for: count, feeds: entry.feeds)
-            guard let feedTensors = executable.feedTensors else {
-                throw ChessNetworkError.outputMissing("inference feed tensors")
-            }
-            var inputs: [MPSGraphTensorData] = []
-            inputs.reserveCapacity(feedTensors.count)
-            for tensor in feedTensors {
-                guard let data = entry.feeds[tensor] else {
-                    throw ChessNetworkError.outputMissing("inference feed binding")
-                }
-                inputs.append(data)
-            }
+            let executable = try inferenceExecutable(for: count, feeds: entry.feeds)
+            let inputs = try executable.inputs(from: entry.feeds, stage: .batchedInference)
             // Taken after every check that can throw before the run, so a
             // compile's pending `[GPU-ALLOC]` line is spent only on a run.
             let firstRun = inferenceAllocationLedger.beginFirstRun(of: count, device: metalDevice)
@@ -1965,7 +1961,7 @@ final class ChessNetwork: @unchecked Sendable {
     private func inferenceExecutable(
         for count: Int,
         feeds: [MPSGraphTensor: MPSGraphTensorData]
-    ) -> MPSGraphExecutable {
+    ) throws -> CheckedExecutable {
         if let cached = inferenceExecutables[count] {
             return cached
         }
@@ -1990,10 +1986,12 @@ final class ChessNetwork: @unchecked Sendable {
         // stack here just as the trainer's autodiff does. See
         // `withLargeBuildStack`. The wrapped compile cannot itself throw, so the
         // only possible error is the helper's unreachable thread-failure.
-        let executable: MPSGraphExecutable
+        try CheckedExecutable.requireCompileFeeds(
+            of: graph, feedShapes, targetTensors: inferenceTargets, targetOperations: nil, stage: .batchedInference)
+        let compiled: MPSGraphExecutable
         let compileAllocation: GPUAllocationChange
         do {
-            (executable, compileAllocation) = try GPUAllocationChange.measure(on: metalDevice) {
+            (compiled, compileAllocation) = try GPUAllocationChange.measure(on: metalDevice) {
                 try withLargeBuildStack {
                     self.graph.compile(
                         with: MPSGraphDevice(mtlDevice: self.metalDevice),
@@ -2007,6 +2005,7 @@ final class ChessNetwork: @unchecked Sendable {
         } catch {
             preconditionFailure("ChessNetwork inference compile failed on large-stack thread: \(error)")
         }
+        let executable = try CheckedExecutable(compiled, compiledFrom: feedShapes, stage: .batchedInference)
         inferenceExecutables[count] = executable
         inferenceAllocationLedger.recordCompile(of: count, compileAllocation)
         return executable
@@ -2113,18 +2112,8 @@ final class ChessNetwork: @unchecked Sendable {
                                               into: entry.engramIndicesNDArray, site: "computeValueBaseline")
             let baselineWork: GPUWorkSize = valueBaselineExecutables[count] == nil
                 ? .positionsOnNewlyCompiledShape(count) : .positions(count)
-            let executable = valueBaselineExecutable(for: count, feeds: entry.feeds)
-            guard let feedTensors = executable.feedTensors else {
-                throw ChessNetworkError.outputMissing("value-baseline feed tensors")
-            }
-            var inputs: [MPSGraphTensorData] = []
-            inputs.reserveCapacity(feedTensors.count)
-            for tensor in feedTensors {
-                guard let data = entry.feeds[tensor] else {
-                    throw ChessNetworkError.outputMissing("value-baseline feed binding")
-                }
-                inputs.append(data)
-            }
+            let executable = try valueBaselineExecutable(for: count, feeds: entry.feeds)
+            let inputs = try executable.inputs(from: entry.feeds, stage: .valueBaseline)
             // Non-blocking baseline forward (GPU_UTILIZATION_PLAN.md Phase 3,
             // step 1). Encode into our own command buffer and `commit` WITHOUT
             // `waitUntilCompleted`, so the baseline's GPU work overlaps the
@@ -2141,7 +2130,7 @@ final class ChessNetwork: @unchecked Sendable {
             // Taken after every check that can throw before the encode, so a
             // compile's pending `[GPU-ALLOC]` line is spent only on a run.
             let firstRun = valueBaselineAllocationLedger.beginFirstRun(of: count, device: metalDevice)
-            _ = executable.encode(
+            _ = executable.executable.encode(
                 to: submission.commandBuffer,
                 inputs: inputs,
                 results: [resultTD],
@@ -2172,7 +2161,7 @@ final class ChessNetwork: @unchecked Sendable {
     private func valueBaselineExecutable(
         for count: Int,
         feeds: [MPSGraphTensor: MPSGraphTensorData]
-    ) -> MPSGraphExecutable {
+    ) throws -> CheckedExecutable {
         if let cached = valueBaselineExecutables[count] {
             return cached
         }
@@ -2194,10 +2183,12 @@ final class ChessNetwork: @unchecked Sendable {
         }
 
         // Large-stack compile — see `inferenceExecutable` / `withLargeBuildStack`.
-        let executable: MPSGraphExecutable
+        try CheckedExecutable.requireCompileFeeds(
+            of: graph, feedShapes, targetTensors: [valueOutput], targetOperations: nil, stage: .valueBaseline)
+        let compiled: MPSGraphExecutable
         let compileAllocation: GPUAllocationChange
         do {
-            (executable, compileAllocation) = try GPUAllocationChange.measure(on: metalDevice) {
+            (compiled, compileAllocation) = try GPUAllocationChange.measure(on: metalDevice) {
                 try withLargeBuildStack {
                     self.graph.compile(
                         with: MPSGraphDevice(mtlDevice: self.metalDevice),
@@ -2211,6 +2202,7 @@ final class ChessNetwork: @unchecked Sendable {
         } catch {
             preconditionFailure("ChessNetwork value-baseline compile failed on large-stack thread: \(error)")
         }
+        let executable = try CheckedExecutable(compiled, compiledFrom: feedShapes, stage: .valueBaseline)
         valueBaselineExecutables[count] = executable
         valueBaselineAllocationLedger.recordCompile(of: count, compileAllocation)
         return executable

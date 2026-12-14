@@ -260,15 +260,16 @@ final class GPUSubmission: @unchecked Sendable {
     /// commits, waits and verifies — the checked replacement for
     /// `MPSGraphExecutable.run`, which reports no GPU failure.
     static func runExecutable(
-        _ executable: MPSGraphExecutable,
+        _ checked: CheckedExecutable,
         on queue: MTLCommandQueue,
         inputs: [MPSGraphTensorData],
         results: [MPSGraphTensorData]?,
         stage: GPUStage,
         work: GPUWorkSize
     ) throws -> [MPSGraphTensorData] {
+        try requireInputs(of: checked, inputs, stage: stage)
         let submission = try GPUSubmission(queue: queue, stage: stage, work: work)
-        let outputs = executable.encode(
+        let outputs = checked.executable.encode(
             to: submission.commandBuffer,
             inputs: inputs,
             results: results,
@@ -292,6 +293,8 @@ final class GPUSubmission: @unchecked Sendable {
         stage: GPUStage,
         work: GPUWorkSize
     ) throws -> [MPSGraphTensor: MPSGraphTensorData] {
+        try requireFeeds(of: graph, feeds, targetTensors: targetTensors,
+                         targetOperations: targetOperations, stage: stage)
         let submission = try GPUSubmission(queue: queue, stage: stage, work: work)
         let outputs = graph.encode(
             to: submission.commandBuffer,
