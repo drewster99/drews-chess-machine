@@ -25,7 +25,7 @@ EXP = os.path.dirname(X)
 SUPPORT = os.path.expanduser("~/Library/Application Support/DrewsChessMachine")
 MODELS = os.path.join(SUPPORT, "Models")
 LARGE = os.path.join(SUPPORT, "OpsScripts", "lichess_probes_large.json")
-POSITIONS = os.environ.get("DCM_PROBE_POSITIONS", "/private/tmp/claude-501/s/382961172324/scratchpad/positions")
+POSITIONS = os.environ.get("DCM_PROBE_POSITIONS", os.path.expanduser("~/Library/Application Support/DrewsChessMachine/ProbePositions"))
 SCRATCH = os.environ.get("DCM_PROBE_SCRATCH", "/private/tmp/claude-501/s/382961172324/scratchpad/ablated")
 bin_of = lambda b: os.path.join(SUPPORT, "FrozenBuilds", b + ".app", "Contents", "MacOS", "DrewsChessMachine")
 

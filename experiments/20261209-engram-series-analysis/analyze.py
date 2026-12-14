@@ -17,7 +17,7 @@ import dcm_arch
 
 X = os.path.dirname(os.path.abspath(__file__))
 EXP = os.path.dirname(X)
-POSITIONS = os.environ.get("DCM_PROBE_POSITIONS", "/private/tmp/claude-501/s/382961172324/scratchpad/positions")
+POSITIONS = os.environ.get("DCM_PROBE_POSITIONS", os.path.expanduser("~/Library/Application Support/DrewsChessMachine/ProbePositions"))
 SUPPORT = os.path.expanduser("~/Library/Application Support/DrewsChessMachine")
 MODELS = os.path.join(SUPPORT, "Models")
 PUZZLES = json.load(open(os.path.join(SUPPORT, "OpsScripts", "lichess_probes_large.json")))["puzzles"]
