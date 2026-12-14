@@ -61,13 +61,16 @@ final class CheckpointHistoryTests: XCTestCase {
         XCTAssertEqual(try CheckpointList.read(at: url).list, list)
     }
 
-    /// The frozen list of R-mxrv's checkpoints, when it is on this Mac:
+    /// Protects: the committed frozen list of R-mxrv's checkpoints is the one every phase-3 product names: its digest,
     /// trainer-step order, its seven model IDs and the five off-grid segment ends.
+    /// Fails if: the fixture is missing (no skip: it is committed) or any entry changes, a checkpoint's SHA-256 included
+    /// (the list digest changes).
     func testCommittedRMxrvListHasTheOffGridSegmentEnds() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("experiments/20261201-mxrv-5x3x3-elite/insight/checkpoints.json")
-        guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("no frozen list at \(url.path)") }
-        let list = try CheckpointList.read(at: url).list
+        let read = try CheckpointList.read(at: url)
+        XCTAssertEqual(read.sha256, "136c3cd7947cdc189728b6f57b20b757afcd6260062d37702a8f490a03329727")
+        let list = read.list
         // Frozen 2026-12-14 from large_probe.jsonl's 895 checkpoints (steps 765 … 890,000).
         XCTAssertEqual(list.entries.count, 895)
         XCTAssertEqual(list.entries.first?.trainerStep, 765)
@@ -152,6 +155,33 @@ final class CheckpointHistoryTests: XCTestCase {
                 XCTAssertEqual(matrix[i][j], i == j ? 0 : all.distance(x, y), "\(i), \(j)")
             }
         }
+    }
+
+    /// Protects: the flat, parallel distance matrix sums every feature in the serial `distance`'s order, bit for bit.
+    /// Fails if: the numeric columns are accumulated in another order (here a reversed sum rounds differently) or a
+    /// column is dropped.
+    func testDistanceMatrixMatchesTheSerialDistanceBitForBit() {
+        var random = SplitMix64(seed: 17)
+        func value() -> Double { Double(random.next() % 1_000_003) / 997 }
+        let items = (0..<24).map { _ in
+            FailureAtlas.Features(categorical: [Int(random.next() % 3), Int(random.next() % 2)],
+                                  numeric: (0..<7).map { _ in value() })
+        }
+        let gower = FailureAtlas.Gower(items)
+        let matrix = FailureAtlas.distanceMatrix(items, gower: gower)
+        var reversedDiffers = false
+        for i in items.indices {
+            for j in items.indices where j != i {
+                XCTAssertEqual(matrix[i][j].bitPattern, gower.distance(items[i], items[j]).bitPattern, "\(i), \(j)")
+                // The fixture can tell the orders apart: some pair's reversed sum rounds differently.
+                let terms = (0..<7).map { abs(items[i].numeric[$0] - items[j].numeric[$0]) / gower.ranges[$0] }
+                let categorical = zip(items[i].categorical, items[j].categorical).filter { $0 != $1 }.count
+                let forward = terms.reduce(Double(categorical), +)
+                let reversed = terms.reversed().reduce(0, +) + Double(categorical)
+                if forward.bitPattern != reversed.bitPattern { reversedDiffers = true }
+            }
+        }
+        XCTAssertTrue(reversedDiffers, "the fixture must separate summation orders")
     }
 
     /// Protects: the move played instead is classified by its relation to the right move.

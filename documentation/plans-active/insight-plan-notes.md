@@ -302,6 +302,19 @@ the plan and their reasons, and what was left for the owner.
     also ended the launching agent's own waiter on `regen_positions.py` (it only reported counts once the job ended;
     the job itself had already finished, 712 / 712 ok).
 
+### Review of the speed-only commits (Codex, `codex exec -s read-only`, 2026-12-14; every finding checked)
+
+`e524a2d3`, `fe3d6c73`, `36b7df1e`, `5c83b44b`, `e01df9be` were committed without review; reviewed before phase 4.
+No changed results were found (parallel loops publish by original index; sums and medoid tie-breaks keep their order).
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | `gpu_watch.sh` could signal a reused PID during the SIGTERM grace, and accepted PID 0 or a trainer's PID | valid (unlikely, cheap to close) | refuses PID ≤ 1 and the trainers' PIDs; signals only while the PID still runs the command line seen at start |
+| 2 | The watcher started at the end of the command's own log, missing a fault logged before it started | valid | the command's log is read from byte 0 (shown with a pre-written `[GPU-ERR]` line) |
+| 3 | The frozen-list test skipped without its fixture and could not see a changed checkpoint hash | valid (fixture now committed) | no skip; the list's SHA-256 is pinned |
+| 4 | The atlas matrix fixture could not tell summation orders apart | valid | a 7-column fixture whose reversed sum rounds differently; entries compared by bit pattern |
+| 5 | `logits.max() ?? 0` in the softmax test | valid | `XCTUnwrap` |
+
 ### Left for the owner
 
 - Screenshots and on-screen checks of the Checkpoints tab (GUI not launched unattended).
