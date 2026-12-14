@@ -510,6 +510,21 @@ enum AblationRunFolder {
             for c in 0..<a.classes where a.value[i * a.classes + c].bitPattern != b.value[i * b.classes + c].bitPattern {
                 return "puzzle \(i): value \(c) \(a.value[i * a.classes + c]) vs \(b.value[i * b.classes + c])"
             }
+            // The margin block, where both records carry it (a schema-1
+            // record has none to compare).
+            if let rivalA = a.rival, let rivalB = b.rival, let marginA = a.margin, let marginB = b.margin,
+               let frozenA = a.frozenMargin, let frozenB = b.frozenMargin {
+                if rivalA[i] != rivalB[i] { return "puzzle \(i): rival \(rivalA[i]) vs \(rivalB[i])" }
+                if marginA[i].bitPattern != marginB[i].bitPattern { return "puzzle \(i): margin \(marginA[i]) vs \(marginB[i])" }
+                if frozenA[i].bitPattern != frozenB[i].bitPattern {
+                    return "puzzle \(i): frozen margin \(frozenA[i]) vs \(frozenB[i])"
+                }
+            }
+            if let topA = a.topMoves, let topB = b.topMoves,
+               topA[i].policyIndices != topB[i].policyIndices
+                || topA[i].probabilities.map(\.bitPattern) != topB[i].probabilities.map(\.bitPattern) {
+                return "puzzle \(i): top moves differ"
+            }
         }
         return nil
     }

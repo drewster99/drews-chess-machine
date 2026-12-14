@@ -1,0 +1,219 @@
+import XCTest
+@testable import DrewsChessMachine
+
+/// A1 / A2 / B5: trajectories and classes, flip rates, the frozen checkpoint
+/// list's order, the failure atlas's clustering and stability, and dynamics
+/// folded on the LR cycle.
+final class CheckpointHistoryTests: XCTestCase {
+    /// Protects: classes read the whole trajectory, not its endpoints.
+    /// Fails if: flapping is decided from first and last checkpoint only (equal here).
+    func testTwoFlipsWithUnchangedEndpointsIsFlapping() {
+        let t = CheckpointHistory.trajectory(solved: [0, 1, 0, 0], steps: [1_000, 2_000, 3_000, 4_000])
+        XCTAssertEqual(t.flips, 2)
+        XCTAssertTrue(t.classes.contains(.flapping))
+        XCTAssertFalse(t.classes.contains(.durable))
+        XCTAssertTrue(t.classes.contains(.forgotten))
+        XCTAssertEqual(t.firstSolve, 1)
+        XCTAssertEqual(t.lastSolve, 1)
+    }
+
+    /// Protects: every class rule at its boundary (late at half the last step, forgotten window at 0.9, never, durable).
+    /// Fails if: a window boundary moves or "durable" ignores a later miss.
+    func testClassBoundaries() {
+        let steps = [1_000, 5_000, 6_000, 9_000, 10_000]
+        XCTAssertEqual(CheckpointHistory.trajectory(solved: [0, 0, 0, 0, 0], steps: steps).classes, [.never])
+        XCTAssertEqual(CheckpointHistory.trajectory(solved: [0, 1, 1, 1, 1], steps: steps).classes, [.durable],
+                       "first solve at exactly half the last step is not late")
+        XCTAssertEqual(CheckpointHistory.trajectory(solved: [0, 0, 1, 1, 1], steps: steps).classes, [.durable, .late])
+        // Step 9,000 is not above 0.9 × 10,000: only 10,000 is in the window.
+        XCTAssertEqual(CheckpointHistory.trajectory(solved: [1, 1, 1, 1, 0], steps: steps).classes, [.forgotten])
+    }
+
+    /// Protects: flip rates are per 10,000 trainer steps of each interval.
+    /// Fails if: rates are counted per checkpoint (765- and 1,000-step intervals would read the same).
+    func testFlipRatesArePerTenThousandStepsOfTheInterval() {
+        let columns: [[UInt8]] = [[0, 0], [1, 1], [1, 0]]
+        let intervals = CheckpointHistory.intervals(columns: columns, steps: [0, 765, 1_765])
+        XCTAssertEqual(intervals.map(\.gained), [2, 0])
+        XCTAssertEqual(intervals.map(\.lost), [0, 1])
+        XCTAssertEqual(intervals[0].flipRate, 2.0 / 765.0 * 10_000, accuracy: 1e-9)
+        XCTAssertEqual(intervals[1].flipRate, 1.0 / 1_000.0 * 10_000, accuracy: 1e-9)
+    }
+
+    /// Protects: the frozen list is in trainer-step order with off-grid steps kept, and a repeated step is refused.
+    /// Fails if: the list is sorted by file name (step1000 before step765) or a duplicate step is kept.
+    func testCheckpointListSortsByTrainerStepAndRefusesARepeatedStep() throws {
+        let entries = [("a-step1000", 1_000), ("a-step765", 765), ("b-step106140", 106_140), ("a-step2000", 2_000)].map {
+            CheckpointList.Entry(path: "/m/\($0.0).safetensors", sha256: $0.0, modelID: String($0.0.prefix(1)), trainerStep: $0.1)
+        }
+        let list = try CheckpointList.make(source: "test", described: entries)
+        XCTAssertEqual(list.entries.map(\.trainerStep), [765, 1_000, 2_000, 106_140])
+        XCTAssertEqual(list.modelIDs, ["a", "b"])
+        let duplicate = entries + [CheckpointList.Entry(path: "/m/c.safetensors", sha256: "c", modelID: "c", trainerStep: 2_000)]
+        XCTAssertThrowsError(try CheckpointList.make(source: "test", described: duplicate)) { error in
+            XCTAssertEqual(error as? CheckpointList.ListError,
+                           .duplicateStep(step: 2_000, first: "/m/a-step2000.safetensors", second: "/m/c.safetensors"))
+        }
+        // A written list reads back, and an unsorted one is refused.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("list-\(UUID().uuidString).json")
+        addTeardownBlock { try FileManager.default.removeItem(at: url) }
+        try list.encoded().write(to: url)
+        XCTAssertEqual(try CheckpointList.read(at: url).list, list)
+    }
+
+    /// The frozen list of R-mxrv's checkpoints, when it is on this Mac:
+    /// trainer-step order, its seven model IDs and the five off-grid segment ends.
+    func testCommittedRMxrvListHasTheOffGridSegmentEnds() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("experiments/20261201-mxrv-5x3x3-elite/insight/checkpoints.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("no frozen list at \(url.path)") }
+        let list = try CheckpointList.read(at: url).list
+        // Frozen 2026-12-14 from large_probe.jsonl's 892 checkpoints (steps 765 … 887,000).
+        XCTAssertEqual(list.entries.count, 892)
+        XCTAssertEqual(list.entries.first?.trainerStep, 765)
+        XCTAssertEqual(list.entries.last?.trainerStep, 887_000)
+        XCTAssertEqual(list.modelIDs.count, 7)
+        let offGrid = list.entries.map(\.trainerStep).filter { $0 % 1_000 != 0 }
+        XCTAssertEqual(offGrid, [765, 106_140, 382_386, 440_982, 502_757])
+        XCTAssertEqual(list.entries.map(\.trainerStep), list.entries.map(\.trainerStep).sorted())
+    }
+
+    /// Protects: every checkpoint, the last and a short off-grid one included, gets its own raster column, placed by step.
+    /// Fails if: pixels are sampled strictly below the last step (the last checkpoint never drawn) or a 765-step interval
+    /// next to 1,000-step ones collapses to no pixel.
+    @MainActor
+    func testRasterColumnsGiveEveryCheckpointAPixel() {
+        let steps = [0, 765, 1_765, 101_765]
+        let starts = AblationCheckpointHistoryModel.columnStarts(steps: steps)
+        let width = AblationCheckpointHistoryModel.rasterWidth(steps: steps)
+        let drawn = Set((0..<width).map { AblationCheckpointHistoryModel.checkpoint(atPixel: $0, starts: starts) })
+        XCTAssertEqual(drawn, Set(steps.indices))
+        XCTAssertEqual(AblationCheckpointHistoryModel.checkpoint(atPixel: width - 1, starts: starts), 3)
+        XCTAssertLessThan(starts[2] - starts[1], starts[3] - starts[2], "a longer interval is wider")
+    }
+
+    // MARK: - Atlas
+
+    /// Three planted clusters, well apart in every feature.
+    private func plantedPopulation(perCluster: Int) -> [FailureAtlas.Features] {
+        var random = SplitMix64(seed: 7)
+        var out: [FailureAtlas.Features] = []
+        for cluster in 0..<3 {
+            for _ in 0..<perCluster {
+                let jitter = Double(random.next() % 100) / 1_000
+                out.append(FailureAtlas.Features(categorical: [cluster, cluster % 2],
+                                                 numeric: [Double(cluster) * 10 + jitter, Double(cluster) * -5 + jitter]))
+            }
+        }
+        return out
+    }
+
+    /// Protects: split-half stability recovers planted clusters and k by silhouette finds three.
+    /// Fails if: the two fits are scored on different puzzles, or assignment ignores the medoids.
+    func testPlantedClustersAreRecoveredWithHighSplitHalfARI() {
+        let population = plantedPopulation(perCluster: 120)
+        let gower = FailureAtlas.Gower(population)
+        XCTAssertEqual(FailureAtlas.chooseK(population: population, gower: gower, seed: 1).k, 3)
+        let aris = FailureAtlas.stability(population: population, k: 3, gower: gower, seeds: [1, 2, 3]) { seed, i in
+            FailureAtlas.splitHash(seed: seed, id: "p\(i)")
+        }
+        XCTAssertTrue(aris.allSatisfy { ($0 ?? 0) >= 0.9 }, "\(aris)")
+        XCTAssertFalse(aris.contains { $0 == nil }, "every half holds at least k puzzles")
+    }
+
+    /// Protects: ARI compares two labelings of the same points.
+    /// Fails if: a labeling of shuffled points scores as agreement (ARI near 0 expected).
+    func testShuffledCommonSetDropsARIToAboutZero() {
+        let population = plantedPopulation(perCluster: 200)
+        let gower = FailureAtlas.Gower(population)
+        let medoids = FailureAtlas.fitMedoids(population: population, indices: Array(population.indices), k: 3, gower: gower, seed: 3)
+        let first = FailureAtlas.nearest(population, medoids: medoids, gower: gower)
+        var random = SplitMix64(seed: 11)
+        var shuffled = population
+        for i in stride(from: shuffled.count - 1, to: 0, by: -1) { shuffled.swapAt(i, Int(random.next() % UInt64(i + 1))) }
+        let second = FailureAtlas.nearest(shuffled, medoids: medoids, gower: gower)
+        XCTAssertEqual(FailureAtlas.adjustedRandIndex(first, first), 1, accuracy: 1e-12)
+        XCTAssertLessThan(abs(FailureAtlas.adjustedRandIndex(first, second)), 0.05)
+    }
+
+    /// Protects: Gower distance: categorical mismatch counts 1, numeric |a − b| / range, constant features 0.
+    /// Fails if: ranges are not taken over the population or a constant feature divides by zero.
+    func testGowerDistanceByHand() {
+        let a = FailureAtlas.Features(categorical: [0, 1], numeric: [0, 5])
+        let b = FailureAtlas.Features(categorical: [0, 2], numeric: [10, 5])
+        let gower = FailureAtlas.Gower([a, b])
+        XCTAssertEqual(gower.distance(a, b), (0 + 1 + 1 + 0) / 4.0, accuracy: 1e-12)
+    }
+
+    /// Protects: the move played instead is classified by its relation to the right move.
+    /// Fails if: the order of the kinds changes or a capture is not seen.
+    func testPlayedInsteadKinds() throws {
+        let state = try FENParser.parse("4k3/8/8/3p4/8/8/4K3/R6Q w - - 0 1")
+        let labels = try BoardConceptLabels(state)
+        func m(_ uci: String) throws -> ChessMove { try XCTUnwrap(ChessMove.parseUCI(uci, legal: labels.legalMoves)) }
+        XCTAssertEqual(try FailureAtlas.playedInstead(played: try m("h1h4"), right: try m("h1h2"), labels: labels), .samePieceWrongSquare)
+        XCTAssertEqual(try FailureAtlas.playedInstead(played: try m("a1a4"), right: try m("h1d1"), labels: labels), .other)
+        XCTAssertEqual(try FailureAtlas.playedInstead(played: try m("h1d5"), right: try m("a1a3"), labels: labels), .captureInsteadOfQuiet)
+        XCTAssertEqual(try FailureAtlas.playedInstead(played: try m("a1a8"), right: try m("e2f3"), labels: labels), .checkInsteadOfQuiet)
+        XCTAssertEqual(try FailureAtlas.playedInstead(played: try m("a1d1"), right: try m("h1d1"), labels: labels), .wrongPieceSameTarget)
+    }
+
+    // MARK: - Dynamics (B5)
+
+    private func snapshot() throws -> TrainingParametersSnapshot {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("experiments/20261201-mxrv-5x3x3-elite/parameters.json")
+        return try ShowLRScheduleCLI.snapshot(parametersPath: url.path)
+    }
+
+    /// Protects: folding the fed LR on the cycle reproduces the schedule (trough at phase 0, peak at phase 0.5).
+    /// Fails if: the phase is taken from the trainer step instead of the cycle step (shifted by the warmup).
+    func testFoldingTheFedLRReproducesTheCycle() throws {
+        let phase = try LRCyclePhase(parameters: try snapshot(), bins: 20)
+        // A step line at trainer step N reports the update fed at clock N − 1.
+        let samples = (0..<phase.period).map { offset -> TrainingDynamicsFold.Sample in
+            let step = phase.parameters.lrWarmupSteps + 3 * phase.period + offset + 1
+            let fed = LRMomentumCycleReadout.values(
+                completedTrainSteps: step - 1, lrWarmupSteps: phase.parameters.lrWarmupSteps, cycle: phase.parameters.lrMomentumCycle,
+                staticLearningRate: Float(phase.parameters.learningRate), staticMomentum: Float(phase.parameters.momentumCoeff),
+                batchSize: phase.parameters.trainingBatchSize, sqrtBatchScaling: phase.parameters.sqrtBatchScalingLR,
+                sqrtScaleBaseBatchSize: ChessTrainer.sqrtScaleBaseBatchSize)
+            return TrainingDynamicsFold.Sample(trainerStep: step, metric: "lr", value: Double(fed.learningRate))
+        }
+        let folded = try XCTUnwrap(TrainingDynamicsFold.fold(samples, phase: phase).first)
+        let means = folded.means.compactMap { $0 }
+        XCTAssertEqual(means.count, 20)
+        XCTAssertEqual(try XCTUnwrap(means.indices.min { means[$0] < means[$1] }), 0, "trough at the cycle's start")
+        XCTAssertTrue([9, 10].contains(try XCTUnwrap(means.indices.max { means[$0] < means[$1] })), "peak at half the cycle")
+        XCTAssertEqual(means.min() ?? 0, 0.002, accuracy: 0.0005)
+        XCTAssertEqual(means.max() ?? 0, 0.02, accuracy: 0.001)
+    }
+
+    /// Protects: step-line, [DYNAMICS] and [LAYER-HEALTH] values are read from their log formats, and a later log wins a repeated step.
+    /// Fails if: a key is read from the wrong field (pLoss for loss) or the earlier log's duplicate is kept.
+    func testLogSamplesAndLaterLogWins() {
+        let early: [Substring] = [
+            "22:32:46.215  [REPLAY] step=1 loss=1.8094 pLoss=0.9795 vLoss=0.8286 pEnt=-- gNorm=0.728 lr=0.00443 mom=0.9000 lrCyc[pk=2.0e-02,tr=2.0e-03] trainerStep=609001 advRMS=0.8758/0.8758/0.8758",
+            "22:32:46.215  [DYNAMICS] trainerStep=609001 steps=1 nonFinite=0 all=g:0.7279/0.7279,v:1.727,dww:0.0001178/0.0001178,cos:0.4434 stem.conv=g:0.2/0.2",
+            "22:32:46.253  [LAYER-HEALTH] live trainerStep=609001 scope=batch_norm_state_only rvMaxOverMedian=45.9@blocks.4.bn1[13] rvOver10xMedian=8 parkedCh=1560",
+        ]
+        let samples = TrainingDynamicsFold.samples(lines: early).samples
+        func value(_ metric: String) -> Double? { samples.first { $0.metric == metric }?.value }
+        XCTAssertEqual(value("loss"), 1.8094)
+        XCTAssertEqual(value("pLoss"), 0.9795)
+        XCTAssertNil(value("pEnt"))
+        XCTAssertEqual(value("lr"), 0.00443)
+        XCTAssertEqual(value("advRMS"), 0.8758)
+        XCTAssertEqual(value("dynamics.all.g"), 0.7279)
+        XCTAssertEqual(value("dynamics.all.cos"), 0.4434)
+        XCTAssertEqual(value("dynamics.stem.conv.g"), 0.2)
+        XCTAssertEqual(value("layer.rvMaxOverMedian"), 45.9)
+        XCTAssertEqual(value("layer.parkedCh"), 1560)
+        // A later log resuming at 609,001 supersedes everything the earlier
+        // one logged from there on, including metrics it does not repeat.
+        let late = [TrainingDynamicsFold.Sample(trainerStep: 609_001, metric: "loss", value: 2)]
+        let merged = TrainingDynamicsFold.merged([samples, late])
+        XCTAssertEqual(merged.duplicatesDropped, samples.count)
+        XCTAssertEqual(merged.samples, late)
+    }
+}

@@ -115,7 +115,7 @@ final class AblationRunIndexTests: XCTestCase {
         // must decode as a valid record.
         var bytes = AblationPassRecord.magic
         func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { bytes.append(contentsOf: $0) } }
-        put(AblationPassRecord.schema)
+        put(UInt32(1))  // the schema-1 row layout written below
         put(UInt32(Self.puzzles))
         put(UInt32(1))
         for _ in 0..<Self.puzzles {

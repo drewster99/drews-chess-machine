@@ -66,6 +66,7 @@ enum AblationMapCLI {
     static let resumeFlag = "--resume"
     static let summariesOnlyFlag = "--ablation-summaries-only"
     static let allowIntactDifferenceFlag = "--ablation-allow-intact-difference"
+    static let recordTopMovesFlag = "--ablation-record-top-moves"
     static let defaultReferencePositions = 16_384
     /// Positions per forward pass (the probe's chunk size).
     static let chunkPositions = ProbeModelCLI.forwardChunkPositions
@@ -118,6 +119,10 @@ enum AblationMapCLI {
         /// more than one puzzle in a thousand (a mask that splits fused bf16
         /// work); warned and recorded in the manifest.
         var allowIntactDifference = false
+        /// Every pass record carries each puzzle's top moves (F2's top-moves
+        /// block, 31 B a row); recorded in the manifest, and a resume must
+        /// ask for the same.
+        var recordTopMoves = false
     }
 
     struct UsageError: Error, LocalizedError, Equatable {
@@ -134,12 +139,14 @@ enum AblationMapCLI {
                                        referenceCorpusFlag, referencePositionsFlag]
         while index < rawArgs.count {
             let token = rawArgs[index]
-            if token == listUnitsFlag || token == resumeFlag || token == summariesOnlyFlag || token == allowIntactDifferenceFlag {
+            if token == listUnitsFlag || token == resumeFlag || token == summariesOnlyFlag || token == allowIntactDifferenceFlag
+                || token == recordTopMovesFlag {
                 guard seen.insert(token).inserted else { throw UsageError(message: "\(token) given more than once") }
                 switch token {
                 case listUnitsFlag: options.listUnits = true
                 case resumeFlag: options.resume = true
                 case allowIntactDifferenceFlag: options.allowIntactDifference = true
+                case recordTopMovesFlag: options.recordTopMoves = true
                 default: options.summariesOnly = true
                 }
                 index += 1
@@ -202,7 +209,8 @@ enum AblationMapCLI {
                 }
                 // A rebuild summarizes the run's own selection and methods
                 // with the records it holds: nothing here may change them.
-                for refused in [unitsFlag, methodFlag, referenceCorpusFlag, referencePositionsFlag, allowIntactDifferenceFlag]
+                for refused in [unitsFlag, methodFlag, referenceCorpusFlag, referencePositionsFlag, allowIntactDifferenceFlag,
+                                recordTopMovesFlag]
                 where seen.contains(refused) {
                     throw UsageError(message: "\(summariesOnlyFlag) rebuilds the run's recorded selection and methods; "
                         + "it takes no \(refused)")
@@ -524,6 +532,20 @@ enum AblationMapCLI {
                         + "(\(options.methods.map(\.rawValue).joined(separator: "+")))")
                 }
                 try stored.requireResumableBuild(BuildInfo.buildNumber)
+                // A run's records are all one shape: a resume asks for the top
+                // moves exactly when the run recorded them (a run made before
+                // the flag existed recorded none).
+                let storedTopMoves: Bool
+                switch stored.manifest["record_top_moves"] {
+                case nil: storedTopMoves = false
+                case let recorded as Bool: storedTopMoves = recorded
+                case let other?: throw AblationRunFolder.FolderError.mismatch("record_top_moves is \(other), not a Bool")
+                }
+                if storedTopMoves != options.recordTopMoves {
+                    throw AblationRunFolder.FolderError.mismatch(
+                        "the run \(storedTopMoves ? "records" : "does not record") top moves; "
+                        + "\(recordTopMovesFlag) must \(storedTopMoves ? "" : "not ")be given")
+                }
                 (units, widened) = try stored.resumedSelection(requested: requested, all: all)
             } catch {
                 fail("error: \(resumeFlag) \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
@@ -603,6 +625,8 @@ enum AblationMapCLI {
                     "chunk_positions": chunkPositions,
                     "reference_sample": json(reference?.object),
                     "allow_intact_difference": options.allowIntactDifference,
+                    "record_top_moves": options.recordTopMoves,
+                    "record_schema": Int(AblationPassRecord.schema),
                     "intact": "per site: passes/intact.<site>.bin, agreement with production in passes/intact.<site>.json",
                 ]
             }
@@ -668,7 +692,8 @@ enum AblationMapCLI {
             let intact: AblationPassRecord
             let intactTop: [[AblationExemplar.TopMove]]
             do {
-                let run = try runPassWithTopMoves(network: network, probes: probes, boards: boards, feeds: [:], classes: classes)
+                let run = try runPassWithTopMoves(network: network, probes: probes, boards: boards, feeds: [:], classes: classes,
+                                                  recordsTopMoves: options.recordTopMoves)
                 intactTop = run.top
                 intact = run.record
                 if FileManager.default.fileExists(atPath: intactURL.path) {
@@ -757,7 +782,8 @@ enum AblationMapCLI {
                     do {
                         let feed = try self.feed(for: unit, method: method, site: siteRecord, means: siteMeans)
                         let run = try runPassWithTopMoves(
-                            network: network, probes: probes, boards: boards, feeds: [site: feed], classes: classes)
+                            network: network, probes: probes, boards: boards, feeds: [site: feed], classes: classes,
+                            reference: intact, recordsTopMoves: options.recordTopMoves)
                         let record = run.record
                         let exemplars = AblationExemplar.select(
                             probes: probes, metadata: battery.puzzleMetadata, intact: intact, intactTop: intactTop,
@@ -883,15 +909,30 @@ enum AblationMapCLI {
     /// scorer. A non-finite result or a puzzle whose answer is not legal
     /// fails the pass (never an ordinary loss).
     static func runPass(network: ChessNetwork, probes: [TacticalProbe], boards: [[Float]],
-                        feeds: [AblationSiteID: ChessNetwork.AblationSiteFeed], classes: Int) throws -> AblationPassRecord {
-        try runPassWithTopMoves(network: network, probes: probes, boards: boards, feeds: feeds, classes: classes).record
+                        feeds: [AblationSiteID: ChessNetwork.AblationSiteFeed], classes: Int,
+                        reference: AblationPassRecord? = nil, recordsTopMoves: Bool = false) throws -> AblationPassRecord {
+        try runPassWithTopMoves(network: network, probes: probes, boards: boards, feeds: feeds, classes: classes,
+                                reference: reference, recordsTopMoves: recordsTopMoves).record
     }
 
     /// `runPass` with each puzzle's top-5 moves (for the exemplars).
+    /// `reference` is the margin reference (F2): the site's intact pass, whose
+    /// recorded rival every arm's frozen margin is measured against; nil for
+    /// the intact pass itself (each row its own reference).
     static func runPassWithTopMoves(network: ChessNetwork, probes: [TacticalProbe], boards: [[Float]],
-                                    feeds: [AblationSiteID: ChessNetwork.AblationSiteFeed], classes: Int) throws
+                                    feeds: [AblationSiteID: ChessNetwork.AblationSiteFeed], classes: Int,
+                                    reference: AblationPassRecord? = nil, recordsTopMoves: Bool = false) throws
         -> (record: AblationPassRecord, top: [[AblationExemplar.TopMove]]) {
-        var record = AblationPassRecord(classes: classes)
+        var record = AblationPassRecord(classes: classes, recordsTopMoves: recordsTopMoves)
+        let referenceRivals: [UInt16]?
+        if let reference {
+            guard let rivals = reference.rival, rivals.count == probes.count else {
+                throw AblationError.passFailed("the margin reference has no margin block for \(probes.count) puzzles")
+            }
+            referenceRivals = rivals
+        } else {
+            referenceRivals = nil
+        }
         var top: [[AblationExemplar.TopMove]] = []
         var start = 0
         while start < probes.count {
@@ -901,7 +942,8 @@ enum AblationMapCLI {
             let result = try runBlocking {
                 try await network.evaluateAblationPass(boards: planes, count: count, feeds: feeds, readback: .outputs)
             }
-            top += try record.append(probes: probes[start..<end], policy: result.policy, valueProbs: result.valueProbs)
+            top += try record.append(probes: probes[start..<end], policy: result.policy, valueProbs: result.valueProbs,
+                                     frozenRivals: referenceRivals.map { $0[start..<end] })
             start = end
         }
         return (record, top)
@@ -1102,36 +1144,97 @@ enum AblationError: Error, LocalizedError {
 }
 
 /// One pass's per-puzzle results, in set order: solved (the right move ranked
-/// first), rank of the right move (1-based), NLL (`ProbeBookmoveNLL`) and the
-/// value head's probabilities.
+/// first), rank of the right move (1-based), NLL (`ProbeBookmoveNLL`), the
+/// value head's probabilities and — from schema 2 — the logit margin block
+/// and, when asked for, each puzzle's top moves
+/// (`documentation/plans-active/NETWORK_INSIGHT_PLAN.md`, F2). The one
+/// per-puzzle store: ablation passes and `--probe-model --probe-records-out`
+/// both write it.
 ///
-/// On disk (`encoded()`), little-endian: magic `DCMABL01`, UInt32 schema 1,
-/// UInt32 rows, UInt32 classes, then rows × (UInt8 solved, UInt16 rank,
-/// Float32 NLL, classes × Float32 value), then the SHA-256 of everything
-/// before it.
+/// On disk (`encoded()`), little-endian: magic `DCMABL01`, UInt32 schema, UInt32
+/// rows, UInt32 classes, then (schema 2 only) UInt32 blocks (bit 0 margin,
+/// always set; bit 1 top moves); then rows × (UInt8 solved, UInt16 rank,
+/// Float32 NLL, classes × Float32 value, [margin block: UInt16 rival policy
+/// index (`0xFFFF` = none), Float32 margin, Float32 frozen margin (NaN =
+/// unavailable)], [top-moves block: UInt8 count (0-5), 5 × (UInt16 policy
+/// index, Float32 probability), unused entries `0xFFFF` / NaN]); then the
+/// SHA-256 of everything before it. A schema-1 record (written before the
+/// blocks existed) still reads; its margins and moves are "not recorded"
+/// (nil), never zero.
 struct AblationPassRecord: Sendable, Equatable {
     static let magic = Data("DCMABL01".utf8)
-    static let schema: UInt32 = 1
+    /// The schema this build writes.
+    static let schema: UInt32 = 2
+    static let readableSchemas: Set<UInt32> = [1, 2]
+    /// Top moves kept per row in the top-moves block.
+    static let topMovesPerRow = 5
+    static let noPolicyIndex: UInt16 = 0xFFFF
+    private static let marginBlockBit: UInt32 = 1
+    private static let topMovesBlockBit: UInt32 = 2
+
+    /// One row's top moves: legal-masked probabilities, best first, at most
+    /// `topMovesPerRow` (fewer when the position has fewer legal moves).
+    struct TopMoves: Sendable {
+        let policyIndices: [UInt16]
+        let probabilities: [Float]
+    }
 
     let classes: Int
+    /// The schema the record was read from, or `schema` for one built here.
+    let schemaVersion: UInt32
     private(set) var solved: [UInt8] = []
     private(set) var rank: [UInt16] = []
     private(set) var nll: [Float] = []
     private(set) var value: [Float] = []
+    /// The margin block (`PolicyMargin`); nil in a schema-1 record.
+    private(set) var rival: [UInt16]?
+    private(set) var margin: [Float]?
+    private(set) var frozenMargin: [Float]?
+    /// The top-moves block; nil when the record does not carry it.
+    private(set) var topMoves: [TopMoves]?
 
     var solvedCount: Int { solved.reduce(0) { $0 + Int($1) } }
+    var hasMarginBlock: Bool { rival != nil }
 
-    init(classes: Int) { self.classes = classes }
+    /// An empty schema-2 record. `recordsTopMoves` adds the top-moves block
+    /// (31 B a row).
+    init(classes: Int, recordsTopMoves: Bool = false) {
+        self.classes = classes
+        self.schemaVersion = Self.schema
+        self.rival = []
+        self.margin = []
+        self.frozenMargin = []
+        self.topMoves = recordsTopMoves ? [] : nil
+    }
+
+    /// Bitwise equality: a NaN margin (unavailable) equals itself, so a record
+    /// read back equals the record written.
+    static func == (a: AblationPassRecord, b: AblationPassRecord) -> Bool {
+        func bits(_ x: [Float]?) -> [UInt32]? { x.map { $0.map(\.bitPattern) } }
+        func moves(_ x: [TopMoves]?) -> [[UInt32]]? {
+            x.map { rows in rows.map { $0.policyIndices.map(UInt32.init) + $0.probabilities.map(\.bitPattern) } }
+        }
+        return a.classes == b.classes && a.schemaVersion == b.schemaVersion && a.solved == b.solved && a.rank == b.rank
+            && bits(a.nll) == bits(b.nll) && bits(a.value) == bits(b.value) && a.rival == b.rival
+            && bits(a.margin) == bits(b.margin) && bits(a.frozenMargin) == bits(b.frozenMargin)
+            && moves(a.topMoves) == moves(b.topMoves)
+    }
 
     /// Score one chunk's raw outputs with the probe's CPU scorer.
     /// Returns each puzzle's top-5 legal moves (`AblationExemplar.TopMove`).
+    /// `frozenRivals`, when given, holds each puzzle's reference rival (the
+    /// site intact pass's, `rival`); without it each row is its own reference.
     @discardableResult
-    mutating func append(probes: ArraySlice<TacticalProbe>, policy: [Float], valueProbs: [Float]) throws
+    mutating func append(probes: ArraySlice<TacticalProbe>, policy: [Float], valueProbs: [Float],
+                         frozenRivals: ArraySlice<UInt16>? = nil) throws
         -> [[AblationExemplar.TopMove]] {
         var top: [[AblationExemplar.TopMove]] = []
         let policySize = ChessNetwork.policySize
         guard policy.count == probes.count * policySize, valueProbs.count == probes.count * classes, classes == 3 else {
             throw AblationError.passFailed("readback sizes do not match \(probes.count) positions")
+        }
+        if let frozenRivals, frozenRivals.count != probes.count {
+            throw AblationError.passFailed("\(frozenRivals.count) reference rivals for \(probes.count) positions")
         }
         // Each position scores on its own (`buildProbeResult` is pure), so
         // the chunk is scored in parallel and appended in order.
@@ -1144,38 +1247,79 @@ struct AblationPassRecord: Sendable, Equatable {
             scored.withLock { $0[offset] = result }
         }
         let results = scored.withLock { $0 }
+        let rivals = frozenRivals.map(Array.init)
         for (offset, probe) in chunk.enumerated() {
             guard let result = results[offset] else {
                 throw AblationError.passFailed("non-finite outputs at puzzle \(probe.name)")
             }
-            try append(result)
+            try append(result, frozen: rivals.map { Self.frozenReference($0[offset]) } ?? .ownRival)
             top.append(result.topMoves.map { AblationExemplar.TopMove(uci: $0.move.uci, prob: $0.prob) })
         }
         return top
     }
 
+    /// The frozen reference a stored rival names (`noPolicyIndex`: none).
+    static func frozenReference(_ storedRival: UInt16) -> PolicyMargin.FrozenReference {
+        .rival(storedRival == noPolicyIndex ? nil : Int(storedRival))
+    }
+
+    /// Append one scored puzzle; the row is its own margin reference.
     mutating func append(_ result: ProbeResult) throws {
+        try append(result, frozen: .ownRival)
+    }
+
+    mutating func append(_ result: ProbeResult, frozen: PolicyMargin.FrozenReference) throws {
         guard let rank = result.expectedRank, result.verdict != .error else {
             throw AblationError.passFailed("puzzle \(result.probe.name) has no legal answer or failed")
+        }
+        guard schemaVersion == Self.schema, rival != nil else {
+            throw AblationError.passFailed("a schema-\(schemaVersion) record read from disk cannot be appended to")
         }
         solved.append(result.verdict == .correctAndConfident || result.verdict == .correctButFlat ? 1 : 0)
         self.rank.append(UInt16(clamping: rank))
         nll.append(Float(ProbeBookmoveNLL.nats(expectedProb: result.expectedProb)))
         value.append(contentsOf: [result.valueWDL.win, result.valueWDL.draw, result.valueWDL.loss])
+        let computed = result.margin(frozen: frozen)
+        rival?.append(computed.rival.map { UInt16($0) } ?? Self.noPolicyIndex)
+        margin?.append(Float(computed.margin))
+        frozenMargin?.append(Float(computed.frozenMargin))
+        if topMoves != nil {
+            let player = result.probe.state.currentPlayer
+            let entries = result.topMoves.prefix(Self.topMovesPerRow)
+            topMoves?.append(TopMoves(
+                policyIndices: entries.map { UInt16(PolicyEncoding.policyIndex($0.move, currentPlayer: player)) },
+                probabilities: entries.map(\.prob)))
+        }
     }
 
     func encoded() -> Data {
         var data = Self.magic
         func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
         func put(_ v: Float) { put(v.bitPattern) }
-        put(Self.schema)
+        put(schemaVersion)
         put(UInt32(solved.count))
         put(UInt32(classes))
+        if schemaVersion >= 2 {
+            put((rival != nil ? Self.marginBlockBit : 0) | (topMoves != nil ? Self.topMovesBlockBit : 0))
+        }
         for i in solved.indices {
             put(solved[i])
             put(rank[i])
             put(nll[i])
             for c in 0..<classes { put(value[i * classes + c]) }
+            if let rival, let margin, let frozenMargin {
+                put(rival[i])
+                put(margin[i])
+                put(frozenMargin[i])
+            }
+            if let topMoves {
+                let row = topMoves[i]
+                put(UInt8(row.policyIndices.count))
+                for k in 0..<Self.topMovesPerRow {
+                    put(k < row.policyIndices.count ? row.policyIndices[k] : Self.noPolicyIndex)
+                    put(k < row.probabilities.count ? row.probabilities[k] : Float.nan)
+                }
+            }
         }
         data.append(contentsOf: SHA256.hash(data: data))
         return data
@@ -1198,34 +1342,81 @@ struct AblationPassRecord: Sendable, Equatable {
 
     init(decoding data: Data) throws {
         let digestSize = SHA256.byteCount
-        let headerSize = Self.magic.count + 12
-        guard data.count >= headerSize + digestSize, data.prefix(Self.magic.count) == Self.magic else {
+        let fixedHeader = Self.magic.count + 12
+        guard data.count >= fixedHeader + digestSize, data.prefix(Self.magic.count) == Self.magic else {
             throw AblationError.recordUnreadable("not an ablation record")
         }
         let body = data.prefix(data.count - digestSize)
         guard Data(SHA256.hash(data: body)) == data.suffix(digestSize) else {
             throw AblationError.recordUnreadable("checksum mismatch")
         }
+        // One unaligned little-endian load per field: a large-set record with
+        // top moves is 5.2 MB, and a checkpoint history reads hundreds.
         let bytes = [UInt8](body)
         var offset = Self.magic.count
         func take<T: FixedWidthInteger>(_: T.Type) -> T {
-            var v: T = 0
-            for k in 0..<MemoryLayout<T>.size { v |= T(bytes[offset + k]) << (8 * k) }
+            let v = bytes.withUnsafeBytes { T(littleEndian: $0.loadUnaligned(fromByteOffset: offset, as: T.self)) }
             offset += MemoryLayout<T>.size
             return v
         }
-        guard take(UInt32.self) == Self.schema else { throw AblationError.recordUnreadable("schema") }
+        let version = take(UInt32.self)
+        guard Self.readableSchemas.contains(version) else {
+            throw AblationError.recordUnreadable("schema \(version) (this build reads \(Self.readableSchemas.sorted()))")
+        }
+        schemaVersion = version
         let rows = Int(take(UInt32.self))
         classes = Int(take(UInt32.self))
-        guard bytes.count == headerSize + rows * (7 + 4 * classes) else {
+        var hasMargin = false
+        var hasTopMoves = false
+        var headerSize = fixedHeader
+        if version >= 2 {
+            guard bytes.count >= fixedHeader + 4 else { throw AblationError.recordUnreadable("schema-2 header is short") }
+            let blocks = take(UInt32.self)
+            guard blocks & ~(Self.marginBlockBit | Self.topMovesBlockBit) == 0, blocks & Self.marginBlockBit != 0 else {
+                throw AblationError.recordUnreadable("schema-2 blocks \(blocks) (the margin block is required)")
+            }
+            hasMargin = true
+            hasTopMoves = blocks & Self.topMovesBlockBit != 0
+            headerSize += 4
+        }
+        let rowSize = 7 + 4 * classes + (hasMargin ? 10 : 0) + (hasTopMoves ? 1 + 6 * Self.topMovesPerRow : 0)
+        guard bytes.count == headerSize + rows * rowSize else {
             throw AblationError.recordUnreadable("length does not match \(rows) rows")
         }
+        var rival: [UInt16] = []
+        var margin: [Float] = []
+        var frozenMargin: [Float] = []
+        var topMoves: [TopMoves] = []
         for _ in 0..<rows {
             solved.append(take(UInt8.self))
             rank.append(take(UInt16.self))
             nll.append(Float(bitPattern: take(UInt32.self)))
             for _ in 0..<classes { value.append(Float(bitPattern: take(UInt32.self))) }
+            if hasMargin {
+                rival.append(take(UInt16.self))
+                margin.append(Float(bitPattern: take(UInt32.self)))
+                frozenMargin.append(Float(bitPattern: take(UInt32.self)))
+            }
+            if hasTopMoves {
+                let count = Int(take(UInt8.self))
+                guard count <= Self.topMovesPerRow else { throw AblationError.recordUnreadable("top-moves count \(count)") }
+                var indices: [UInt16] = []
+                var probabilities: [Float] = []
+                for k in 0..<Self.topMovesPerRow {
+                    let index = take(UInt16.self)
+                    let probability = Float(bitPattern: take(UInt32.self))
+                    if k < count {
+                        indices.append(index)
+                        probabilities.append(probability)
+                    }
+                }
+                topMoves.append(TopMoves(policyIndices: indices, probabilities: probabilities))
+            }
         }
+        self.rival = hasMargin ? rival : nil
+        self.margin = hasMargin ? margin : nil
+        self.frozenMargin = hasMargin ? frozenMargin : nil
+        self.topMoves = hasTopMoves ? topMoves : nil
     }
 }
 

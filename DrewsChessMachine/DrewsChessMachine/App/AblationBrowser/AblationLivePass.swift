@@ -146,7 +146,7 @@ final class AblationLivePass: @unchecked Sendable {
         let intact = try AblationMapCLI.runPassWithTopMoves(network: network, probes: [probe], boards: [board], feeds: [:],
                                                             classes: classes)
         let ablated = try AblationMapCLI.runPassWithTopMoves(network: network, probes: [probe], boards: [board],
-                                                             feeds: [unit.site: feed], classes: classes)
+                                                             feeds: [unit.site: feed], classes: classes, reference: intact.record)
         func moves(_ pass: (record: AblationPassRecord, top: [[AblationExemplar.TopMove]])) -> Moves {
             Moves(rank: Int(pass.record.rank[0]), solved: pass.record.solved[0] == 1, nll: pass.record.nll[0], top: pass.top[0])
         }

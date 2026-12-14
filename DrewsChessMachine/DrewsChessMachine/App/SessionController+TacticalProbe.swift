@@ -184,6 +184,20 @@ struct ProbeResult: Sendable {
     /// `ChessMPSNetwork.evaluateValueDistribution`. Cost ~1-2ms.
     let valueWDL: (win: Float, draw: Float, loss: Float)
     let verdict: ProbeVerdict
+    /// Every legal move's raw policy logit (the scorer's input), kept so the
+    /// logit margin (`PolicyMargin`) is computed from the logits themselves,
+    /// never from the floored NLL or the top 5. Empty for a result no scorer
+    /// produced (an `.error` result, or one a test builds by hand): its
+    /// margin is then unavailable (NaN), the same as a puzzle with no legal
+    /// answer.
+    var legalMoveLogits: [PolicyMargin.LegalMoveLogit] = []
+
+    /// The margin of this result's accepted legal moves over its strongest
+    /// other legal move, frozen against `frozen` (`PolicyMargin`).
+    func margin(frozen: PolicyMargin.FrozenReference) -> PolicyMargin.Result {
+        let accepted = Set(probe.acceptable.map { PolicyEncoding.policyIndex($0, currentPlayer: probe.state.currentPlayer) })
+        return PolicyMargin.compute(logits: legalMoveLogits, accepted: accepted, frozen: frozen)
+    }
 
     struct TopMoveEntry: Sendable {
         let move: ChessMove
@@ -238,11 +252,14 @@ func buildProbeResult(
     // matching read.
     var legalEntries: [(move: ChessMove, raw: Float)] = []
     legalEntries.reserveCapacity(legals.count)
+    var legalLogits: [PolicyMargin.LegalMoveLogit] = []
+    legalLogits.reserveCapacity(legals.count)
     var legalSum: Float = 0
     for move in legals {
         let idx = PolicyEncoding.policyIndex(move, currentPlayer: state.currentPlayer)
         let p = rawPolicy[idx]
         legalEntries.append((move, p))
+        legalLogits.append(PolicyMargin.LegalMoveLogit(move: move, policyIndex: idx, logit: rawLogits[idx]))
         legalSum += p
     }
 
@@ -314,7 +331,8 @@ func buildProbeResult(
         uniformLegalEntropy: uniformEntropy,
         illegalMass: illegalMass,
         valueWDL: wdl,
-        verdict: verdict
+        verdict: verdict,
+        legalMoveLogits: legalLogits
     )
 }
 

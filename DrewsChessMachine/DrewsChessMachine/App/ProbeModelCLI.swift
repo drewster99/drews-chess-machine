@@ -1,5 +1,7 @@
+import CryptoKit
 import Darwin
 import Foundation
+import os
 
 /// Headless tactical-probe evaluation of saved checkpoints — invoked from
 /// `DrewsChessMachineApp.init`'s pre-flight branch on `--probe-model`,
@@ -33,6 +35,20 @@ import Foundation
 /// tests, calibration, entropy by position type) instead of only through
 /// battery means. Each battery's `nll` is exactly the mean of its
 /// positions' `nll` (both use `ProbeBookmoveNLL`).
+///
+/// `--probe-records-out <folder>` writes, per checkpoint × set, the per-puzzle
+/// store (`AblationPassRecord` schema 2 with the margin and top-moves blocks,
+/// `documentation/plans-active/NETWORK_INSIGHT_PLAN.md` F2) and its companion
+/// (`ProbeRecordStore`), named by the file's `model_id` and trainer step. A
+/// record already there for the same model file, set and build is kept (its
+/// checkpoint is not probed again); anything else under those names is an
+/// error for that checkpoint. A file with no trainer step cannot be named and
+/// fails.
+///
+/// `--probe-model <checkpoints.json>` probes a frozen checkpoint list
+/// (`CheckpointList`, `--freeze-checkpoint-list`) in its trainer-step order;
+/// each file's SHA-256, model ID and step must still be the listed ones, and
+/// each record's companion names the list's SHA-256.
 ///
 /// `--probe-set-file <set.json>` probes with the puzzles of a set file
 /// instead of the bundled sets: the bundled sets' JSON format (top-level
@@ -121,6 +137,9 @@ enum ProbeModelCLI {
     /// Per-position output flag (see the type doc).
     static let positionsOutFlag = "--probe-positions-out"
 
+    /// Per-puzzle record folder flag (see the type doc).
+    static let recordsOutFlag = "--probe-records-out"
+
     /// Run the probes and exit. `outPath`, when given, receives the same
     /// JSON lines as stdout; `positionsOutPath`, when given, receives the
     /// per-position lines (never printed to stdout — a wide battery is
@@ -142,6 +161,7 @@ enum ProbeModelCLI {
         source: ProbeBatterySource,
         outPath: String?,
         positionsOutPath: String?,
+        recordsOutPath: String? = nil,
         replaceExistingOut: Bool
     ) -> Never {
         SessionLogger.shared.start()
@@ -167,7 +187,18 @@ enum ProbeModelCLI {
 
         let expanded = (modelPath as NSString).expandingTildeInPath
         let rootURL = URL(fileURLWithPath: expanded)
-        let targets = resolveTargets(rootURL: rootURL)
+        // A frozen checkpoint list names its files and what each must be.
+        var listed: (list: CheckpointList, sha256: String)?
+        if rootURL.pathExtension.lowercased() == "json" {
+            do {
+                listed = try CheckpointList.read(at: rootURL)
+            } catch {
+                FileHandle.standardError.write(Data("error: --probe-model \(rootURL.path): \(error.localizedDescription)\n".utf8))
+                SessionLogger.shared.shutdown()
+                Darwin.exit(61)
+            }
+        }
+        let targets = listed.map { $0.list.entries.map { URL(fileURLWithPath: $0.path) } } ?? resolveTargets(rootURL: rootURL)
         guard !targets.isEmpty else {
             FileHandle.standardError.write(Data(
                 "error: --probe-model found no .dcmmodel/.safetensors/.dcmsession under \(rootURL.path)\n".utf8
@@ -189,6 +220,22 @@ enum ProbeModelCLI {
         }
         let handle = outputs.summaryHandle
         let positionsHandle = outputs.positionsHandle
+        var recordsFolder: URL?
+        if let recordsOutPath {
+            let folder = URL(fileURLWithPath: (recordsOutPath as NSString).expandingTildeInPath)
+            do {
+                if try FileSafety.existingItem(at: folder) == nil {
+                    _ = try FileSafety.createNewDirectory(at: folder)
+                } else if try FileSafety.existingItem(at: folder)?.kind != .directory {
+                    throw ProbeRecordStore.StoreError.mismatch("\(folder.path) is not a folder")
+                }
+            } catch {
+                FileHandle.standardError.write(Data("error: \(recordsOutFlag) \(folder.path): \(error.localizedDescription)\n".utf8))
+                SessionLogger.shared.shutdown()
+                Darwin.exit(65)
+            }
+            recordsFolder = folder
+        }
 
         /// Print one already-encoded summary line and append it to
         /// `--probe-out`; a failed write ends the run.
@@ -252,12 +299,22 @@ enum ProbeModelCLI {
         }
 
         let wantPositions = positionsHandle != nil
+        let inputs = ProbeInputCache()
         var failedCheckpoints: [String] = []
-        for target in targets {
+        for (targetIndex, target) in targets.enumerated() {
             let outcome: ProbeOutcome
             do {
+                // Probing only to fill records: a checkpoint whose records are
+                // all present has nothing left to produce. With any other
+                // output asked for, it is probed for that output.
+                let records = recordsFolder.map {
+                    RecordRequest(folder: $0, skipWhenPresent: outPath == nil && positionsOutPath == nil)
+                }
+                let listEntry = listed?.list.entries[targetIndex]
+                let listSHA256 = listed?.sha256
                 outcome = try runBlocking {
-                    try await probeOne(weightFileURL: target, batteries: batteries, includePositions: wantPositions)
+                    try await probeOne(weightFileURL: target, batteries: batteries, includePositions: wantPositions,
+                                       inputs: inputs, listEntry: listEntry, listSHA256: listSHA256, records: records)
                 }
             } catch {
                 failedCheckpoints.append(target.path)
@@ -280,6 +337,17 @@ enum ProbeModelCLI {
             for line in summaryLines { emit(line) }
             if let positionsHandle {
                 writePositions(positionLines, to: positionsHandle)
+            }
+            if let recordsFolder {
+                do {
+                    for pending in outcome.records {
+                        try ProbeRecordStore.publish(pending.record, companion: pending.companion, setLabel: pending.setLabel,
+                                                     in: recordsFolder)
+                    }
+                } catch {
+                    failedCheckpoints.append(target.path)
+                    emitFailure(of: target, reason: "\(recordsOutFlag): \(error.localizedDescription)")
+                }
             }
         }
 
@@ -542,6 +610,46 @@ enum ProbeModelCLI {
     private struct ProbeOutcome {
         let summaries: [[String: Any]]
         let positions: [[String: Any]]
+        /// Records to publish (`--probe-records-out`); empty when none were
+        /// asked for, or when every battery's record was already there.
+        let records: [PendingRecord]
+    }
+
+    /// One battery's record and companion, built before anything is written.
+    private struct PendingRecord {
+        let setLabel: String
+        let record: AblationPassRecord
+        let companion: ProbeRecordStore.Companion
+    }
+
+    /// Where a checkpoint's records go.
+    private struct RecordRequest {
+        let folder: URL
+        /// No other output was asked for: a checkpoint whose records are all
+        /// present is not probed at all.
+        let skipWhenPresent: Bool
+    }
+
+    /// Each encoding's input chunks, encoded once per run: every checkpoint
+    /// probes the same boards, and a large set's encoding is seconds of CPU.
+    /// Used by one checkpoint at a time, so its lock only guards against a
+    /// misuse, never contends.
+    private final class ProbeInputCache: @unchecked Sendable {
+        private let chunks = OSAllocatedUnfairLock<[InputEncoding: [[Float]]]>(initialState: [:])
+
+        func chunks(for probes: [TacticalProbe], encoding: InputEncoding) async -> [[Float]] {
+            if let cached = chunks.withLock({ $0[encoding] }) { return cached }
+            var encoded: [[Float]] = []
+            var start = 0
+            while start < probes.count {
+                let end = min(start + forwardChunkPositions, probes.count)
+                encoded.append(await encodedBoardsOffThePool(Array(probes[start..<end]), encoding: encoding))
+                start = end
+            }
+            let result = encoded
+            chunks.withLock { $0[encoding] = result }
+            return result
+        }
     }
 
     /// Load one checkpoint into a fresh inference network (built from the
@@ -551,8 +659,40 @@ enum ProbeModelCLI {
     /// positions (the bundled sets fit in one). Returns one JSON-ready
     /// dictionary per battery, plus per-position records when
     /// `includePositions`.
-    private static func probeOne(weightFileURL: URL, batteries: [ProbeBattery], includePositions: Bool) async throws -> ProbeOutcome {
-        let file = try CheckpointManager.loadModelFile(at: weightFileURL)
+    private static func probeOne(weightFileURL: URL, batteries: [ProbeBattery], includePositions: Bool,
+                                 inputs: ProbeInputCache, listEntry: CheckpointList.Entry?, listSHA256: String?,
+                                 records: RecordRequest?) async throws -> ProbeOutcome {
+        // One read: the hash a list entry and a companion name is of the very
+        // bytes decoded.
+        let (file, identity) = try AblationRunFolder.loadModel(at: weightFileURL)
+        let step = file.trainingStepReading.trainerStep
+        if let listEntry {
+            try CheckpointList.requireUnchanged(listEntry, actualSHA256: identity.fileSHA256)
+            guard listEntry.modelID == file.modelID, listEntry.trainerStep == step else {
+                throw ProbeModelError.notTheListedCheckpoint(listed: "\(listEntry.modelID) step \(listEntry.trainerStep)",
+                                                             actual: "\(file.modelID) step \(step.map(String.init) ?? "none")")
+            }
+        }
+        var trainerStep = 0
+        // Batteries whose record is already present (same file, set, build
+        // and list): not written again.
+        var present = Set<String>()
+        if let records {
+            guard let step else { throw ProbeModelError.noTrainerStep }
+            guard file.architecture.valueHeadStyle == .wdlSoftmax else { throw ProbeModelError.recordsNeedWDLValueHead }
+            trainerStep = step
+            for battery in batteries {
+                let probe = companion(for: battery, file: file, path: weightFileURL.path, sha256: identity.fileSHA256,
+                                      trainerStep: step, listSHA256: listSHA256, recordSHA256: "", solved: 0, top5: 0, pElo: nil)
+                if try ProbeRecordStore.existing(probe, setLabel: battery.label, in: records.folder) { present.insert(battery.label) }
+            }
+            if records.skipWhenPresent, present.count == batteries.count {
+                FileHandle.standardError.write(Data(
+                    "[PROBE-MODEL] \(weightFileURL.lastPathComponent): records already present, not probed again\n".utf8))
+                return ProbeOutcome(summaries: [], positions: [], records: [])
+            }
+        }
+        let modelFileSHA256: String? = records == nil ? nil : identity.fileSHA256
         let network = try ChessMPSNetwork(.overwrittenByLoad, arch: file.architecture)
         // Trainer files carry optimizer velocity after the base block;
         // inference needs only the leading trainables + BN running stats
@@ -565,20 +705,38 @@ enum ProbeModelCLI {
         try await network.network.loadWeights(Array(file.weights.prefix(baseCount)))
 
         let probes = batteries.flatMap(\.testSet.probes)
-        let batch = try await runInChunks(probes, against: network)
+        let input = await inputs.chunks(for: probes, encoding: network.inputEncoding)
+        let batch = try await runInChunks(probes, input: input, against: network)
 
         var emitted: [[String: Any]] = []
         var positions: [[String: Any]] = []
+        var pending: [PendingRecord] = []
         var batteryStart = 0
         for battery in batteries {
             let range = batteryStart..<(batteryStart + battery.testSet.probes.count)
             batteryStart = range.upperBound
             let results = Array(batch.results[range])
             let logits = Array(batch.logitAbsMaxPerPos[range])
-            emitted.append(summary(
+            let batterySummary = summary(
                 of: results, logitAbsMaxPerPos: logits,
                 battery: battery, file: file, weightFileURL: weightFileURL, gpuMs: batch.gpuMs
-            ))
+            )
+            emitted.append(batterySummary)
+            if let modelFileSHA256, !present.contains(battery.label) {
+                guard let top5 = batterySummary["top5Correct"] as? Int else {
+                    throw ProbeModelError.summaryMissing("top5Correct")
+                }
+                var record = AblationPassRecord(classes: 3, recordsTopMoves: true)
+                for result in results { try record.append(result, frozen: .ownRival) }
+                let trailer = AblationRunFolder.hex(record.encoded().suffix(SHA256.byteCount))
+                pending.append(PendingRecord(
+                    setLabel: battery.label, record: record,
+                    companion: companion(for: battery, file: file, path: weightFileURL.path, sha256: modelFileSHA256,
+                                         trainerStep: trainerStep, listSHA256: listSHA256, recordSHA256: trailer,
+                                         solved: record.solvedCount,
+                                         top5: top5,
+                                         pElo: batterySummary["pElo"] as? Double)))
+            }
             if includePositions {
                 for (index, result) in results.enumerated() {
                     positions.append(positionRecord(
@@ -593,7 +751,19 @@ enum ProbeModelCLI {
                 }
             }
         }
-        return ProbeOutcome(summaries: emitted, positions: positions)
+        return ProbeOutcome(summaries: emitted, positions: positions, records: pending)
+    }
+
+    /// The companion of one battery's record (`ProbeRecordStore`).
+    private static func companion(for battery: ProbeBattery, file: ModelCheckpointFile, path: String, sha256: String,
+                                  trainerStep: Int, listSHA256: String?, recordSHA256: String, solved: Int, top5: Int,
+                                  pElo: Double?) -> ProbeRecordStore.Companion {
+        ProbeRecordStore.Companion(
+            schema: ProbeRecordStore.companionSchema, modelPath: path, modelFileSHA256: sha256, modelID: file.modelID,
+            trainerStep: trainerStep, setID: battery.testSet.id, setFingerprintSHA256: battery.testSet.fingerprintSHA256,
+            puzzles: battery.testSet.probes.count, setFile: battery.setFilePath, build: BuildInfo.buildNumber,
+            git: BuildInfo.gitHash, recordSHA256: recordSHA256, recordSchema: Int(AblationPassRecord.schema),
+            checkpointListSHA256: listSHA256, solved: solved, top5Correct: top5, pElo: pElo)
     }
 
     /// All of `probes`' results, in order, from forward passes of at most
@@ -604,6 +774,7 @@ enum ProbeModelCLI {
     /// line instead of a summary that would read as "0 correct".
     private static func runInChunks(
         _ probes: [TacticalProbe],
+        input: [[Float]],
         against network: ChessMPSNetwork
     ) async throws -> (results: [ProbeResult], logitAbsMaxPerPos: [Float], gpuMs: Double) {
         var results: [ProbeResult] = []
@@ -613,11 +784,16 @@ enum ProbeModelCLI {
         var gpuMs = 0.0
         var nonFinitePositions = 0
         var chunkStart = 0
+        var chunkIndex = 0
         while chunkStart < probes.count {
             let chunkEnd = min(chunkStart + forwardChunkPositions, probes.count)
             let chunk = Array(probes[chunkStart..<chunkEnd])
-            let input = await encodedBoardsOffThePool(chunk, encoding: network.inputEncoding)
-            let batch = await TacticalProbeRunner.runBatch(chunk, encodedInput: input, against: network)
+            guard chunkIndex < input.count, input[chunkIndex].count == chunk.count * BoardEncoder.tensorLength(for: network.inputEncoding) else {
+                throw ProbeModelError.resultCountMismatch(have: chunkIndex < input.count ? input[chunkIndex].count : 0,
+                                                          want: chunk.count * BoardEncoder.tensorLength(for: network.inputEncoding))
+            }
+            let batch = await TacticalProbeRunner.runBatch(chunk, encodedInput: input[chunkIndex], against: network)
+            chunkIndex += 1
             guard batch.results.count == chunk.count else {
                 throw ProbeModelError.resultCountMismatch(have: batch.results.count, want: chunk.count)
             }
@@ -689,9 +865,11 @@ enum ProbeModelCLI {
         if let rank = result.expectedRank {
             record["expectedRank"] = rank
         }
-        if let top = result.topMoves.first {
-            record["top1Move"] = top.move.uci
-            record["top1Prob"] = Double(top.prob)
+        // Top 1-5 from the same result the summary and the record read
+        // (fewer when the position has fewer legal moves).
+        for (rank, top) in result.topMoves.prefix(5).enumerated() {
+            record["top\(rank + 1)Move"] = top.move.uci
+            record["top\(rank + 1)Prob"] = Double(top.prob)
         }
         if let meta = puzzleMetadata[result.probe.name] {
             record["puzzleId"] = meta.id
@@ -770,6 +948,10 @@ enum ProbeModelCLI {
         case resultCountMismatch(have: Int, want: Int)
         case nonFiniteOutputs(positions: Int, of: Int)
         case forwardPassFailed(positions: Range<Int>, of: Int)
+        case noTrainerStep
+        case notTheListedCheckpoint(listed: String, actual: String)
+        case recordsNeedWDLValueHead
+        case summaryMissing(String)
 
         var description: String {
             switch self {
@@ -779,6 +961,14 @@ enum ProbeModelCLI {
                 return "batched probe returned \(have) results for \(want) probes"
             case .nonFiniteOutputs(let positions, let of):
                 return "\(positions) of \(of) positions have non-finite policy logits or value outputs"
+            case .noTrainerStep:
+                return "the file records no trainer step, so its \(recordsOutFlag) record cannot be named"
+            case .notTheListedCheckpoint(let listed, let actual):
+                return "the checkpoint list names \(listed), the file is \(actual)"
+            case .summaryMissing(let key):
+                return "the battery summary has no \(key)"
+            case .recordsNeedWDLValueHead:
+                return "\(recordsOutFlag) records W/D/L value heads only"
             case .forwardPassFailed(let positions, let of):
                 return "the forward pass of positions \(positions.lowerBound)..<\(positions.upperBound) (of \(of)) failed; see the session log's [TACTICAL] line"
             }

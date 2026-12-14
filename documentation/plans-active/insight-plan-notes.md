@@ -178,3 +178,94 @@ the plan and their reasons, and what was left for the owner.
   the GUI starts its resume countdown, which would resume training beside the live trainers). With them, the hand
   checks of the overlay rules in the browser (V-R3) and of the live pass on a real puzzle.
 - The full test suite (not run unattended).
+
+## Phase 3 — Checkpoint history (F1, F2, A1, A2, B1, B2, B4, B5)
+
+### Decisions
+
+1. **Files.** As planned, plus: `App/CheckpointList.swift` (the frozen list, one reader/writer), `App/ProbeRecordStore.swift`
+   (F2 probe records and companions), `App/CheckpointHistory.swift` (A1 rules, `LRCyclePhase`), `App/FailureAtlas.swift`
+   (A2: Gower, k-medoids, silhouette, ARI), `App/TrainingDynamicsFold.swift` (B5), `App/StockfishLoss.swift` (B1 rules,
+   cache), `App/EngramGeometryCLI.swift` (B4, `--engram-geometry`; the plan named no file or flag for B4),
+   `App/InsightCLIArguments.swift` (one strict parser for the new commands). The list is frozen by its own flag,
+   `--freeze-checkpoint-list` (the plan says "frozen first" without a command).
+2. **`--probe-model <checkpoints.json>`** probes a frozen list in its order, checking each file's SHA-256, model ID and
+   trainer step against the list (read once: the hash is of the bytes decoded) and encoding the set once per encoding for
+   the whole sweep. It is the same command, not a second one ("Backfill is running `--probe-model`").
+3. **Probe records always carry the top-moves block** (the plan sizes them at 60 B a row) and are their own margin
+   reference (frozen = own margin). A complete record of the same file, set, build and list is kept; with no other
+   output asked for, that checkpoint is not probed again (an interrupted sweep resumes); a record whose companion's write
+   was interrupted is completed when the re-probe's bytes are the same, anything else under its names is refused.
+4. **`ProbeResult.legalMoveLogits`** holds every legal move's raw logit (empty for a result no scorer produced, whose
+   margin is then NaN). `AblationPassRecord.schema` is now 2; schema 1 still reads (margin and moves nil). Equality is
+   bitwise so a NaN margin equals itself on a round trip.
+5. **Forced test edit.** `AblationRunIndexTests.testAWarmRebuildRefusesARecordOfAnotherClassCount` wrote a hand-made
+   record with `put(AblationPassRecord.schema)` and the schema-1 row layout; with the constant now 2 the decoder read a
+   blocks word that is not there. The line now writes `UInt32(1)` (the layout it builds); the test checks the same thing.
+6. **B5 telemetry placement.** A step line labelled trainer step N reports the update fed at clock N − 1, so it is
+   folded at N − 1. A later log supersedes everything an earlier log recorded at or after its first step (the abandoned
+   tail of a segment that trained past its last save), not only identical steps.
+7. **A2 stability** skips (records as "too small") a split whose half has fewer than k puzzles instead of fitting a
+   smaller k. Fits run on a seeded sample of at most 2,000 (a full distance matrix over tens of thousands of puzzles is
+   gigabytes); every puzzle is assigned to its nearest medoid.
+8. **B1** reads the played move from the probe records' top 1; terminal children (mate, stalemate) are scored without
+   the engine; each search starts with `ucinewgame` so a cached value never depends on hash state. Ordinary-play mode
+   draws one held-out position per game with its own seed and runs the network on the GPU (small: one batch).
+9. **B2** averages only an unbroken run of the frozen list (off-grid steps allowed); BN statistics are recalibrated
+   layer by layer from each batch norm's input tap (sums about the first value, Float64), which equals training-mode
+   statistics over the whole sample without that batch on the GPU; the trainables are checked unchanged against what
+   the network holds after loading (a bf16 model rounds the Float averages on load). The file's lineage is a
+   derivation of the highest-step source (`average-checkpoints` operation naming every source, its SHA-256 and step,
+   and the calibration sample's digest).
+10. **F1 move kinds come from `SANFormatter`** (capture, check, promotion, castling) plus en passant; king-ring
+    attackers are kept as piece squares. **Bug found by V-F1's Stockfish comparison:** the first attacker scan removed
+    the attacker's own other pieces from the board, so a rook behind its own pawn read as a checker — 97 of 10,000
+    held-out positions disagreed with Stockfish's `d` (run log kept in the scratch test log). Fixed (other pieces of the
+    attacking colour stay on the board as non-attacking blockers); the Stockfish test and a new hand test
+    (`testAttackersAreBlockedByTheirOwnPieces`, written after the fix) pass.
+11. **B4 geometry levels**: open files, solution piece, file move, move distance and free ray to the first blocker
+    (sliders), rook / queen open or blocked line to the opponent king, nearest piece on the king's file, pawn push or
+    capture left / right (mover's view), destination file open / half-open / closed. Each spec entry must name the
+    `<step>-<variant>-` records of its own step; a run-step listed twice is refused.
+12. **Raster**: every checkpoint gets at least one pixel column plus its share of 1,000 by trainer step (the last and
+    the 765-step interval included); hovering names the puzzle, its classes and the checkpoint's rank. Opening a puzzle
+    card waits for A11 (phase 10).
+13. **Atlas "right move"** is the first accepted legal move by UCI order (a multi-answer puzzle has several).
+
+### Independent review (Codex, `codex exec -s read-only`; every finding checked against the code)
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | B2 trainable check compared bf16-rounded exports with Float averages | valid | compared with the network's own export after load |
+| 2 | B2 accepted non-consecutive steps | valid | must be one unbroken run of the list |
+| 3 | List identity checked only when writing records | valid | checked for every list target, on the bytes decoded |
+| 4 | Existing records suppressed summary / positions output | valid | skip only when records are the only output |
+| 5 | A partly present multi-set probe could not resume | valid | present batteries tracked per set, only missing ones written |
+| 6 | Interrupted record write needed manual removal | valid | a record with the expected checksum is completed with its companion |
+| 7 | Records reused across lists; schema / blocks not checked on read | valid | list SHA-256 compared; schema, margin and top-moves blocks, row count checked |
+| 8 | A puzzle with no legal answer aborts a pass; empty-R frozen rival not "removed" | partly | first declined (an illegal answer already fails a pass, the map's rule; the large set has none); second fixed |
+| 9 | Live pass and replay used the arm's own rival; resume diff skipped frozen margin / moves | valid | intact record passed as reference; diff compares every block |
+| 10 | Raster never drew the last checkpoint; short intervals could vanish | valid | per-checkpoint columns (decision 12), test |
+| 11 | Stale async loads could publish over a newer history | valid | load generation on all three tasks |
+| 12 | History reader accepted inconsistent dimensions | valid | schema, positive counts, increasing steps, checked product |
+| 13 | Raster cannot identify a puzzle | valid | hover names puzzle and checkpoint; puzzle card is phase 10 |
+| 14 | Missing records should be gaps, not a refusal | declined | the plan refuses records missing from the frozen list |
+| 15 | Atlas crashed on tiny populations / halves | valid | empty atlas under two candidates; small halves recorded as unavailable |
+| 16 | Products lacked the list digest; puzzles.jsonl unbound to the raster | valid | list SHA-256 on atlas and dynamics; raster header names puzzles.jsonl's SHA-256, checked |
+| 17 | B5 placed updates one step late | valid | folded at N − 1 (decision 6), test changed with it |
+| 18 | B5 kept the abandoned tail's other steps | valid | decision 6 |
+| 19 | B5 dropped layer-level dynamics; trapped / encoded non-finite values | valid | every layer parsed with checked access; non-finite values counted and skipped |
+| 20 | B4 trusted spec steps and duplicates | valid | decision 11 |
+| 21 | B4 labels measured other quantities than named | valid | decision 11 |
+| 22 | B4 continuity correction squared a negative; singletons uncounted | valid | clamped at 0; counts before the n > 1 test; fixture |
+| 23 | B1 loss groups copied arrays (quadratic); median of even groups | valid | in-place mutation; median of the two middle values |
+| 24 | B1 repeated best-move children already searched | valid | first-pass results reused |
+| 25 | B1 workers ignored cancellation; cache load outside engine cleanup | valid | `Task.checkCancellation()` per job; engines shut down on a bad cache |
+| 26 | F1 re-derived move kinds instead of `SANFormatter`; no king-ring attacker identities | valid | decision 10 |
+| 27 | Tests that could not fail for their regression | valid | three-move fixture, multi-chunk calibration, production job router and Hash in the cache key, pinned list count, raster columns; the three-checkpoint raster-vs-positions check is a data check (`phase3/check_records.py`) |
+| 28 | Live loop not updated; list not frozen; 892 ≠ 866 | partly | loop gains `PROBE_RECORDS_OUT` (default binary switched only between runs, decision below); the list is frozen in the data step from all 892 lines (decision 14) |
+
+14. **The frozen list holds 892 checkpoints, not 866.** `large_probe.jsonl` had grown to 892 distinct files (steps 765 …
+    887,000; R-mxrv keeps training) when the list was frozen. Every one is a listed R-mxrv checkpoint with the same seven
+    model IDs and five off-grid steps, so the list is the plan's population plus 26 newer checkpoints; nothing was
+    dropped to reach 866.

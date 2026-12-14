@@ -393,7 +393,8 @@ enum AblationIndexCLI {
                     }
                     let replayed = try AblationMapCLI.runPass(
                         network: network, probes: probes, boards: boards,
-                        feeds: [site: ChessNetwork.AblationSiteFeed(keep: keep, fill: fill)], classes: classes)
+                        feeds: [site: ChessNetwork.AblationSiteFeed(keep: keep, fill: fill)], classes: classes,
+                        reference: intact)
                     comparisons.append(try .compare(record: url.lastPathComponent, stored: stored, replayed: replayed))
                 }
                 let replay = AblationRunFolder.SiteReplay(site: site.description, build: BuildInfo.buildNumber,

@@ -377,6 +377,25 @@ enum BoardEncoder {
         case possiblePlyDistancesOnly
     }
 
+    /// The encoder-frame square of the absolute board square (`row`, `col`)
+    /// (`GameState.board`: row 0 = rank 8) seen from `perspective`: the frame
+    /// is flipped vertically for Black, so for either side to move tensor row
+    /// 7 is the mover's back rank and row 0 the opponent's; mover-relative
+    /// rank m (1 = the mover's back rank) is tensor row 8 − m. Files are never
+    /// mirrored. The one mapping every consumer uses (`writeBasicBlock`, the
+    /// board labels, spatial units, saliency), so the activations' squares and
+    /// the displayed squares can never be converted two different ways.
+    static func encoderSquare(row: Int, col: Int, perspective: PieceColor) -> (row: Int, col: Int) {
+        (perspective == .black ? 7 - row : row, col)
+    }
+
+    /// The absolute board square of an encoder-frame square: the inverse of
+    /// `encoderSquare(row:col:perspective:)` (the vertical flip is its own
+    /// inverse, written out so a reader never has to know that).
+    static func absoluteSquare(encoderRow: Int, encoderCol: Int, perspective: PieceColor) -> (row: Int, col: Int) {
+        (perspective == .black ? 7 - encoderRow : encoderRow, encoderCol)
+    }
+
     /// Write one 20-plane `basic20` block — plus the temporal-repetition
     /// planes `temporalRepetition` names — starting at `planeBase`, oriented
     /// to `perspective`.
@@ -396,17 +415,15 @@ enum BoardEncoder {
     ) {
         let flip = perspective == .black
 
-        // Planes [+0 … +11]: pieces.
+        // Planes [+0 … +11]: pieces, each at its encoder-frame square.
         for row in 0..<8 {
-            let sourceRow = flip ? (7 - row) : row
-            let sourceRowBase = sourceRow * 8
-            let destRowBase = row * 8
             for col in 0..<8 {
-                guard let piece = state.board[sourceRowBase + col] else { continue }
+                guard let piece = state.board[row * 8 + col] else { continue }
 
                 let isMine = piece.color == perspective
                 let plane = planeBase + (isMine ? 0 : 6) + piece.type.rawValue
-                base[plane * 64 + destRowBase + col] = 1.0
+                let dest = encoderSquare(row: row, col: col, perspective: perspective)
+                base[plane * 64 + dest.row * 8 + dest.col] = 1.0
             }
         }
 
@@ -435,8 +452,8 @@ enum BoardEncoder {
 
         // Plane [+16]: en passant target square.
         if let ep = state.enPassantSquare {
-            let epRow = flip ? (7 - ep.row) : ep.row
-            base[(planeBase + 16) * 64 + epRow * 8 + ep.col] = 1.0
+            let dest = encoderSquare(row: ep.row, col: ep.col, perspective: perspective)
+            base[(planeBase + 16) * 64 + dest.row * 8 + dest.col] = 1.0
         }
 
         // Plane [+17]: halfmove clock, normalized as `min(clock, 99) / 99`

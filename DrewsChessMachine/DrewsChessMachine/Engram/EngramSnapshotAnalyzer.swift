@@ -47,6 +47,9 @@ struct EngramAnalysisPositions: Sendable {
     struct Position: Sendable {
         let state: GameState
         let history: [GameState]
+        /// The move the game played from this position (a corpus sample);
+        /// nil for a test-set position, which has no game behind it.
+        let nextMove: ChessMove?
     }
 
     let source: Source
@@ -73,7 +76,7 @@ struct EngramAnalysisPositions: Sendable {
         let probes = sets.flatMap(\.probes).prefix(requested)
         return EngramAnalysisPositions(
             source: .testSets(ids: sets.map(\.id)), requested: requested,
-            positions: probes.map { Position(state: $0.state, history: []) })
+            positions: probes.map { Position(state: $0.state, history: [], nextMove: nil) })
     }
 
     /// Long synchronous work (reads and replays games): call off the
@@ -103,7 +106,7 @@ struct EngramAnalysisPositions: Sendable {
                 for move in game.moves.prefix(ply) {
                     try engine.applyMoveAndAdvance(move)
                 }
-                positions.append(Position(state: engine.state, history: engine.recentStates))
+                positions.append(Position(state: engine.state, history: engine.recentStates, nextMove: game.moves[ply]))
             }
         }
         return EngramAnalysisPositions(

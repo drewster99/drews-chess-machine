@@ -234,6 +234,18 @@ struct DrewsChessMachineApp: App {
         // GUI init.
         AblationIndexCLI.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: network-insight checkpoint history (NETWORK_INSIGHT_PLAN
+        // phase 3): the frozen checkpoint list and the lineage's puzzle
+        // history / failure atlas / dynamics on the LR cycle
+        // (--freeze-checkpoint-list, --checkpoint-history), Stockfish losses
+        // (--stockfish-loss), checkpoint averages (--average-checkpoints) and
+        // Engram geometry (--engram-geometry). Exit before SwiftUI / Metal GUI
+        // init.
+        CheckpointHistoryCLI.handleIfRequested(rawArgs: rawArgs)
+        StockfishLossCLI.handleIfRequested(rawArgs: rawArgs)
+        CheckpointAverageCLI.handleIfRequested(rawArgs: rawArgs)
+        EngramGeometryCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: headless loss-surface sharpness probe (--sharpness).
         // λmax of the training loss's Hessian at saved trainer checkpoints,
         // through a trainer built in this process; one JSON line per
@@ -1967,7 +1979,8 @@ struct DrewsChessMachineApp: App {
         let positionsOutFlag = ProbeModelCLI.positionsOutFlag
         let setFileFlag = ProbeModelCLI.setFileFlag
 
-        let allowedFlags: Set<String> = [flag, setFlag, setFileFlag, outFlag, positionsOutFlag, replaceOutFlag]
+        let recordsOutFlag = ProbeModelCLI.recordsOutFlag
+        let allowedFlags: Set<String> = [flag, setFlag, setFileFlag, outFlag, positionsOutFlag, recordsOutFlag, replaceOutFlag]
         if let bad = rawArgs.first(where: { $0.hasPrefix("--") && !allowedFlags.contains($0) }) {
             FileHandle.standardError.write(Data(
                 "error: \(flag) does not accept '\(bad)'\n".utf8
@@ -2013,6 +2026,7 @@ struct DrewsChessMachineApp: App {
         }
         ProbeModelCLI.runAndExit(modelPath: modelPath, source: source, outPath: value(after: outFlag),
                                  positionsOutPath: value(after: positionsOutFlag),
+                                 recordsOutPath: value(after: recordsOutFlag),
                                  replaceExistingOut: rawArgs.contains(replaceOutFlag))
     }
 

@@ -251,6 +251,30 @@ actor UCIArbiter {
         return best
     }
 
+    /// Search `fen` with `go <limit>` (not the configured `goLimit`) and
+    /// return the engine's final score for the side to move with its
+    /// `bestmove`. The score is the last `info … score` line before
+    /// `bestmove` that is not a bound (`lowerbound` / `upperbound` lines are
+    /// aspiration-window fails, not results). Throws when the engine sends no
+    /// exact score. Used by `--stockfish-loss`, which also starts each search
+    /// with `startNewGame()` so a cached evaluation never depends on what the
+    /// engine's hash held.
+    func search(fen: String, limit: String) async throws -> (score: UCIScore, best: UCIBestMove) {
+        try send(UCIProtocol.positionCommand(startFEN: fen, moves: []))
+        try send(UCIProtocol.goCommand(limit))
+        var score: UCIScore?
+        while true {
+            let line = try await awaitLine(
+                where: { UCIProtocol.parseBestMove($0) != nil || ($0.hasPrefix("info ") && $0.contains(" score ")) },
+                timeout: config.moveTimeout)
+            if let best = UCIProtocol.parseBestMove(line) {
+                guard let score else { throw UCIArbiterError.protocolViolation("no exact score before \(line)") }
+                return (score, best)
+            }
+            if let parsed = UCIScore.parse(infoLine: line) { score = parsed }
+        }
+    }
+
     /// Politely ask the engine to `quit`, then terminate the process and
     /// wait for the stdout reader to finish. Best-effort and non-throwing
     /// — used on teardown and before a relaunch after a wedged engine.
@@ -468,6 +492,27 @@ enum UCIBestMove: Equatable, Sendable {
     /// The engine reported no move (`bestmove (none)` or `bestmove
     /// 0000`) — e.g. a terminal position.
     case null
+}
+
+/// A UCI engine's score for the side to move: centipawns, or a mate in `n`
+/// moves (positive: the side to move mates; negative or zero: it is mated).
+enum UCIScore: Equatable, Sendable, Codable {
+    case centipawns(Int)
+    case mate(Int)
+
+    /// The exact score of an `info` line (`… score cp 23 …`, `… score mate -3 …`);
+    /// nil for a line without a score or with a `lowerbound` / `upperbound`.
+    static func parse(infoLine line: String) -> UCIScore? {
+        let tokens = line.split(separator: " ")
+        guard let at = tokens.firstIndex(of: "score"), at + 2 < tokens.count else { return nil }
+        if tokens.contains("lowerbound") || tokens.contains("upperbound") { return nil }
+        guard let value = Int(tokens[at + 2]) else { return nil }
+        switch tokens[at + 1] {
+        case "cp": return .centipawns(value)
+        case "mate": return .mate(value)
+        default: return nil
+        }
+    }
 }
 
 /// Errors surfaced by `UCIArbiter`.

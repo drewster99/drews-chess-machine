@@ -220,8 +220,10 @@ enum MoveGenerator {
     /// eight rays.
     /// Bitboard of `color`'s pinned-piece squares (bit `i` = square `i`), so the
     /// hot path tests membership with a bit-and instead of a `Set` lookup and
-    /// the per-call set allocation.
-    private static func pinnedSquares(board: UnsafeBufferPointer<Piece?>, kingIndex: Int, color: PieceColor) -> UInt64 {
+    /// the per-call set allocation. Internal so the board labels
+    /// (`BoardConceptLabels`) read pins from the generator's own rule instead
+    /// of a second copy of it.
+    static func pinnedSquares(board: UnsafeBufferPointer<Piece?>, kingIndex: Int, color: PieceColor) -> UInt64 {
         var pinned: UInt64 = 0
         let kr = kingIndex / 8, kc = kingIndex % 8
         for o in diagonals {

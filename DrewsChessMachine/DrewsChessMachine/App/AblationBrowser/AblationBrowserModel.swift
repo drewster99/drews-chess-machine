@@ -38,6 +38,7 @@ final class AblationBrowserModel {
         case themeLookup = "Theme lookup"
         case filter = "Filter"
         case compare = "Compare"
+        case checkpoints = "Checkpoints"
 
         var id: String { rawValue }
     }
@@ -68,6 +69,8 @@ final class AblationBrowserModel {
     var lookupTheme: AblationTheme?
     /// Two-pass comparisons (S1).
     let compare: AblationCompareModel
+    /// A lineage's checkpoint history (A1), opened on its own.
+    let checkpoints = AblationCheckpointHistoryModel()
 
     /// A pass's puzzles under a filter: the puzzles it loses and gains.
     struct PuzzleList: Equatable {

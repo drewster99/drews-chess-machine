@@ -125,16 +125,22 @@ enum CommandLineHelp {
       --analyze-replay-buffer <path>  Analyze a replay_buffer.bin (or a .dcmsession dir); print JSON,
                                       human summary to stderr, and exit.
       --probe-model <path> [--probe-set 200|wide|both | --probe-set-file <set.json>] [--probe-out <file>]
-                         [--probe-positions-out <file>] [--probe-out-overwrite]
+                         [--probe-positions-out <file>] [--probe-records-out <folder>] [--probe-out-overwrite]
                                       Run the Lichess probe batteries against saved checkpoints
-                                      (a weight file, one .dcmsession, or a directory of sessions);
+                                      (a weight file, one .dcmsession, a directory of sessions, or a
+                                      frozen checkpoint list .json from --freeze-checkpoint-list);
                                       one JSON line per checkpoint x set, then exit.
                                       --probe-set-file probes a puzzle set file (the bundled sets' JSON
                                       format, from scripts/curate_lichess_probes.py) instead of the
                                       bundled sets; its lines' set is the file's metadata id. Every
                                       summary carries setID, setTitle and fingerprint_sha256.
                                       --probe-positions-out also writes one JSON line per position
-                                      (rank, probability and NLL of the bookmove, top-1, entropy, ...).
+                                      (rank, probability and NLL of the bookmove, top 1-5, entropy, ...).
+                                      --probe-records-out writes one per-puzzle record per checkpoint x set
+                                      (<model_id>-step<trainer step>.<set>.bin: solved, rank, NLL, value,
+                                      logit margin, top 5 moves) and its .json companion (model file
+                                      SHA-256, set, build, totals); a complete record of the same file,
+                                      set and build is kept and that checkpoint is not probed again.
                                       Output files must not already exist unless --probe-out-overwrite is
                                       given (replaces a regular file only, never a folder or link), and may
                                       never be a probed checkpoint or each other. Exits non-zero if an
@@ -258,7 +264,7 @@ enum CommandLineHelp {
       --ablation-map <file> --ablation-out <new folder> --ablation-units <u,…> [--ablation-list-units]
           [--ablation-method zero|mean|both] [--ablation-set large|wide|200 | --probe-set-file <set.json>]
           [--ablation-reference-corpus <id or folder>] [--ablation-reference-positions <n>] [--resume]
-          [--ablation-allow-intact-difference]
+          [--ablation-allow-intact-difference] [--ablation-record-top-moves]
       --ablation-map <file> --ablation-out <run folder> --resume --ablation-summaries-only
                                       Network ablation map: remove a unit (an input plane, a channel, a
                                       hidden unit, a whole block branch, SE module, feature skip or Engram
@@ -281,7 +287,11 @@ enum CommandLineHelp {
                                       records the set's source (set.bundled / set.path) in the manifest;
                                       --ablation-list-units also prints, per block, the input paths a
                                       patch of that block's stream would not reach (feature skip, later
-                                      Engram branches).
+                                      Engram branches). Pass records are schema 2: each row carries the
+                                      logit margin of the right move(s) over the strongest other legal
+                                      move and the margin against the site intact pass's rival;
+                                      --ablation-record-top-moves adds each puzzle's top 5 moves (31 B a
+                                      row; a resume must give it exactly when the run did).
       --ablation-index <run folder> [--ablation-set large|wide|200 | --probe-set-file <set.json>]
                                       Index an ablation run: puzzles.json and index/solved.bits (every
                                       record's solved column as a packed bitset, keyed by the record's
@@ -289,6 +299,40 @@ enum CommandLineHelp {
                                       The set defaults to the one the manifest records (runs before it
                                       was recorded need the flag) and must match the run's fingerprint.
                                       Holds the run's .lock. Exit 150 usage, 152 folder, 153 set.
+      --freeze-checkpoint-list <probes.jsonl> --checkpoint-list-out <new file>
+                                      Freeze a lineage's checkpoint list: every model file a probe log names,
+                                      described from its header (model ID, trainer step) with its SHA-256,
+                                      sorted by trainer step (two files at one step are refused).
+      --checkpoint-history --checkpoint-list <checkpoints.json> --probe-records <folder>
+          --probe-set-file <set.json> --parameters <parameters.json> --history-out <new folder>
+          [--history-logs <log1,log2,...>]
+                                      Puzzle learning and forgetting over the listed checkpoints' probe
+                                      records: classes (durable, flapping, late, forgotten, never), flip
+                                      rates per 10,000 steps, flips on the LR cycle, a rank raster for the
+                                      Ablation Browser's Checkpoints tab, the failure atlas (k-medoids on
+                                      board labels and the move played instead, rating-matched controls,
+                                      split-half ARI) and, with logs, step-line / [DYNAMICS] /
+                                      [LAYER-HEALTH] values folded on the LR cycle. CPU only. Exit 170
+                                      usage, 171 list or records, 172 output, 173 set, 174 parameters/logs.
+      --stockfish-loss --checkpoint-list <checkpoints.json> --loss-steps <s1,...> --stockfish <engine>
+          --stockfish-cache <folder> --loss-out <new folder> [--stockfish-depth 14] [--stockfish-engines 4]
+          (--probe-records <folder> --probe-set-file <set.json> | --loss-corpus <id> [--loss-positions 2000])
+                                      Stockfish centipawn loss of the network's move against the right move
+                                      (puzzles, from the probe records' top 1) or against the game's move
+                                      and Stockfish's best (held-out corpus positions, a forward pass per
+                                      checkpoint), by phase, theme and rating. Threads 1, Hash 64, MultiPV
+                                      1, at most 4 engines; evaluations cached by FEN, move, depth, binary
+                                      SHA-256, id name and options. Exit 180-184.
+      --average-checkpoints --checkpoint-list <checkpoints.json> --average-steps <s1,...>
+          --calibration-corpus <id> [--calibration-positions 16384] --average-out <new file>
+                                      Average the listed checkpoints' weights (Float64 sums), recalibrate
+                                      every batch norm's running statistics on the corpus sample (true
+                                      mean and variance, layer by layer), and write a model file with its
+                                      own lineage and test-set results. Exit 190-194.
+      --engram-geometry --geometry-spec <spec.json> --probe-set-file <set.json> --geometry-out <new file>
+                                      Where Engram memory makes genuine new solves (memory on solves, off
+                                      and R-mxrv do not) vs restored ones, by board geometry: Mantel-
+                                      Haenszel odds ratios over the paired records' steps, BY q. Exit 200-203.
       --ablation-analysis <run folder> --ablation-product replay|means --ablation-sites <s1,…>
           [--ablation-set large|wide|200 | --probe-set-file <set.json>]
                                       Add a product to an existing run in analysis/<product>/ (any build;

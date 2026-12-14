@@ -26,6 +26,11 @@
 #                           a pid that is not the trainer writing this out-model stops the
 #                           loop at start (exit 3), instead of reading as a trainer that
 #                           has already exited and ending the loop after one pass
+#   PROBE_RECORDS_OUT       folder for per-puzzle records (--probe-records-out: one schema-2
+#                           record + companion per checkpoint, named by model_id and trainer
+#                           step; NETWORK_INSIGHT_PLAN.md F2). Needs a build that has the flag
+#                           (the network-insight phase-3 frozen build or later); an older
+#                           PROBE_BIN refuses the unknown flag.
 #   PROBE_START_WAIT_SEC    how long to wait for the trainer to appear
 #   PROBE_MAX_ATTEMPTS      failed probes of one checkpoint before it is given up on
 #   PROBE_ABOVE_STEP        the segment's start trainer step (default 0): step files at or
@@ -58,6 +63,7 @@ BIN="${PROBE_BIN:-$HOME/Library/Application Support/DrewsChessMachine/FrozenBuil
 # Every record names the build that measured it (scripts/dcm_probe_build.py).
 BUILD=$(python3 "$HERE/../scripts/dcm_probe_build.py" "$BIN") || { echo "cannot identify the probe build of $BIN" >&2; exit 2; }
 M="$HOME/Library/Application Support/DrewsChessMachine/Models"
+RECORDS=${PROBE_RECORDS_OUT:-}
 ROLLING="$M/$STEM-replay-latest.safetensors"
 START_WAIT=${PROBE_START_WAIT_SEC:-600}
 MAX_ATTEMPTS=${PROBE_MAX_ATTEMPTS:-3}
@@ -130,7 +136,7 @@ while true; do
     fi
     grep -q "\"step\":$s," "$OUT" && continue
     [ "${attempts[$s]:-0}" -ge "$MAX_ATTEMPTS" ] && continue
-    raw=$("$BIN" --probe-model "$f" --probe-set wide 2>>"$ERRDIR/step$s.stderr"); rc=$?
+    raw=$("$BIN" --probe-model "$f" --probe-set wide ${RECORDS:+--probe-records-out "$RECORDS"} 2>>"$ERRDIR/step$s.stderr"); rc=$?
     if [ "$rc" != 0 ]; then
       failed_attempt "$s" "probe exit $rc"
       continue
