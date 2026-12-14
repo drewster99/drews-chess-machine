@@ -2,7 +2,7 @@
 
 Owner request 2026-12-13: when a run starts from weights whose origin is known for certain (R-mxrv branched from a
 model minted in the GUI at step 0), the files should carry that fact, and any other fact of that kind. Status:
-**proposed** (a lineage schema change: needs the owner's go).
+**approved by the owner 2026-12-13** (items 1-4, the Swift totals reader included); implementing.
 
 ## What is recorded today
 
@@ -29,7 +29,14 @@ That field means "this run drew its weights": resume logic reads a null there as
    replayed) or `unit` (mean 0, variance 1). Every fresh build path sets it. The init reference then gives running
    statistics an init figure, flagged inexact for `calibrated_warmup` (a GPU result, not bit-reproducible across
    chips and OS builds) and exact for `unit`.
-3. **A Swift `weightsTotals`** beside `WeightsInitialization`, so the app (title bar, `--describe-model`) reports the
+3. **Record the precision the weights were minted in** (`ModelInitRecord.compute_data_type`, and ancestry's copy).
+   A bf16 or fp16 build draws its weights in fp32 and rounds them into its working variables; the fp32 masters
+   are seeded from those rounded values, so the rounded values are the model's real starting weights (no
+   unrounded copy ever exists). The init reference must rebuild the start in that precision: built in fp32 it
+   shows false drift for an untrained bf16 model, worst after Load as Float32 (analyzer coverage plan fix 12,
+   owner 2026-12-13). Records before schema 8 carry it unrecorded, and the reference then marks rounded tensors
+   inexact instead of exact.
+4. **A Swift `weightsTotals`** beside `WeightsInitialization`, so the app (title bar, `--describe-model`) reports the
    totals behind the weights without the Python wrapper. Optional.
 
 ## Validation
