@@ -29,6 +29,17 @@ def load_jsonl(path):
         return [json.loads(line) for line in f if line.strip()]
 
 
+
+def category_specialist(specialist):
+    """The category a specialist names, or None for a tag or rating-band specialist.
+
+    Summaries from insight-plan phase 2 on write {kind, key}; earlier ones wrote {category} and had
+    category specialists only.
+    """
+    if "kind" in specialist:
+        return specialist["key"] if specialist["kind"] == "category" else None
+    return specialist["category"]
+
 def build_data(run):
     manifest = json.load(open(os.path.join(run, "manifest.json")))
     units = load_jsonl(os.path.join(run, "units.jsonl"))
@@ -50,7 +61,7 @@ def build_data(run):
             "dNLL": u["meanDeltaNLL"], "value": u["value"]["meanDelta"],
             "cat": [round(cells[k]["deltaSolveRate"], 5) if k in cells else None for k in categories],
             "flag": [bool(cells[k]["flagged"]) if k in cells else False for k in categories],
-            "spec": [s["category"] for s in u["specialists"]],
+            "spec": [category_specialist(s) for s in u["specialists"] if category_specialist(s) is not None],
         })
     for s in sites:
         s["units"] = max([p["index"] for p in passes if p["site"] == s["id"] and p["index"] is not None], default=-1) + 1

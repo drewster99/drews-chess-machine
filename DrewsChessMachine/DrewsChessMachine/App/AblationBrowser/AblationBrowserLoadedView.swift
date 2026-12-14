@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The run's header and method toggle over the glossary (left), the map
-/// (middle) and the selected unit's detail (right).
+/// The run's header, method toggle and puzzle filter over the glossary
+/// (left), the map and the other center views (middle) and the selected
+/// unit's detail (right).
 struct AblationBrowserLoadedView: View {
     @Bindable var model: AblationBrowserModel
     let run: AblationRun
@@ -9,10 +10,12 @@ struct AblationBrowserLoadedView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             AblationBrowserHeaderView(run: run, method: $model.method)
+            AblationFilterBarView(model: model, run: run)
+                .background(AblationEscapeShortcutView(model: model))
             HSplitView {
                 AblationGlossaryView(model: model)
                     .frame(minWidth: 240, idealWidth: 300)
-                AblationSiteMapView(model: model, run: run)
+                AblationCenterView(model: model, run: run)
                     .frame(minWidth: 520)
                 AblationUnitDetailView(run: run, pass: model.selectedPass, model: model)
                     .frame(minWidth: 320)

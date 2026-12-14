@@ -60,15 +60,32 @@ struct AblationRun: Sendable {
         let unit: String
         let method: String
         let cells: [AblationSummary.Cell]
+        /// Every tested contrast; nil in summaries written before tag and
+        /// rating contrasts (insight plan phase 2).
+        let contrasts: [AblationSummary.Contrast]?
+    }
+
+    /// One pass's full breakdown.
+    struct PassBreakdown: Sendable {
+        let cells: [AblationSummary.Cell]
+        /// nil: the run's summaries predate the contrasts (rebuild them
+        /// with `--resume --ablation-summaries-only`).
+        let contrasts: [AblationSummary.Contrast]?
     }
 
     let folder: URL
     let manifest: Manifest
     let passes: [Pass]
-    /// Every cell of each pass, keyed by `Pass.id`.
-    let breakdowns: [String: [AblationSummary.Cell]]
+    /// Every cell and contrast of each pass, keyed by `Pass.id`.
+    let breakdowns: [String: PassBreakdown]
     /// The category keys every breakdown shares, sorted.
     let categories: [String]
+    /// Every theme any breakdown has a cell for (categories, tags, rating
+    /// bands), sorted.
+    let themes: [AblationTheme]
+    /// Whether every breakdown records its contrasts (summaries written by
+    /// a build with tag and rating contrasts).
+    let contrastsRecorded: Bool
 
     enum LoadError: Error, LocalizedError {
         case missing(String)
@@ -106,13 +123,18 @@ struct AblationRun: Sendable {
         }
         let manifest = try JSONDecoder().decode(Manifest.self, from: data("manifest.json"))
         let passes = try lines("units.jsonl", as: Pass.self)
-        var breakdowns: [String: [AblationSummary.Cell]] = [:]
+        var breakdowns: [String: PassBreakdown] = [:]
+        var themes = Set<AblationTheme>()
+        var contrastsRecorded = true
         for breakdown in try lines("breakdowns.jsonl", as: Breakdown.self) {
-            breakdowns["\(breakdown.unit).\(breakdown.method)"] = breakdown.cells
+            breakdowns["\(breakdown.unit).\(breakdown.method)"] = PassBreakdown(cells: breakdown.cells,
+                                                                                contrasts: breakdown.contrasts)
+            if breakdown.contrasts == nil { contrastsRecorded = false }
+            for cell in breakdown.cells { themes.insert(AblationTheme(kind: cell.kind, key: cell.key)) }
         }
-        let categories = Set(breakdowns.values.flatMap { $0.filter { $0.kind == "category" }.map(\.key) }).sorted()
+        let categories = themes.filter { $0.kind == AblationSummary.Kind.category }.map(\.key).sorted()
         return AblationRun(folder: folder, manifest: manifest, passes: passes, breakdowns: breakdowns,
-                           categories: categories)
+                           categories: categories, themes: themes.sorted(), contrastsRecorded: contrastsRecorded)
     }
 
     /// The passes of one site and method, single units only, by unit index.
@@ -124,8 +146,21 @@ struct AblationRun: Sendable {
     /// Each pass's change in solve rate per category, in `categories` order
     /// (nil where the pass has no puzzles of that category).
     func categoryDeltas(of pass: Pass) -> [Double?] {
-        let cells = breakdowns[pass.id] ?? []
+        let cells = breakdowns[pass.id]?.cells ?? []
         let byKey = Dictionary(uniqueKeysWithValues: cells.filter { $0.kind == "category" }.map { ($0.key, $0.deltaSolveRate) })
         return categories.map { byKey[$0] }
+    }
+
+    /// The stored cell of `theme` in `pass`'s breakdown, or nil when the
+    /// pass has no puzzle of it.
+    func cell(of pass: Pass, theme: AblationTheme) -> AblationSummary.Cell? {
+        breakdowns[pass.id]?.cells.first { $0.kind == theme.kind && $0.key == theme.key }
+    }
+
+    /// Every pass of `method` (single units, groups and whole sites), the
+    /// filter's units.
+    func filterPasses(method: String) -> [AblationFilterPass] {
+        passes.filter { $0.method == method }
+            .map { AblationFilterPass(passID: $0.id, unit: $0.unit, site: $0.site, index: $0.index) }
     }
 }

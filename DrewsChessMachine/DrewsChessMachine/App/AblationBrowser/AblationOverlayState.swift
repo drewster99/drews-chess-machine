@@ -9,7 +9,8 @@ import Foundation
 /// a card) is opened and closed only through this type, so each closes on the
 /// same four paths: Escape, a click outside it, its close button, and
 /// selecting another cell. `scripts/dcm_ablation_report.py`'s tip follows the
-/// same four rules.
+/// same four rules. A hover preview also closes when the hover ends, and
+/// never replaces a pinned overlay.
 struct AblationOverlayState: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         /// A heat-map cell's puzzle-type popover.
@@ -32,6 +33,8 @@ struct AblationOverlayState: Equatable, Sendable {
         case clickOutside
         case closeButton
         case anotherCellSelected
+        /// The pointer left the theme a hover preview belongs to.
+        case hoverEnded
     }
 
     private(set) var overlay: Overlay?
@@ -40,6 +43,19 @@ struct AblationOverlayState: Equatable, Sendable {
     /// Shows `overlay`, replacing any open one.
     mutating func open(_ overlay: Overlay) {
         self.overlay = overlay
+    }
+
+    /// A hover over `anchor`: shows its preview unless a pinned overlay (a
+    /// popover or card) is open, which a hover never replaces.
+    mutating func hoverBegan(_ anchor: String) {
+        if let overlay, overlay.kind != .hoverPreview { return }
+        self.overlay = Overlay(kind: .hoverPreview, anchor: anchor)
+    }
+
+    /// The hover ended: a hover preview closes; a pinned overlay stays.
+    mutating func hoverEnded() {
+        guard overlay?.kind == .hoverPreview else { return }
+        close(.hoverEnded)
     }
 
     mutating func escapePressed() { close(.escape) }

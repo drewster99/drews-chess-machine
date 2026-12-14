@@ -16,6 +16,17 @@ enum AblationBrowserStyle {
     static let caption = Font.caption
     static let numbers = Font.system(.callout, design: .monospaced)
 
+    /// A share at full color in the theme grids (lost or gained / theme size).
+    static let fullShare = 0.10
+
+    /// A theme-grid cell's color: the share of the theme's puzzles lost
+    /// (cost) or gained (gain); nil (no puzzles) is clear.
+    static func color(forShare share: Double?, gains: Bool) -> Color {
+        guard let share else { return .clear }
+        let strength = min(1, share / fullShare).squareRoot()
+        return (gains ? gain : cost).opacity(0.06 + 0.94 * strength)
+    }
+
     /// The heat-map color of a change in solve rate (nil: no puzzles).
     static func color(forDelta delta: Double?) -> Color {
         guard let delta else { return .clear }

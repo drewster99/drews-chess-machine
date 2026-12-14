@@ -18,9 +18,18 @@ import Foundation
 /// - Value: the paired delta of the native value (W/D/L: p_win − p_loss) —
 ///   signed and absolute means, Wilcoxon signed-rank p (exact for small
 ///   samples).
-/// - Specialist: a category whose per-puzzle effect differs from the rest's
-///   (a Welch t contrast, BY-corrected across categories, with the same
-///   minimum effect), not one significant cell.
+/// - Specificity (`NETWORK_INSIGHT_PLAN.md` ST1, ST2, ST4): every category,
+///   rating band and tag with at least `minimumCellPuzzles` puzzles inside
+///   and outside it gets a contrast — its mean per-puzzle solve change minus
+///   its complement's (a Welch t on the −1 / 0 / +1 changes) — BY-corrected
+///   within its kind (one family per unit, method and kind). A specialist is
+///   a contrast whose q passes with |contrast| ≥ `minimumEffect`, not one
+///   significant cell.
+///
+/// The count-based pieces (`cellStatistics`, `welch(inside:outside:)`,
+/// `benjaminiYekutieli`) are what `summarize` itself calls, so the browser's
+/// puzzle filter, which has only solved bits, computes the same numbers the
+/// CLI stores (ST5: one implementation).
 enum AblationSummary {
     static let minimumCellPuzzles = 30
     static let falseDiscoveryRate = 0.05
@@ -58,12 +67,76 @@ enum AblationSummary {
         let flagged: Bool
     }
 
+    /// The breakdown kinds, in the order cells and contrasts are listed.
+    enum Kind {
+        static let category = "category"
+        static let rating = "rating"
+        static let tag = "tag"
+        static let all = [category, rating, tag]
+    }
+
+    /// One group's specificity (ST2): its mean per-puzzle solve change
+    /// minus its complement's, tested within its kind's family. Only groups
+    /// with `minimumCellPuzzles` puzzles inside and outside are tested
+    /// (ST4); the rest have none.
+    struct Contrast: Codable, Sendable, Equatable {
+        let kind: String
+        let key: String
+        let contrast: Double
+        let p: Double
+        /// BY q within the unit's contrasts of this kind (ST1).
+        let q: Double
+        let flagged: Bool
+    }
+
+    /// A flagged contrast: a group the unit's removal hits differently from
+    /// the rest of the set.
     struct Specialist: Codable, Sendable, Equatable {
-        let category: String
-        /// Mean per-puzzle solve change in the category minus in the rest.
+        let kind: String
+        let key: String
+        /// Mean per-puzzle solve change in the group minus in the rest.
         let contrast: Double
         let p: Double
         let q: Double
+
+        enum CodingKeys: String, CodingKey {
+            case kind, key, contrast, p, q
+            /// Summaries written before tag and rating contrasts (phase 2 of
+            /// the insight plan) had category specialists only, keyed so.
+            case category
+        }
+
+        init(kind: String, key: String, contrast: Double, p: Double, q: Double) {
+            self.kind = kind
+            self.key = key
+            self.contrast = contrast
+            self.p = p
+            self.q = q
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            if let kind = try container.decodeIfPresent(String.self, forKey: .kind) {
+                self.kind = kind
+                key = try container.decode(String.self, forKey: .key)
+            } else {
+                // The older form could only name a category.
+                kind = Kind.category
+                key = try container.decode(String.self, forKey: .category)
+            }
+            contrast = try container.decode(Double.self, forKey: .contrast)
+            p = try container.decode(Double.self, forKey: .p)
+            q = try container.decode(Double.self, forKey: .q)
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(kind, forKey: .kind)
+            try container.encode(key, forKey: .key)
+            try container.encode(contrast, forKey: .contrast)
+            try container.encode(p, forKey: .p)
+            try container.encode(q, forKey: .q)
+        }
     }
 
     struct Value: Codable, Sendable, Equatable {
@@ -86,7 +159,30 @@ enum AblationSummary {
         let deltaPEloInterval: Interval?
         let value: Value
         let cells: [Cell]
+        /// Every tested contrast (the breakdown file keeps them all).
+        let contrasts: [Contrast]
         let specialists: [Specialist]
+    }
+
+    /// A rating's 400-point band key (`1200-1599`): the rating cells' keys
+    /// and the puzzle filter's presets.
+    static func ratingBandKey(_ rating: Int) -> String {
+        let low = ratingBandLow(rating)
+        return "\(low)-\(low + ratingBucketWidth - 1)"
+    }
+
+    /// The ratings a band key names (`1200-1599` → 1200…1599), or nil for a
+    /// key that is not one `ratingBandKey` writes.
+    static func ratingBandBounds(_ key: String) -> ClosedRange<Int>? {
+        let parts = key.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 2, let low = Int(parts[0]), let high = Int(parts[1]), low >= 0,
+              low % ratingBucketWidth == 0, high == low + ratingBucketWidth - 1 else { return nil }
+        return low...high
+    }
+
+    /// The lowest rating of `rating`'s band (puzzle ratings are positive).
+    static func ratingBandLow(_ rating: Int) -> Int {
+        (rating / ratingBucketWidth) * ratingBucketWidth
     }
 
     /// The statistics of `ablated` against `intact` (same puzzles, same
@@ -96,15 +192,14 @@ enum AblationSummary {
                           seed: UInt64) -> Result {
         let n = puzzles.count
         precondition(intact.solved.count == n && ablated.solved.count == n, "records and puzzles differ in length")
+        let logFactorials = LogFactorials(upTo: n)
         var lost = 0
         var gained = 0
         var deltaNLL = [Double](repeating: 0, count: n)
-        var deltaSolve = [Double](repeating: 0, count: n)
         for i in 0..<n {
             let before = intact.solved[i], after = ablated.solved[i]
             if before == 1, after == 0 { lost += 1 }
             if before == 0, after == 1 { gained += 1 }
-            deltaSolve[i] = Double(after) - Double(before)
             deltaNLL[i] = Double(ablated.nll[i]) - Double(intact.nll[i])
         }
 
@@ -150,16 +245,13 @@ enum AblationSummary {
             for i in 0..<n { for key in Set(keyOf(puzzles[i])) { members[key, default: []].append(i) } }
             for key in members.keys.sorted() { groups.append((kind, key, members[key] ?? [])) }
         }
-        group("category") { [$0.category] }
-        group("rating") { puzzle in
-            puzzle.rating.map { rating in
-                let low = (rating / ratingBucketWidth) * ratingBucketWidth
-                return ["\(low)-\(low + ratingBucketWidth - 1)"]
-            } ?? []
-        }
-        group("tag") { $0.tags }
+        group(Kind.category) { [$0.category] }
+        group(Kind.rating) { puzzle in puzzle.rating.map { [ratingBandKey($0)] } ?? [] }
+        group(Kind.tag) { $0.tags }
         var cells: [Cell] = []
         var pValues: [Double] = []
+        // Each group's solve changes, for its contrast with the complement.
+        var groupChanges: [SolveChanges] = []
         for g in groups {
             var cLost = 0, cGained = 0, intactSolved = 0, solved = 0, nll = 0.0
             for i in g.members {
@@ -170,13 +262,15 @@ enum AblationSummary {
                 nll += deltaNLL[i]
             }
             let count = g.members.count
-            let p = mcnemarExactP(lost: cLost, gained: cGained)
+            let statistics = cellStatistics(lost: cLost, gained: cGained, intactSolved: intactSolved, solved: solved,
+                                            count: count, logFactorials: logFactorials)
             let small = count < minimumCellPuzzles
-            if !small { pValues.append(p) }
+            if !small { pValues.append(statistics.mcnemarP) }
+            groupChanges.append(SolveChanges(lost: cLost, gained: cGained, unchanged: count - cLost - cGained))
             cells.append(Cell(kind: g.kind, key: g.key, puzzles: count, intactSolved: intactSolved, solved: solved,
                               lost: cLost, gained: cGained,
-                              deltaSolveRate: Double(solved - intactSolved) / Double(count),
-                              mcnemarP: p, meanDeltaNLL: nll / Double(count),
+                              deltaSolveRate: statistics.deltaSolveRate,
+                              mcnemarP: statistics.mcnemarP, meanDeltaNLL: nll / Double(count),
                               small: small, q: nil, flagged: false))
         }
         let qValues = benjaminiYekutieli(pValues)
@@ -191,20 +285,12 @@ enum AblationSummary {
                         flagged: q <= falseDiscoveryRate && abs(cell.deltaSolveRate) >= minimumEffect)
         }
 
-        // Specialists: each category's mean per-puzzle solve change vs the rest's (Welch).
-        let categories = Set(puzzles.map(\.category)).sorted()
-        var contrasts: [(category: String, contrast: Double, p: Double)] = []
-        for category in categories {
-            let inside = (0..<n).filter { puzzles[$0].category == category }.map { deltaSolve[$0] }
-            let outside = (0..<n).filter { puzzles[$0].category != category }.map { deltaSolve[$0] }
-            guard inside.count >= minimumCellPuzzles, outside.count >= minimumCellPuzzles else { continue }
-            let (difference, p) = welch(inside, outside)
-            contrasts.append((category, difference, p))
-        }
-        let contrastQ = benjaminiYekutieli(contrasts.map(\.p))
-        let specialists = zip(contrasts, contrastQ).compactMap { c, q -> Specialist? in
-            q <= falseDiscoveryRate && abs(c.contrast) >= minimumEffect
-                ? Specialist(category: c.category, contrast: c.contrast, p: c.p, q: q) : nil
+        // Specificity: each group against its complement (Welch on the
+        // solve changes), one BY family per kind.
+        let contrasts = contrastsOfGroups(groups.map { ($0.kind, $0.key) }, changes: groupChanges,
+                                          all: SolveChanges(lost: lost, gained: gained, unchanged: n - lost - gained))
+        let specialists = contrasts.filter(\.flagged).map {
+            Specialist(kind: $0.kind, key: $0.key, contrast: $0.contrast, p: $0.p, q: $0.q)
         }
 
         // Value: native value v = p_win − p_loss (W/D/L).
@@ -218,7 +304,7 @@ enum AblationSummary {
 
         return Result(
             puzzles: n, intactSolved: intact.solvedCount, solved: ablated.solvedCount, lost: lost, gained: gained,
-            mcnemarP: mcnemarExactP(lost: lost, gained: gained),
+            mcnemarP: mcnemarExactP(lost: lost, gained: gained, logFactorials: logFactorials),
             meanDeltaNLL: deltaNLL.reduce(0, +) / Double(n),
             meanDeltaNLLInterval: percentileInterval(nllMeans),
             deltaPElo: deltaPElo,
@@ -226,7 +312,97 @@ enum AblationSummary {
             value: Value(meanDelta: valueDelta.reduce(0, +) / Double(n),
                          meanAbsoluteDelta: valueDelta.reduce(0) { $0 + abs($1) } / Double(n),
                          wilcoxonP: wilcoxonSignedRankP(valueDelta)),
-            cells: cells, specialists: specialists)
+            cells: cells, contrasts: contrasts, specialists: specialists)
+    }
+
+    /// Each group's contrast with its complement (ST2), one BY family per
+    /// kind (ST1); groups without `minimumCellPuzzles` inside and outside
+    /// are not tested (ST4).
+    private static func contrastsOfGroups(_ groups: [(kind: String, key: String)], changes: [SolveChanges],
+                                          all: SolveChanges) -> [Contrast] {
+        var contrasts: [Contrast] = []
+        for kind in Kind.all {
+            var keys: [String] = []
+            var differences: [Double] = []
+            var pValues: [Double] = []
+            for (group, inside) in zip(groups, changes) where group.kind == kind {
+                guard let outside = all.complement(of: inside), hasSpecificity(inside: inside, outside: outside) else { continue }
+                let tested = welch(inside: inside, outside: outside)
+                keys.append(group.key)
+                differences.append(tested.difference)
+                pValues.append(tested.p)
+            }
+            let qValues = benjaminiYekutieli(pValues)
+            for i in keys.indices {
+                contrasts.append(Contrast(kind: kind, key: keys[i], contrast: differences[i], p: pValues[i], q: qValues[i],
+                                          flagged: isFlaggedContrast(differences[i], q: qValues[i])))
+            }
+        }
+        return contrasts
+    }
+
+    // MARK: - Count forms (ST5)
+
+    /// A group's per-puzzle solve changes: lost (−1), gained (+1) and
+    /// unchanged (0), all a contrast needs.
+    struct SolveChanges: Equatable, Sendable {
+        let lost: Int
+        let gained: Int
+        let unchanged: Int
+
+        var count: Int { lost + gained + unchanged }
+
+        /// The rest of the puzzles when `self` is the whole set; nil when
+        /// `inside` holds more than `self` (not a subset).
+        func complement(of inside: SolveChanges) -> SolveChanges? {
+            let rest = SolveChanges(lost: lost - inside.lost, gained: gained - inside.gained,
+                                    unchanged: unchanged - inside.unchanged)
+            return rest.lost >= 0 && rest.gained >= 0 && rest.unchanged >= 0 ? rest : nil
+        }
+    }
+
+    /// ST4: a group has a specificity only with `minimumCellPuzzles` puzzles
+    /// inside and outside it (a filter that keeps every puzzle has none).
+    static func hasSpecificity(inside: SolveChanges, outside: SolveChanges) -> Bool {
+        inside.count >= minimumCellPuzzles && outside.count >= minimumCellPuzzles
+    }
+
+    /// ST2's flag: q at the false discovery rate and at least the minimum
+    /// effect.
+    static func isFlaggedContrast(_ contrast: Double, q: Double) -> Bool {
+        q <= falseDiscoveryRate && abs(contrast) >= minimumEffect
+    }
+
+    /// A breakdown cell's change in solve rate and exact McNemar p, from
+    /// its counts.
+    struct CellStatistics: Equatable, Sendable {
+        let deltaSolveRate: Double
+        let mcnemarP: Double
+    }
+
+    /// The statistics of a group of `count` (> 0) puzzles: `intactSolved` and
+    /// `solved` solved before and after, `lost` and `gained` of them
+    /// changing. `logFactorials` must reach `lost + gained`.
+    static func cellStatistics(lost: Int, gained: Int, intactSolved: Int, solved: Int, count: Int,
+                               logFactorials: LogFactorials) -> CellStatistics {
+        precondition(count > 0, "a cell needs at least one puzzle")
+        return CellStatistics(deltaSolveRate: Double(solved - intactSolved) / Double(count),
+                              mcnemarP: mcnemarExactP(lost: lost, gained: gained, logFactorials: logFactorials))
+    }
+
+    /// Welch's contrast of two groups' per-puzzle solve changes, from their
+    /// counts: each change is −1, 0 or +1, so a group's mean and variance
+    /// follow from three counts. Equal (to rounding) to `welch(_:_:)` on the
+    /// expanded arrays.
+    static func welch(inside: SolveChanges, outside: SolveChanges) -> (difference: Double, p: Double) {
+        func moments(_ c: SolveChanges) -> (mean: Double, variance: Double) {
+            let n = Double(c.count)
+            let mean = (Double(c.gained) - Double(c.lost)) / n
+            let squares = Double(c.lost) * (-1 - mean) * (-1 - mean) + Double(c.gained) * (1 - mean) * (1 - mean)
+                + Double(c.unchanged) * mean * mean
+            return (mean, squares / Double(max(c.count - 1, 1)))
+        }
+        return welch(moments(inside), count: inside.count, moments(outside), count: outside.count)
     }
 
     // MARK: - Statistics
@@ -258,18 +434,45 @@ enum AblationSummary {
         return (lo + hi) / 2
     }
 
+    /// log(k!) for k = 0 … `upper`, summed in order, so a longer table's
+    /// prefix is bit-identical to a shorter one's: a p from the filter's
+    /// whole-set table equals the same counts' p from any other.
+    struct LogFactorials: Sendable {
+        let values: [Double]
+
+        init(upTo upper: Int) {
+            precondition(upper >= 0, "a log-factorial table needs a non-negative size")
+            var values = [Double](repeating: 0, count: upper + 1)
+            if upper >= 2 {
+                for k in 2...upper { values[k] = values[k - 1] + log(Double(k)) }
+            }
+            self.values = values
+        }
+
+        var upper: Int { values.count - 1 }
+
+        /// log C(n, k).
+        func logChoose(_ n: Int, _ k: Int) -> Double { values[n] - values[k] - values[n - k] }
+    }
+
     /// Exact two-sided McNemar: binomial(lost + gained, 1/2) tail at
     /// min(lost, gained), doubled, capped at 1; 1 with no discordant pair.
     static func mcnemarExactP(lost: Int, gained: Int) -> Double {
+        mcnemarExactP(lost: lost, gained: gained, logFactorials: LogFactorials(upTo: lost + gained))
+    }
+
+    /// `mcnemarExactP` with a log-factorial table reaching `lost + gained`
+    /// (built once for many cells: the filter recomputes thousands).
+    static func mcnemarExactP(lost: Int, gained: Int, logFactorials: LogFactorials) -> Double {
         let discordant = lost + gained
         guard discordant > 0 else { return 1 }
+        precondition(logFactorials.upper >= discordant, "the log-factorial table is shorter than the discordant pairs")
         let k = min(lost, gained)
         // log C(n, i) − n log 2, summed in log space for large n.
+        let logHalfPower = Double(discordant) * log(2.0)
         var logTail = -Double.infinity
-        var logChoose = 0.0  // log C(n, 0)
         for i in 0...k {
-            if i > 0 { logChoose += log(Double(discordant - i + 1)) - log(Double(i)) }
-            let term = logChoose - Double(discordant) * log(2.0)
+            let term = logFactorials.logChoose(discordant, i) - logHalfPower
             logTail = max(logTail, term) + log1p(exp(-abs(logTail - term)))
         }
         return min(1, 2 * exp(logTail))
@@ -363,13 +566,19 @@ enum AblationSummary {
             let variance = x.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(max(x.count - 1, 1))
             return (mean, variance)
         }
-        let ma = moments(a), mb = moments(b)
+        return welch(moments(a), count: a.count, moments(b), count: b.count)
+    }
+
+    /// Welch's test from each sample's mean, variance and size: the one
+    /// tail both forms share.
+    private static func welch(_ ma: (mean: Double, variance: Double), count na: Int,
+                              _ mb: (mean: Double, variance: Double), count nb: Int) -> (difference: Double, p: Double) {
         let difference = ma.mean - mb.mean
-        let va = ma.variance / Double(a.count), vb = mb.variance / Double(b.count)
+        let va = ma.variance / Double(na), vb = mb.variance / Double(nb)
         let se = (va + vb).squareRoot()
         guard se > 0 else { return (difference, difference == 0 ? 1 : 0) }
         let t = difference / se
-        let df = (va + vb) * (va + vb) / (va * va / Double(max(a.count - 1, 1)) + vb * vb / Double(max(b.count - 1, 1)))
+        let df = (va + vb) * (va + vb) / (va * va / Double(max(na - 1, 1)) + vb * vb / Double(max(nb - 1, 1)))
         return (difference, studentTTwoSidedP(t: t, degreesOfFreedom: df))
     }
 

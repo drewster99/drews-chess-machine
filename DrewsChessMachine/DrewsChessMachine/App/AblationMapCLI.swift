@@ -40,7 +40,8 @@ import os
 /// - `exemplars/<unit>.<method>.json` then `passes/<unit>.<method>.bin`: a
 ///   pass's exemplars and its per-puzzle record (`AblationPassRecord`).
 /// - `units.jsonl` / `breakdowns.jsonl`: one summary and one full breakdown
-///   table per pass, rebuilt from the records (`AblationSummary`).
+///   table per pass (every cell and every tested category, rating-band and
+///   tag contrast), rebuilt from the records (`AblationSummary`).
 ///
 /// A resume refuses another model file, set, build, methods or reference
 /// sample, a narrower selection, and an intact pass that differs from the
@@ -752,23 +753,11 @@ enum AblationMapCLI {
                         }
                         continue
                     }
-                    let keep = unit.keep(unitCount: siteRecord.keepElementCount)
-                    var fill: [Float]
-                    switch method {
-                    case .zero: fill = [Float](repeating: 0, count: siteRecord.fillElementCount)
-                    case .mean:
-                        guard let siteMeans else { fail("error: no reference mean for site \(site)", code: .passFailed) }
-                        fill = siteMeans
-                    }
-                    // An additive fill (a site masked through its weights) is the
-                    // fill on removed units and 0 on kept ones.
-                    if siteRecord.fillIsAdditive {
-                        fill = additiveFill(fill, keep: keep, unitCount: siteRecord.unitCount)
-                    }
+                    if method == .mean, siteMeans == nil { fail("error: no reference mean for site \(site)", code: .passFailed) }
                     do {
+                        let feed = try self.feed(for: unit, method: method, site: siteRecord, means: siteMeans)
                         let run = try runPassWithTopMoves(
-                            network: network, probes: probes, boards: boards,
-                            feeds: [site: ChessNetwork.AblationSiteFeed(keep: keep, fill: fill)], classes: classes)
+                            network: network, probes: probes, boards: boards, feeds: [site: feed], classes: classes)
                         let record = run.record
                         let exemplars = AblationExemplar.select(
                             probes: probes, metadata: battery.puzzleMetadata, intact: intact, intactTop: intactTop,
@@ -826,6 +815,31 @@ enum AblationMapCLI {
         withExtendedLifetime(lockHandle) {}
         SessionLogger.shared.shutdown()
         Darwin.exit(0)
+    }
+
+    /// The feed that removes `unit` at its site by `method`: the keep mask,
+    /// and the fill (zeros, or the site's reference `means` for mean
+    /// ablation), additive on a site masked through its weights. The map's
+    /// passes and the browser's live pass both build it here.
+    static func feed(for unit: Unit, method: Method, site: AblationSite, means: [Float]?) throws
+        -> ChessNetwork.AblationSiteFeed {
+        let keep = unit.keep(unitCount: site.keepElementCount)
+        var fill: [Float]
+        switch method {
+        case .zero: fill = [Float](repeating: 0, count: site.fillElementCount)
+        case .mean:
+            guard let means else { throw AblationError.passFailed("no reference means for site \(site.id)") }
+            guard means.count == site.fillElementCount else {
+                throw AblationError.passFailed("site \(site.id)'s means hold \(means.count) values, not \(site.fillElementCount)")
+            }
+            fill = means
+        }
+        // An additive fill (a site masked through its weights) is the fill
+        // on removed units and 0 on kept ones.
+        if site.fillIsAdditive {
+            fill = additiveFill(fill, keep: keep, unitCount: site.unitCount)
+        }
+        return ChessNetwork.AblationSiteFeed(keep: keep, fill: fill)
     }
 
     /// An additive site's fill feed (`AblationSite.fillIsAdditive`): `fill`
@@ -1028,25 +1042,29 @@ enum AblationMapCLI {
     }
 
     /// One pass's summary line (`units.jsonl`): the overall statistics, the
-    /// flagged breakdown cells and the specialists; and its full breakdown
-    /// (`breakdowns.jsonl`).
+    /// flagged breakdown cells and the specialists (categories, rating bands
+    /// and tags); and its full breakdown (`breakdowns.jsonl`): every cell and
+    /// every tested contrast.
     static func summary(unit: Unit, method: Method, record: AblationPassRecord, intact: AblationPassRecord,
                         puzzles: [AblationSummary.Puzzle]) throws -> (line: [String: Any], breakdown: [String: Any]) {
         let result = AblationSummary.summarize(puzzles: puzzles, intact: intact, ablated: record,
                                                seed: bootstrapSeed("\(unit.name).\(method.rawValue)"))
         guard let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(result)) as? [String: Any],
-              let cells = encoded["cells"] as? [[String: Any]] else {
+              let cells = encoded["cells"] as? [[String: Any]], let contrasts = encoded["contrasts"] as? [[String: Any]] else {
             throw AblationError.passFailed("summary of \(unit.name) did not encode as an object")
         }
         var line = encoded
         line["cells"] = cells.filter { $0["flagged"] as? Bool == true }
+        // The line names the specialists; every tested contrast is in the
+        // breakdown, beside every cell.
+        line.removeValue(forKey: "contrasts")
         line["unit"] = unit.name
         line["site"] = unit.site.description
         line["index"] = json(unit.index)
         line["members"] = unit.members.map { [$0.lowerBound, $0.upperBound - 1] } ?? NSNull()
         line["method"] = method.rawValue
         line["deltaSolved"] = result.solved - result.intactSolved
-        let breakdown: [String: Any] = ["unit": unit.name, "method": method.rawValue, "cells": cells]
+        let breakdown: [String: Any] = ["unit": unit.name, "method": method.rawValue, "cells": cells, "contrasts": contrasts]
         return (line, breakdown)
     }
 

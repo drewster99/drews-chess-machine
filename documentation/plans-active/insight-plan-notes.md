@@ -85,3 +85,75 @@ the plan and their reasons, and what was left for the owner.
 - V-R3's hand check of the published report's tip (four paths) and the browser's glossary on screen: the GUI was not
   launched unattended (its resume countdown could start training beside the live trainers).
 - The full test suite (not run unattended, per the plan).
+
+## Phase 2 — Puzzle types (R1, R4, R11, R12, S1, S2, live pass)
+
+### Decisions
+
+1. **Contrasts are stored for every tested group, specialists for the flagged ones.** `AblationSummary.Result` gains
+   `contrasts` (every category, rating band and tag with ≥ 30 puzzles inside and outside it, ST4), one BY family per
+   unit, method and kind (ST1). `breakdowns.jsonl` carries them beside every cell; `units.jsonl` keeps only the
+   specialists (flagged contrasts), as it keeps only flagged cells. The theme profile and the theme-first lookup read
+   the stored contrasts; the browser never recomputes them.
+2. **A rating band's complement is every other puzzle, unrated ones included.** ST2 defines a group against its
+   complement; the filter's complement is "everything the filter drops", so the stored band contrast uses the same
+   complement and a band preset's filter and stored contrast describe the same split.
+3. **`Specialist` is `{kind, key}`.** Summaries written before this phase recorded `{category}` (category specialists
+   only); the decoder reads that as a category specialist, so old `units.jsonl` files still load. One existing test
+   line (`AblationSummaryTests.testSummarizeCountsCellsAndFlags`, `$0.category == "fork"`) was changed to
+   `$0.kind == "category" && $0.key == "fork"`: forced by the plan's change of the specialist's shape; it checks the
+   same thing. `scripts/dcm_ablation_report.py` reads both forms.
+4. **McNemar has one implementation with a log-factorial table.** `mcnemarExactP(lost:gained:logFactorials:)`; the
+   table is summed in order, so a whole-set table and a per-cell table give bit-identical p (tested). Stored p values
+   change in the last bits from the old incremental form; every map's summaries are rebuilt in this phase.
+5. **Theme grid columns.** Tags in the plan's groups (tactics, mates, phases, endgame kinds, lengths) plus rating
+   bands; Lichess's outcome and source tags (crushing, advantage, equality, master, masterVsMaster, superGM) get their
+   own group "Outcome and source" rather than being counted as tactics. Categories are not columns (each is one of
+   the tags already; the site map shows them). Grouping by Lichess's tag names: `AblationThemeGroup`.
+6. **Theme labels.** A category reads "category fork", a tag "fork", a band "rating 1200-1599", so a category and the
+   tag of the same name are never confused.
+7. **The filter's index is checked for staleness at load** (`AblationRunIndex.staleRecords`, every record's
+   trailer): a stale index is refused with the record names. Map 4's warm load including that check is measured.
+8. **The rating range's "two handles" are two sliders in a range editor** (a popover with Apply), beside "Full
+   range" and the band presets in one menu. A custom two-thumb control would need a `GeometryReader`; the two sliders
+   set exactly the same `RatingRange`.
+9. **Hover previews and pinned popovers share `AblationOverlayState`.** Added `hoverBegan` / `hoverEnded` (dismissal
+   `.hoverEnded`): a hover never replaces a pinned popover, and the map's preview exists exactly while a hover-preview
+   overlay is open. Escape is a hidden `.cancelAction` button active only while a popover is pinned.
+10. **The heat strips' filter row.** Under an active filter (or a theme's hover preview) each site strip gets a first,
+    taller row: every unit's Δ solve rate on the filtered puzzles; the ranked pass rows gain a filtered-Δ column.
+11. **Compare's lineage rule.** Two runs pair unit passes when they mapped the same model (same recorded hash), or
+    when both model files are still the runs' own and share a lineage run ID (exact resumes inherit it). Otherwise
+    only whole-network outcomes (the two intact passes) are compared, with the reason shown.
+12. **The live pass** rebuilds the puzzle from `puzzles.json` (tested equal to the set parser's probe), refuses a model
+    file that is not the run's (tested), and for mean ablation reads only means this build can verify: a schema-2
+    run's own means or the F0b means product (a schema-1 run's legacy arrays are never read, so its mean live pass
+    needs `--ablation-analysis --ablation-product means` for the site). It notes a different build and a live intact
+    row that differs from the stored one. It runs only on an explicit button press (GPU beside the trainers).
+13. **The unit feed is built in one place**, `AblationMapCLI.feed(for:method:site:means:)`, used by the map and the
+    live pass (it also checks a means array's length against the site's fill).
+14. **No new graph was piloted.** Phase 2 adds no GPU data command: the live pass runs a batch of one in the GUI on
+    request, and the summaries rebuild is CPU only. The pilot ladder applies from phase 3.
+15. **Type-check-duration warnings** (`-warn-long-expression-type-checking`) vary between identical builds on this
+    loaded machine (files this phase did not touch appear and disappear); only diagnostic warnings were compared, and
+    there are no new ones (the two in `EngramTrainingTests.swift` are older).
+
+### Independent review (Codex, `codex exec -s read-only`; every finding checked against the code)
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | Live pass built a one-site network for a schema-1 single-intact run (maps 1-3 ran every pass on one network with all masks) | valid | built with `AblationIndexCLI.instrumentedSites`; another build without an accepted F0b replay of the site is named in the result |
+| 2 | "+" on a rating band in the profile inserted it as a theme (matches nothing) | valid | one `toggle` in the filter model turns a band into the rating range; used by profile, lookup and grid |
+| 3 | The range editor at both extremes wrote a bounded range (drops unrated puzzles) | valid | both handles at the extremes is `.full` (ST6); sliders continuous, rounded |
+| 4 | `puzzles.json` checked only against the set fingerprint, not the breakdown | valid | the filter's load runs `StoredRun.requireSameSet` with the breakdown fingerprint of `puzzles.json`; test with retagged puzzles |
+| 5 | Small groups still showed rates (map row, preview, grid, exports) | valid | ST4 applied in the map row, previews, grid shares, breakdown row and every export |
+| 6 | A filter row could open puzzles of a filter edited since; stale result kept on failure | valid | rows list the published result's filter and are disabled while computing; a failed recompute clears the result; a method change clears the list |
+| 7 | Overlay dismissal wired only to the grid's scroll view; Escape disabled for a preview | valid | tab, method and site changes close the overlay; a window-level Escape shortcut closes any open overlay |
+| 8 | Whole-network compare took both intact files from run A's site | valid | a site both runs mapped (the unit's first), each run's own layout |
+| 9 | Compare published results after its form changed | valid | a result is published only if the form still asks for it |
+| 10 | Puzzle lists cut at 100 rows | valid | "Show all" |
+| 11 | Export could replace a file created after the save panel closed | partly valid | a destination absent at inspection is published exclusively (`publishOrReplace` with no identity); the panel gives no identity, so the window between its confirmation and the inspection right after it remains (accepted) |
+| 12 | `run_summaries.sh` continued after a failed backup, exit status lost | valid | backups verified with `cmp`, a map whose backup fails is skipped, nonzero exit on any failure |
+| 13 | CSV exports differed from the views (sort order, filtered column, overall stats) | valid | the filter export follows the chosen order; the pass export adds the filtered column; the overall statistics export |
+| 14 | A CRLF inside a field was written unquoted (`"\r\n"` is one Swift Character) | valid; shown with a scratch script (Character scan false, scalar scan true) | scalar scan; the CSV test holds a CRLF field |
+| — | Acceptance data (summaries, re-derived table, timings, screenshots) not yet present | valid at review time | data run after the frozen build (README phase 2); screenshots: below |

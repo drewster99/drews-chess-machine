@@ -67,4 +67,26 @@ final class AblationOverlayStateTests: XCTestCase {
         state.escapePressed()
         XCTAssertEqual(state.lastDismissal, .closeButton)
     }
+
+    /// Protects: a hover preview opens on hover and closes when the hover
+    /// ends, but never replaces a pinned popover (a hover over another
+    /// theme while a cell is pinned leaves the pin).
+    /// Fails if: hovering closes the pinned cell's popover, or a preview
+    /// outlives its hover.
+    func testAHoverPreviewNeverReplacesAPinnedOverlay() {
+        var state = AblationOverlayState()
+        state.hoverBegan("theme|tag|fork")
+        XCTAssertEqual(state.overlay?.kind, .hoverPreview)
+        state.hoverBegan("theme|tag|pin")
+        XCTAssertEqual(state.overlay?.anchor, "theme|tag|pin", "a preview follows the pointer")
+        state.hoverEnded()
+        XCTAssertNil(state.overlay)
+        XCTAssertEqual(state.lastDismissal, .hoverEnded)
+
+        var pinned = opened()
+        pinned.hoverBegan("theme|tag|pin")
+        XCTAssertEqual(pinned.overlay, Self.popover)
+        pinned.hoverEnded()
+        XCTAssertEqual(pinned.overlay, Self.popover, "the end of a hover does not close a pinned overlay")
+    }
 }

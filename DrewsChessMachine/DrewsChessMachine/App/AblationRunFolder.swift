@@ -75,7 +75,15 @@ enum AblationRunFolder {
     }
 
     static func intactRecordURL(_ passesURL: URL, site: String) -> URL {
-        passesURL.appendingPathComponent("intact.\(site).bin")
+        passesURL.appendingPathComponent(intactRecordFile(layout: .perSite, site: site))
+    }
+
+    /// The file name of the intact record a pass of `site` pairs with.
+    static func intactRecordFile(layout: StoredRun.IntactLayout, site: String) -> String {
+        switch layout {
+        case .single: return "intact.bin"
+        case .perSite: return "intact.\(site).bin"
+        }
     }
 
     static func intactAgreementURL(_ passesURL: URL, site: String) -> URL {
@@ -88,7 +96,16 @@ enum AblationRunFolder {
 
     /// Schema 1's one intact pass for every site (one network for the run).
     static func singleIntactRecordURL(_ passesURL: URL) -> URL {
-        passesURL.appendingPathComponent("intact.bin")
+        passesURL.appendingPathComponent(intactRecordFile(layout: .single, site: ""))
+    }
+
+    /// The run folder's manifest, parsed.
+    static func readStoredRun(_ runFolder: URL) throws -> StoredRun {
+        let url = runFolder.appendingPathComponent("manifest.json")
+        guard let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any] else {
+            throw FolderError.manifest("\(url.path) is not an object")
+        }
+        return try StoredRun(manifest: manifest)
     }
 
     /// One puzzle in a thousand: beyond it a site's mask moves results with

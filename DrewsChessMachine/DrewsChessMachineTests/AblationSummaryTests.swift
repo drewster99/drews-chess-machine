@@ -181,6 +181,6 @@ final class AblationSummaryTests: XCTestCase {
         XCTAssertLessThanOrEqual(interval.low, interval.high)
         XCTAssertLessThanOrEqual(interval.high, 0)
         XCTAssertLessThan(interval.low, 0)
-        XCTAssertTrue(result.specialists.contains { $0.category == "fork" })
+        XCTAssertTrue(result.specialists.contains { $0.kind == "category" && $0.key == "fork" })
     }
 }

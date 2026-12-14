@@ -20,10 +20,86 @@ final class AblationBrowserModel {
     /// method the map does.
     var method = "zero" {
         didSet {
-            guard method != oldValue, let passID = selectedPassID else { return }
+            guard method != oldValue else { return }
+            if let run { filter.use(method: method, passes: run.filterPasses(method: method)) }
+            refreshThemeGrid()
+            // Lists and pinned cells of the old method describe other passes.
+            clearPuzzleList()
+            clickedOutsideOverlay()
+            guard let passID = selectedPassID else { return }
             selectedPassID = Self.passID(matching: passID, method: method, in: run)
         }
     }
+
+    /// The middle column's views.
+    enum CenterTab: String, CaseIterable, Identifiable {
+        case map = "Map"
+        case themeGrids = "Theme grids"
+        case themeLookup = "Theme lookup"
+        case filter = "Filter"
+        case compare = "Compare"
+
+        var id: String { rawValue }
+    }
+
+    var centerTab: CenterTab = .map {
+        didSet {
+            // Leaving the grids is a click outside its pinned cell.
+            if centerTab != oldValue { clickedOutsideOverlay() }
+        }
+    }
+    /// The one shared puzzle filter (R11 / R12).
+    let filter: AblationPuzzleFilterModel
+    /// The one open overlay (a theme-grid cell's popover, a hover preview),
+    /// closed only through its rules (R3).
+    var overlay = AblationOverlayState()
+    /// The sites whose units the theme grids list.
+    var gridSites: [String] = [] {
+        didSet {
+            guard gridSites != oldValue else { return }
+            refreshThemeGrid()
+            // A pinned cell may belong to a site no longer shown.
+            clickedOutsideOverlay()
+        }
+    }
+    /// The theme grids' data for `gridSites` and `method`.
+    private(set) var themeGrid: AblationThemeTables.Grid?
+    /// The theme the theme-first lookup ranks units for.
+    var lookupTheme: AblationTheme?
+    /// Two-pass comparisons (S1).
+    let compare: AblationCompareModel
+
+    /// A pass's puzzles under a filter: the puzzles it loses and gains.
+    struct PuzzleList: Equatable {
+        let passID: String
+        let unit: String
+        let method: String
+        let title: String
+        let lost: [Int]
+        let gained: [Int]
+    }
+
+    /// The puzzle list shown beside the filter table or a grid cell.
+    private(set) var puzzleList: PuzzleList?
+    private(set) var puzzleListFailure: String?
+    /// The puzzle (row of `puzzles.json`) shown on the board.
+    var selectedPuzzle: Int? {
+        didSet {
+            guard selectedPuzzle != oldValue else { return }
+            live = .idle
+        }
+    }
+
+    /// The on-demand live pass's state for the selected puzzle.
+    enum LiveState: Equatable {
+        case idle
+        case running
+        case done(AblationLivePass.Result)
+        case failed(String)
+    }
+
+    private(set) var live: LiveState = .idle
+    private let livePass: AblationLivePass
     /// The selected pass's `AblationRun.Pass.id`.
     var selectedPassID: String? {
         didSet {
@@ -45,6 +121,9 @@ final class AblationBrowserModel {
 
     init(folder: URL) {
         self.folder = folder
+        filter = AblationPuzzleFilterModel(runFolder: folder)
+        compare = AblationCompareModel(runFolder: folder)
+        livePass = AblationLivePass(runFolder: folder)
     }
 
     func open() {
@@ -59,6 +138,9 @@ final class AblationBrowserModel {
                     if !run.manifest.methods.contains(self.method), let first = run.manifest.methods.first {
                         self.method = first
                     }
+                    self.filter.use(method: self.method, passes: run.filterPasses(method: self.method))
+                    // The first site after the input planes; `gridSites` refreshes the grid.
+                    self.gridSites = run.manifest.sites.first(where: { $0.id != AblationSiteID.inputPlanes.description }).map { [$0.id] } ?? []
                     self.loadGlossary()
                 case .failure(let error):
                     self.state = .failed(error.localizedDescription)
@@ -103,6 +185,124 @@ final class AblationBrowserModel {
         }
     }
 
+    // MARK: - Theme grids, overlays and previews
+
+    private func refreshThemeGrid() {
+        guard let run else {
+            themeGrid = nil
+            return
+        }
+        themeGrid = AblationThemeTables.grid(run: run, sites: gridSites, method: method)
+    }
+
+    /// The overlay anchor of a theme-grid cell (pass IDs, kinds and keys
+    /// never hold "|").
+    static func gridCellAnchor(passID: String, theme: AblationTheme) -> String {
+        "cell|\(passID)|\(theme.kind)|\(theme.key)"
+    }
+
+    /// The cell a `gridCellAnchor` names, or nil for another anchor.
+    static func gridCell(fromAnchor anchor: String) -> (passID: String, theme: AblationTheme)? {
+        let parts = anchor.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 4, parts[0] == "cell" else { return nil }
+        return (parts[1], AblationTheme(kind: parts[2], key: parts[3]))
+    }
+
+    /// A theme-grid cell was clicked: with no overlay open it pins the
+    /// cell's popover; a click on another cell closes the open one (the
+    /// next click pins), as the report's tip does (R3).
+    func gridCellClicked(passID: String, theme: AblationTheme) {
+        let anchor = Self.gridCellAnchor(passID: passID, theme: theme)
+        if let open = overlay.overlay, open.kind != .hoverPreview {
+            overlay.cellSelected(anchor)
+        } else {
+            overlay.open(AblationOverlayState.Overlay(kind: .cellPopover, anchor: anchor))
+        }
+        syncPreview()
+    }
+
+    /// The pointer is over `theme` (a grid column, a profile row): preview
+    /// its stored cells on the map unless a pinned overlay is open.
+    func hoverBegan(theme: AblationTheme) {
+        guard let run else { return }
+        overlay.hoverBegan("theme|\(theme.kind)|\(theme.key)")
+        if overlay.overlay?.kind == .hoverPreview { filter.previewTheme(theme, run: run) }
+    }
+
+    func hoverEnded() {
+        overlay.hoverEnded()
+        syncPreview()
+    }
+
+    func escapePressed() {
+        overlay.escapePressed()
+        syncPreview()
+    }
+
+    func closeButtonPressed() {
+        overlay.closeButtonPressed()
+        syncPreview()
+    }
+
+    func clickedOutsideOverlay() {
+        overlay.clicked(insideOverlay: false)
+        syncPreview()
+    }
+
+    /// The map's preview exists exactly while a hover-preview overlay is
+    /// open (one source: the overlay state).
+    private func syncPreview() {
+        guard overlay.overlay?.kind != .hoverPreview else { return }
+        filter.clearPreview()
+    }
+
+    // MARK: - Puzzle lists and the live pass
+
+    /// Lists the puzzles `filter` keeps that the pass `passID` loses and
+    /// gains (from the run's index, not only the stored exemplars).
+    func showPuzzles(passID: String, title: String, filter: AblationPuzzleFilter) {
+        guard let run, let pass = run.passes.first(where: { $0.id == passID }) else { return }
+        guard let index = self.filter.index else {
+            self.filter.loadIndexIfNeeded()
+            puzzleListFailure = "Loading the run's index… select again once it is loaded."
+            return
+        }
+        do {
+            let changed = try index.changedPuzzles(passID: passID, site: pass.site, filter: filter)
+            puzzleList = PuzzleList(passID: passID, unit: pass.unit, method: pass.method, title: title,
+                                    lost: changed.lost, gained: changed.gained)
+            puzzleListFailure = nil
+        } catch {
+            puzzleList = nil
+            puzzleListFailure = error.localizedDescription
+        }
+        selectedPuzzle = nil
+    }
+
+    private func clearPuzzleList() {
+        puzzleList = nil
+        puzzleListFailure = nil
+        selectedPuzzle = nil
+    }
+
+    /// Runs the live pass for the selected puzzle and the listed pass.
+    func runLivePass() {
+        guard let list = puzzleList, let puzzle = selectedPuzzle, let index = filter.index,
+              index.puzzles.indices.contains(puzzle) else { return }
+        guard let method = AblationMapCLI.Method(rawValue: list.method) else {
+            live = .failed("unknown method \(list.method)")
+            return
+        }
+        live = .running
+        livePass.score(puzzle: index.puzzles[puzzle], unitName: list.unit, method: method) { [weak self] outcome in
+            guard let self, self.selectedPuzzle == puzzle, self.puzzleList == list else { return }
+            switch outcome {
+            case .success(let result): self.live = .done(result)
+            case .failure(let error): self.live = .failed(error.localizedDescription)
+            }
+        }
+    }
+
     var run: AblationRun? {
         if case .loaded(let run) = state { return run }
         return nil
@@ -123,5 +323,10 @@ final class AblationBrowserModel {
     /// The category label (`ProbeCategory.lichessThemeID`, else the raw key).
     static func categoryLabel(_ key: String) -> String {
         ProbeCategory(rawValue: key)?.lichessThemeID ?? key
+    }
+
+    /// A breakdown group's label (`AblationTheme.label`).
+    static func groupLabel(kind: String, key: String) -> String {
+        AblationTheme(kind: kind, key: key).label
     }
 }
