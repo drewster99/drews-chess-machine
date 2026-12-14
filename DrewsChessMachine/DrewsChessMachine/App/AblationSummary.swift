@@ -423,13 +423,24 @@ enum AblationSummary {
         if target == 0 { return -.infinity }
         if target == Double(total) { return .infinity }
         var lo = -1000.0, hi = 4000.0
-        for _ in 0..<60 {
-            let mid = (lo + hi) / 2
-            var sumP = 0.0
-            for k in ratings.indices where totals[k] > 0 {
-                sumP += Double(totals[k]) / (1.0 + pow(10.0, (Double(ratings[k]) - mid) / 400.0))
+        // Called 200 times per pass by the bootstrap: the inner sum runs over
+        // raw buffers with an index counter (a generic `indices` iteration
+        // cost a map-4 rebuild most of its time in the unoptimized build).
+        // Same terms in the same order as `for k in ratings.indices`.
+        precondition(ratings.count == totals.count, "ratings and totals differ in length")
+        ratings.withUnsafeBufferPointer { r in
+            totals.withUnsafeBufferPointer { t in
+                for _ in 0..<60 {
+                    let mid = (lo + hi) / 2
+                    var sumP = 0.0
+                    var k = 0
+                    while k < r.count {
+                        if t[k] > 0 { sumP += Double(t[k]) / (1.0 + pow(10.0, (Double(r[k]) - mid) / 400.0)) }
+                        k += 1
+                    }
+                    if sumP < target { lo = mid } else { hi = mid }
+                }
             }
-            if sumP < target { lo = mid } else { hi = mid }
         }
         return (lo + hi) / 2
     }
