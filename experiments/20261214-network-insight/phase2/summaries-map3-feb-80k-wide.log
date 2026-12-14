@@ -1,0 +1,7 @@
+note: the run (schema 1) recorded no breakdown fingerprint: categories, ratings and tags are read from the set as it is now
+note: engram.engram0.mean: recorded, left out (a gated branch's site is its value projection; every channel at its mean leaves gate · mean(value), not the contribution's mean)
+note: engram.engram1.mean: recorded, left out (a gated branch's site is its value projection; every channel at its mean leaves gate · mean(value), not the contribution's mean)
+note: engram.engram2.mean: recorded, left out (a gated branch's site is its value projection; every channel at its mean leaves gate · mean(value), not the contribution's mean)
+note: engram.engram3.mean: recorded, left out (a gated branch's site is its value projection; every channel at its mean leaves gate · mean(value), not the contribution's mean)
+note: engram.engram4.mean: recorded, left out (a gated branch's site is its value projection; every channel at its mean leaves gate · mean(value), not the contribution's mean)
+summaries rebuilt: 3916 units, /Users/andrew/Library/Application Support/DrewsChessMachine/Ablation/map3-feb-80k-wide

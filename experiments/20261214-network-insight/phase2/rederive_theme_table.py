@@ -55,9 +55,24 @@ def main():
              "2026-12-13 rule, cells at q < 0.01); `contrast` = the tag against its complement (ST2, flagged at "
              "q <= 0.05 and |contrast| >= 1 pt). Single units only.", ""]
     for method in ("zero", "mean"):
+        def ranks(tag):
+            """Each unit's rank (1 = most negative) under each rule, among the units it ranks."""
+            old, new = [], []
+            for (unit, m), (cells, contrasts) in tags.items():
+                if m != method or tag not in cells:
+                    continue
+                cell = cells[tag]
+                if cell["q"] is not None and cell["q"] < 0.01:
+                    old.append((cell["deltaSolveRate"] - overall[(unit, m)], unit))
+                c = contrasts.get(tag)
+                if c is not None and c["flagged"]:
+                    new.append((c["contrast"], unit))
+            return ({u: i + 1 for i, (_, u) in enumerate(sorted(old))}, {u: i + 1 for i, (_, u) in enumerate(sorted(new))},
+                    len(old), len(new))
+
         lines += [f"## {method} ablation", "", "### The four 2026-12-13 rows", "",
-                  "| unit | tag | puzzles | lost | gained | cell q | f-o | contrast | contrast q | flagged |",
-                  "|---|---|---|---|---|---|---|---|---|---|"]
+                  "| unit | tag | puzzles | lost | gained | cell q | f-o | contrast | contrast q | flagged | rank f-o | rank contrast |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for unit, tag in ROWS:
             entry = tags.get((unit, method))
             if entry is None or tag not in entry[0]:
@@ -69,8 +84,11 @@ def main():
             contrast_value = fmt(contrast["contrast"]) if contrast else "n/a"
             contrast_q = f"{contrast['q']:.2e}" if contrast else ""
             flagged = "yes" if contrast and contrast["flagged"] else "no"
+            old_rank, new_rank, old_n, new_n = ranks(tag)
+            rank_old = f"{old_rank[unit]} of {old_n}" if unit in old_rank else f"- of {old_n}"
+            rank_new = f"{new_rank[unit]} of {new_n}" if unit in new_rank else f"- of {new_n}"
             lines.append(f"| {unit} | {tag} | {cell['puzzles']} | {cell['lost']} | {cell['gained']} | {cell_q} | "
-                         f"{fmt(fo)} | {contrast_value} | {contrast_q} | {flagged} |")
+                         f"{fmt(fo)} | {contrast_value} | {contrast_q} | {flagged} | {rank_old} | {rank_new} |")
         for _, tag in ROWS:
             old, new = [], []
             for (unit, m), (cells, contrasts) in tags.items():

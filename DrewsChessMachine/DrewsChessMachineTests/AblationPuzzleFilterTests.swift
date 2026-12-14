@@ -290,6 +290,12 @@ final class AblationPuzzleFilterTests: XCTestCase {
         try await Self.waitUntil { model.result?.filter.themes.isEmpty == false && !model.computing }
         let result = try XCTUnwrap(model.result)
         let publish = try XCTUnwrap(model.publishSeconds)
+        // The membership mask alone, to split the recompute's time.
+        let index = try XCTUnwrap(model.index)
+        let maskStart = DispatchTime.now().uptimeNanoseconds
+        _ = index.membership(model.filter)
+        let maskMs = Double(DispatchTime.now().uptimeNanoseconds - maskStart) / 1e6
+        print(String(format: "[FILTER-TIMING] map4 membership mask %.1f ms", maskMs))
         let line = String(format: "[FILTER-TIMING] map4 warm load %.3f s; recompute %.1f ms (compute %.1f ms) over %d units, %d puzzles kept",
                           load, publish * 1000, result.seconds * 1000, result.units.count, result.puzzles)
         print(line)

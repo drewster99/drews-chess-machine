@@ -157,3 +157,24 @@ the plan and their reasons, and what was left for the owner.
 | 13 | CSV exports differed from the views (sort order, filtered column, overall stats) | valid | the filter export follows the chosen order; the pass export adds the filtered column; the overall statistics export |
 | 14 | A CRLF inside a field was written unquoted (`"\r\n"` is one Swift Character) | valid; shown with a scratch script (Character scan false, scalar scan true) | scalar scan; the CSV test holds a CRLF field |
 | — | Acceptance data (summaries, re-derived table, timings, screenshots) not yet present | valid at review time | data run after the frozen build (README phase 2); screenshots: below |
+
+### Data run
+
+16. **The first rebuild was stopped and the bisection sped up.** From `DCM-2980-5a98b1a1`, map 1 was still running
+    after 31 minutes; a sample showed `puzzleElo(ratings:solved:totals:)`'s generic `indices` iteration taking most
+    of it in the unoptimized build. The loop now sums over raw buffers in the same order (commit `5af5d5e2`, same
+    results by construction; `AblationSummaryTests` unchanged and passing), frozen as `DCM-2982-5af5d5e2`. Nothing had
+    been replaced (the summaries are written at the end of a rebuild). Maps 1-4 then took 851 s, 1,016 s, 2,330 s and
+    15,456 s; the bootstrap's own loop still dominates map 4 and is left as is (CPU only; optimizing it would have
+    meant a third frozen build and restarting map 4).
+17. **Map 3 lost five summary lines**, its gated Engram branches' whole-branch mean passes, left out by the existing
+    rule in `AblationRunFolder.recordedPasses` (named in the log); not a change of this phase.
+18. **The 100 ms recompute target** is met at lower load (52.7 ms) and missed beside both trainers at higher load
+    (93-131 ms) in the unoptimized build. Recorded as measured (the plan holds it as a measurement, not a pass/fail).
+
+### Left for the owner
+
+- Screenshots of each new view (`experiments/20261214-network-insight/screens/`): not taken, as in phase 1 (opening
+  the GUI starts its resume countdown, which would resume training beside the live trainers). With them, the hand
+  checks of the overlay rules in the browser (V-R3) and of the live pass on a real puzzle.
+- The full test suite (not run unattended).

@@ -23,7 +23,8 @@ Sizes are base-2 (1 KB = 1024 B, 1 MB = 1024² B, 1 GB = 1024³ B), with exact b
 | Phase | State | Notes |
 |---|---|---|
 | 1 — Basics and run-folder index | done 2026-12-14 (code `34ed1d7f`, frozen DCM-2971-34ed1d7f); maps 1-4 indexed (map 4: 70,646,394 B of rows, 702.9 s cold); map 4 `stem` replay accepted bit-identical | decisions, deviations, review verdicts: `insight-plan-notes.md` "Phase 1"; data: `experiments/20261214-network-insight/README.md`. Left: on-screen checks of the browser glossary and the report tip (V-R3) |
-| 2-11 | not started | |
+| 2 — Puzzle types | done 2026-12-14 (code `5a98b1a1` + `5af5d5e2`, frozen DCM-2982-5af5d5e2); maps 1-4 summaries rebuilt with tag and rating-band contrasts (map 4: 6,227 passes, 41,532 specialists); 2026-12-13 theme table re-derived under ST2; map-4 filter recompute 52.7-131 ms (load-dependent) | decisions, Codex verdicts: `insight-plan-notes.md` "Phase 2"; data: `experiments/20261214-network-insight/README.md`. Left: screenshots of the new views and the on-screen checks (GUI not launched unattended), full test suite |
+| 3-11 | not started | |
 
 ## What changed in revision 3
 
