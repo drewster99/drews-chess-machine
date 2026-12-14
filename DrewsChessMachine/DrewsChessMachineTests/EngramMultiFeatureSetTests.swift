@@ -374,7 +374,10 @@ final class EngramMultiFeatureSetTests: XCTestCase {
     /// Fails if: an old file stops reading, a new form leaks into an old
     /// version, or a retired key is silently ignored.
     func testFormatV14StatesFeatureSetsAndV13ReadsAsOneEntry() throws {
-        XCTAssertEqual(ArchitectureFormat.currentVersion, 14)
+        // The current version itself is pinned in EngramConfigurationTests;
+        // this test is about the v13 -> v14 change, which every later
+        // format keeps.
+        XCTAssertGreaterThanOrEqual(ArchitectureFormat.currentVersion, 14)
         let multi = try Self.architecture([Self.threeSetBranch()])
         let multiObject = try Self.object(multi)
         let branch = try XCTUnwrap(((multiObject["engram"] as? [String: Any])?["branches"] as? [[String: Any]])?.first)
@@ -744,7 +747,9 @@ final class EngramMultiFeatureSetTests: XCTestCase {
         let date = Date(timeIntervalSince1970: 1_790_000_000)
         let lineage = try LineageTracker.mintRecord(
             pathKind: .newModel, argv: ["DrewsChessMachine", "--test"],
-            initialization: ModelInitRecord(initSeed: 17, scheme: WeightInitScheme.current, seedSource: .recorded(.entered)),
+            initialization: ModelInitRecord(initSeed: 17, scheme: WeightInitScheme.current, seedSource: .recorded(.entered),
+                                            runningStatisticsStart: .unrecorded,
+                                            computeDataType: .recorded(arch.computeDataType)),
             naming: .unnamedWithoutPreset, at: date)
         let url = try await CheckpointManager.saveModel(
             weights: try await network.exportWeights(), modelID: "20261205-6-ANLZ", createdAtUnix: 1_790_000_000,
@@ -986,11 +991,23 @@ final class EngramMultiFeatureSetTests: XCTestCase {
             testSets: LichessProbeData.modelFileTestSets)
         var actual = try XCTUnwrap(JSONSerialization.jsonObject(
             with: JSONSerialization.data(withJSONObject: report.jsonObject)) as? [String: Any])
-        // The one field this build adds: each head's feature set.
+        // The fields this build adds: each head's feature set, and its
+        // drift's `moved_rows_distance` (build 2917, analyzer coverage: the
+        // distance over moved rows only).
         var branches = try XCTUnwrap(actual["branches"] as? [[String: Any]])
         var heads = try XCTUnwrap(branches.first?["heads"] as? [[String: Any]])
         for index in heads.indices {
             XCTAssertEqual(heads[index].removeValue(forKey: "feature_set") as? String, "patch3x3_square")
+            // Lineage schema 8: this fp32 file's record predates the minting
+            // precision, and an fp32 file may hold a narrower mint's rounded
+            // draw (Load as Float32), so each head's initial rows — and with
+            // them its drift — are unrecorded, with that reason; DCM-2861
+            // compared against an fp32 draw. Checked here, then left out of
+            // the comparison on both sides.
+            let initial = try XCTUnwrap(heads[index].removeValue(forKey: "initial_values") as? [String: Any])
+            XCTAssertEqual(initial["recorded"] as? Bool, false, "head \(index)")
+            XCTAssertTrue((initial["reason"] as? String)?.contains("lineage schema 8") ?? false, "head \(index): \(initial)")
+            XCTAssertTrue(heads[index].removeValue(forKey: "drift") is NSNull, "head \(index): drift is unrecorded")
         }
         branches[0]["heads"] = heads
         actual["branches"] = branches
@@ -998,7 +1015,16 @@ final class EngramMultiFeatureSetTests: XCTestCase {
         let goldenData = try Data(contentsOf: try Self.resourceURL("engram-v13-dcm2861-analysis", "json"))
         let golden = try XCTUnwrap(JSONSerialization.jsonObject(with: goldenData) as? [String: Any])
         XCTAssertEqual(golden["build"] as? Int, 2861)
-        let expected = try XCTUnwrap(golden["file"] as? [String: Any])
+        var expected = try XCTUnwrap(golden["file"] as? [String: Any])
+        var expectedBranches = try XCTUnwrap(expected["branches"] as? [[String: Any]])
+        var expectedHeads = try XCTUnwrap(expectedBranches.first?["heads"] as? [[String: Any]])
+        XCTAssertEqual(expectedHeads.count, heads.count)
+        for index in expectedHeads.indices {
+            XCTAssertNotNil(expectedHeads[index].removeValue(forKey: "initial_values"), "golden head \(index)")
+            XCTAssertNotNil(expectedHeads[index].removeValue(forKey: "drift"), "golden head \(index)")
+        }
+        expectedBranches[0]["heads"] = expectedHeads
+        expected["branches"] = expectedBranches
         XCTAssertNil(Self.jsonDifference(actual, expected), "this build's analysis differs from DCM-2861's")
     }
 

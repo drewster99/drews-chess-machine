@@ -105,8 +105,12 @@ final class EngramTrainingParameterTests: XCTestCase {
         XCTAssertTrue(snapshot.engramTableWeightDecay)
         XCTAssertEqual(snapshot.rawValueMap()[EngramTableLRMultiplier.id], .double(4.5))
 
+        // Just above the declared maximum (read from the declaration, so a
+        // range change, like 2026-12-10's 0...100 -> 0...1000, can't make
+        // this value legal).
+        let maximum = try XCTUnwrap(EngramTableLRMultiplier.definition.doubleRange).max
         let outOfRange = try CliTrainingConfig.load(from: try write(Data(
-            #"{ "engram_table_lr_multiplier": 101 }"#.utf8)))
+            #"{ "engram_table_lr_multiplier": \#(maximum + 1) }"#.utf8)))
         XCTAssertThrowsError(try p.apply(outOfRange.trainingParameters)) { error in
             guard case TrainingConfigError.outOfRange = error else { return XCTFail("unexpected \(error)") }
         }
@@ -190,7 +194,7 @@ final class EngramTrainingParameterTests: XCTestCase {
     /// and Save writes them; an out-of-range multiplier is refused and
     /// written nowhere.
     /// Fails if: a field is not wired to its parameter or its validation.
-    func testThePopoverSeedsSavesAndValidatesBothSettings() {
+    func testThePopoverSeedsSavesAndValidatesBothSettings() throws {
         let p = TrainingParameters.shared
         p.engramTableLRMultiplier = 1.5
         p.engramTableWeightDecay = false
@@ -206,7 +210,8 @@ final class EngramTrainingParameterTests: XCTestCase {
         XCTAssertEqual(p.engramTableLRMultiplier, 3.25)
         XCTAssertTrue(p.engramTableWeightDecay)
 
-        model.engramTableLRMultiplierText = "250"
+        let maximum = try XCTUnwrap(EngramTableLRMultiplier.definition.doubleRange).max
+        model.engramTableLRMultiplierText = String(maximum + 1)
         model.save()
         XCTAssertTrue(model.engramTableLRMultiplierError)
         XCTAssertEqual(p.engramTableLRMultiplier, 3.25)

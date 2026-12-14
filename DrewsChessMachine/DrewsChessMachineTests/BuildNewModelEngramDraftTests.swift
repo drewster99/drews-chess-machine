@@ -115,14 +115,18 @@ final class BuildNewModelEngramDraftTests: XCTestCase {
 
     func testFeatureSetsAndHeadsKeepAtLeastOne() {
         let draft = EngramBranchDraft(F.branch())
-        draft.appendFeatureSet()
-        draft.appendFeatureSet()
-        XCTAssertEqual(draft.featureSets.map(\.featureSet), [.patch3x3Square, .patch3x3PawnWindow5x5, .patch3x3KnightSquares])
+        // Appending adds the unused sets in declaration order until none is
+        // left; one more append changes nothing.
+        let allSets = EngramBranchFeatureSet.allCases
+        for _ in 1..<allSets.count {
+            draft.appendFeatureSet()
+        }
+        XCTAssertEqual(draft.featureSets.map(\.featureSet), allSets)
         XCTAssertEqual(draft.featureSets[1].seedEntry, .derivedFromInitSeed)
         XCTAssertEqual(draft.featureSets[1].heads.map(\.head), draft.featureSets[0].heads.map(\.head))
         XCTAssertTrue(draft.unusedFeatureSets.isEmpty)
         draft.appendFeatureSet()
-        XCTAssertEqual(draft.featureSets.count, 3)
+        XCTAssertEqual(draft.featureSets.count, allSets.count)
         for featureSet in draft.featureSets {
             draft.removeFeatureSet(featureSet)
         }

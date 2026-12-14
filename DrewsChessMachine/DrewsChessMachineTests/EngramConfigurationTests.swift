@@ -258,10 +258,11 @@ final class EngramConfigurationTests: XCTestCase {
     /// Protects: the version constants of the gate.
     /// Fails if: the current version or the gate moves without this test.
     func testFormatV13IsCurrentAndGatesEngram() {
-        XCTAssertEqual(ArchitectureFormat.currentVersion, 14)
+        XCTAssertEqual(ArchitectureFormat.currentVersion, 15)
         XCTAssertEqual(ArchitectureFormat.engramRequiredFromVersion, 13)
         XCTAssertEqual(ArchitectureFormat.engramFeatureSetsRequiredFromVersion, 14)
-        XCTAssertEqual(SafetensorsModelIO.formatVersion, "14")
+        XCTAssertEqual(ArchitectureFormat.directionalRaysFromVersion, 15)
+        XCTAssertEqual(SafetensorsModelIO.formatVersion, "15")
     }
 
     /// Protects: a file older than v13 has no `engram` key and reads as no

@@ -93,7 +93,9 @@ final class AblationSitesTests: XCTestCase {
                         .tower, .policyIntermediate, .valueConv, .valueFC1])
         XCTAssertEqual(ablation.ablationSites.map(\.unitCount),
                        [arch.inputPlanes, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 4, 16])
-        XCTAssertEqual(ablation.ablationSites.first?.unitName(3), "block0.preact.ch003")
+        XCTAssertEqual(ablation.ablationSites.first?.unitName(3), "input.plane003")
+        XCTAssertEqual(ablation.ablationSites.first { $0.id == .blockPreactivation(block: 0) }?.unitName(3),
+                       "block0.preact.ch003")
         XCTAssertThrowsError(try ChessNetwork(arch: arch, bnMode: .inference, initialization: .seeded(initSeed: 1),
                                               ablationSites: true,
                                               graphRecorder: InferenceGraphRecorder(purpose: .inferenceExport)))

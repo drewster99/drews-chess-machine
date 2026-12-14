@@ -769,7 +769,12 @@ final class ResumeEquivalenceTests: XCTestCase {
             XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "\(url.lastPathComponent) is written")
             guard FileManager.default.fileExists(atPath: url.path) else { continue }
             let md = try ModelFileCatalog.headerMetadata(at: url)
-            XCTAssertEqual(md[SafetensorsModelIO.Key.formatVersion], "12", "\(url.lastPathComponent): format v12")
+            // Written in this build's format, which is v11 or later (training_step
+            // = the trainer step from v11 on, the reading the next lines check).
+            XCTAssertEqual(md[SafetensorsModelIO.Key.formatVersion], SafetensorsModelIO.formatVersion,
+                           "\(url.lastPathComponent): this build's format")
+            XCTAssertGreaterThanOrEqual(Int(md[SafetensorsModelIO.Key.formatVersion] ?? "") ?? 0, 11,
+                                        "\(url.lastPathComponent): format v11 or later")
             XCTAssertEqual(md[SafetensorsModelIO.Key.trainingStep], String(trainerStep),
                            "\(url.lastPathComponent): training_step is the trainer step")
             XCTAssertEqual(md[TrainerScheduleState.MetadataKey.completedTrainSteps], String(trainerStep),
