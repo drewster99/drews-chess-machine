@@ -667,6 +667,17 @@ final class ChessNetwork: @unchecked Sendable {
     /// Throws unless the network holds real weights — refuses evaluating,
     /// exporting, training or computing statistics from the zero-filled
     /// variables of an `overwrittenByLoad` network that was never loaded.
+    /// Throws on a network built with `ablationSites` for a pass that does
+    /// not feed the sites' placeholders (its compiled executables and
+    /// single-position feeds never include them, and MPSGraph aborts on an
+    /// unfed placeholder): such a network runs only through
+    /// `evaluateAblationPass` and `evaluateAnalysisTaps`.
+    private func requireNoAblationSites(_ operation: String) throws {
+        guard ablationSites.isEmpty else {
+            throw ChessNetworkError.ablationFeed("\(operation) cannot run on an ablation network (use evaluateAblationPass)")
+        }
+    }
+
     func requireLoadedWeights(_ operation: String) throws {
         if awaitingWeightLoad.value { throw ChessNetworkError.weightsNotLoaded(operation: operation) }
     }
@@ -1478,6 +1489,7 @@ final class ChessNetwork: @unchecked Sendable {
         ) throws -> Void
     ) throws {
         try requireLoadedWeights("evaluate")
+        try requireNoAblationSites("evaluate")
         let expected = 1 * arch.inputPlanes * Self.boardSize * Self.boardSize
         guard board.count == expected else {
             throw ChessNetworkError.boardSizeMismatch(expected: expected, got: board.count)
@@ -1606,6 +1618,7 @@ final class ChessNetwork: @unchecked Sendable {
 
     private func internalEvaluateValueDistribution(board: [Float]) throws -> (win: Float, draw: Float, loss: Float) {
         try requireLoadedWeights("evaluateValueDistribution")
+        try requireNoAblationSites("evaluateValueDistribution")
         let expected = 1 * arch.inputPlanes * Self.boardSize * Self.boardSize
         guard board.count == expected else {
             throw ChessNetworkError.boardSizeMismatch(expected: expected, got: board.count)
@@ -1741,6 +1754,7 @@ final class ChessNetwork: @unchecked Sendable {
         ) -> Void
     ) throws {
         try requireLoadedWeights("evaluateBatched")
+        try requireNoAblationSites("evaluateBatched")
         // Validation runs synchronously on `executionQueue` after the
         // [Float] has been pinned via `withUnsafeBufferPointer`. `count`
         // and `batchBoards.count` are stable for the rest of the body
@@ -2077,6 +2091,7 @@ final class ChessNetwork: @unchecked Sendable {
         consume: (MPSGraphTensorData) -> Void
     ) throws {
         try requireLoadedWeights("computeValueBaseline")
+        try requireNoAblationSites("computeValueBaseline")
         guard count >= 1 else {
             throw ChessNetworkError.boardSizeMismatch(expected: arch.inputPlanes * Self.boardSize * Self.boardSize, got: 0)
         }
@@ -2467,6 +2482,7 @@ final class ChessNetwork: @unchecked Sendable {
         count: Int
     ) throws -> (means: [[Float]], vars: [[Float]]) {
         try requireLoadedWeights("computeBatchStats")
+        try requireNoAblationSites("computeBatchStats")
         guard !bnBatchMeanTensors.isEmpty else {
             throw ChessNetworkError.outputMissing(
                 "computeBatchStats: bnBatchMeanTensors is empty — this method requires bnMode = .training"
@@ -2583,10 +2599,12 @@ final class ChessNetwork: @unchecked Sendable {
                 try writeEngramIndices(planes: buf, positions: count,
                                        into: entry.engramIndicesNDArray, site: "evaluateAnalysisTaps")
             }
+            var feeds = entry.feeds
+            try addAblationFeeds([:], to: &feeds)
             let results = try GPUSubmission.runGraph(
                 graph,
                 on: commandQueue,
-                feeds: entry.feeds,
+                feeds: feeds,
                 targetTensors: readbacks.map(\.tensor),
                 targetOperations: nil,
                 stage: .analysisTaps,
@@ -2672,25 +2690,7 @@ final class ChessNetwork: @unchecked Sendable {
                                        into: entry.engramIndicesNDArray, site: "evaluateAblationPass")
             }
             var feeds = entry.feeds
-            for site in ablationSites {
-                let feed = siteFeeds[site.id] ?? AblationSiteFeed(
-                    keep: [Float](repeating: 1, count: site.keepElementCount),
-                    fill: [Float](repeating: 0, count: site.fillElementCount))
-                guard feed.keep.count == site.keepElementCount, feed.fill.count == site.fillElementCount else {
-                    throw ChessNetworkError.ablationFeed(
-                        "site \(site.id): keep \(feed.keep.count) / fill \(feed.fill.count) values, "
-                        + "expected \(site.keepElementCount) / \(site.fillElementCount)")
-                }
-                guard let keepShape = site.keepPlaceholder.shape, let fillShape = site.fillPlaceholder.shape else {
-                    throw ChessNetworkError.variableShapeMissing("ablation site \(site.id)")
-                }
-                feeds[site.keepPlaceholder] = MPSGraphTensorData(
-                    device: graphDevice, data: Self.makeWeightData(feed.keep, dataType: site.dataType),
-                    shape: keepShape, dataType: site.dataType)
-                feeds[site.fillPlaceholder] = MPSGraphTensorData(
-                    device: graphDevice, data: Self.makeWeightData(feed.fill, dataType: site.dataType),
-                    shape: fillShape, dataType: site.dataType)
-            }
+            try addAblationFeeds(siteFeeds, to: &feeds)
             let targets: [MPSGraphTensor]
             switch readback {
             case .outputs: targets = [policyOutput, valueProbs]
@@ -2718,6 +2718,35 @@ final class ChessNetwork: @unchecked Sendable {
                 }
                 return AblationPassResult(policy: [], valueProbs: [], siteSums: sums)
             }
+        }
+    }
+
+    /// Every ablation site's keep and fill feeds into `feeds`: `siteFeeds`'s
+    /// where given, intact (every unit kept, fill 0) for every other site. Any
+    /// pass through a network built with `ablationSites` needs them, the
+    /// analysis taps included: MPSGraph aborts the process on an unfed
+    /// placeholder ("Unsupported MPS operation mps.placeholder") instead of
+    /// returning an error (a tap test hit it, stopped in Xcode's debugger).
+    private func addAblationFeeds(_ siteFeeds: [AblationSiteID: AblationSiteFeed],
+                                  to feeds: inout [MPSGraphTensor: MPSGraphTensorData]) throws {
+        for site in ablationSites {
+            let feed = siteFeeds[site.id] ?? AblationSiteFeed(
+                keep: [Float](repeating: 1, count: site.keepElementCount),
+                fill: [Float](repeating: 0, count: site.fillElementCount))
+            guard feed.keep.count == site.keepElementCount, feed.fill.count == site.fillElementCount else {
+                throw ChessNetworkError.ablationFeed(
+                    "site \(site.id): keep \(feed.keep.count) / fill \(feed.fill.count) values, "
+                    + "expected \(site.keepElementCount) / \(site.fillElementCount)")
+            }
+            guard let keepShape = site.keepPlaceholder.shape, let fillShape = site.fillPlaceholder.shape else {
+                throw ChessNetworkError.variableShapeMissing("ablation site \(site.id)")
+            }
+            feeds[site.keepPlaceholder] = MPSGraphTensorData(
+                device: graphDevice, data: Self.makeWeightData(feed.keep, dataType: site.dataType),
+                shape: keepShape, dataType: site.dataType)
+            feeds[site.fillPlaceholder] = MPSGraphTensorData(
+                device: graphDevice, data: Self.makeWeightData(feed.fill, dataType: site.dataType),
+                shape: fillShape, dataType: site.dataType)
         }
     }
 

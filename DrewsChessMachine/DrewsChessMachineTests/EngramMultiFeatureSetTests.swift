@@ -836,7 +836,9 @@ final class EngramMultiFeatureSetTests: XCTestCase {
         for position in 0..<count {
             let slice = Array(planes[position * stride ..< (position + 1) * stride])
             let codes = try Self.squareCodes(slice)
-            for featureSet in EngramBranchFeatureSet.allCases {
+            // The three patch-based sets this test covers (the directional rays,
+            // added later, have their own: EngramDirectionalRayTests).
+            for featureSet in [EngramBranchFeatureSet.patch3x3Square, .patch3x3PawnWindow5x5, .patch3x3KnightSquares] {
                 let keys = try slice.withUnsafeBufferPointer { try indexer.squareKeys(ofPosition: $0, featureSet: featureSet) }
                 for row in 0..<8 {
                     for col in 0..<8 {
@@ -849,6 +851,8 @@ final class EngramMultiFeatureSetTests: XCTestCase {
                             expected = EngramJointKeys.trainingKey(EngramJointKeys.components(of: .pawnWindow5x5, codes, square: plan))
                         case .patch3x3KnightSquares:
                             expected = EngramJointKeys.trainingKey(EngramJointKeys.components(of: .knightSquares, codes, square: plan))
+                        case .rayRank, .rayFile, .rayDiagonal, .rayAntidiagonal:
+                            preconditionFailure("not one of this test's sets")
                         }
                         XCTAssertEqual(keys[row * 8 + col], expected, "\(featureSet.rawValue) position \(position) square \(plan)")
                         XCTAssertEqual(featureSet.key(codes, square: plan), expected)
