@@ -12,6 +12,7 @@ Two sources, numbered so every later reference is unambiguous:
 - **R1-R12**: what the owner asked for (2026-12-13/14).
 - **A1-A11**: the analyses proposed independently by all three idea lists (this session, Codex, agy;
   `analysis-ideas-20261214/`). Their numbers in the merged candidate table at the end are given as "cand. #".
+- **B1-B6**: candidates proposed by one or two lists that the owner added on 2026-12-14.
 
 | ID | Item | Folded into | Phase |
 |---|---|---|---|
@@ -38,6 +39,12 @@ Two sources, numbered so every later reference is unambiguous:
 | A9 | Minimal board edits that flip a decision, and activation patching on them (cand. #12) | Propagation + patching | 8 |
 | A10 | Pairwise and cumulative ablations (cand. #13) | Similarity | 4 |
 | A11 | Unit card, puzzle card, position microscope (cand. #24) | Cards | 10 |
+| B1 | Stockfish centipawn loss of the played move vs the right move, by phase, theme, rating (cand. #21; owner 2026-12-14) | Checkpoint history | 3 |
+| B2 | Checkpoint averaging across LR troughs: does an average of nearby checkpoints play better? (cand. #15) | Checkpoint history | 3 |
+| B3 | Dose-response for "harmful" units (block1.branch ch011 first), checked on ordinary game positions as well as puzzles (cand. #4 + #19) | Similarity | 4 |
+| B4 | Where Engram file memory earns its keep, by board geometry (cand. #3) | Checkpoint history | 3 |
+| B5 | Training dynamics folded on the LR cycle, joined to A1's flapping puzzles (cand. #14) | Checkpoint history | 3 |
+| B6 | Negative-advantage signal audit: what the unlikelihood loss pushes on in replay batches (cand. #22) | Concept probes | 7 |
 
 ## Shared foundations (phase 0)
 
@@ -52,10 +59,15 @@ Built once, used by many items; each is the one source for what it provides.
   the move played and its probability, top-5 legal moves, value W/D/L. One binary file per checkpoint
   (`PuzzleResults`, versioned, written by `--probe-model --record-puzzles`), read by A1, A2, A7, R11/R12. The
   probe loop writes it at every probed checkpoint from now on; a backfill command fills past checkpoints.
-- **F3 Activation dump**: `--dump-activations <model> --positions <n> --sites <list>` writes, per site, the
-  activations of n sampled positions (corpus games, one position per game, fixed seed; the puzzle sets
-  optionally) as fp16, with an index of positions. 10-20k positions × every site of R-mxrv ≈ 1-2 GB, streamed to
-  disk. Read by R7, A3, A4, A5, A8. Positions and their F1 labels are written beside it.
+- **F3 Streamed activation statistics** (owner 2026-12-14: a full dump is too large). A full dump of R-mxrv is
+  about 384 KB per position in fp16 (about 24 sites × 128 channels × 64 squares), so 3.7 GB per 10,000 positions
+  per checkpoint. Instead, `--activation-stats <model> --positions <n>` makes one pass over n sampled positions
+  (corpus games, one position per game, fixed seed) and accumulates only what the analyses read: per site and
+  channel (and square) mean, second moment, |x| sum, fraction > 0, max (R7); probe sufficient statistics XᵀX and
+  Xᵀy against every F1 label (A3); cross-site covariance blocks for linear CKA (A8); top-k and matched-quiet
+  positions per channel (A5); the per-block policy readout statistics (A4). Tens of MB and about a minute per
+  checkpoint. An optional small raw dump (2,000 positions, residual-stream sites only, ≈ 200 MB) stays for ad hoc
+  work.
 - **F4 Intervention hook**: generalizes the ablation masks to per-position fills (activation injection) and
   readback of every site in one pass. Used by R6, R8, A6, A9, A10.
 
@@ -202,6 +214,31 @@ an unrelated square.
 Pairs chosen from R2's similarity (correlated, anticorrelated, unrelated) and the top units by cost: interaction =
 joint Δ − sum of single Δ, per puzzle; redundant backups and synergistic pairs; cumulative top-k ablation curves.
 
+### B1-B6 — owner-added analyses
+
+- **B1 Stockfish centipawn loss**: for each puzzle and checkpoint (from F2), Stockfish (installed) evaluates the
+  position after the right move and after the played move at a fixed depth (14 first); centipawn loss by phase,
+  theme, rating, and over checkpoints. ~180,000 evaluations for the large set ≈ 20 min on the CPU; cached per
+  (position, move, depth) so each checkpoint only evaluates moves not seen before. Also on held-out corpus
+  positions for ordinary-play blunder curves.
+- **B2 Checkpoint averaging**: average the weights of k consecutive checkpoints (around an LR trough, and across
+  a whole cycle), probe on the wide and large sets; BN running statistics recomputed on the averaged weights
+  (calibration pass), since averaged weights don't match averaged statistics. Seconds of GPU per average.
+- **B3 Dose-response**: scale one unit by g ∈ {0, 0.25, 0.5, 0.75, 1, 1.25} and separately replace its
+  constant part with its mean while keeping its signal; ~12 passes per unit (the wide set first: ~0.3 s per pass,
+  so seconds; the large set ~40 s per unit), on 2-3 checkpoints, plus ordinary corpus positions scored by the
+  policy loss against played moves and value loss against results. Starts with block1.branch ch011, block0.mid
+  ch113 and block1.state ch034 / ch118 (the units whose removal helped). Small next to the maps already run.
+- **B4 Engram by geometry**: per puzzle, R-mxrv vs Engram-on vs Engram-off at matched steps; enrichment of
+  genuine new solves by F1 geometry (open files, ray length to the first blocker, rook-king alignment, pawn
+  direction). CPU over existing paired records, re-probing only where records are missing.
+- **B5 Dynamics on the LR cycle**: phase-fold `[DYNAMICS]`, `[LAYER-HEALTH]` and step-line metrics on the
+  schedule's cycle; overlay A1's solved→missed / missed→solved counts. CPU over existing logs.
+- **B6 Negative-advantage audit**: on replay batches, which moves the unlikelihood branch pushes down (by F1 move
+  type and phase), how often it pushes down a move that a later checkpoint plays and wins with, and its gradient
+  share against the positive branch. Needs the trainer's per-sample loss terms on a sampled batch (a read-only
+  probe; probe isolation rules apply).
+
 ### A11 — cards
 
 - Unit card: ablation result and theme profile (R1), statistics (R7), feature card (A5), similarity neighbours
@@ -222,11 +259,12 @@ then wider.
    dump, F4 intervention hook.
 1. **Basics**: R3 overlay, R5 site glossary, R10 input-plane meanings.
 2. **Puzzle types**: R1 theme profile, R4 theme grids, R11 / R12 puzzle-type and rating filter.
-3. **Checkpoint history**: A1 learning and forgetting, A2 failure atlas.
-4. **Similarity**: R2 unit similarity and clustering, A10 pairwise / cumulative ablations.
+3. **Checkpoint history**: A1 learning and forgetting, A2 failure atlas, B1 Stockfish centipawn loss, B2
+   checkpoint averaging, B4 Engram by geometry, B5 dynamics on the LR cycle.
+4. **Similarity**: R2 unit similarity and clustering, A10 pairwise / cumulative ablations, B3 dose-response.
 5. **Statistics and feature cards**: R7, A5.
 6. **Spatial units**: R6.
-7. **Concept probes**: A3, A4, A8.
+7. **Concept probes**: A3, A4, A8, B6 negative-advantage audit.
 8. **Propagation and patching**: R8, A9.
 9. **Saliency and heads**: A6, A7.
 10. **Cards**: A11 (unit card, puzzle card, position microscope).
@@ -270,12 +308,9 @@ then wider.
 
 ## Not planned (proposed by one or two lists; kept for later)
 
-From the merged candidate table: Engram help by board geometry (cand. #3), dose-response for harmful units such
-as block1.branch ch011 (cand. #4), training dynamics folded on the LR cycle (cand. #14), checkpoint averaging
-(cand. #15), mirror invariance (cand. #16), illegal-move mass anatomy (cand. #17), multi-move puzzle continuation
-(cand. #18), puzzle gains vs ordinary play (cand. #19), Engram key frequency and collisions (cand. #20),
-Stockfish centipawn-loss curves (cand. #21), negative-advantage signal audit (cand. #22), weight spectra and
-effective rank (cand. #23).
+From the merged candidate table: mirror invariance (cand. #16), illegal-move mass anatomy (cand. #17),
+multi-move puzzle continuation (cand. #18), Engram key frequency and collisions (cand. #20), weight spectra and
+effective rank (cand. #23). (#3, #4 with #19, #14, #15, #21, #22 were added as B1-B6.)
 
 ## Candidate analyses beyond the browser (2026-12-14)
 
