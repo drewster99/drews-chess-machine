@@ -1,16 +1,58 @@
 # Network insight tools: ablation browser second release and interpretability analyses
 
 Owner requests 2026-12-13 / 2026-12-14. Builds on `NETWORK_ABLATION_MAP_PLAN.md` (the ablation map, its run
-folders and the first browser). Status: **planned, revision 2** (2026-12-14; owner: do every item the owner asked
+folders and the first browser). Status: **planned, revision 3** (2026-12-14; owner: do every item the owner asked
 for, plus every analysis all three idea lists proposed, folding them together where they overlap); implementation
-starts after the first release's review fixes land.
+starts after the first release's review fixes land, unattended, phase by phase, by agents that read only this plan
+(see "Running unattended").
 
 Revision 2 folds in three independent reviews of revision 1 (commit `3e465e0f`): Codex, a fresh agent and agy, with
 their shared prompt, copied verbatim to `insight-plan-reviews-20261214/`. Every finding was checked against the code
 and is listed with its verdict in "Review record (revision 2)". The reviews read revision 1, before B1-B6 and the
 streamed F3 (commit `b8bc2e95`). Findings about the old F3 dump are applied to the streamed design.
 
+Revision 3 folds in the final pre-implementation review of revision 2 (commit `854339bd`), by Codex, copied verbatim
+with its prompt to `insight-plan-reviews-20261214/rev2-codex.md` and `rev2-prompt.md`. Every finding was checked
+against the code it cites; verdicts are in "Review record (revision 3)". Scope is unchanged (owner): R1-R12, A1-A11,
+B1-B6 and S1-S2 all stay; only how they are done changed.
+
 Sizes are base-2 (1 KB = 1024 B, 1 MB = 1024² B, 1 GB = 1024³ B), with exact byte counts where they were computed.
+
+## What changed in revision 3
+
+1. **Unattended running is specified** (new section "Running unattended"): how to build and test overnight
+   (`xcodebuild build-for-testing` + `test-without-building -only-testing:` into a scratch derived-data folder,
+   trashed after), frozen builds for data commands, and the GPU rules beside the two live trainers.
+2. **The pilot climbs to the production chunk.** The wide set (4,435) never reaches the 8,192-position chunk, so
+   every new graph is piloted at 512 → 1,024 → 2,048 → 4,096 → 8,192 positions on the large set. A GPU fault in any
+   process ends all analysis GPU work for the night.
+3. **The logit margin comes from raw logits.** The stored NLL is floored at 1e-8 and the top 5 can omit the rival,
+   so schema-2 rows carry a margin block (rival index, own margin, margin against the intact pass's rival), computed
+   while scoring.
+4. **New GPU products for existing maps go to a versioned `analysis/` folder**, never into the map's resume. Legacy
+   schema-1 means are regenerated, not trusted, and each analysis replays stored rows before using a new build.
+5. **A4's lens maps to the last block state**, then runs the production tail once. `.tower` is recorded after the
+   tower-end BN and activation, so revision 2's lens applied that tail twice.
+6. **A8 across checkpoints needs a paired pass.** One checkpoint's statistics cannot give cross-model products, so a
+   two-model streamed pass accumulates them. Channel matches are fitted on the train fold and scored on test.
+7. **A10 runs every arm on its own instrumented network**, keyed by the instrumented site set. Nulls are matched by
+   site pair and method. Interactions are confirmed on held-out puzzles, and a fixture has an analytically known
+   softmax interaction.
+8. **Corrected numbers.** Map 4 has 6,253 records (3,126 zero + 3,101 mean + 26 intact). R6 has 24 spatial
+   non-input sites (3,920 passes). A channel × rank / file sweep has 2,048 units per 128-channel site. A1's 1.7 s
+   was GPU time only.
+9. **Producers named for every promised quantity:** A5's quiet-match pass, R7's reference sample on zero-only runs,
+   B3's two dose equations through one affine intervention, B6's gradient at the logits on an offline trainer
+   snapshot, and B1's terminal, mate and cache rules.
+10. **Encoder geometry and constant planes come from the code.** One extracted `BoardEncoder` square mapping (tensor
+    row 7 is the mover's back rank), and constant or broadcast planes come from `InputEncoding`, not plane 24.
+    F4a lists the Engram gate site.
+11. **Statistics edge cases.** Count-based `AblationSummary` functions for filters. An all-puzzles filter has no
+    complement. "Full rating range" means no rating filter. The 100 ms target is for a warm recompute only.
+12. **Checkpoint history uses the real trajectory:** 866 files, seven model IDs and five off-grid segment ends. They
+    are sorted by trainer step into a frozen list, and flips are normalized by interval. ARI compares two medoid
+    fits on one common puzzle set.
+13. **Phases are concrete.** Each lists files, commands, test classes, validation and acceptance.
 
 ## What changed in revision 2
 
@@ -100,41 +142,123 @@ All size estimates below use these; each was counted from the map-4 manifest or 
   tower, policy.pre, value.conv (24 channels) and value.fc1 (128 units). Every other site has 128 channels.
 - **Activation elements per position:** 191,680. That is input 25 × 64 = 1,600, plus 23 channel sites × 128 × 64 =
   188,416, plus value.conv 24 × 64 = 1,536, plus value.fc1 128.
-- **Passes:** 6,217 passes in 6.0 h beside both trainers (≈ 3.5 s per large-set pass), with peak 2.3 GB. Records
-  take 10 GB on disk, and `units.jsonl` has 3,126 zero-method lines.
+- **Records (counted on disk, `map4-782k-large/passes/`):** 6,253 `.bin` records: 3,126 zero + 3,101 mean ablation
+  passes (6,227 passes) + 26 site intact records. They hold 10,741,750,002 B (10.0 GB). `units.jsonl` has 6,227
+  lines. The run took ≈ 6.0 h beside both trainers (≈ 3.5 s per large-set pass), with peak 2.3 GB.
+- **Means files:** 25 `means.<site>.json`, written by schema 1 as bare Float arrays, with no site, sample, model or
+  digest. The current reader, `AblationRunFolder.SiteMeans.read`, refuses them.
 - **Pass record:** 19 B per row (UInt8 solved, UInt16 rank, Float32 NLL, 3 × Float32 value). The large set is
-  90,378 rows, so a pass is 1,717,182 B.
-- **Large-set probe of one checkpoint:** median 1.7 s, from R-mxrv's probe log. All 866 checkpoints (every 1,000
-  steps) exist on disk, and all were probed on the large set (summary lines only, `large_probe.jsonl`).
+  90,378 rows: 1,717,182 B of rows, 1,717,234 B per file with header and trailer.
+- **Spatial sites:** 24 non-input sites have an 8×8 layout: stem, 5 × (preact, mid, branch, state), tower,
+  policy.pre (all 128 channels) and value.conv (24 channels). value.fc1 has none.
+- **Large-set probe of one checkpoint:** median `gpuMs` 2.07 s over the 866 lines of `large_probe.jsonl`. `gpuMs`
+  covers the batched forward and readback only (`SessionController+TacticalProbe.runBatch`). It excludes model load,
+  encoding, the CPU fold and any record writing, so a complete checkpoint is timed in phase 3's pilot.
+- **Checkpoints:** the 866 large-probe lines name 866 distinct files under seven model IDs (one per lineage
+  segment's writer). 861 are on the 1,000-step grid; five are segment ends at trainer steps 765, 106,140, 382,386,
+  440,982 and 502,757 (`experiments/20261201-mxrv-5x3x3-elite/README.md`).
 - **LR schedule:** a 0.002 ↔ 0.02 cosine cycle with a 10,000-step period (`experiments/20261201-mxrv-5x3x3-elite/README.md`).
+- **Held-out corpus:** `20261108-100629-lahw9i` (name `elite-heldout-2026-10`, `HELDOUT_EVAL_AND_SHARPNESS_PLAN.md`
+  phase 0): Lichess October 2026, the training corpus's elite filter, never trained on.
+- **Live trainers** (both frozen builds, `--replay-corpus` on the elite corpus): R-mxrv (`DCM-2701-e5e79ab2`) and
+  file-every-block (`DCM-2898-4886bc9d`). A GUI-less Lichess bot (`DCM-2893-226b406c`) also runs. None of them is ever
+  touched.
 
 ## Cost and contention
 
 Two trainers share the GPU with every command this plan adds.
 
-- **Pilot first.** Each data command runs first on the wide set beside both trainers. The pilot records each
-  trainer's steps/s from its step lines (before, during, after), the command's peak footprint, and any `[GPU-SLOW]`
-  line (a command buffer ≥ 5 s, `GPUSubmission.slowBufferMs`). A `[GPU-SLOW]` line or a GPU fault stops the pilot,
-  and the chunk size is lowered before a rerun. A slower trainer is recorded, not refused: the owner accepts
-  slowdowns (2026-10-05).
-- **Chunk sizes.** Forward chunks stay at most `ProbeModelCLI.forwardChunkPositions` (8,192). Any readback
-  of intermediate tensors is chunked so one chunk's readback stays ≤ 512 MB. A fp32 readback of every site at
-  8,192 positions would be 8,192 × 191,680 × 4 B = 6,280,970,240 B (5.85 GB); at 512 positions it is 392,560,640 B
-  (374 MB).
+- **Pilot ladder, through the production size.** The wide set has 4,435 puzzles, below the 8,192-position forward
+  chunk, so a wide-set pilot never runs the full-size executable. Every new graph (each new network kind, readback
+  mode, intervention or chunk size) is therefore piloted on the large set at 512, 1,024, 2,048, 4,096 and then
+  8,192 positions per submission. Each rung runs only after the previous one finished clean. For each rung the pilot
+  records:
+  - each trainer's steps/s from its step lines, before, during and after;
+  - the command's peak footprint and per-chunk GPU time;
+  - any `[GPU-SLOW]` line (a command buffer ≥ 5 s, `GPUSubmission.slowBufferMs`) in the command's own log.
+- **Stop rules.**
+  - A `[GPU-SLOW]` line in the command's log stops the ladder. The largest clean rung becomes the command's chunk
+    size, recorded in its output.
+  - A GPU fault anywhere ends all analysis GPU work for the night, with no retry. That means `[GPU-ERR]`,
+    `[GPU-SYSLOG]` or `[GPU-INFLIGHT]` in the command's log or either trainer's session log, or a trainer exiting
+    (exit 36 = GPU fault). The fault is written to the phase's notes for the owner. A GPU reset kills the other
+    processes' in-flight work: R-mxrv lost segment 5 this way on 2026-12-07 (exit 36, no save after the fault).
+  - A slower trainer is recorded, not refused: the owner accepts slowdowns (2026-10-05).
+- **Watching the trainers.** Their session logs are the newest `dcm_log_*.txt` files whose `[APP]` line names
+  build 2701 or 2898. A small watcher, started in the background before each GPU command and stopped after it, runs
+  `tail -F` on both logs and on the command's log. It also checks `kill -0` on both PIDs every 30 s. On a stop rule
+  it writes one line to the phase's notes and sends SIGINT to the analysis command only (never to a trainer).
+- **Chunk sizes.** Forward chunks stay at most `ProbeModelCLI.forwardChunkPositions` (8,192), lowered by the ladder.
+  Any readback of intermediate tensors is chunked so one chunk's readback stays ≤ 512 MB. A fp32 readback of every
+  site at 8,192 positions would be 8,192 × 191,680 × 4 B = 6,280,970,240 B (5.85 GB); at 512 positions it is
+  392,560,640 B (374 MB).
 - **The pilot replaces estimates.** Each phase's measured times replace the estimates in this table, as in the base
   plan:
 
 | Item | Work | Estimate (large set beside both trainers) |
 |---|---|---|
-| A1 | 866 checkpoints × one large probe | 25-45 min GPU; F2 records 3.57 GB |
-| R6 | 23 channel sites × (8 ranks + 8 files + 64 squares) × 2 methods = 3,680 passes, + 80 input passes (zero) | ≈ 3.7 h (wide ≈ 20 min) |
-| R6 channel × rank / file | 1,024 units × 2 methods per site | ≈ 2 h per site, on request only |
+| A1 | 866 checkpoints × one large probe | ≥ 866 × 2.07 s = 30 min of GPU time alone; load, encode, CPU fold and record writing timed on one checkpoint first; F2 records 4.37 GB |
+| R6 | 24 spatial non-input sites × (8 ranks + 8 files + 64 squares) × 2 methods = 3,840 passes, + 80 input-plane passes (zero only) = 3,920 | ≈ 3.8 h (3,920 × 3.5 s) |
+| R6 channel × rank / file | 128 channels × 16 = 2,048 units × 2 methods = 4,096 passes per 128-channel site | ≈ 4.0 h per site, on request only |
 | R8 | every unit of a map on 1,024 sampled puzzles (1/88 of a large pass) | ≈ 15 min for map 4 + readback; pilot first |
-| A10 | ~200 chosen + 200 random pairs × 2 methods = 800 joint passes, singles reused | ≈ 47 min |
-| B3 | 4 units × 12 settings × 3 checkpoints | ≈ 9 min |
+| A10 | per arm one pass; ≈ 200 chosen pairs and 200 matched random pairs, × 2 methods, × 3 arms (A, B, A+B) = 2,400 passes, + one intact pass per instrumented network, + cumulative curves (≈ 160 passes) | ≈ 2.6 h |
+| B3 | 4 units × 11 settings × 3 checkpoints = 132 passes, + held-out corpus scoring per setting | ≈ 8 min GPU + corpus scoring |
 | F3 | 20,000 positions per checkpoint, 2 passes (statistics, then probe scoring) | minutes per checkpoint |
 | A4 | one puzzle pass with a readout per block | ≈ 2 × a probe pass per checkpoint |
 | A6 | 64 edited boards per puzzle, batched per chunk | ≈ 1 min per 1,000 puzzles |
+
+## Running unattended (builds, tests, data commands)
+
+Every phase is implemented by an agent that reads only this plan, overnight, beside the two live trainers. These
+rules override the project's interactive defaults for this plan's implementation only (owner, 2026-12-14).
+
+- **Never touch the trainers or the bot.** Never signal, renice, pause or restart a process running from
+  `FrozenBuilds/` or a `--replay-corpus` / `--lichess-bot` process. Never open their sessions, logs (except to read
+  them) or model files for writing.
+- **Builds.** From the repo root, with `DD=/private/tmp/claude-501/s/382961172324/scratchpad/dd-insight` (never
+  Xcode's own `~/Library/Developer/Xcode/DerivedData`):
+  ```
+  xcodebuild build-for-testing -project DrewsChessMachine/DrewsChessMachine.xcodeproj \
+    -scheme DrewsChessMachine -destination 'platform=macOS' -derivedDataPath "$DD" -quiet
+  ```
+  - The build must finish with no errors and no new warnings. Compare warnings against the phase's first build.
+  - Every build bumps `DrewsChessMachine/build_counter.txt` and regenerates `App/BuildInfo.swift`. Never hand-edit
+    them, and stage them only in a frozen-build commit (below).
+  - One build at a time. Never run two `xcodebuild` processes at once.
+- **Tests.** After `build-for-testing`, one test class (or method) per invocation:
+  ```
+  xcodebuild test-without-building -project DrewsChessMachine/DrewsChessMachine.xcodeproj \
+    -scheme DrewsChessMachine -destination 'platform=macOS' -derivedDataPath "$DD" \
+    -only-testing:DrewsChessMachineTests/<Class>[/<method>]
+  ```
+  - The scheme's test plan sets `DCM_RUN_SLOW_TESTS=1`, so never select a gated forensic class
+    (`MacOS27NaNIsolationTests`, `ConvKernelExecutionPathNumericsTests`, `MPSGraphFP32ConvWeightGradientBugMapTests`,
+    or any class calling `SlowTestGate.requireEnabled`).
+  - A test class that runs MPSGraph is GPU work: it follows the GPU rules below and runs only when no analysis GPU
+    command is running.
+  - The full suite is not run unattended (owner: no full suite unless asked; queue long suites for low
+    contention). Each phase runs its own new classes, every `Ablation*` class (`AblationRunFolderTests`,
+    `AblationRunTests`, `AblationSitesTests`, `AblationSummaryTests`, `AblationUnitSelectionTests`) and the
+    existing classes named in its "Tests" line. The full suite is left to the owner, listed in the final summary.
+  - New tests follow the project's rules. Private `UserDefaults` through `makeTemporaryDefaultsSuite()`. Test real
+    files the app writes; never add an app input path only for tests. A bug-fix test is shown failing before the
+    fix.
+- **Data commands run from a frozen build.** After a phase's code is committed and built, copy the product:
+  `ditto "$DD/Build/Products/Debug/DrewsChessMachine.app" "$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-<build>-<git8>.app"`
+  (build number from `BuildInfo.swift`, 8 characters of `git rev-parse HEAD`). Then commit
+  `build_counter.txt` + `BuildInfo.swift` as "Build <N> (frozen as DCM-<N>-<git8>): <phase>", as earlier frozen
+  builds were. Every data command in this plan runs from that frozen path, never from `$DD`.
+- **GPU rules.** One analysis GPU process at a time (data command or GPU test class), each under the watcher and
+  stop rules of "Cost and contention". New graphs climb the pilot ladder first. Long commands run in the background
+  with a completion notification, never a sleep loop.
+- **Cleanup.** At the end of the night (and before any rebuild from scratch), `trash "$DD"`. Never `rm -rf`.
+- **Commits.** Per phase: stage only the files the phase changed (never the dashboards, experiment data or other
+  untracked files already in the tree) with `git add <file>…`. Commit with a plain message and no AI attribution,
+  then a bare `git push`. Never amend, stash, reset, rebase or force-push.
+- **Reviews.** Codex runs with stdin closed: `codex exec -s read-only -o <out>.md - < <prompt>.md`. Every finding is
+  checked against the code before acting on it.
+- **Blockers.** Record the decision taken and its reason in the phase's notes (`documentation/plans-active/insight-plan-notes.md`,
+  one section per phase), then continue. Never stop for a question the plan answers.
 
 ## Shared foundations
 
@@ -149,12 +273,43 @@ Built once, each just before its first consumer. Each is the one source for what
   (`AblationRunFolder.requireSameSet`). Schema-1 runs (maps 1-4) recorded no breakdown fingerprint, so a later tag
   change cannot be detected. Their index records that, and the browser shows the note `requireSameSet` returns.
 - **`index/solved.bits`.** One packed bitset per pass record and per site intact record, rows in record order.
-  ⌈90,378 / 8⌉ = 11,298 B per pass; for map 4, 6,217 × 11,298 = 70,239,666 B (67.0 MB).
-  - It is built once by reading every record (10 GB for map 4; the cold build time is measured and recorded).
+  ⌈90,378 / 8⌉ = 11,298 B per record; for map 4, 6,253 × 11,298 = 70,646,394 B (67.4 MB).
+  - It is built once by reading every record (10.0 GB for map 4; the cold build time is measured and recorded).
   - Each row is keyed by its record's SHA-256 trailer, so a changed record invalidates exactly its row.
-  - The records stay unmapped. Mapping 6,217 files would still read 10 GB on first touch.
+  - The records stay unmapped. Mapping 6,253 files would still read 10.0 GB on first touch.
+- **Writing safely.** `--ablation-index` takes the run folder's `.lock` (`FileSafety.openExistingRegularFileWithExclusiveLock`,
+  as `--resume` does), so it never runs beside a map writing the same folder. Every file it writes is staged and
+  published through `FileSafety` (`replaceRegularFile` with the identity read at inspection), `index/` last, so a
+  reader never sees a half-written index.
 - **No architecture JSON in the run folder.** The model file's hash names the architecture, and the manifest's site
   list plus `AblationSiteID` describe the sites. A copy would be a second description.
+
+### F0b Analysis outputs for existing maps (phase 1)
+
+R7 statistics, R8 propagation, A5 quiet matches and the on-demand live pass add GPU products to maps that already
+exist. A map's own resume refuses another build (`AblationMapCLI`: "only `--ablation-summaries-only` may use another
+build"), and that guard stays. So new products never resume the map.
+
+- **Folder.** `<run>/analysis/<product>/`, with its own `manifest.json`: product name and schema, build and git,
+  model file SHA-256 (must equal the map's `model_content_sha256`), set fingerprint, sites. Each product has its own
+  schema number, separate from the map's.
+- **Replay check before any new GPU product.** The analysis command re-runs, on its own build, each involved site's
+  intact pass and three of that site's stored zero-method unit passes (the first, middle and last unit by name;
+  zero needs no means, so the check does not depend on the legacy means). It compares
+  them with the stored rows under the map's intact rule (≤ 1 in 1,000 puzzles changes solved). A larger difference
+  refuses the product and names the site. `--ablation-allow-intact-difference` is not honoured here.
+- **Legacy means.** Schema-1 `means.<site>.json` files are bare arrays with no provenance, so they are never read by
+  new code. Map 4's `reference_sample.json` is a recipe (corpus `20260704-215145-op24Gp`, seed, stream
+  `analyzer.engram.position_sample`, 16,384 positions, one per game) with no positions digest. A product that needs
+  means regenerates the positions from that recipe through the same sampler the map used. It records their SHA-256
+  and recomputes the means on them, written as `SiteMeans` (site, sample digest, model SHA-256, values digest) under
+  `analysis/means/`. The max |difference| from the legacy array is recorded in the product's manifest. A difference
+  above 1e-3 × the site's mean |value| means the recipe did not reproduce: it is flagged there and in the browser,
+  and the regenerated means are still the ones used.
+- **Lock and publication** as F0: the run folder's `.lock` is held for the whole command, and every file is
+  published through `FileSafety`.
+- **One reader.** `AblationRunFolder` gains `analysisProduct(named:)`, the only reader of `analysis/`, used by the
+  browser and the report.
 
 ### F1 Board labels (phase 3)
 
@@ -169,29 +324,55 @@ Built once, each just before its first consumer. Each is the one source for what
 - **New.** Passed / isolated / doubled pawns, king-ring squares and their attackers, mobility, and hanging pieces.
   A hanging piece is attacked and either undefended or attacked by a lower-value piece.
 - **Two frames, one conversion.** Every square label exists in the absolute frame (`GameState`) and in the encoder
-  frame (mover-relative, vertically flipped for black). The conversion is `BoardEncoder`'s own square mapping, called,
-  never copied. Activations are in the encoder frame; displays use the absolute frame.
+  frame (mover-relative, vertically flipped for black). Activations are in the encoder frame; displays use the
+  absolute frame.
+  - Today the flip is inline in `BoardEncoder.writeBasicBlock` (`sourceRow = flip ? 7 - row : row`; also the
+    en-passant row). Phase 3 extracts it as `BoardEncoder.encoderSquare(row:col:perspective:) -> (row, col)` and its
+    inverse. `writeBasicBlock` calls them, and so do F1, R6 and A6. There is no second copy.
+  - Geometry: `GameState.board` row 0 is rank 8, so for either mover, tensor row 7 is the mover's back rank and row 0
+    is the opponent's. Mover-relative rank m (1 = the mover's back rank) is tensor row 8 − m.
+- **Constant and broadcast planes come from `InputEncoding`.** A plane is per-square only if the encoding says so. A
+  plane that is the same on every square (castling, halfmove clock, repetition counts and patterns, the `basic25`
+  board-edge marker) is a broadcast plane. `InputEncoding` gains one per-plane property (part of R10's table):
+  `.perSquare` / `.broadcast` / `.constant`. Every consumer (R6 input units, A6 occlusion, F5 labels) reads it,
+  never a plane index: plane 24 is the edge marker only in `basic25`, and a repetition-pattern plane in `basic30`.
 - **Identity.** A position's identity is its `PositionKey`.
 
 ### F2 Puzzle-results store (phase 3)
 
-- **One format.** The per-puzzle store is `AblationPassRecord` **schema 2**. Rows are as in schema 1, plus an
-  optional top-5 block (policy index UInt16 in the encoder frame + Float32 probability, 6 B per move), announced in
-  the header. Schema-1 records still read.
-  - A row with top-5 is 19 + 5 × 6 = 49 B. The large set is 90,378 × 49 = 4,428,522 B (4.22 MB) per checkpoint,
-    and 866 checkpoints are 3,835,100,052 B (3.57 GB).
+- **One format.** The per-puzzle store is `AblationPassRecord` (`App/AblationMapCLI.swift`) **schema 2**. Rows are
+  as in schema 1 (19 B), plus two blocks announced in the header. Schema-1 records still read; their margin and
+  moves read as "not recorded".
+  - **Margin block (always in schema 2), 10 B:** rival policy index UInt16 (encoder frame; `0xFFFF` = none), margin
+    Float32, frozen margin Float32 (NaN = unavailable).
+  - **Top-moves block (optional), 31 B:** count UInt8 (0-5; fewer than five legal moves gives fewer), then 5 ×
+    (policy index UInt16 + Float32 probability), padded with `0xFFFF` / NaN.
+  - A row is 29 B, or 60 B with top moves. The large set with top moves is 90,378 × 60 = 5,422,680 B (5.17 MB) per
+    checkpoint, and 866 checkpoints are 4,696,040,880 B (4.37 GB).
 - **Writer.** `--probe-model … --probe-records-out <folder>` writes one record per checkpoint × set, named by
   `model_id` and `training_step`. Beside it goes a JSON companion: model file SHA-256, set ID / fingerprint /
   count, build.
   - `--probe-positions-out` gains top 2-5 from the same `ProbeResult` (one scorer, two renderings of the same
     result; JSONL for people, the record for tools).
   - "Backfill" is running `--probe-model` over past checkpoints. There is no second command.
-- **Ablation maps.** A map may record top-5 per row (`--ablation-record-top-moves`). This is opt-in: map 4 would grow
-  from 10 GB to 6,217 × 4,428,522 B = 25.6 GB. Without it, a puzzle outside the exemplars gets its top moves from
-  the base plan's on-demand live pass (specified there, not built yet; built in phase 2).
-- **Logit margin** (A9, A10, B-items): log p(accepted) − log p(best non-accepted move). It comes from the stored NLL
-  (`ProbeBookmoveNLL`, the summed acceptable probability) and the top 5. It is recorded as unavailable when no
-  non-accepted move is in the top 5.
+- **Ablation maps.** New maps write schema 2 with the margin block: 6,227 passes would take 15.2 GB instead of
+  10.0 GB. Top moves per row are opt-in (`--ablation-record-top-moves`; 31.4 GB for a map-4-sized run). Without
+  them, a puzzle outside the exemplars gets its top moves from the base plan's on-demand live pass (specified there,
+  not built yet; built in phase 2). Existing maps (schema 1) have no margins and no moves.
+- **Logit margin** (A6, A9, A10, B-items), computed from the raw policy logits while scoring, in Float64, never from
+  the stored NLL. `ProbeBookmoveNLL` floors the accepted probability at 1e-8 (NLL ≤ 18.42), and the top 5 can omit
+  the rival.
+  - Over the legal moves, with A = the puzzle's accepted moves that are legal (multi-answer puzzles have several)
+    and R = the other legal moves: margin = logsumexp(z_A) − max(z_R). The softmax normalizer cancels.
+  - The rival is argmax over R; its index is recorded.
+  - Margin is NaN when A or R is empty (a puzzle whose every legal move is accepted, or an accepted move that is
+    illegal in the record's encoding). The count of NaN rows is shown with every margin statistic.
+  - **Frozen margin**: logsumexp(z_A) − z_{r₀}, where r₀ is the rival recorded by the reference pass. A map's
+    reference is its site's intact pass (which runs first today), so every arm of a comparison uses the same legal
+    pair. A probe record's reference is itself (frozen = own margin). A comparison whose reference rival became
+    illegal in an arm's position is reported "move removed" (A6 edits only).
+  - One function computes both, `PolicyMargin.compute(logits:legal:accepted:frozenRival:)`, shared by
+    `--probe-model`, the ablation scorer and the live passes.
 - **Probe loop.** `experiments/probe_loop.sh` runs a frozen `PROBE_BIN` that refuses unknown flags. Recording from
   the loop starts only with a new frozen build. The script is replaced only between runs, because zsh reads a
   running script as it goes.
@@ -222,11 +403,36 @@ Owner 2026-12-14: a full dump is too large.
     `ActivationStatistics` type as R7.
   - Ridge statistics per site: XᵀX, Xᵀy and yᵀy for every F1 label. The feature is either the 128-vector at one
     square (square labels) or the per-channel board mean (global labels).
-  - Cross-site XᵀY (C × C), with the extra terms debiased CKA needs: Σx, Σy, Σ‖x‖²‖y‖², Σx‖y‖², Σ‖x‖²y, rows =
-    (position, square). For 26 sites that is 351 site pairs × 128² × 8 B ≈ 44 MB per fold.
-  - Per-channel top-32 heaps of (position, square), plus quiet-candidate heaps.
+  - Cross-site XᵀY (C × C) within this checkpoint, with the extra terms debiased CKA needs: Σx, Σy, Σ‖x‖²‖y‖²,
+    Σx‖y‖², Σ‖x‖²y, rows = (position, square). For 26 sites that is 351 site pairs × 128² × 8 B ≈ 44 MB per fold.
+    These serve A4's tuned lens and A8 within one checkpoint. They cannot give products between two checkpoints
+    (see the paired pass).
+  - value.fc1 has no square axis: its rows are positions, never (position, square). Its products with spatial sites
+    use the spatial site's per-channel board mean, so both have one row per position.
+  - Per-channel top-32 heaps of (position, square) by activation.
 - **Second pass** (A3). Applies the fitted probes and bins scores into 1,024-bin histograms per label for AUROC and
   average precision.
+- **Quiet-match pass** (A5, per site, on request): `--activation-stats … --quiet-matches <site>`.
+  - For each channel c, it takes the distinct squares S_c of c's top-32 heap.
+  - It streams the sample again, keeping every position's activation (Float32) for every (c, s ∈ S_c). The 3×3
+    neighbourhood code (9 squares × 13 states, encoder frame, packed in a UInt64) is kept once per (position,
+    square), independent of channel.
+  - From these it computes the exact median per (c, s), and for each top board the nearest board below that median
+    (exact neighbourhood match first, else the smallest Hamming distance, from another game; ties go to the lower
+    activation).
+  - Memory: at most 128 × 32 × 20,000 × 4 B = 327,680,000 B (312.5 MB) per site, plus 20,000 × 64 × 8 B =
+    10,240,000 B (9.8 MB) of codes. Results go to `analysis/stats/<site>.quiet.json` (F0b) for a map, or beside the
+    statistics output otherwise.
+- **Paired pass** (A8 across checkpoints or runs): `--activation-pair-stats <model A> <model B> --sample … --sites
+  <a-sites> : <b-sites>`.
+  - Both models evaluate the same chunk of the sample, each with its own encoding and its own all-site readback
+    (chunked as above; peak ≈ 2 × 374 MB).
+  - It accumulates, per selected site pair (A site, B site) and fold: X_Aᵀ X_B and the debiasing terms above, with
+    the same row definition (rows = (position, square), or positions for value.fc1 and board means).
+  - Selection is explicit: adjacent checkpoints of a run, or the matching sites of two runs (`--sites` lists them),
+    never all pairs.
+  - Output: `pairstats/<modelA>-<modelB>.bin` plus a companion with both model SHA-256s, sample digest and fold
+    hashes.
 - **Raw dump** (optional, for ad hoc work). Residual-stream sites only (stem, 5 states, tower), stored in each
   site's own dtype (bf16 for R-mxrv; fp16 overflows above 65,504). That is 7 × 8,192 × 2 B = 114,688 B per
   position, so 2,000 positions = 229,376,000 B (219 MB). preact is a per-channel function of state, so it is left
@@ -237,20 +443,26 @@ Owner 2026-12-14: a full dump is too large.
 Each `AblationSiteID` declares what it supports, beside `meanRefusal`: `interventionRefusal(kind) -> String?`. A
 request it cannot honour is refused and named, never approximated.
 
-| Site kind | channel select | spatial `[1,C,8,8]` keep | scale | inject (F4b) |
+| Site kind | channel select | spatial `[1,C,8,8]` keep | affine | inject (F4b) |
 |---|---|---|---|---|
 | Select sites (stem, preact, mid, branch, skip_proj, state, tower, policy.pre, value.conv, feature_skip) | yes | yes | yes | yes |
+| Engram gate α (`.engramGate`, a select on the `[B,1,8,8]` gate, one unit) | yes | yes | yes | no (refused: no consumer) |
 | Hidden units (value.fc1, se.fc1) | yes | no (no squares) | yes | yes (`[B, units]`) |
-| Input planes | zero only | yes: every plane but the plane-24 board-edge marker | no (a fractional plane is no position) | no |
-| Weight-masked Engram sites (rows, contribution) | yes, through weights | no (a shared convolution weight cannot touch one square) | contribution: yes, scaling the output-channel weights (exact for a bias-free convolution); rows: no | no |
+| Input planes | zero only | `.perSquare` planes only (F1; never `.broadcast` or `.constant` planes) | no (a fractional plane is no position) | no |
+| Weight-masked Engram sites (rows, contribution) | yes, through weights | no (a shared convolution weight cannot touch one square) | contribution: g only (b = 0), scaling the output-channel weights (exact for a bias-free convolution); rows: no | no |
 | Whole-SE bypass | whole module only | no | no | no |
 
-- **Scale (B3).** `out = g·x + (1 − g)·fill` on select sites, with g fed per unit. At g = 1 the network must equal
-  intact. The site's intact check covers the new graph.
-- **Multi-site networks.** These are built only for an explicit site set: A10's cross-site pairs and R8's ablated
-  site plus its readback taps. Each multi-site network gets its own intact pass against production under the
-  1-in-1,000 rule. This is the same rule as the base plan's decision (g), because a select on fused bf16 work moved
-  41 of 4,435 POC-G puzzles with every unit kept. All arms of a comparison run on the same network.
+- **Affine (B3).** `out = g·x + b` on select sites, with g and b fed per unit (b per channel, or per channel and
+  square). It covers both B3 dose equations: g·x + (1 − g)·fill (b = (1 − g)·fill), and x − h·μ (g = 1,
+  b = −h·μ). At g = 1, b = 0 the network must equal intact. The site's intact check covers the new graph.
+- **Multi-site networks.** These are built only for an explicit site set: A10's cross-site pairs and cumulative
+  curves, and R8's ablated site plus its readback taps. Each multi-site network gets its own intact pass against
+  production under the 1-in-1,000 rule. This is the same rule as the base plan's decision (g), because a select on
+  fused bf16 work moved 41 of 4,435 POC-G puzzles with every unit kept. All arms of a comparison run on the same
+  network.
+- **Identity of a record.** A record's identity includes the instrumented site set of the network it ran on (sorted
+  site names), in its file name and companion: `pairs/<siteA>+<siteB>/<arm>.<method>.bin`. A single-unit pass on a
+  two-site network is never mistaken for, or reused as, the ordinary map's single pass.
 
 ### F4b Activation injection (phase 8)
 
@@ -258,6 +470,18 @@ request it cannot honour is refused and named, never approximated.
   target site (`ablationSiteFilter`). No other site needs per-position feeds, so no dummy feeds are sized for
   sites that are not patched. Select sites only (table above).
 - **Feeds.** A patch can be confined to a square mask with the spatial keep.
+- **Every downstream input path.** A position's information reaches the heads by more than the block state: the
+  stem's routed feature skip (`ChessNetwork`, `routedSkipSource`, the `.featureSkip` site) and every later Engram
+  branch, whose rows are hashed from the board planes. A "full patch from Q into P at block k" therefore patches
+  block k's state and also the `.featureSkip` site (a select site, so it takes an injection) with Q's activations.
+  - Later Engram branches cannot be patched: their indices are hashed from the input planes inside the network's
+    entry points, and callers never supply indices (project rule). A patch on a model with an Engram branch after
+    block k is labelled "partial patch: Engram <branch names> read P", never "full".
+  - The site registry gains `downstreamInputPaths(after:)`, which names these paths per architecture;
+    `--ablation-list-units` prints them.
+  - R-mxrv has neither path, so its full patch is the block state alone.
+  - The positive controls (V-F4b, V-A9) run on fixtures without later Engram branches, plus a feature-skip fixture
+    that fails when the skip is not patched.
 
 ### F5 Input-gradient graph (phase 9)
 
@@ -279,9 +503,26 @@ labelled "trunk only".
   rate − overall Δ rate" is shown as context, never ranked or flagged.
 - **ST3 Exploratory label.** Results for a filter chosen interactively are labelled "exploratory (filter chosen
   after looking)". Only stored families are confirmatory.
-- **ST4 Small groups.** A group under 30 puzzles (`minimumCellPuzzles`) shows counts only.
+- **ST4 Small groups.** A group under 30 puzzles (`minimumCellPuzzles`) shows counts only. A group whose complement
+  is empty (a filter that keeps every puzzle) or under 30 has no specificity: "n/a (no complement)".
 - **ST5 One implementation.** Every statistic is computed by `AblationSummary`'s functions, including the
-  browser's filtered numbers (called on a subset), never re-implemented in a view.
+  browser's filtered numbers, never re-implemented in a view.
+  - Today `AblationSummary.summarize` builds every breakdown cell and every specialist test at once. Calling it per
+    unit per filter would run unrelated statistics. Phase 2 splits out count-based functions, which `summarize`
+    itself then calls (one implementation):
+    - `cellStatistics(lost:gained:intactSolved:solved:count:)` → Δ rate and exact McNemar p (the existing
+      `mcnemarExactP`);
+    - `welch(lostCount:gainedCount:unchangedCount:…)`, the specialist contrast. A per-puzzle solve change is −1, 0
+      or +1, so each group's mean and variance follow from three counts. It must equal the existing
+      `welch(_:_:)` on the expanded arrays.
+    - the existing `benjaminiYekutieli(_:)` on a family's p-values.
+  - The filter path calls them on popcounts of F0's bitsets.
+- **ST6 Rating range.** "Full range" on the slider means no rating filter, so unrated puzzles stay in. A narrower
+  range excludes unrated puzzles and shows their count. A stored rating cell equals the filter for that band (both
+  exclude unrated puzzles).
+- **ST7 Which q.** A stored breakdown cell's q is from its unit's breakdown family (ST1, first bullet). A filter's q
+  is from the filter family (all units of the run, one method). Tests compare counts and p between the two, never
+  q.
 
 ## Design: owner items
 
@@ -332,8 +573,10 @@ labelled "trunk only".
 ### R11 / R12 — a puzzle filter over the whole model
 
 - **One shared filter.** A set of puzzle types (click a theme anywhere to add it; any / all) and a rating range (a
-  two-handled slider plus the seven bands as presets). Unrated puzzles are excluded while a range is set, and their
-  count is shown.
+  two-handled slider plus the seven bands as presets). Unrated puzzles follow ST6.
+- **Latency.** The 100 ms target is for one filter recompute over a loaded index (all units of the run, one
+  method, McNemar, BY and publishing to the UI). Loading `index/solved.bits` (67.4 MB for map 4) is timed and
+  shown, with no target. The cold build (10.0 GB read) is a CLI step, never done by the browser.
 - **Data.** F0's `puzzles.json` is joined to records by row order; schema-1 runs show the tag-authentication note.
 - **Hover** previews a single theme or rating band straight from its stored breakdown cell, with no recompute.
   **Click** (multi-select) recomputes.
@@ -362,7 +605,7 @@ none.
 ### R5 / R10 — what things are
 
 - **Site glossary on `AblationSiteID`.** The builder-filled registry already holds `meanRefusal` and `unitName`.
-  - Per site kind: what the tensor is, and what zero, mean, spatial and scale mean there.
+  - Per site kind: what the tensor is, and what zero, mean, spatial and affine mean there.
   - Placement text comes from the built site's position: block, group, before or after which operation.
   - `ArchitectureDescription` describes sections, not sites, and supplies only the section a site belongs to.
   - Shown as a sidebar section and as tooltips on site names, unit names and heat-strip rows.
@@ -373,14 +616,18 @@ none.
 
 ### R6 — spatial units
 
-- **Unit kinds per site, all channels at once:** `<site>.rank<r>` (8), `<site>.file<f>` (8), `<site>.sq<a1..h8>`
-  (64), and on request `<site>.ch<c>.rank<r>` / `.file<f>`. The grammar adds `site.rank*`, `site.file*`,
+- **Unit kinds per site, all channels at once:** `<site>.rank<m>` (8, m = mover-relative rank 1-8), `<site>.file<f>` (8),
+  `<site>.sq<a1..h8>` (64), and on request `<site>.ch<c>.rank<m>` / `.file<f>`. The grammar adds `site.rank*`, `site.file*`,
   `site.sq*`, and `units.jsonl` records each unit's pattern.
+- **Sites.** The 24 spatial non-input sites of R-mxrv (Reference numbers) and the input planes. Input-plane units
+  zero only the `.perSquare` planes at their squares (F1). Broadcast and constant planes are left whole.
 - **Masks.** Spatial keep `[1,C,8,8]` with fill `[1,C,8,8]` (per-channel per-square mean). Both methods run. Mean is
   shown first, because a zero rank at a convolution site adds an artificial edge. Only sites that allow spatial
   units take them (F4a).
-- **Frame.** Ranks are mover-relative (encoder rank r = the mover's rank r + 1); files are the same for both
-  sides. One pass mixes both sides to move, so `AblationSummary` gains a `side_to_move` breakdown key. The board
+- **Frame.** Units are named by mover-relative rank m (1 = the mover's back rank), which is tensor row 8 − m through
+  F1's extracted `BoardEncoder.encoderSquare`, never a separate formula. Files are the same for both sides (the
+  encoder flips rows only). Squares are named in the mover's frame as for white (`sq_e1` = mover's back rank,
+  file e). One pass mixes both sides to move, so `AblationSummary` gains a `side_to_move` breakdown key. The board
   view shows mover-relative ranks, and, split by side, absolute ranks.
 - **Browser.** An 8×8 board heat map per site for rank / file / square units.
 
@@ -388,12 +635,18 @@ none.
 
 - **A stats pass for every selected site.** It runs whatever the method; the means pass skips zero-only sites today
   (`AblationMapCLI`, the means condition).
+- **Reference sample on every run.** The runner loads the reference sample only when the methods include mean
+  (`if options.methods.contains(.mean), let corpus = options.referenceCorpus`). It changes to load it whenever
+  statistics are requested (`--ablation-stats`), including zero-only runs. A run that asks for statistics without
+  `--ablation-reference-corpus` is refused with a usage error. For an existing map the stats pass is an F0b product
+  (`analysis/stats/`), using the map's regenerated reference sample.
 - **Reductions in the graph.** Σx, Σx², Σ|x|, count(x > 0), max and min per channel and square, through
   `ActivationStatistics`, the type F3 uses. Max, min and count need their own reductions; the existing `batchSum`
   gives only Σx.
 - **Samples, labelled.** Computed on the run's reference sample (corpus positions, the one mean ablation uses), and
   optionally on the puzzle set.
-- **Storage.** Stored as `stats/<site>.json`. The unit's weight statistics (incoming / outgoing kernel norms, BN γ /
+- **Storage.** Stored as `stats/<site>.json` in a new run, or `analysis/stats/<site>.json` for an existing map
+  (F0b). The unit's weight statistics (incoming / outgoing kernel norms, BN γ /
   β, β/|γ|) come from `NetworkWeightAnalyzer`. The CLI writes them into `stats/`, so the browser never loads the
   model.
 - **Shown** in unit detail beside the ablation result, so a constant-offset channel (high |mean|, low std) is
@@ -402,20 +655,25 @@ none.
 ### R8 — propagation (how an ablation changes the rest of the network)
 
 - **Sample.** A fixed sample of 1,024 puzzles (stratified by category, recorded in the run).
-- **Graph.** One network per ablated site, with readback taps on every later site and no masks downstream (F4a
-  multi-site rule; its intact check applies).
+- **Graph.** One network per ablated site, with readback taps on every site downstream of it in the dataflow graph
+  and no masks downstream (F4a multi-site rule; its intact check applies). "Downstream" means reachable from the
+  site through the graph, not later in the site list. The policy and value heads are parallel: policy.pre is not
+  downstream of value.conv or value.fc1, and the value sites are not downstream of policy.pre. The registry provides
+  `downstreamSites(of:)` from the built graph's site order and head membership.
+- **Output.** An F0b product (`analysis/propagation/`), so map 4 gets it without resuming the map.
 - **Intact activations, uploaded once.**
-  - Per chunk, the intact activations of all later sites are uploaded once as resident `MTLBuffer`-backed tensor
+  - Per chunk, the intact activations of all downstream sites are uploaded once as resident `MTLBuffer`-backed tensor
     data and reused for every unit's pass. Unified memory means no per-pass copy. 1,024 × 191,680 × 2 B =
     392,560,640 B (374 MB).
   - The graph subtracts them from the ablated activations and reduces per channel: Σ|Δ| and ΣΔ². Only those come
     back.
   - Batch sums cannot give |Δ|: `batchSum` taps the pre-mask tensor, and Σa − Σa₀ loses the per-position pairing.
-- **Stored per pass.** For each later channel, the mean |Δ| relative to that channel's reference standard deviation,
+- **Stored per pass.** For each downstream channel, the mean |Δ| relative to that channel's reference standard deviation,
   plus each site's relative L2 change.
-  - A channel with reference σ < 1e-6 × its site's median σ is reported "constant", with absolute |Δ|.
-  - The worst case is 3,096 later channels × 2 × 4 B = 24,768 B per pass; map 4's 6,217 passes are 153,982,656 B
-    (147 MB).
+  - A channel is "constant" when σ ≤ max(1e-6 × its site's median σ, 1e-12) (the absolute floor covers a site whose
+    median σ is 0). It is reported with absolute |Δ|, never a ratio.
+  - The worst case is 3,096 downstream channels × 2 × 4 B = 24,768 B per pass; map 4's 6,227 passes are
+    154,230,336 B (147 MB).
 - **Views.** A downstream heat map (sites × channels) for the selected unit, and "what feeds this channel" (units
   whose removal changes it most).
 
@@ -442,17 +700,27 @@ none.
 
 ### A1 / A2 — checkpoint history and the failure atlas
 
-- **Coverage.** F2 records of every R-mxrv checkpoint (866, every 1,000 steps) on the large set. That is about
-  25-45 min of GPU and 3.57 GB, and it is not aliased: the old 20,000-step spacing sampled the same phase of the
+- **Coverage.** F2 records of every R-mxrv checkpoint on the large set: the 866 files of `large_probe.jsonl`
+  (≥ 30 min of GPU, 4.37 GB). It is not aliased: the old 20,000-step spacing sampled the same phase of the
   10,000-step cycle every time.
-- **Phase-fold.** Folded on the schedule through `LRMomentumCycleReadout`, the trainer's own readout.
+- **The checkpoint list is frozen first.** `experiments/20261201-mxrv-5x3x3-elite/insight/checkpoints.json` lists
+  each file with its path, model file SHA-256, `model_id` and trainer step.
+  - Model ID and step come from `--describe-model` (the lineage record and `ModelFileStepReading`), never from the
+    file name.
+  - Sorted by trainer step across all seven model IDs (one per segment writer). The five off-grid segment ends
+    (765, 106,140, 382,386, 440,982, 502,757) stay in, and a step held by two files is refused, naming both.
+  - Every later A1 / A2 / B2 / B5 output names this list's SHA-256, and records missing from it are refused.
+- **Phase-fold.** Folded on the schedule through `LRMomentumCycleReadout`, the trainer's own readout, at each
+  checkpoint's trainer step.
 - **Raster.** Puzzle × checkpoint, joined by puzzle ID, shaded by right-move rank, sortable by first solve, last
-  solve and number of flips.
-- **Classes,** defined over observed checkpoints, with gaps shown as gaps:
+  solve and number of flips. Columns are placed by trainer step, so unequal intervals show as unequal widths.
+- **Flip rates** are flips per 10,000 trainer steps: flips between consecutive checkpoints divided by the step
+  interval between them. Raw counts are shown beside them.
+- **Classes,** defined over observed checkpoints in step order, with gaps shown as gaps:
   - durable: solved at every checkpoint after its first solve;
   - flapping: ≥ 2 flips;
-  - late: first solve after half the steps;
-  - forgotten: solved somewhere, missed at every checkpoint of the last 10%;
+  - late: first solve after half the trainer steps (step > half the last checkpoint's step);
+  - forgotten: solved somewhere, missed at every checkpoint in the last 10% of trainer steps;
   - never.
 - **Failure atlas.**
   - Never-solved and forgotten puzzles are clustered by F1 features and by the move played instead (same piece wrong
@@ -460,8 +728,10 @@ none.
   - Method: k-medoids on Gower distance; k by silhouette.
   - Difficulty is controlled: each cluster is shown against rating-matched solved puzzles (same category, ±100
     rating), so clusters do not just rediscover difficulty.
-  - Stability is the adjusted Rand index (ARI) between clusterings of two disjoint halves; "stable" needs
-    ARI ≥ 0.5.
+  - **Stability.** The clustered puzzles are split into two disjoint halves by puzzle-ID hash. k-medoids is fitted
+    on each half separately, at the chosen k. Then every clustered puzzle (the common evaluation set) is assigned to
+    its nearest medoid of fit 1 and of fit 2. ARI is computed between those two assignments of the same puzzles.
+    "Stable" needs ARI ≥ 0.5. Repeated over 20 seeded splits, with the median and range reported.
 - **Browser.** A Checkpoints tab (raster + class filters). Each puzzle opens its puzzle card (A11).
 
 ### A3 / A4 / A8 — concept probes, logit lens, representation similarity
@@ -479,21 +749,32 @@ none.
   - Null results are reported.
 - **A4 logit and tuned lens, computed in the graph on puzzles.** Per-puzzle ranks need puzzle activations, which F3
   does not hold.
-  - One network adds, per block state i, a readout that replays the production tail exactly: tower-end BN and
-    activation (pre-activation nets), the feature-skip fusion (concat or compress) when the policy head reads it,
-    then the policy head. It is scored like an ablation pass.
-  - The raw lens exists only where block i's width equals the tower width.
-  - The tuned lens is a per-block 1×1 map (C_i → C_tower) + bias. Ridge fits it on F3's train fold to predict the
-    `tower` site activation from block i's state, using the cross-site covariance A8 also uses; the production tail
-    follows. Width staircases use the tuned lens only.
+  - **Where the tail starts.** The `.tower` site is recorded after the tower-end BN and its activation
+    (`ChessNetwork`, "Tower-end normalization": `tower_final_bn`, `tower_final_act`, then the `.tower` mask and the
+    `tower_output` tap). The lens's input is therefore the last block's state, the tensor the tower-end BN reads. The
+    tail, applied exactly once, is: tower-end BN and activation (when `hasTowerEndBN`), the feature-skip fusion
+    (concat or compress) when the policy head reads it, then the policy head.
+  - One network adds, per block i, a readout from a lens state L_i through that shared tail, built by the same
+    builder calls as production (no second description). It is scored like an ablation pass.
+  - The raw lens sets L_i = block i's state. It exists only where block i's width equals the last block's width.
+  - The tuned lens sets L_i = W_i · state_i + b_i, a per-block 1×1 map (C_i → C_last) + bias. Ridge fits it on F3's
+    train fold to predict the **last block's state** (`block<n−1>.state`) from block i's state, using F3's
+    cross-site covariance (with λ on the validation fold). It is never fitted to `.tower`, which already includes
+    the tail. Width staircases use the tuned lens only.
   - Output: per puzzle, the accepted move's rank by depth; per theme, the first depth whose median rank is 1.
 - **A8 representation similarity.**
-  - Debiased linear CKA from F3's accumulators: rows (position, square), columns channels. A per-position variant
-    (columns C · 64) runs only on the raw dump.
+  - Debiased linear CKA: rows (position, square), columns channels. value.fc1 is compared on its own, with rows =
+    positions. A per-position variant (columns C · 64) runs only on the raw dump.
+  - **Sources.** Between sites of one checkpoint, F3's accumulators. Between two checkpoints, runs or
+    architectures, only F3's paired pass: a single checkpoint's statistics hold no product across models, and
+    identical folds do not recover one.
   - Across checkpoints of one run, the diagonal (channel c vs c) correlation is checked first, since the residual
     stream keeps coordinates.
-  - Across runs and architectures, Hungarian matching on activation correlation, after removing low-variance
-    channels. A match is accepted only at r ≥ 0.5; other channels are "unmatched". The match margin is reported.
+  - **Channel matching** across runs and architectures. Hungarian matching on the correlation matrix from the
+    paired pass's **train** fold, after removing low-variance channels (σ below 1e-3 × the site's median σ). The
+    matched pairs' correlations are then reported on the **test** fold, so a match is not judged on the data that
+    chose it. A match is accepted only at test r ≥ 0.5; other channels are "unmatched". The match margin (best minus
+    second-best train r) is reported.
   - Across architectures, each model encodes F3's stored FENs with its own encoding.
 
 ### A5 — feature cards (with R7)
@@ -511,9 +792,12 @@ none.
     original board. An edit that makes either move illegal is reported as "move removed", not a saliency value.
   - **Legal board edits.** Remove a non-king piece. Skip an edit that leaves the side not to move in check.
     Recompute castling and en-passant rights. Each edit is evaluated as a position.
-  - **Encoded-plane occlusion.** Zero one square's planes, except plane 24. Reported separately and labelled.
-  - **Gradient × input** through F5 on the same margin. It is zero on empty squares (binary planes), so it cannot
-    credit a missing blocker; the view says so.
+  - **Encoded-plane occlusion.** Zero one square's `.perSquare` planes (F1); broadcast and constant planes are left
+    whole. Reported separately and labelled.
+  - **Gradient × input** through F5 on the same frozen margin, summed per square over the `.perSquare` planes only.
+    On those (binary piece and en-passant planes) it is zero on an empty square, so it cannot credit a missing
+    blocker; the view says so. The broadcast planes' share (castling, halfmove clock, repetition, edge marker) is
+    shown as one separate "whole-board planes" number, never spread over squares.
   - **Batching and aggregation.** A puzzle's 64 edits run in one chunk. Results aggregate per theme, aligned on the
     moving piece.
   - **Sanity check.** A weight-randomized network of the same architecture.
@@ -544,36 +828,68 @@ none.
 
 ### A10 — pairwise and cumulative ablations (with R2)
 
+- **Its own run folder.** `--ablation-pairs <pairs file> --ablation-out <folder>`, a new run with schema-2 records
+  (margin block). Map 4's records are never reused: they lack margins, and their singles ran on single-site
+  networks.
 - **Multi-unit passes.**
   - Named `a+b` (canonical order). They get records, summaries, the manifest union and resume exactly like single
-    passes.
-  - Within-site pairs run on the site's network. Cross-site pairs run on a two-site network with its own intact
-    check, and all four arms (intact, A, B, A+B) run on it.
-- **Interaction.** Per puzzle, on Δ NLL and Δ logit margin, which are unbounded: I = Δ_AB − Δ_A − Δ_B.
+    passes. Records are keyed by the instrumented site set (F4a "Identity of a record").
+  - Every arm of a pair runs on one network instrumented for exactly the pair's sites: intact, A, B and A+B. A
+    within-site pair uses the site's own network. A cross-site pair uses a two-site network with its own intact
+    check.
+  - Single-unit arms are shared between pairs only on the same instrumented network (same site set, same build).
+  - Margins use the network's intact pass as the frozen reference (F2), so every arm compares the same legal pair.
+- **Interaction.** Per puzzle, on Δ NLL and Δ frozen margin, which are unbounded: I = Δ_AB − Δ_A − Δ_B.
+  - Units on disjoint paths can still interact on NLL through the softmax's shared denominator, so I ≠ 0 is not
+    by itself evidence of a shared circuit. The frozen margin shares that limit (a logsumexp over accepted moves).
+    Both are reported, and the fixture in V-A10 pins the expected softmax interaction analytically.
   - On solve bits, interactions are fake by construction: a puzzle is lost only once.
   - Solve bits are compared only with independence per category: 1 − (1 − p_A)(1 − p_B).
-- **Pairs and nulls.** Chosen pairs (R2 correlated, anticorrelated, unrelated; top units by cost) are reported against
-  200 random same-site pairs.
-- **Cumulative top-k** curves are drawn against random-k baselines.
+- **Pairs, nulls and held-out puzzles.**
+  - Puzzles are split in two by puzzle-ID hash. Pairs are chosen (R2 correlated, anticorrelated, unrelated; top
+    units by cost) from similarities computed on the **selection half** only. Interactions are reported on the
+    **evaluation half**.
+  - Nulls are matched to each chosen pair by site pair and method: for each distinct (site A, site B, method) among
+    the chosen pairs, random unit pairs from the same two sites, as many as chosen pairs there (≈ 200 in all). They
+    run on the same instrumented network.
+- **Cumulative top-k** (k ≤ 8 units, ranked by single cost on the selection half). The network is instrumented
+  for the union of the curve's sites (it may have more than two) and gets its own intact check. Random-k baselines
+  draw k units from the same sites in the same proportions and run on the same network.
 
 ### B1-B6 — owner-added analyses
 
-- **B1 Stockfish centipawn loss.** For each puzzle and checkpoint, the played move is F2's top-1. Stockfish (installed)
-  evaluates the position after the right move and after the played move at a fixed depth (14 first).
+- **B1 Stockfish centipawn loss.** For each puzzle and checkpoint, the played move is F2's top-1. Stockfish
+  (`/Users/andrew/bin/stockfish`) evaluates the position after the right move and after the played move at a fixed
+  depth (14 first).
+  - **Perspective.** Each child is evaluated with the opponent to move. Its score is negated into the puzzle
+    mover's view. Loss = max(0, score(right child) − score(played child)), with the right move being the best-scored
+    accepted move.
+  - **Mates and terminals.** A child that is checkmate scores +100,000 for the mover (stalemate: 0). Stockfish's
+    `mate n` becomes ±(100,000 − 100·|n|). Losses are capped at 2,000 cp for averages, and the uncapped count of
+    "mate missed" rows is shown separately.
+  - **Ordinary play** (held-out corpus `20261108-100629-lahw9i`, one position per game): the reference is the move
+    played in the game; loss is measured for the network's top-1 against it, and against Stockfish's best move.
+  - **Cache key:** FEN, move, depth, Stockfish binary SHA-256, its `id name` line, and the options (Threads = 1,
+    Hash = 64 MB, MultiPV = 1). A changed binary or option never reuses a row.
+  - **CPU only, paced:** at most 4 Stockfish processes at once (the trainers use the CPU too).
   - Centipawn loss by phase, theme, rating, and over checkpoints.
-  - ~180,000 evaluations for the large set ≈ 20 min on the CPU, cached per (position, move, depth), so each
-    checkpoint only evaluates moves not seen before.
-  - Also on held-out corpus positions, for ordinary-play blunder curves.
-- **B2 Checkpoint averaging.** Average the weights of k consecutive checkpoints (around an LR trough, and across a
-  whole cycle), then probe on the wide and large sets.
-  - BN running statistics are recomputed on the averaged weights (a calibration pass), since averaged weights don't
-    match averaged statistics.
+  - ~180,000 evaluations for the large set ≈ 20 min on the CPU per new checkpoint, cached, so each checkpoint only
+    evaluates moves not seen before.
+- **B2 Checkpoint averaging.** Average the weights of k consecutive checkpoints of the frozen list (around an LR
+  trough, and across a whole cycle), then probe on the wide and large sets.
+  - BN running statistics are recomputed on the averaged weights by a calibration pass over 16,384 held-out corpus
+    positions (training-mode batch statistics, accumulated in fp64 as the true mean and variance over the sample,
+    not an EMA), since averaged weights don't match averaged statistics. The calibration changes running statistics
+    only.
   - Seconds of GPU per average.
-- **B3 Dose-response.** Through F4a's scale kind:
-  - scale one unit by g ∈ {0, 0.25, 0.5, 0.75, 1, 1.25};
-  - separately, replace its constant part with its mean while keeping its signal.
-  - ~12 passes per unit, on 2-3 checkpoints, plus ordinary held-out corpus positions scored by `EvalCorpusCLI`'s
-    policy and value losses.
+- **B3 Dose-response.** Through F4a's affine kind, with μ = the unit's reference mean (per channel, or per channel
+  and square), two distinct equations:
+  - **Toward the mean:** out = g·x + (1 − g)·μ, g ∈ {0, 0.25, 0.5, 0.75, 1, 1.25}. At g = 0 it is mean ablation;
+    at g = 1 it is intact.
+  - **Remove the offset, keep the signal:** out = x − h·μ, h ∈ {0.25, 0.5, 0.75, 1, 1.25}. At h = 1 the unit's
+    constant part is gone and its variation (x − μ) is kept whole.
+  - 11 settings per unit (g = 1 doubles as h = 0), on 3 checkpoints. Ordinary held-out corpus positions are scored
+    by `EvalCorpusCLI`'s policy and value losses through the same affine network.
   - Starts with block1.branch ch011, block0.mid ch113 and block1.state ch034 / ch118 (the units whose removal
     helped).
 - **B4 Engram by geometry.** Per puzzle, R-mxrv vs Engram-on vs Engram-off at matched steps. Enrichment of genuine
@@ -582,11 +898,24 @@ none.
 - **B5 Dynamics on the LR cycle.** Phase-fold `[DYNAMICS]`, `[LAYER-HEALTH]` and step-line metrics on the
   schedule's cycle (`LRMomentumCycleReadout`), and overlay A1's solved → missed / missed → solved counts from the
   dense records. CPU over existing logs.
-- **B6 Negative-advantage audit.** On replay batches:
-  - which moves the unlikelihood branch pushes down (by F1 move type and phase);
-  - how often it pushes down a move that a later checkpoint plays and wins with;
-  - its gradient share against the positive branch.
-  It needs the trainer's per-sample loss terms on a sampled batch: a read-only probe under the probe isolation rules.
+- **B6 Negative-advantage audit.** On replay batches, from an **offline snapshot**: a saved trainer-state file
+  (R-mxrv's enumerated checkpoints carry trainer state) loaded into a fresh trainer inside the analysis command.
+  Never the live trainer. Batches are drawn from the elite corpus with the run's sampler settings and a seeded
+  analysis stream (`probe.negadv_audit.<step>`).
+  - **What it computes per sample**, in one forward pass of the snapshot in training-loss form: the advantage A,
+    the played move, and the policy logits z. No backward pass and no optimizer step.
+  - **Which moves are pushed down:** samples with A < 0 (the unlikelihood branch's weight max(0, −A) > 0), by F1
+    move type and phase.
+  - **Gradient share at the logits** (labelled so; not a parameter-gradient share). Both branches' logit gradients
+    are analytic:
+    - positive branch: max(0, A) · (p − onehot(played));
+    - unlikelihood branch: max(0, −A) · ∂(−log Σ_{legal j≠played} p_j)/∂z.
+    - Share = Σ‖g_neg‖₂ / (Σ‖g_pos‖₂ + Σ‖g_neg‖₂) over the batch, with A as the trainer computes it
+      (RMS-normalized, the same function).
+  - **"A later checkpoint plays it and it is sound":** for a pushed-down (position, move), "plays" = a later
+    checkpoint of the frozen list ranks it top-1 on that position. "Sound" = B1's Stockfish loss for that move
+    ≤ 50 cp. One forward pass cannot show a later model winning with it, so outcome is never inferred.
+  - Probe isolation: the snapshot trainer is the command's own; V-B6 checks that nothing shared changed.
 
 ### A11 — cards
 
@@ -610,23 +939,272 @@ Each field names its producer. A missing producer shows an explicit "not availab
 
 ## Phases
 
-Each phase: build → its tests (and all `Ablation*` classes) → recheck → independent reviews (Codex, a fresh agent,
-agy) → fixes → commit → push. Data-producing phases pilot on the wide set beside both trainers (see "Cost and
-contention"), then run on R-mxrv 782,000, then wider.
+Each phase runs in this order:
 
-1. **Basics and run-folder index:** F0, R3 overlay, R5 site glossary, R10 input-plane table.
-2. **Puzzle types:** R1 theme profile (with `AblationSummary`'s tag and rating contrasts), R4 theme grids, R11 / R12
-   filter, S1 compare, S2 export, and the base plan's on-demand live pass for puzzles outside the exemplars.
-3. **Checkpoint history:** F1 board labels, F2 records (schema 2, `--probe-records-out`, a new frozen probe build);
-   A1, A2, B1, B2, B4, B5.
-4. **Similarity and interventions:** F4a (intervention kinds, scale, multi-site networks); R2, A10, B3.
-5. **Statistics and feature cards:** F3 (sample file, streamed statistics); R7, A5.
-6. **Spatial units:** R6.
-7. **Concept probes:** A3, A4, A8, B6.
-8. **Propagation and patching:** F4b injection; R8, A9.
-9. **Saliency and heads:** F5 input gradients; A6, A7 (with the `EvalCorpusCLI` reliability extension).
-10. **Cards:** A11 (unit card, puzzle card, position microscope, multi-run loader).
-11. **3D:** R9.
+1. Build the code.
+2. Run its tests (and every `Ablation*` class).
+3. Recheck the diff.
+4. Get independent reviews (Codex, a fresh agent, agy) and fix what they find.
+5. Commit and push.
+6. Freeze the build (see "Running unattended").
+7. Run the data commands from the frozen build: pilot ladder first, then R-mxrv 782,000, then wider.
+8. Write up and commit the results.
+
+A phase is done only when its acceptance list holds. Anything left undone goes into the phase's notes with the
+reason.
+
+**Paths.** Source paths are relative to `DrewsChessMachine/DrewsChessMachine/` unless they start with `scripts/`,
+`experiments/` or `documentation/`. Tests live in `DrewsChessMachine/DrewsChessMachineTests/`. Every new CLI flag is
+registered in `App/DrewsChessMachineApp.swift`'s dispatch and in `App/CommandLineHelp.swift`.
+
+**Data locations.**
+- Large outputs (records, statistics, pair stats) go under `~/Library/Application Support/DrewsChessMachine/Insight/<product>/`,
+  never in git.
+- Run-folder products go in the run folder (F0, F0b).
+- Small summaries, run logs, launch scripts and each phase's README section go in
+  `experiments/20261214-network-insight/` (one README; a section per phase, written per the project's
+  experiment write-up rules).
+
+### Phase 1 — Basics and run-folder index (F0, F0b, R3, R5, R10)
+
+- **Files.**
+  - `App/AblationMapCLI.swift`: write `puzzles.json` and `set.path` for new runs. Add `--ablation-index`.
+  - `App/AblationRunFolder.swift`: index reader and writer, `analysisProduct(named:)`, the F0b manifest and replay
+    check, and `SiteMeans` regeneration from a reference recipe.
+  - `Network/AblationSites.swift`: glossary per site kind, `downstreamSites(of:)`, `downstreamInputPaths(after:)`.
+  - `Network/NetworkArchitecture.swift` (`InputEncoding`): the per-plane table (meaning, short name, analyzer label,
+    `.perSquare` / `.broadcast` / `.constant`). `planeGroups` is derived from it.
+  - `Views/Board/InputEncoding+ChannelNames.swift`: its three literal tables are removed, and callers read the
+    table.
+  - `App/AblationBrowser/`: glossary sidebar and tooltips; one overlay-state model (new file
+    `AblationOverlayState.swift`).
+  - `scripts/dcm_ablation_report.py`: `#tip` closes on Escape, an outside click, a close button and another cell.
+- **Commands.**
+  - `--ablation-index <run> [--ablation-set … | --probe-set-file …]`.
+  - Data: index maps 1-4. Map 4 is a 10.0 GB cold read, with CPU and disk only, no GPU. Record the time.
+  - The F0b replay check is exercised on map 4's `stem` site: one intact pass and three unit passes, 4 GPU passes,
+    after the pilot ladder for the plain ablation network at the frozen build.
+- **Tests.**
+  - New `AblationRunIndexTests`: row order, swapped-puzzle refusal, checksum invalidation, lock refusal while a map
+    holds `.lock`, atomic publication (a staged file never visible under the final name).
+  - New `AblationAnalysisProductTests`: build mismatch accepted for products but refused for map resume, replay
+    check refusal on an altered stored row, regenerated means vs a legacy bare array.
+  - New `AblationSiteGlossaryTests`, `InputEncodingPlaneTableTests` (V-R5/R10).
+  - New `AblationOverlayStateTests` (V-R3).
+  - Existing: `AblationSitesTests`, `AblationRunFolderTests`, `BoardEncoderTests`.
+- **Validation:** V-F0, V-F0b, V-R3, V-R5/R10.
+- **Acceptance.**
+  - Maps 1-4 have `puzzles.json` and `index/solved.bits`. Map 4's is 70,646,394 B of rows.
+  - Map 4's `stem` replay check is recorded in `analysis/replay/manifest.json`.
+  - The browser shows the glossary.
+  - No trainer step-rate change beyond what the pilot recorded.
+
+### Phase 2 — Puzzle types (R1, R4, R11, R12, S1, S2, live pass)
+
+- **Files.**
+  - `App/AblationSummary.swift`: count-based `cellStatistics`, the count form of `welch`, tag and rating-band
+    specialist families (ST1, ST2). `summarize` calls the new functions.
+  - `App/AblationMapCLI.swift`: `--ablation-summaries-only` writes the new specialists.
+  - `App/AblationBrowser/`: new views `AblationThemeProfileView`, `AblationThemeGridView`, `AblationPuzzleFilterView`
+    (+ an `@Observable` `AblationPuzzleFilterModel`, recompute off the main actor), `AblationFilterTableView`,
+    `AblationCompareView`, and `AblationExport` (CSV + PNG through `ImageRenderer`). One View struct per file.
+  - Live pass: `App/AblationBrowser/AblationLivePass.swift`. It loads the run's model only when its SHA-256 equals
+    the manifest's, and scores one puzzle with `ProbeModelCLI`'s scorer.
+- **Commands.** `--ablation-summaries-only` on maps 1-4 (CPU). Then re-derive the 2026-12-13 theme table under
+  ST2 and write the differences into the phase's README section.
+- **Tests.**
+  - New `AblationSummaryCountTests`: the count form equals the array form; filter recompute equals a stored cell's
+    counts and p; empty-complement n/a; full range = no filter.
+  - New `AblationPuzzleFilterTests` (V-R11/R12, including the 100 ms warm recompute timed on map 4's index,
+    recorded, as a measured result rather than a pass/fail).
+  - New `AblationCompareExportTests` (V-S1/S2).
+  - Existing: `AblationSummaryTests`, `ProbeModelCLIOutputTests`.
+- **Validation:** V-R1/R4, V-R11/R12, V-S1/S2.
+- **Acceptance.**
+  - Every map has tag and rating specialists.
+  - The filter recomputes over map 4 with times recorded (cold build, warm load, recompute).
+  - The live pass refuses a model whose hash differs.
+  - Screenshots of each new view, written to `experiments/20261214-network-insight/screens/`. Use
+    `screencapture -l <window id>` on the app's browser window only, opened with `open -n` from the frozen build.
+    Never steal focus from another app.
+
+### Phase 3 — Checkpoint history (F1, F2, A1, A2, B1, B2, B4, B5)
+
+- **Files.**
+  - New `Chess/BoardConceptLabels.swift` (F1).
+  - `Chess/MoveGenerator.swift`: `pinnedSquares` made internal.
+  - `Encoding/BoardEncoder.swift`: extract `encoderSquare(row:col:perspective:)` and its inverse, used by
+    `writeBasicBlock` (pieces and en passant).
+  - `App/AblationMapCLI.swift` (`AblationPassRecord` schema 2, margin block, `--ablation-record-top-moves`).
+  - New `Network/PolicyMargin.swift`.
+  - `App/ProbeModelCLI.swift`: `--probe-records-out`, top 2-5 in `--probe-positions-out`.
+  - `App/SessionController+TacticalProbe.swift`: `buildProbeResult` keeps the raw legal logits needed by
+    `PolicyMargin`.
+  - New `App/CheckpointHistoryCLI.swift`: `--checkpoint-history`, covering A1 classes and the raster data, A2
+    clustering and atlas, and B5.
+  - New `App/StockfishLossCLI.swift`: `--stockfish-loss` (B1), reusing the external-engine process code of
+    `Training/TrainVsUciDriver.swift`.
+  - New `App/CheckpointAverageCLI.swift`: `--average-checkpoints` with BN calibration (B2), writing a normal model
+    file through `CheckpointManager`'s writer with test-set results.
+  - Browser: `AblationCheckpointsView` (raster and class filters).
+  - `experiments/probe_loop.sh`: switch to the new frozen build between runs only.
+- **Commands.**
+  - `--probe-model <file> --probe-set-file <large> --probe-records-out <dir>`. First time one complete checkpoint
+    (load → record published). Then run the ladder: the probe's single executable at 8,192 is already production,
+    so run one checkpoint while watching. Then the 866, in trainer-step order from the frozen
+    `checkpoints.json`.
+  - `--checkpoint-history`.
+  - `--stockfish-loss` on the large set for 3 checkpoints first (CPU, ≤ 4 engines).
+  - `--average-checkpoints` for one trough (k = 3, 5) and one full cycle (k = 10), each probed on the wide and
+    large sets.
+  - B4 runs from E-0031's paired records (`experiments/20261209-engram-series-analysis/`), re-probing only
+    checkpoints without a record.
+- **Tests.**
+  - New: `BoardConceptLabelsTests` (V-F1; the Stockfish `perft 1` / `d` comparison over 10,000 held-out positions
+    runs in a test that skips with a reason when `/Users/andrew/bin/stockfish` is absent), `PolicyMarginTests`,
+    `AblationPassRecordSchema2Tests` (V-F2), `CheckpointHistoryTests` (V-A1/A2, V-B5), `StockfishLossTests`
+    (V-B1), `CheckpointAverageTests` (V-B2), `EngramGeometryEnrichmentTests` (V-B4).
+  - Existing: `BoardEncoderTests` (must pass unchanged after the extraction), `ProbePositionRecordTests`,
+    `ProbeModelCLIOutputTests`, `ProbeModelCLINonFiniteTests`, `LRMomentumCycleReadoutPinTests`.
+- **Validation:** V-F1, V-F2, V-A1/A2, V-B1, V-B2, V-B4, V-B5.
+- **Acceptance.**
+  - 866 schema-2 records, each with a companion, named by `model_id` and trainer step.
+  - Totals equal the existing `large_probe.jsonl` line for that file (pElo, n, top-1 count).
+  - Classes, atlas (with ARI), B1 losses on ≥ 3 checkpoints, B2 averages probed, B4 and B5 written.
+
+### Phase 4 — Similarity and interventions (F4a, R2, A10, B3)
+
+- **Files.**
+  - `Network/AblationSites.swift`: `interventionRefusal(_:)` per site, including `.engramGate`.
+  - `Network/ChessNetwork.swift`: spatial keep, the affine kind, multi-site networks through
+    `AblationSiteRecorder`, each with its own intact pass.
+  - `App/AblationMapCLI.swift`: `--ablation-pairs`, `--ablation-affine`, records keyed by site set.
+  - New `App/AblationSimilarity.swift` (R2, Accelerate, blocks of 256 units; `similarity/<method>.bin`).
+  - Browser: `AblationNeighboursView`, `AblationChannelClusterView`.
+  - `EvalCorpusCLI` gains `--eval-affine <unit> <g> <b>` through the same affine network (B3 ordinary positions).
+- **Commands.**
+  - Pilot ladder for the two-site and affine networks.
+  - R2 on map 4 (CPU).
+  - `--ablation-pairs` with the chosen and null pairs.
+  - B3 on checkpoints 762,000, 772,000 and 782,000 (three LR-cycle-aligned checkpoints).
+- **Tests.**
+  - New: `AblationInterventionTests` (V-F4a; every refusal named), `AblationSimilarityTests` (V-R2),
+    `AblationPairTests` (V-A10, including the analytic softmax fixture), `AblationAffineTests` (V-B3).
+  - Existing: `AblationSitesTests`, `AblationRunTests`, `CorpusEvaluationMetricsTests`.
+- **Validation:** V-F4a, V-R2, V-A10, V-B3.
+- **Acceptance.**
+  - `similarity/zero.bin` and `similarity/mean.bin` for map 4.
+  - The pair run is complete with nulls and held-out-half interactions.
+  - B3 curves for 4 units × 3 checkpoints, with corpus losses.
+
+### Phase 5 — Statistics and feature cards (F3, R7, A5)
+
+- **Files.**
+  - New `App/ActivationStatsCLI.swift`: `--activation-stats`, `--quiet-matches`, `--activation-pair-stats`, and the
+    sample builder `--activation-sample <corpus> --count 20000 --seed <n> --out <file>`.
+  - New `Network/ActivationStatistics.swift` (the one moments type).
+  - `Network/AblationSites.swift` / `ChessNetwork.swift`: readback-only `AblationSiteRecorder` mode.
+  - `App/AblationMapCLI.swift`: `--ablation-stats` (R7; reference sample loaded for zero-only runs), and the F0b
+    stats product for existing maps.
+  - Browser: unit detail shows statistics; new `AblationFeatureCardView`.
+- **Commands.**
+  - Build the sample from `20261108-100629-lahw9i`.
+  - Pilot ladder for the readback network (512 is the planned chunk; climb only to the largest rung within 512 MB
+    of readback).
+  - `--activation-stats` on R-mxrv 782,000.
+  - `--ablation-stats` as an F0b product on map 4.
+  - `--quiet-matches` for block0.state and block2.state.
+- **Tests.**
+  - New: `ActivationStatisticsTests` (V-F3, V-R7), `ActivationSampleFoldTests`, `QuietMatchTests` (V-A5).
+  - Existing: `AblationSitesTests`.
+- **Validation:** V-F3, V-R7, V-A5.
+- **Acceptance.**
+  - The statistics file for 782,000; map 4's `analysis/stats/` (all 26 sites, the input planes included).
+  - Two sites' quiet matches.
+  - The readback network's intact agreement is recorded.
+
+### Phase 6 — Spatial units (R6)
+
+- **Files.**
+  - `App/AblationMapCLI.swift`: unit kinds `rank<m>`, `file<f>`, `sq<…>` and `ch<c>.rank<m>`, with the grammar.
+  - `App/AblationSummary.swift`: the `side_to_move` breakdown.
+  - Browser: `AblationBoardHeatView` (8×8 per site).
+- **Commands.**
+  - Pilot ladder for the spatial keep.
+  - A wide-set run of block2.state first (160 passes), then the large-set run of all 3,920 passes (≈ 3.8 h).
+  - Channel × rank / file is not run unattended (on request only).
+- **Tests.** New `AblationSpatialUnitTests` (V-R6, including the Black-to-move named-square test through
+  `BoardEncoder.encoderSquare`). Existing: `AblationUnitSelectionTests`, `BoardEncoderTests`.
+- **Validation:** V-R6.
+- **Acceptance.** The spatial map run is complete and summarized, and the browser board view is shown in a
+  screenshot.
+
+### Phase 7 — Concept probes (A3, A4, A8, B6)
+
+- **Files.**
+  - New `App/ConceptProbeCLI.swift` (A3 ridge fits, controls, second pass).
+  - New `App/LogitLensCLI.swift` (A4: raw and tuned lens network from the shared tail builders).
+  - New `App/RepresentationSimilarityCLI.swift` (A8: CKA and Hungarian matching from F3 and pair stats).
+  - New `App/NegativeAdvantageAuditCLI.swift` (B6: offline snapshot trainer, analytic logit gradients).
+- **Commands.**
+  - A3 on 782,000 and on a randomly initialized twin.
+  - A4 on 782,000 and 6 earlier checkpoints.
+  - `--activation-pair-stats` for 5 adjacent checkpoint pairs (772k/782k, …), then A8.
+  - B6 on the 782,000 trainer-state file.
+- **Tests.**
+  - New: `ConceptProbeTests` (V-A3), `LogitLensTests` (V-A4), `RepresentationSimilarityTests` (V-A8),
+    `NegativeAdvantageAuditTests` (V-B6).
+  - Existing: `DropoutRNGStateTests`.
+- **Validation:** V-A3, V-A4, V-A8, V-B6.
+- **Acceptance.** Probe tables with controls (nulls included), lens ranks by depth, CKA and matches with test-fold r,
+  and the B6 report.
+
+### Phase 8 — Propagation and patching (F4b, R8, A9)
+
+- **Files.**
+  - `Network/ChessNetwork.swift` / `AblationSites.swift`: injection placeholders on the target site only, and
+    downstream readback with resident intact activations.
+  - New `App/PropagationCLI.swift`: R8 as an F0b product.
+  - New `App/PatchingCLI.swift`: A9 pair mining and patching.
+  - Browser: `AblationPropagationView`.
+- **Commands.**
+  - Pilot ladder for the injection and propagation networks.
+  - R8 on map 4 (F0b, after its replay check).
+  - A9 on mined pairs from the large set.
+- **Tests.** New `ActivationInjectionTests` (V-F4b, with the feature-skip fixture), `PropagationTests` (V-R8),
+  `PatchingTests` (V-A9).
+- **Validation:** V-F4b, V-R8, V-A9.
+- **Acceptance.** Map 4's `analysis/propagation/` is complete, and the A9 restore maps are written for the mined
+  pairs.
+
+### Phase 9 — Saliency and heads (F5, A6, A7)
+
+- **Files.**
+  - New `Network/InputGradientNetwork.swift` (F5, built as `GraphAudit` builds `gradients(of:with:)`).
+  - New `App/SaliencyCLI.swift` (A6).
+  - `App/EvalCorpusCLI.swift`: the reliability extension.
+  - New `App/HeadAgreementCLI.swift` (A7 children pass).
+- **Commands.** Pilot ladder for the gradient network, then A6 on 1,000 missed large-set puzzles, the A7 children
+  pass on misses, and the reliability run on the held-out corpus.
+- **Tests.** New `InputGradientTests` (V-F5), `SaliencyTests` (V-A6), `HeadAgreementTests` (V-A7). Existing:
+  `CorpusEvaluationMetricsTests`.
+- **Validation:** V-F5, V-A6, V-A7.
+- **Acceptance.** Saliency per theme, the head-agreement tables split into terminal and non-terminal children, and
+  the reliability bins.
+
+### Phase 10 — Cards (A11)
+
+- **Files.** Browser: `AblationUnitCardView`, `AblationPuzzleCardView`, `PositionMicroscopeView`, and the multi-run
+  loader in `AblationRun.swift`.
+- **Tests.** New `AblationCardTests` (V-A11).
+- **Acceptance.** Every card field shows a value or its "not available: <reason>" state. Screenshots are taken.
+
+### Phase 11 — 3D (R9)
+
+- **Files.** New `App/AblationBrowser/Network3D/`: `Network3DSceneModel.swift` (pure: instances, picking),
+  `Network3DRenderer.swift` (Metal), `Network3DView.swift` (`MTKView` host).
+- **Tests.** New `Network3DSceneModelTests` (V-R9).
+- **Acceptance.** 191,680 instances for R-mxrv, picking works on the three site kinds, and a screenshot is taken.
 
 ## Validation
 
@@ -636,19 +1214,34 @@ Each step names the item it checks. Each one fails for the bug it names.
   - `puzzles.json` row order equals the set file's. A set file with two puzzles swapped is refused by fingerprint.
   - Each bitset row equals its record's solved bytes.
   - A record altered after indexing is detected by its checksum, and its row is rebuilt.
+  - With `.lock` held by another process, `--ablation-index` refuses. A crash simulated between staging and
+    publication leaves no file under its final name.
+- **V-F0b:**
+  - A product written by a build other than the map's is accepted, and a map `--resume` from that build is still
+    refused.
+  - The replay check refuses when one stored row of the checked unit is altered so that 2 in 1,000 puzzles change
+    solved.
+  - Means regenerated from map 4's recipe equal the legacy bare arrays within the flag threshold. A recipe with a
+    different seed fails that threshold.
+- **V-pilot (every data phase):** the phase's notes hold, for every rung of every new graph, the chunk size, the
+  command's peak footprint and GPU time per chunk, both trainers' steps/s before, during and after, and "no
+  `[GPU-SLOW]` / fault lines". A ladder missing a rung up to its chosen chunk size fails the phase's acceptance.
 - **V-R1/R4:**
   - For map-4 units, the profile's cells equal `breakdowns.jsonl`.
   - Category contrasts equal the stored specialists.
   - The tag-vs-complement contrast and its BY q equal a hand-worked fixture.
   - A test where "filtered − overall" and the complement contrast rank two tags differently shows the ST2 ranking.
 - **V-R11/R12:**
-  - With one stored theme and the full rating range, every unit's counts, Δ rate and McNemar p equal its breakdown
-    cell. q is excluded: it is a different family (ST1).
-  - A rating preset equals the rating cell.
+  - With one stored theme and no rating filter (ST6), every unit's counts, Δ rate and McNemar p equal its breakdown
+    cell. q is excluded: it is a different family (ST7).
+  - A rating preset equals the rating cell. A fixture with unrated puzzles shows "full range" keeping them and a
+    narrower range dropping them, with their count.
   - A two-theme "any" filter equals a recount read from the raw records, not the bitsets.
+  - The count form of `welch` equals the array form on random fixtures within 1e-12. A filter keeping every puzzle
+    gives specificity "n/a (no complement)", not NaN.
   - BY q equals a hand-worked family.
-  - Cold index build, warm load and filter recompute (including McNemar, BY and UI publish) are timed separately
-    against the 100 ms target.
+  - Cold index build, warm load and filter recompute (including McNemar, BY and UI publish) are timed separately.
+    Only the warm recompute is held to 100 ms.
 - **V-R2:**
   - Correlations equal a scalar oracle within 1e-5 on positive, negative and constant vectors; constant →
     "undefined".
@@ -664,20 +1257,29 @@ Each step names the item it checks. Each one fails for the bug it names.
     staircase), each built site has a glossary entry, and its stated shape and unit count equal the built site's.
   - For each encoding, the per-plane table has `inputPlanes` rows.
   - Names derived from the table equal the removed literal tables for basic30, so a changed label fails.
+  - `basic25` plane 24 is `.constant` (edge marker) and `basic30` plane 24 is a repetition-pattern plane; a
+    consumer keyed on index 24 fails this test.
 - **V-R6:**
   - The intact check passes with the spatial keep.
-  - On a Black-to-move position, encoder rank 0 equals zeroing the mover's back rank by hand in a production network
-    (an absolute-rank implementation fails).
+  - Named squares map to the encoder's actual array offsets. For White and Black to move, a piece placed on e1, e8,
+    a1 and h8 is found in `BoardEncoder`'s output at the offset `encoderSquare` gives: the mover's back rank is row
+    7. A separately written formula would not be tested, so the test reads the encoder's tensor.
+  - On a Black-to-move position, unit `rank1` (the mover's back rank) equals zeroing tensor row 7 by hand in a
+    production network (an absolute-rank implementation fails).
   - All 8 ranks together equal the whole-channel unit.
   - Hidden-unit and weight-masked sites refuse spatial units.
 - **V-R7:** Statistics equal a CPU computation over the same sample on a small network, including a zero-only site
-  (input planes) that the means pass skips today.
+  (input planes) that the means pass skips today. A zero-only run with `--ablation-stats` and no reference corpus is
+  refused, and with one it loads the sample.
 - **V-R8:**
   - On a fixture, per-channel mean |Δ| equals a CPU computation from two production readbacks: intact, and the unit
     removed by hand-edited weights.
   - A fixture unit with mixed-sign effects (Σ|Δ| ≠ |ΣΔ|) fails a sums-based implementation.
-  - A zero-σ channel is reported "constant", not Inf or NaN.
-  - A value.fc1 unit gives exactly 0 at policy.pre.
+  - "Constant" in three cases: σ = 0 in a site whose median σ > 0; σ = 0 in a site whose median σ = 0 (the
+    absolute floor); and σ just above the threshold, which is not constant. None gives Inf or NaN.
+  - `downstreamSites(of:)` on the value-head and policy-head sites of a fixture: policy.pre is absent for
+    value.conv and value.fc1, and the value sites are absent for policy.pre. A forced readback of a parallel site in
+    a test build shows exactly 0 change.
 - **V-R9:**
   - The instance count equals the sites' element total (191,680 for R-mxrv).
   - Picking selects the right unit on a spatial site, a hidden-unit row and an Engram side slab (scene-model test).
@@ -695,19 +1297,34 @@ Each step names the item it checks. Each one fails for the bug it names.
   - Totals equal `--probe-model`'s summary.
   - Records round-trip.
   - Schema-2 top-1 equals `--probe-positions-out`'s `top1Move`.
-  - Schema-1 records still read.
+  - Schema-1 records still read, with margin and moves "not recorded".
+  - Margin equals a Float64 CPU computation from the raw logits in four cases:
+    - one accepted move;
+    - a multi-answer puzzle (logsumexp over two accepted moves);
+    - an accepted move with probability below 1e-8, where the floored-NLL formula gives a wrong margin;
+    - a rival outside the top 5.
+  - A position with only accepted legal moves gives NaN. A position with three legal moves gives a top-moves count
+    of 3.
+  - The frozen margin of an ablated arm uses the intact pass's rival even when the arm's own rival differs.
 - **V-F3:**
   - Moments and ridge statistics equal a CPU computation from a raw readback on a small fixture.
   - The readback network equals production under the intact rule.
   - Folds are identical across two checkpoints' runs, and no `PositionKey` appears in two folds.
+  - The paired pass's X_Aᵀ X_B equals a CPU product of two raw readbacks of the same chunk. Swapping one model's
+    chunk order fails it.
+  - value.fc1's rows are positions. A test that feeds it (position, square) rows fails.
 - **V-F4a:**
-  - g = 1 equals intact.
-  - g = 0 with a zero fill equals the zero-ablation record.
-  - Every refusal in the table is named.
-  - A pair's four arms run on one network whose intact check was run.
+  - g = 1, b = 0 equals intact.
+  - g = 0 with b = fill equals the zero-ablation record (fill 0) and the mean-ablation record (fill μ).
+  - Every refusal in the table is named, including `.engramGate` inject and broadcast input planes under spatial
+    units.
+  - A pair's four arms run on one network whose intact check was run. A single-unit record from a two-site network
+    is never found by the ordinary map's reader.
 - **V-F4b:**
-  - Positive control: a full patch from Q into P at block k reproduces Q's downstream outputs within the intact
-    tolerance. It fails if injections are ignored.
+  - Positive control on a fixture without later Engram branches: a full patch from Q into P at block k reproduces
+    Q's downstream outputs within the intact tolerance. It fails if injections are ignored.
+  - On a feature-skip fixture, patching only the block state does not reproduce Q, and patching state and
+    `.featureSkip` does. A request on an Engram fixture with a later branch is labelled partial.
   - A self-patch equals intact. This is necessary but not sufficient.
   - A zero injection equals zero ablation.
 - **V-F5:** Input gradients equal central finite differences on the continuous plane 17 (halfmove clock) and on a
@@ -716,20 +1333,33 @@ Each step names the item it checks. Each one fails for the bug it names.
   - A synthetic trajectory with two flips and unchanged endpoints is classified flapping (an endpoints-only
     implementation fails).
   - Raster rows match `--probe-positions-out` per puzzle ID on 3 checkpoints (row permutation fails).
-  - Planted clusters are recovered (ARI ≥ 0.9); real clusters report ARI.
+  - The frozen list built from the 866 files is in trainer-step order, has 866 entries, 7 model IDs and the five
+    off-grid steps. A list sorted by file name or modification time fails.
+  - Flip rate on a synthetic trajectory with intervals of 765 and 1,000 steps equals the hand-computed per-10,000
+    rate. A per-checkpoint count fails.
+  - Planted clusters are recovered (ARI ≥ 0.9 between the two half-fits on the common set). A shuffled common set
+    for one fit drops ARI to ≈ 0, so an implementation comparing different puzzles fails.
 - **V-A3:**
   - A planted linear label in synthetic activations is recovered.
   - Shuffled labels give AUROC within 0.02 of 0.5.
   - Folds share no `PositionKey`.
 - **V-A4:**
-  - The raw lens at block4.state equals the production policy within the intact tolerance. This exercises the tower
-    BN, activation and fusion replay.
-  - On feature-skip and width-staircase fixtures, the raw lens is refused where widths differ, and a tuned lens
-    fitted at the last block on noise-free data gives max |W − I| < 1e-3.
-- **V-A5:** Matched quiet positions satisfy the neighbourhood rule and come from other games (test reads the
+  - The raw lens at the last block (block4.state on R-mxrv) is compared with an independent production
+    `evaluateBatched` on the same boards (not the lens network's own tail). It must agree within the intact
+    tolerance. A lens that applies the tower-end BN and activation twice fails it. This is shown on a fixture
+    whose tower activation is SiLU.
+  - On feature-skip and width-staircase fixtures, the raw lens is refused where widths differ, and the lens on the
+    feature-skip fixture matches production (fusion replayed once).
+  - Tuned lens fitting: on synthetic activations with a planted map Y = A·X + b (non-identity A), ridge at λ → 0
+    recovers A and b within 1e-3. Fitting the last block onto itself gives max |W − I| < 1e-3. A fit whose target
+    is `.tower` fails the last check on the SiLU fixture.
+- **V-A5:** Matched quiet positions satisfy the neighbourhood rule, lie below the exact median for (channel,
+  square) (computed by a CPU oracle over the fixture's stored values), and come from other games (test reads the
   boards).
 - **V-A6:**
   - Occlusion of square s equals a separate forward pass on the hand-edited board.
+  - On an empty square of a position with castling rights, gradient × input over `.perSquare` planes is 0, and the
+    "whole-board planes" number is non-zero. Spreading broadcast planes over squares fails.
   - An edit removing the rival move is reported "move removed".
   - Trained vs weight-randomized saliency must have Spearman ≤ 0.5, or the check fails.
 - **V-A7:**
@@ -739,28 +1369,87 @@ Each step names the item it checks. Each one fails for the bug it names.
   - Reliability-bin totals equal the position count, and the Brier score equals a per-position recomputation.
 - **V-A8:**
   - CKA of a site with itself = 1 (sanity only).
-  - Shuffling one checkpoint's rows drops CKA to the shuffled baseline (fails if the pairing is unused).
-  - A known channel permutation is recovered exactly.
+  - Shuffling one checkpoint's rows in the paired pass drops CKA to the shuffled baseline (fails if the pairing is
+    unused, or if cross-checkpoint CKA is computed from separate single-checkpoint statistics).
+  - A known channel permutation is recovered exactly. On a fixture with pure-noise channels, train-fold matches
+    above r ≥ 0.5 by chance fall below it on the test fold and are reported "unmatched".
   - The random-network baseline uses debiased CKA.
 - **V-A9:**
   - V-F4b's positive control.
   - On a fixture with a known injected effect, the matched patch restores more than the unrelated-donor control.
 - **V-A10:**
-  - On a fixture, two units on disjoint paths give I ≈ 0 on NLL, and two identical duplicate channels give I > 0.
+  - Analytic fixture: a network whose policy logits are z_1 = w_a·a and z_2 = w_b·b (units a and b on disjoint
+    paths). The NLL interaction I for removing a and b equals the closed-form softmax value. It is generally
+    non-zero, so "disjoint ⇒ I ≈ 0" is not assumed. An implementation that reports I = 0 there fails.
+  - Two identical duplicate channels give I > 0 on the frozen margin.
+  - Records: a pair's A arm on its two-site network and the ordinary map's single pass of A have different
+    identities. A reader asking for one never gets the other.
+  - Nulls: every chosen pair has nulls from its own site pair and method. Interactions are computed on the
+    evaluation half only; the selection half's puzzles are absent from them.
   - The random-pair null is reported with every chosen pair.
 - **V-A11:**
   - Card numbers equal the views they summarize (tests read both).
   - Each "not available" state renders for a run that lacks its producer.
 - **V-B1:**
-  - The right move's centipawn loss is 0 by construction on a fixture.
-  - A cached evaluation equals a fresh one.
-- **V-B2:** Averaging k copies of one checkpoint, without recalibration, reproduces its probe exactly.
-- **V-B3:** g = 1 equals intact (V-F4a); g = 0 equals the zero record.
+  - A position with a known inferior move (a hanging queen move in a quiet position) gives the played move a
+    positive loss of the right sign. Reversed perspective (no negation of the child's score) gives a negative loss
+    and fails. The right move's own loss is 0.
+  - A mate-in-1 puzzle whose played move misses the mate counts as "mate missed", with a capped loss of 2,000. A
+    stalemating played move scores 0 for the child.
+  - A cache row made with other options (Hash, depth) or another binary SHA-256 is not reused. A cached evaluation
+    equals a fresh one.
+- **V-B2:**
+  - Averaging k copies of one checkpoint, without recalibration, reproduces its probe exactly.
+  - Calibration: on a small fixture, the recalibrated running mean and variance equal a CPU fp64 computation of
+    the per-channel batch statistics over the calibration sample. Weights are bit-identical before and after
+    calibration.
+- **V-B3:**
+  - g = 1, b = 0 equals intact (V-F4a); g = 0 with fill μ equals the mean record; zero fill equals the zero record.
+  - On a fixture unit x = μ + s (known constant μ, signal s), h = 1 gives exactly s at the site and g = 0 gives
+    exactly μ: the two equations differ.
 - **V-B4:** Re-probed records equal existing paired records where both exist.
 - **V-B5:** Phase-folding the fed LR itself reproduces the schedule's cycle.
-- **V-B6:** Trainer, optimizer, replay-buffer and random-number-generator (RNG) state are identical before and after
-  the audit (probe isolation).
-- **Every phase:** all `Ablation*` test classes pass; the full suite before the last commit.
+- **V-B6:**
+  - The analytic logit gradients of both branches equal central finite differences of the two loss terms on a
+    fixture, within 1e-4.
+  - The advantage used equals the trainer's own function's output on the same batch.
+  - The audit runs on an offline snapshot. Its source file's bytes and SHA-256 are unchanged after the run, and no
+    live process is opened.
+  - Trainer, optimizer, replay-buffer and random-number-generator (RNG) state of the snapshot trainer are identical
+    before and after (probe isolation).
+- **Every phase:** its new classes, every `Ablation*` class and the existing classes its "Tests" line names pass
+  ("Running unattended"). The full suite is run by the owner, not unattended, and is listed as left in the final
+  summary.
+
+## Review record (revision 3)
+
+Source: **R2X** = Codex's review of revision 2 (`insight-plan-reviews-20261214/rev2-codex.md`, prompt
+`rev2-prompt.md`), numbered as in the review. Each claim was checked against the code or data it cites; what was
+checked is in the "Checked" column. Verdicts as in revision 2.
+
+| ID | Finding (short) | Checked | Verdict | Where |
+|---|---|---|---|---|
+| R2X1 | Wide pilot (4,435) never runs the 8,192 executable; a GPU fault can kill a trainer; GPU tests count; scheme enables slow suites | `forwardChunkPositions = 8192`; R-mxrv README seg 5 ended on a GPU fault (exit 36); test plan sets `DCM_RUN_SLOW_TESTS=1` | adopted: ladder 512 → 8,192 on the large set, fault anywhere ends the night's GPU work, watcher on both trainer logs, GPU test classes under the same rules, gated classes never selected | Cost and contention; Running unattended; V-pilot |
+| R2X2 | Per-checkpoint statistics cannot give cross-checkpoint CKA or matching; value.fc1 has no square axis; fit matches on train, score on held-out | F3 accumulates products within one model only | adopted: paired two-model pass; value.fc1 rows = positions; train-fold matching, test-fold r | F3 (paired pass, value.fc1); A8; V-F3; V-A8 |
+| R2X3 | `.tower` is after tower-end BN + activation, so the lens applied the tail twice; identity test wrong under SiLU | `ChessNetwork`: `tower_final_bn`, `tower_final_act`, then `.tower` mask and `tower_output` tap | adopted: lens targets the last block state, tail runs once; validated against an independent `evaluateBatched`; planted-map and SiLU fixtures | A4; V-A4 |
+| R2X4 | Margin not recoverable: NLL floored at 1e-8, top 5 can omit the rival, rival changes after an edit, map 4 has no moves; multi-answer and < 5 legal moves unspecified | `ProbeBookmoveNLL.probabilityFloor = 1e-8`; map-4 records are schema 1 (19 B rows) | adopted: margin block from raw logits (rival index, own and frozen margin), one `PolicyMargin` function, multi-answer logsumexp, NaN rules, top-moves count | F2; A6; A10; V-F2 |
+| R2X5 | Cross-site arms must share one instrumented network and be keyed by site set; top-k needs > 2 sites; same-site nulls don't control cross-site; softmax couples disjoint paths; held-out puzzles; analytic fixture | design review (no code yet) | adopted: own run folder, all arms per network, records keyed by site set, nulls matched by site pair and method, selection / evaluation halves, multi-site top-k networks, analytic softmax fixture; budget 2,400 passes ≈ 2.6 h | F4a; A10; Cost table; V-F4a; V-A10 |
+| R2X6 | Existing maps can't take new GPU products: resume refuses another build; schema-1 means are bare arrays the reader refuses; need versioned output, legacy handling, replay check, lock | `AblationMapCLI` build guard; map 4 `means.*.json` are bare arrays; `SiteMeans.read` requires provenance; map 4's `reference_sample.json` is a recipe with no digest | adopted: F0b `analysis/` products with their own schema, replay check of stored rows, means regenerated from the recipe (difference recorded), lock + `FileSafety` publication for F0 and F0b | F0; F0b; R7; R8; V-F0; V-F0b |
+| R2X7 | Full patch leaves the stem skip and later Engram inputs; V-R8's policy.pre check reads a non-downstream site; σ rule fails at median 0 | `routedSkipSource` from the stem feeds the heads; sites are parallel heads | partly: feature skip patched, `downstreamSites` by dataflow, σ absolute floor, three-case test adopted. Patching later Engram branches rejected: their indices are hashed inside the network from the planes, and the project forbids callers supplying indices, so such patches are labelled partial and the controls use fixtures without later branches | F4b; R8; V-F4b; V-R8 |
+| R2X8 | Moments + heaps don't give per-square medians or nearest quiet boards; R7 needs a reference sample on zero-only runs; B3's "constant part" equation is the identity | `AblationMapCLI` loads the reference only when methods contain mean | adopted: quiet-match pass (exact medians for the heap squares, ≤ 312.5 MB per site), reference sample loaded for `--ablation-stats` (refused without one), B3 split into g·x + (1 − g)·μ and x − h·μ through one affine kind | F3; R7; F4a; B3; V-R7; V-A5; V-B3 |
+| R2X9 | Irregular trajectory (seven model IDs, off-grid saves); flips need intervals; ARI must compare the same puzzles | `large_probe.jsonl`: 866 rows, 7 model IDs, off-grid 765, 106,140, 382,386, 440,982, 502,757 | adopted: frozen `checkpoints.json` by trainer step from `--describe-model`, flips per 10,000 steps, ARI of two half-fits on one common set over 20 splits | A1/A2; V-A1/A2 |
+| R2X10 | Map-4 counts 6,253 records / 70,646,394 B; R6 24 spatial sites, 3,920 passes; 2,048 channel × rank/file units; 1.7 s is `gpuMs` only | counted on disk: 3,126 zero + 3,101 mean + 26 intact `.bin`; median `gpuMs` now 2.07 s; `runBatch` doc says `gpuMs` = forward + readback | adopted | Reference numbers; Cost table; F0; R6; R8 |
+| R2X11 | B1 fixture can't catch reversed perspective; mate / terminal / reference move / cache key; B2 test skips recalibration; B6 gradient undefined, can't infer a later win, needs an offline snapshot | design review; Stockfish at `/Users/andrew/bin/stockfish` | adopted: B1 perspective, mate and terminal rules, ordinary-play reference, full cache key, inferior-move test; B2 calibration test; B6 analytic logit gradients on an offline trainer-state snapshot, "sound" from B1's loss instead of a win | B1; B2; B6; V-B1; V-B2; V-B6 |
+| R2X12 | Full rating range drops unrated; all-puzzles filter has no complement; 100 ms vs cold read; which q; count-based summary functions | `AblationSummary.summarize` builds every cell and specialist; `mcnemarExactP`, `welch`, `benjaminiYekutieli` exist | adopted: ST4 empty complement, ST5 count functions (count-form `welch`), ST6 full range = no filter, ST7 which q, latency split | ST4-ST7; R11/R12; V-R11/R12 |
+| R2X13 | Plane 24 meaning differs by encoding; broadcast planes break gradient × input on empty squares; encoder row 7 is the mover's back rank with an inline flip; F4a omits `.engramGate` | `BoardEncoder.writeBasicBlock` inline flip (`sourceRow = flip ? 7 - row : row`); `.engramGate` mask in `ChessNetwork` | adopted: extracted `encoderSquare`, rank m = row 8 − m, plane kinds from `InputEncoding`, broadcast planes reported apart in A6, `.engramGate` row in F4a | F1; F4a; R6; A6; V-R5/R10; V-R6; V-A6 |
+
+**Revision-1 findings the review found still open, now closed:**
+- RX1 (pairs on one instrumented graph; a test that can catch a wrong interaction) → R2X5.
+- RX5 / RA4.5 (CKA pairing; held-out matching) → R2X2.
+- RC5 (multi-unit bookkeeping) → R2X5.
+- RX6 / RC17 (lens tail) → R2X3.
+
+Rejected: only R2X7's Engram-branch patching sub-point, for the reason in its row.
 
 ## Review record (revision 2)
 
