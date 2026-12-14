@@ -70,10 +70,26 @@ def build_data(run):
         "model": manifest["model_id"], "modelPath": os.path.basename(manifest["model_path"]),
         "architecture": manifest["architecture"], "build": manifest["build"],
         "set": manifest["set"], "methods": manifest["methods"],
-        "intactSolved": intact, "intactVsProduction": manifest["intact_vs_production"],
+        "intactSolved": intact, "intactVsProduction": intact_vs_production(run, manifest),
         "categories": categories, "categoryLabels": [CATEGORY_LABELS.get(c, c) for c in categories],
         "sites": sites, "passes": passes, "exemplars": exemplars,
     }
+
+
+def intact_vs_production(run, manifest):
+    """The intact pass's agreement with production: one manifest entry for a run
+    with one network, or (one network per site) the worst site's
+    `passes/intact.<site>.json`, with every site's count kept."""
+    if "intact_vs_production" in manifest:
+        return manifest["intact_vs_production"]
+    folder = os.path.join(run, "passes")
+    per_site = [json.load(open(os.path.join(folder, name)))
+                for name in sorted(os.listdir(folder)) if name.startswith("intact.") and name.endswith(".json")]
+    if not per_site:
+        raise SystemExit(f"{run}: no intact agreement (neither manifest intact_vs_production nor passes/intact.*.json)")
+    worst = max(per_site, key=lambda e: (e["solve_differences"], e["max_nll_difference"]))
+    return {"solve_differences": worst["solve_differences"], "max_nll_difference": worst["max_nll_difference"],
+            "worst_site": worst["site"], "sites": {e["site"]: e["solve_differences"] for e in per_site}}
 
 
 def fmt_p(p):
