@@ -1616,8 +1616,11 @@ enum CorpusReplayRunner {
             emit("[REPLAY] fresh model init_seed=\(initSeed) init_scheme=\(WeightInitScheme.current) "
                 + "(from run seed \(runSeed.masterSeed))")
             netInitMode = .randomWeights(initSeed: initSeed)
-            trainerInitialization = .seeded(initSeed: initSeed)
-            lineageStart = .fresh(initialization: freshInitSeedChoice.initRecord, naming: freshNaming)
+            let trainerStart = freshInitSeedChoice.freshTrainerStart(architecture: arch)
+            trainerInitialization = trainerStart.weightInitialization
+            // The saved weights are the fresh trainer's: the record of the
+            // start it is built with.
+            lineageStart = .fresh(initialization: trainerStart.initRecord, naming: freshNaming)
         }
         let net = try ChessMPSNetwork(netInitMode, arch: arch)
         // Configured through `TrainerHyperparameters` — the same path the GUI

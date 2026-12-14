@@ -149,7 +149,7 @@ final class EngramSeedTests: XCTestCase {
         XCTAssertEqual(choice.initSeed, DCMRandomStreams.childSeed(parent: 42, name: "init"))
         XCTAssertEqual(choice.source, .runSeed(masterSeed: 42, seedOrigin: .commandLine,
                                                streamDerivation: DCMRandomStreams.derivationVersion))
-        XCTAssertEqual(choice.initRecord.seedSource, .recorded(choice.source))
+        XCTAssertEqual(choice.calibratedBuildInitRecord(architecture: .current).seedSource, .recorded(choice.source))
         XCTAssertTrue(choice.logText.contains("init_seed=\(choice.initSeed) (from run seed: seed=42 mode=seeded(--seed)"),
                       choice.logText)
     }
@@ -189,7 +189,7 @@ final class EngramSeedTests: XCTestCase {
         XCTAssertEqual(entered.initSeed, 5)
         XCTAssertEqual(entered.source, .entered)
         XCTAssertNil(entered.runSeed)
-        XCTAssertEqual(entered.initRecord.seedSource, .recorded(.entered))
+        XCTAssertEqual(entered.calibratedBuildInitRecord(architecture: .current).seedSource, .recorded(.entered))
 
         let gui = ModelInitSeedChoice.resolve(entered: 6) {
             XCTFail("an entered init seed resolves no run seed")
@@ -263,9 +263,9 @@ final class EngramSeedTests: XCTestCase {
                        ModelInitSeedChoice.entered(12)]
         for choice in choices {
             let record = try LineageTracker.mintRecord(pathKind: .newModel, argv: ["DrewsChessMachine", "--new-model"],
-                                                       initialization: choice.initRecord, naming: .unnamedWithoutPreset,
+                                                       initialization: choice.calibratedBuildInitRecord(architecture: .current), naming: .unnamedWithoutPreset,
                                                        at: Date(timeIntervalSince1970: 1_790_000_000))
-            XCTAssertEqual(record.schema, 7)
+            XCTAssertEqual(record.schema, LineageRecord.currentSchema)
             let text = try record.jsonText()
             XCTAssertTrue(text.contains("\"init_seed_source\""), text)
             XCTAssertEqual(try LineageRecord.decode(jsonText: text), record)
@@ -277,12 +277,12 @@ final class EngramSeedTests: XCTestCase {
 
     /// Protects: a schema-6 record (no `init_seed_source`) still reads, its
     /// init seed's source unrecorded; schema 6 may not carry the key, and
-    /// schema 7 must.
+    /// schema 7 and later must.
     /// Fails if: older files stop loading, or the key gains a silent default
     /// at schema 7.
     func testTheInitSeedSourceIsASchemaSevenKey() throws {
         let record = try LineageTracker.mintRecord(
-            pathKind: .newModel, argv: ["DrewsChessMachine"], initialization: ModelInitSeedChoice.entered(3).initRecord,
+            pathKind: .newModel, argv: ["DrewsChessMachine"], initialization: ModelInitSeedChoice.entered(3).calibratedBuildInitRecord(architecture: .current),
             naming: .unnamedWithoutPreset, at: Date(timeIntervalSince1970: 1_790_000_000))
         let current = try Self.object(try record.jsonText())
         var rng = try XCTUnwrap(current["rng"] as? [String: Any])
@@ -290,16 +290,23 @@ final class EngramSeedTests: XCTestCase {
 
         var older = current
         older["schema"] = 6
+        // Schema 8's start facts are refused below schema 8 too, so a
+        // schema-6 form strips them: what is refused here is the seed source.
+        var olderRNG = rng
+        olderRNG.removeValue(forKey: "init_running_statistics_start")
+        olderRNG.removeValue(forKey: "init_compute_data_type")
+        older["rng"] = olderRNG
         XCTAssertThrowsError(try LineageRecord.decode(jsonText: try Self.text(older)), "schema 6 carrying the key")
         rng.removeValue(forKey: "init_seed_source")
-        older["rng"] = rng
+        olderRNG.removeValue(forKey: "init_seed_source")
+        older["rng"] = olderRNG
         let decoded = try LineageRecord.decode(jsonText: try Self.text(older))
         XCTAssertEqual(decoded.rng.initialization?.initSeed, 3)
         XCTAssertEqual(decoded.rng.initialization?.seedSource, .unrecorded)
 
         var missing = current
         missing["rng"] = rng
-        XCTAssertThrowsError(try LineageRecord.decode(jsonText: try Self.text(missing)), "schema 7 without the key")
+        XCTAssertThrowsError(try LineageRecord.decode(jsonText: try Self.text(missing)), "the current schema without the key")
     }
 
     // MARK: - Engram hash seeds in architecture files and model files
@@ -473,7 +480,7 @@ final class EngramSeedTests: XCTestCase {
     func testAChampionChangeDropsTheCarriedBuildSeed() {
         let controller = SessionController()
         let seed = Self.runSeed(mode: .seeded, configured: 4, commandLine: nil)
-        controller.championOrigin = .built(initialization: ModelInitSeedChoice.derived(from: seed).initRecord,
+        controller.championOrigin = .built(initialization: ModelInitSeedChoice.derived(from: seed).calibratedBuildInitRecord(architecture: .current),
                                            naming: .unnamedWithoutPreset)
         controller.builtChampionRunSeed = seed
         XCTAssertEqual(controller.builtChampionRunSeed, seed)

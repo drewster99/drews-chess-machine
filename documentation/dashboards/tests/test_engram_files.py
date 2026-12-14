@@ -1,5 +1,5 @@
 """The Python readers on Engram model files (architecture format v14 with an
-`engram` branch, lineage schema 7), made by the app: `--new-model` from an
+`engram` branch, lineage schema 8), made by the app: `--new-model` from an
 architecture file that leaves the hash seed out, and a graft that adds Engram to a
 plain model (`app_files.engram_files()`).
 
@@ -50,7 +50,10 @@ class DescribeTests(unittest.TestCase):
 
     def test_the_minted_file_states_the_branch_and_a_resolved_hash_seed(self):
         description = dcm_arch.describe(app_files.engram_files()["minted"])
-        self.assertEqual(description["format_version"], 14)
+        # A minted file states the writing build's format; the branch list
+        # (feature_sets) needs v14 or later. The current version itself is
+        # pinned in the app's own tests (EngramConfigurationTests).
+        self.assertGreaterEqual(description["format_version"], 14)
         (branch,) = description["architecture"]["engram"]["branches"]
         seed = branch["feature_sets"][0]["hash"].pop("seed")
         self.assertRegex(seed, r"^[0-9]+$", "a model file states its hash seed as a decimal string")
@@ -160,22 +163,30 @@ class DescribeTests(unittest.TestCase):
 
 
 class LineageTests(unittest.TestCase):
-    """Protects: dcm_lineage reads the schema-7 records Engram files carry (the init
-    seed with its source), the graft's derivation history, and derives one run per
-    file. Fails if: a schema-7 record or a graft's record is refused or misread, or a
-    folder holding Engram files reports errors."""
+    """Protects: dcm_lineage reads the schema-8 records Engram files carry (the init
+    seed with its source and the start facts), the graft's derivation history, and
+    derives one run per file. Fails if: a schema-8 record or a graft's record is
+    refused or misread, or a folder holding Engram files reports errors."""
 
-    def test_the_minted_record_is_schema_7_with_its_init_seed_source(self):
-        record = dcm_lineage.lineage_of(app_files.engram_files()["minted"])
-        self.assertEqual(record["schema"], 7)
+    def test_the_minted_record_is_schema_8_with_its_init_seed_source(self):
+        minted = app_files.engram_files()["minted"]
+        record = dcm_lineage.lineage_of(minted)
+        self.assertEqual(record["schema"], 8)
         self.assertEqual(record["invocation"]["path_kind"], "new_model")
         self.assertEqual(record["rng"]["init_seed"], "1")
         self.assertEqual(record["rng"]["init_seed_source"], {"recorded": True, "value": {"kind": "entered"}})
+        # `--new-model` calibrates the running statistics on the warmup game, in
+        # the architecture's precision (lineage schema 8 start facts).
+        self.assertEqual(record["rng"]["init_running_statistics_start"],
+                         {"recorded": True, "value": {"kind": "calibrated_warmup", "warmup_stream": "init.bn_calibration",
+                                                      "warmup_plies": 64, "stream_derivation": "v1"}})
+        self.assertEqual(record["rng"]["init_compute_data_type"],
+                         {"recorded": True, "value": dcm_arch.describe(minted)["architecture"]["compute_data_type"]})
         self.assertEqual(record["derivation_history"], [])
 
     def test_the_grafted_record_names_the_new_branch_tensors(self):
         record = dcm_lineage.lineage_of(app_files.engram_files()["grafted"])
-        self.assertEqual(record["schema"], 7)
+        self.assertEqual(record["schema"], 8)
         (graft,) = record["derivation_history"][-1]["operations"]
         self.assertEqual(graft["operation"], "graft")
         self.assertEqual(graft["init_seed"], "2")

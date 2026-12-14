@@ -21,12 +21,18 @@ final class AnalysisInitReferenceTests: XCTestCase {
             trainingStepSource: "test", takenAt: Date(), initReference: reference)
     }
 
-    /// With the model's own seed every trainable is at its init exactly —
-    /// whether the model was built calibrated (GUI) or with identity BN
-    /// statistics in training mode (a fresh CLI trainer) — and running
-    /// statistics get no init figures either way.
+    /// With the model's own seed and its recorded mint precision (lineage
+    /// schema 8) every trainable is at its init exactly — whether the model
+    /// was built calibrated (GUI) or with identity BN statistics in training
+    /// mode (a fresh CLI trainer) — and running statistics whose start is not
+    /// recorded get no init figures either way. With the precision
+    /// unrecorded (a record before schema 8), a drawn tensor is not exact.
     func testAnUntrainedModelWithItsSeedIsAtItsInitWhicheverWayItWasBuilt() async throws {
-        let recorded = ModelInitRecord(initSeed: 7, scheme: WeightInitScheme.current, seedSource: .recorded(.entered))
+        let recorded = ModelInitRecord(initSeed: 7, scheme: WeightInitScheme.current, seedSource: .recorded(.entered),
+                                       runningStatisticsStart: .unrecorded,
+                                       computeDataType: .recorded(NetworkArchitecture.current.computeDataType))
+        let precisionUnrecorded = ModelInitRecord(initSeed: 7, scheme: WeightInitScheme.current,
+                                                  seedSource: .recorded(.entered))
         let networks = [
             try ChessMPSNetwork(.randomWeights(initSeed: 7), arch: .current).network,
             try ChessNetwork(arch: .current, bnMode: .training, initialization: .seeded(initSeed: 7)),
@@ -53,20 +59,46 @@ final class AnalysisInitReferenceTests: XCTestCase {
                 XCTAssertTrue(section.initExact, section.sectionName)
                 if let ratio = section.totalL2RatioToInit { XCTAssertEqual(ratio, 1, accuracy: 1e-12, section.sectionName) }
             }
+
+            // The same weights against a record that does not state the mint's
+            // precision: a drawn tensor may have been rounded at the mint.
+            let unrecorded = try await self.snapshot(network: network, recorded: precisionUnrecorded)
+            XCTAssertEqual(unrecorded.initReference.mintPrecision, .unrecorded)
+            XCTAssertFalse(unrecorded.initReference.exactNames.contains("stem_conv_weights"))
+            let stem = try XCTUnwrap(try NetworkWeightAnalyzer.run(snapshot: unrecorded, modelLabel: unrecorded.modelLabel)
+                .sections.flatMap(\.variables).first { $0.name == "stem_conv_weights" })
+            XCTAssertFalse(stem.initExact)
+            XCTAssertNil(stem.driftFromInit)
         }
     }
 
-    /// Without the seed only tensors the builder did not draw are exact; a
-    /// zero-initialized head has no ratio; the value bias starts at the
-    /// model's own draw prior; sections holding drawn tensors are flagged.
+    /// Without a usable seed only tensors the builder did not draw are exact
+    /// (given the mint's recorded precision: a record whose scheme this build
+    /// does not draw); a zero-initialized head has no ratio; the value bias
+    /// starts at the model's own draw prior; sections holding drawn tensors
+    /// are flagged. With no record at all the precision is unrecorded too, so
+    /// a non-drawn tensor is exact only when no rounding changes it.
     func testWithoutTheSeedOnlyTensorsNotDrawnFromItAreExact() async throws {
         var arch = NetworkArchitecture.current
         arch.policyHeadFinalInit = .zero
         arch.valueHeadDrawPrior = 0.5
         try arch.validate()
-        let snapshot = try await snapshot(
-            network: try ChessMPSNetwork(.randomWeights(initSeed: 11), arch: arch).network, recorded: nil)
-        XCTAssertEqual(snapshot.initReference.basis, .fallbackSeed(.seedNotRecorded))
+        let network = try ChessMPSNetwork(.randomWeights(initSeed: 11), arch: arch).network
+        let noRecord = try await snapshot(network: network, recorded: nil)
+        XCTAssertEqual(noRecord.initReference.basis, .fallbackSeed(.seedNotRecorded))
+        XCTAssertEqual(noRecord.initReference.mintPrecision, .unrecorded)
+        XCTAssertFalse(noRecord.initReference.exactNames.contains("stem_conv_weights"))
+        XCTAssertFalse(noRecord.initReference.exactNames.contains("value_wdl_fc2_bias"),
+                       "the draw prior's log values are rounded by a narrow mint")
+        XCTAssertTrue(noRecord.initReference.exactNames.contains("policy_conv_weights")
+                      || noRecord.initReference.exactNames.contains("policy_fc_weights"),
+                      "zeros are unchanged by every rounding")
+
+        let otherScheme = ModelInitRecord(initSeed: 11, scheme: "dcm-init-0", seedSource: .recorded(.entered),
+                                          runningStatisticsStart: .unrecorded,
+                                          computeDataType: .recorded(arch.computeDataType))
+        let snapshot = try await snapshot(network: network, recorded: otherScheme)
+        XCTAssertEqual(snapshot.initReference.basis, .fallbackSeed(.otherScheme("dcm-init-0")))
         XCTAssertFalse(snapshot.initReference.exactNames.contains("stem_conv_weights"))
         XCTAssertTrue(snapshot.initReference.exactNames.contains("value_wdl_fc2_bias"))
 

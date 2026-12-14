@@ -61,14 +61,17 @@ final class EngramAnalyzerTests: XCTestCase {
         return url
     }
 
-    /// Saves `weights` as a model file whose lineage records `initSeed` (a
-    /// mint record, as `--new-model` writes), and loads it back.
+    /// Saves `weights` as a model file whose lineage records `initSeed` and
+    /// the architecture's precision (a schema-8 mint record, as `--new-model`
+    /// writes), and loads it back.
     private static func savedAndLoaded(weights: [[Float]], arch: NetworkArchitecture, initSeed: UInt64,
                                        modelID: String, directory: URL) async throws -> (file: ModelCheckpointFile, path: String) {
         let date = Date(timeIntervalSince1970: 1_790_000_000)
         let lineage = try LineageTracker.mintRecord(
             pathKind: .newModel, argv: ["DrewsChessMachine", "--test"],
-            initialization: ModelInitRecord(initSeed: initSeed, scheme: WeightInitScheme.current, seedSource: .recorded(.entered)),
+            initialization: ModelInitRecord(initSeed: initSeed, scheme: WeightInitScheme.current, seedSource: .recorded(.entered),
+                                            runningStatisticsStart: .unrecorded,
+                                            computeDataType: .recorded(arch.computeDataType)),
             naming: .unnamedWithoutPreset, at: date)
         let url = try await CheckpointManager.saveModel(
             weights: weights, modelID: modelID, createdAtUnix: 1_790_000_000,
@@ -98,7 +101,8 @@ final class EngramAnalyzerTests: XCTestCase {
             directory: directory)
         let report = try await EngramSnapshotAnalyzer.analyze(
             file: saved.file, path: saved.path, positions: Self.positions, testSets: Self.smallTestSets)
-        XCTAssertEqual(report.initialValues, .rebuildable(initSeed: 17))
+        XCTAssertEqual(report.initialValues, .rebuildable(initSeed: 17, drawnUnder: .bFloat16),
+                       "the mint's recorded precision")
         for head in try XCTUnwrap(report.branches.first).heads {
             let drift = try XCTUnwrap(head.table.drift, "head \(head.head)")
             XCTAssertEqual(drift.neverMovedRows, head.table.rows, "head \(head.head)")

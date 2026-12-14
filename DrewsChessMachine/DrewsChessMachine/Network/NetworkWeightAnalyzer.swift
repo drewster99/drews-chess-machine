@@ -11,8 +11,9 @@ import Foundation
 // Per-variable stats: count, L1/L2 norm, mean|w|, min/max, mean,
 // stdev, p10/p50/p90 percentiles, the tensor's initial L2 norm and the
 // ratio to it, and drift from init where the initial values are known
-// exactly. BN running statistics get no init figures (their start depends
-// on how the model was built).
+// exactly. BN running statistics get init figures only when the model
+// records how its build started them (lineage schema 8,
+// `AnalysisInitReference.RunningStatistics`).
 //
 // Every "init" figure comes from the snapshot's init reference
 // (`AnalysisInitReference`): the architecture built by the network builder
@@ -86,18 +87,23 @@ enum NetworkWeightAnalyzer {
             let mean: Double
             let stdev: Double
             let percentiles: [Double]
-            /// A BN running statistic: no init figures (`AnalysisInitReference`).
+            /// A BN running statistic, which has init figures only when the
+            /// model records how its build started them
+            /// (`AnalysisInitReference.RunningStatistics`).
             let isRunningStatistic: Bool
             /// The tensor's L2 norm at init, from the init reference: exact
-            /// when `initExact`, else a draw of the same distribution; nil
-            /// for a BN running statistic.
+            /// when `initExact`, else a draw of the same distribution (or, for
+            /// a calibrated running statistic, a replay of the calibration);
+            /// nil for a BN running statistic whose start is not known.
             let initL2Norm: Double?
             /// `l2Norm / initL2Norm`; nil when the tensor started at zero or
-            /// is a BN running statistic.
+            /// has no init figure.
             let l2NormRatioToInit: Double?
             /// Whether the initial values are known exactly (the model's own
-            /// init seed, or a tensor the build does not draw from the seed);
-            /// false for a BN running statistic.
+            /// init seed in its recorded precision, or a tensor the build does
+            /// not draw from the seed and no rounding changes; a running
+            /// statistic started at mean 0 / variance 1); false for a running
+            /// statistic whose start is calibrated or unknown.
             let initExact: Bool
             /// L2 norm of `current - initial` when `initExact`; nil
             /// otherwise. Directly answers "has this parameter moved from
@@ -582,6 +588,8 @@ enum NetworkWeightAnalyzer {
             totalElements += stats.elementCount
             switch variable.start {
             case .runningStatistic:
+                // Not a weight: kept out of the section's trainable totals
+                // whatever its init figure.
                 anyRunningStatistic = true
                 runningSumSq += stats.l2Norm * stats.l2Norm
             case .trainable(let initial, let exact):
@@ -613,15 +621,17 @@ enum NetworkWeightAnalyzer {
         let n = values.count
         let initial: [Float]?
         let initExact: Bool
+        let isRunningStatistic: Bool
         switch variable.start {
         case .trainable(let startValues, let exact):
             initial = startValues
             initExact = exact
-        case .runningStatistic:
-            initial = nil
-            initExact = false
+            isRunningStatistic = false
+        case .runningStatistic(let startValues, let exact):
+            initial = startValues
+            initExact = exact
+            isRunningStatistic = true
         }
-        let isRunningStatistic = initial == nil
         let initL2: Double? = initial.map { sqrt(sumOfSquares($0)) }
         guard n > 0 else {
             return Result.WeightStats(

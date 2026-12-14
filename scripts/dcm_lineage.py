@@ -11,7 +11,7 @@ registry used to carry as hand-entered per-segment bases (`cumstep_base`,
 from the files instead.
 
 Every rule about reading a file is the app's: whether a file has a record (by
-format version), whether the record decodes at its schema (2 ... 7), what a
+format version), whether the record decodes at its schema (2 ... 8), what a
 header's `training_step` means (`ModelFileStepReading`), and how the puzzle
 test-set results read. This module asks the app (`dcm_arch.describe_files`,
 `--describe-model`, header-only and batched) and implements none of them; a file
@@ -30,7 +30,10 @@ analysis of the records the app has checked:
   position names one corpus as `corpus_id` / `corpus_path` where schema 3 has
   `corpus_identity` (read both with `corpus_ids`); schema 4 adds
   `model_naming` (read it with `model_naming`); schema 7 adds
-  `rng.init_seed_source` beside `rng.init_seed` (an older record has no key).
+  `rng.init_seed_source` beside `rng.init_seed` (an older record has no key);
+  schema 8 adds `rng.init_running_statistics_start` and
+  `rng.init_compute_data_type`, and the same three init facts in each
+  `ancestry.runs[].initialization` (an older record has no keys).
 
 Import from anywhere in the repository with
 
@@ -244,7 +247,11 @@ def weights_totals(record):
     Returns a dict keyed by total name, or None — never a partial sum — when
     the history is not all recorded: a schema-2 record (no ancestry), a
     `history_before_oldest_run` of `unrecorded`, or a null total the sum
-    needs."""
+    needs.
+
+    The app states the same totals in `--describe-model`'s `weights_totals`
+    (`WeightsTotals` in Persistence/WeightsInitialization.swift, the same
+    rule and summing order); the two must agree."""
     ancestry = record.get("ancestry")
     if ancestry is None or ancestry["history_before_oldest_run"] != "none":
         return None

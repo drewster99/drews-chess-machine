@@ -2,7 +2,8 @@
 
 Owner request 2026-12-13: when a run starts from weights whose origin is known for certain (R-mxrv branched from a
 model minted in the GUI at step 0), the files should carry that fact, and any other fact of that kind. Status:
-**approved by the owner 2026-12-13** (items 1-4, the Swift totals reader included); implementing.
+**approved by the owner 2026-12-13** (items 1-4, the Swift totals reader included); implemented 2026-12-13 as lineage
+schema 8 (build and test suite pending). See "Implemented as" at the end.
 
 ## What is recorded today
 
@@ -45,3 +46,32 @@ That field means "this run drew its weights": resume logic reads a null there as
 - A fresh CLI model and a fresh GUI model record `unit` and `calibrated_warmup`; `--analyze-network` on each gives
   running statistics init figures (exact / flagged).
 - Records of schema 7 and older still decode, with the new facts unrecorded.
+
+## Implemented as (2026-12-13)
+
+- **Keys.** `rng.init_running_statistics_start` and `rng.init_compute_data_type` beside `init_seed` (both `Recorded`,
+  JSON null exactly when `init_seed` is); `ancestry.runs[].initialization` carries `init_seed_source`,
+  `init_running_statistics_start` and `init_compute_data_type` beside `init_seed` / `init_scheme` (the drawing run's
+  whole `ModelInitRecord`). The `init_` prefix follows the keys already beside them. Schema 7 and older records decode
+  with the facts unrecorded and are refused if they carry one; a schema-8 record missing one is refused.
+- **`running_statistics_start`**: `{"kind":"unit"}` or `{"kind":"calibrated_warmup","warmup_stream":"init.bn_calibration",
+  "warmup_plies":64,"stream_derivation":"v1"}` (`RunningStatisticsStart`). **Correction to the table above:**
+  `--new-model` builds `ChessMPSNetwork(.randomWeights)`, which calibrates, so it records `calibrated_warmup` like
+  GUI Build Network; `unit` is recorded by fresh corpus-replay and train-vs-UCI runs (their files hold the fresh
+  trainer's weights). Paths name the build they run (`ModelInitSeedChoice.calibratedBuildInitRecord` /
+  `freshTrainerStart`, which also gives the runners the trainer's weight initialization). A graft writes no `ModelInitRecord` (its fresh tensors are described by its derivation
+  record, and a derive leaves the weights' initialization unresolved), so it records neither fact.
+- **Init reference** (analyzer coverage plan fix 12): built in the recorded mint precision; with it unrecorded, built
+  in fp32 and exact only where no rounding to fp32 / bf16 / fp16 changes a tensor. Running statistics: `unit` exact,
+  `calibrated_warmup` replayed (only this build's calibration, only under the model's own seed) and flagged inexact,
+  otherwise no figure. Analysis export schema 8.
+- **Totals**: `WeightsTotals` (Persistence/WeightsInitialization.swift), the same rule and summing order as
+  `scripts/dcm_lineage.py` `weights_totals`; `--describe-model` states it as `weights_totals`. The Python function stays
+  (its tests feed it hand-built records); the two must agree. Title-bar nameplate not changed.
+- **Engram analyzer** (`EngramInitialValues`): tables are rebuilt in the recorded mint precision (it wins over a
+  trainer-state derive's source architecture); with it unrecorded, a `model_compute_dtype` table in an fp32 file is
+  reported unrecorded (it may be a narrower mint loaded as fp32), while narrow files and `fp32`-stored tables rebuild as
+  before.
+- **Hardening (review)**: `WeightsTotals` adds with overflow checks (an overflow or a non-finite time sum is unrecorded
+  with the reason); a calibrated start can only be built through a validating init shared by encode and decode; the
+  init reference treats `fp32`-stored Engram tables as unrounded under an unrecorded precision.

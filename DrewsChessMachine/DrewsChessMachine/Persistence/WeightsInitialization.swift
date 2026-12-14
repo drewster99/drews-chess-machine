@@ -72,9 +72,10 @@ enum WeightsInitialization: Sendable, Equatable {
             }
             switch run.initialization {
             case .recorded(.some(let initialization)):
-                return .drawn(ModelInitRecord(initSeed: initialization.initSeed, scheme: initialization.initScheme,
-                                              seedSource: .unrecorded),
-                              drawnBy: .ancestor(lineageRunID: run.lineageRunID))
+                // The drawing run's whole init record as the ancestry keeps it
+                // (schema 8); a copy written before schema 8 states seed and
+                // scheme only, the rest unrecorded.
+                return .drawn(initialization.modelInitRecord, drawnBy: .ancestor(lineageRunID: run.lineageRunID))
             case .recorded(.none):
                 continue
             case .unrecorded:
@@ -114,4 +115,122 @@ extension LineageRecord {
         WeightsInitialization.resolve(ownInitialization: rng.initialization, ancestry: ancestry,
                                       derivationHistory: derivationHistory)
     }
+}
+
+/// The totals behind the weights a lineage record describes (hyperparameter
+/// recording plan B4, owner decision O-15): the record's own `cum_*` totals —
+/// this run's, which already include whatever a derive carried from its
+/// source — plus, for every ancestor run the next run left by a branch, that
+/// ancestor's `totals_at_departure`.
+///
+/// **Why only branches add.** A branch restarts the new run's totals at zero,
+/// so the weights' history is the branched-from run's totals plus the new
+/// run's. A derive continues its source's totals, so adding an ancestor left
+/// by a derive would count it twice.
+///
+/// **Never a partial sum.** When any part of the history is unrecorded — a
+/// schema-2 record (it kept no ancestry), an ancestry whose oldest run began
+/// from weights no record describes, or a total the sum needs that a
+/// predecessor never recorded (JSON null) — there are no totals, and the
+/// reason says which part is missing. A modeled number in a measured column
+/// still looks plottable.
+///
+/// The same rule as `scripts/dcm_lineage.py` `weights_totals` (the dashboards'
+/// reader): the two must agree field for field, including the summing order
+/// of the time totals (own, then each branched-from ancestor oldest first).
+enum WeightsTotals: Sendable, Equatable {
+    case recorded(Totals)
+    case unrecorded(reason: String)
+
+    struct Totals: Sendable, Equatable {
+        let cumTrainerStep: Int
+        let cumGames: Int
+        let cumPositions: Int
+        let cumTrainStepSec: Double
+        let cumWallSec: Double
+    }
+
+    private typealias Key = LineageRecord.AncestorRun.TotalsAtDeparture.CodingKeys
+
+    /// The totals behind `record`'s weights.
+    static func of(_ record: LineageRecord) -> WeightsTotals {
+        // A schema-2 record kept no ancestry: the decoder's ancestry for it is
+        // reconstructed from how the run began, not read, so it cannot vouch
+        // for the runs before.
+        guard record.schema >= 3 else {
+            return .unrecorded(reason: "a schema-\(record.schema) record keeps no ancestry")
+        }
+        guard record.ancestry.historyBeforeOldestRun == .none else {
+            return .unrecorded(reason: "the oldest run in the ancestry began from weights no record describes")
+        }
+        let own = LineageRecord.AncestorRun.TotalsAtDeparture(of: record)
+        guard var step = own.cumTrainerStep, var games = own.cumGames, var positions = own.cumPositions,
+              var trainStepSec = own.cumTrainStepSec, var wallSec = own.cumWallSec else {
+            return .unrecorded(reason: "run \(record.run.lineageRunID) does not record every total (\(Self.missing(own)))")
+        }
+        for ancestor in record.ancestry.runs where ancestor.leftBy == .branch {
+            let departure = ancestor.totalsAtDeparture
+            guard let ancestorStep = departure.cumTrainerStep, let ancestorGames = departure.cumGames,
+                  let ancestorPositions = departure.cumPositions, let ancestorTrainStepSec = departure.cumTrainStepSec,
+                  let ancestorWallSec = departure.cumWallSec else {
+                return .unrecorded(reason: "ancestor run \(ancestor.lineageRunID) does not record every total at departure "
+                    + "(\(Self.missing(departure)))")
+            }
+            // Checked: a record's totals are read from a file, so a sum past
+            // Int.max is a malformed record to report, never a trap.
+            let (stepSum, stepOverflow) = step.addingReportingOverflow(ancestorStep)
+            let (gamesSum, gamesOverflow) = games.addingReportingOverflow(ancestorGames)
+            let (positionsSum, positionsOverflow) = positions.addingReportingOverflow(ancestorPositions)
+            let overflowed = [(stepOverflow, Key.cumTrainerStep), (gamesOverflow, Key.cumGames),
+                              (positionsOverflow, Key.cumPositions)].filter { $0.0 }.map { $0.1.stringValue }
+            guard overflowed.isEmpty else {
+                return .unrecorded(reason: "adding ancestor run \(ancestor.lineageRunID)'s totals overflows "
+                    + overflowed.joined(separator: ", "))
+            }
+            step = stepSum
+            games = gamesSum
+            positions = positionsSum
+            trainStepSec += ancestorTrainStepSec
+            wallSec += ancestorWallSec
+        }
+        // A finite sum of finite seconds can still overflow to infinity,
+        // which is no measured total (and no JSON number).
+        guard trainStepSec.isFinite, wallSec.isFinite else {
+            return .unrecorded(reason: "the summed time totals are not finite")
+        }
+        return .recorded(Totals(cumTrainerStep: step, cumGames: games, cumPositions: positions,
+                                cumTrainStepSec: trainStepSec, cumWallSec: wallSec))
+    }
+
+    /// The JSON names of the totals `totals` holds as null.
+    private static func missing(_ totals: LineageRecord.AncestorRun.TotalsAtDeparture) -> String {
+        var names: [String] = []
+        if totals.cumTrainerStep == nil { names.append(Key.cumTrainerStep.stringValue) }
+        if totals.cumGames == nil { names.append(Key.cumGames.stringValue) }
+        if totals.cumPositions == nil { names.append(Key.cumPositions.stringValue) }
+        if totals.cumTrainStepSec == nil { names.append(Key.cumTrainStepSec.stringValue) }
+        if totals.cumWallSec == nil { names.append(Key.cumWallSec.stringValue) }
+        return "null: " + names.joined(separator: ", ")
+    }
+
+    /// The `--describe-model` form: `{"status":"recorded","totals":{…}}`
+    /// (keyed as `totals_at_departure`) or `{"status":"unrecorded","reason":…}`.
+    var jsonObject: [String: Any] {
+        switch self {
+        case .recorded(let totals):
+            return ["status": "recorded",
+                    "totals": [Key.cumTrainerStep.stringValue: totals.cumTrainerStep,
+                               Key.cumGames.stringValue: totals.cumGames,
+                               Key.cumPositions.stringValue: totals.cumPositions,
+                               Key.cumTrainStepSec.stringValue: totals.cumTrainStepSec,
+                               Key.cumWallSec.stringValue: totals.cumWallSec] as [String: Any]]
+        case .unrecorded(let reason):
+            return ["status": "unrecorded", "reason": reason]
+        }
+    }
+}
+
+extension LineageRecord {
+    /// `WeightsTotals.of` this record.
+    var weightsTotals: WeightsTotals { WeightsTotals.of(self) }
 }

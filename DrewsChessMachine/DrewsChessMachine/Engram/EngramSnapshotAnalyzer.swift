@@ -254,6 +254,7 @@ enum EngramSnapshotAnalyzer {
                         }
                         let tableIndex = try index(branch.tableTensorName(head: head))
                         let origin = initialValues.origin(ofTable: branch.tableTensorName(head: head), storage: branch.storage)
+                            .judged(storage: branch.storage, fileComputeDataType: arch.computeDataType)
                         let initial: [Float]?
                         switch origin {
                         case .drawn(let initSeed, let drawnUnder):
@@ -529,7 +530,7 @@ extension EngramFileReport {
         switch initialValues {
         case .rebuildable(let seed, let drawnUnder):
             lines.append("   initial values: rebuilt from init seed \(seed) (\(WeightInitScheme.current))"
-                + (drawnUnder.map { ", drawn under \($0.rawValue) before a later precision derive" } ?? ""))
+                + (drawnUnder.map { ", drawn under \($0.rawValue)" } ?? ""))
         case .graft(let grafted):
             lines.append("   initial values: grafted lineage (graft \(grafted.graftModelID) from \(grafted.sourceModelID), "
                 + "init seed \(grafted.initSeed.map(String.init) ?? "unrecorded")): tables the graft drew are rebuilt, "

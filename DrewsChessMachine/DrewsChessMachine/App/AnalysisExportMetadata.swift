@@ -77,8 +77,8 @@ struct AnalysisExportMetadata: Codable, Sendable {
         /// (`NetworkArchitecture.parameterCount`).
         let parameterCount: Int
         /// What the analyzer's "init" figures are measured against
-        /// (`AnalysisInitReference.basisDescription`): trainables only; BN
-        /// running statistics have none.
+        /// (`AnalysisInitReference.basisDescription`): the seed, the mint's
+        /// precision, and how the BN running statistics started.
         let initReference: String
 
         init(_ snapshot: AnalyzedNetworkSnapshot) {
@@ -226,5 +226,11 @@ struct AnalysisExportMetadata: Codable, Sendable {
     /// weight analyzer's sections come from the architecture (`engram:<branch>`
     /// sections, no `other`), with Engram table rows, SE gates by SE style,
     /// BN sites classified as layer health does and LayerNorm rows apart.
-    static let currentSchemaVersion = 7
+    /// v8 (lineage schema 8): init figures are built in the precision the
+    /// model was minted in, and with that precision unrecorded only tensors
+    /// no rounding changes are exact; BN running statistics carry init
+    /// figures when the model records how they started (`initExact` true for
+    /// mean 0 / variance 1, false for a replayed warmup calibration), still
+    /// `isRunningStatistic` true and outside the section's trainable totals.
+    static let currentSchemaVersion = 8
 }

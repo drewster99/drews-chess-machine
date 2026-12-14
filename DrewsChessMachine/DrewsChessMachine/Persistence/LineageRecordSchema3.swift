@@ -57,6 +57,18 @@ extension LineageRecord {
         }
 
         init(from decoder: Decoder) throws {
+            try self.init(from: decoder, readingValue: { try $0.decode(Value.self, forKey: .value) })
+        }
+
+        /// Decodes the wrapper with the same strictness, reading the value
+        /// with `decodeValue`: for a value whose decoding depends on the
+        /// schema of the record around it (an ancestry initialization).
+        init(from decoder: Decoder, decodingValue decodeValue: (Decoder) throws -> Value) throws {
+            try self.init(from: decoder, readingValue: { try decodeValue(try $0.superDecoder(forKey: .value)) })
+        }
+
+        private init(from decoder: Decoder,
+                     readingValue: (KeyedDecodingContainer<CodingKeys>) throws -> Value) throws {
             let all = try decoder.container(keyedBy: AnyKey.self)
             let allowed = Set(CodingKeys.allCases.map(\.stringValue))
             if let extra = all.allKeys.first(where: { !allowed.contains($0.stringValue) }) {
@@ -71,7 +83,7 @@ extension LineageRecord {
                         CodingKeys.value,
                         .init(codingPath: c.codingPath, debugDescription: "recorded: true without a value"))
                 }
-                self = .recorded(try c.decode(Value.self, forKey: .value))
+                self = .recorded(try readingValue(c))
             } else {
                 guard !c.contains(.value) else {
                     throw DecodingError.dataCorruptedError(
@@ -725,6 +737,35 @@ extension LineageRecord {
 
         static let fresh = Ancestry(historyBeforeOldestRun: .none, runs: [])
         static let unrecordedHistory = Ancestry(historyBeforeOldestRun: .unrecorded, runs: [])
+
+        init(historyBeforeOldestRun: HistoryBeforeOldestRun, runs: [AncestorRun]) {
+            self.historyBeforeOldestRun = historyBeforeOldestRun
+            self.runs = runs
+        }
+
+        init(from decoder: Decoder) throws {
+            try self.init(from: decoder, schema: LineageRecord.currentSchema)
+        }
+
+        /// The ancestry of a record written at `schema` (3 or later): each
+        /// run's initialization is read at that schema
+        /// (`AncestorRun.Initialization`).
+        init(from decoder: Decoder, schema: Int) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            historyBeforeOldestRun = try c.decode(HistoryBeforeOldestRun.self, forKey: .historyBeforeOldestRun)
+            var list = try c.nestedUnkeyedContainer(forKey: .runs)
+            var decoded: [AncestorRun] = []
+            while !list.isAtEnd {
+                decoded.append(try AncestorRun(from: try list.superDecoder(), schema: schema))
+            }
+            runs = decoded
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(historyBeforeOldestRun, forKey: .historyBeforeOldestRun)
+            try c.encode(runs, forKey: .runs)
+        }
     }
 
     /// One earlier run, as the next run left it.
@@ -816,23 +857,55 @@ extension LineageRecord {
             }
         }
 
-        /// How the ancestor run drew its starting weights, JSON
-        /// `{"init_seed": "…", "init_scheme": "…"}`.
+        /// How the ancestor run drew its starting weights: the drawing run's
+        /// whole `ModelInitRecord`, JSON `{"init_seed": "…", "init_scheme":
+        /// "…", "init_seed_source": …, "init_running_statistics_start": …,
+        /// "init_compute_data_type": …}` (the last three `Recorded` values,
+        /// keyed as in `rng`).
+        ///
+        /// Why the whole record (schema 8): a branched run's own
+        /// `rng.initialization` is null — it did not draw its weights — so
+        /// this copy is the only place a branched file states how its weights
+        /// started (`WeightsInitialization` reads it). Before schema 8 it kept
+        /// seed and scheme only, so R-mxrv's files lost how their seed was
+        /// chosen at the branch; such a record reads the three facts back as
+        /// unrecorded.
         struct Initialization: Codable, Equatable, Sendable {
             let initSeed: UInt64
             let initScheme: String
+            let seedSource: Recorded<ModelInitSeedSource>
+            let runningStatisticsStart: Recorded<RunningStatisticsStart>
+            let computeDataType: Recorded<ComputeDataType>
 
             enum CodingKeys: String, CodingKey {
                 case initSeed = "init_seed"
                 case initScheme = "init_scheme"
+                case seedSource = "init_seed_source"
+                case runningStatisticsStart = "init_running_statistics_start"
+                case computeDataType = "init_compute_data_type"
             }
 
             init(_ record: ModelInitRecord) {
                 initSeed = record.initSeed
                 initScheme = record.scheme
+                seedSource = record.seedSource
+                runningStatisticsStart = record.runningStatisticsStart
+                computeDataType = record.computeDataType
+            }
+
+            /// The drawing run's init record, as this copy states it.
+            var modelInitRecord: ModelInitRecord {
+                ModelInitRecord(initSeed: initSeed, scheme: initScheme, seedSource: seedSource,
+                                runningStatisticsStart: runningStatisticsStart, computeDataType: computeDataType)
             }
 
             init(from decoder: Decoder) throws {
+                try self.init(from: decoder, schema: LineageRecord.currentSchema)
+            }
+
+            /// The three facts schema 8 added are required from schema 8 on
+            /// and refused before it, where they read back as unrecorded.
+            init(from decoder: Decoder, schema: Int) throws {
                 let c = try decoder.container(keyedBy: CodingKeys.self)
                 let text = try c.decode(String.self, forKey: .initSeed)
                 guard let seed = UInt64(strictDecimal: text) else {
@@ -841,12 +914,28 @@ extension LineageRecord {
                 }
                 initSeed = seed
                 initScheme = try c.decode(String.self, forKey: .initScheme)
+                if schema >= LineageRecord.initStartFactsRequiredFromSchema {
+                    seedSource = try c.decode(Recorded<ModelInitSeedSource>.self, forKey: .seedSource)
+                    runningStatisticsStart = try c.decode(Recorded<RunningStatisticsStart>.self,
+                                                          forKey: .runningStatisticsStart)
+                    computeDataType = try c.decode(Recorded<ComputeDataType>.self, forKey: .computeDataType)
+                } else {
+                    try LineageRecord.refuseKeys(
+                        [.seedSource, .runningStatisticsStart, .computeDataType], in: c,
+                        reason: "a schema-\(schema) ancestry initialization does not carry this schema-\(LineageRecord.initStartFactsRequiredFromSchema) key")
+                    seedSource = .unrecorded
+                    runningStatisticsStart = .unrecorded
+                    computeDataType = .unrecorded
+                }
             }
 
             func encode(to encoder: Encoder) throws {
                 var c = encoder.container(keyedBy: CodingKeys.self)
                 try c.encode(String(initSeed), forKey: .initSeed)
                 try c.encode(initScheme, forKey: .initScheme)
+                try c.encode(seedSource, forKey: .seedSource)
+                try c.encode(runningStatisticsStart, forKey: .runningStatisticsStart)
+                try c.encode(computeDataType, forKey: .computeDataType)
             }
         }
 
@@ -885,13 +974,24 @@ extension LineageRecord {
         }
 
         init(from decoder: Decoder) throws {
+            try self.init(from: decoder, schema: LineageRecord.currentSchema)
+        }
+
+        /// An ancestor inside a record written at `schema`: its
+        /// initialization is read at that schema.
+        init(from decoder: Decoder, schema: Int) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             lineageRunID = try c.decode(String.self, forKey: .lineageRunID)
             leftBy = try c.decode(LeftBy.self, forKey: .leftBy)
             leftAt = try c.decode(Parent.self, forKey: .leftAt)
             totalsAtDeparture = try c.decode(TotalsAtDeparture.self, forKey: .totalsAtDeparture)
             architectureAtDeparture = try c.decode(ArchitectureAtDeparture?.self, forKey: .architectureAtDeparture)
-            initialization = try c.decode(Recorded<Initialization?>.self, forKey: .initialization)
+            initialization = try Recorded<Initialization?>(
+                from: try c.superDecoder(forKey: .initialization),
+                decodingValue: { (valueDecoder: Decoder) throws -> Initialization? in
+                    if try valueDecoder.singleValueContainer().decodeNil() { return nil }
+                    return try Initialization(from: valueDecoder, schema: schema)
+                })
             var list = try c.nestedUnkeyedContainer(forKey: .segments)
             var decoded: [SegmentSummary] = []
             while !list.isAtEnd {

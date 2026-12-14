@@ -1271,7 +1271,9 @@ final class SessionController {
                 network = net
                 // Weights initialized here: a run from this champion is fresh,
                 // drawn under this init seed.
-                championOrigin = .built(initialization: initSeedChoice.initRecord, naming: naming)
+                // `.randomWeights` is the calibrated inference build.
+                championOrigin = .built(initialization: initSeedChoice.calibratedBuildInitRecord(architecture: builtArch),
+                                        naming: naming)
                 // After the origin, whose observer clears it.
                 builtChampionRunSeed = initSeedChoice.runSeed
                 clearChampionGPUFaultTaint()

@@ -96,10 +96,13 @@ func json(_ value: String?) -> Any { value.map { $0 as Any } ?? NSNull() }
 /// nothing is guessed.
 enum EngramInitialValues: Sendable, Equatable {
     /// `drawnUnder`: the model compute dtype the run's tables were drawn
-    /// (and narrowed) under, stated when a derive that carried the run's
-    /// trainer state followed the draw (the first such derive's recorded
-    /// source architecture; a later precision derive changes the file's
-    /// dtype, not the tables' drawn values); nil = the file's own.
+    /// (and narrowed) under — the mint's recorded precision (lineage schema
+    /// 8, `ModelInitRecord.computeDataType`), else the source architecture of
+    /// the first derive that carried the run's trainer state (a later
+    /// precision derive changes the file's dtype, not the tables' drawn
+    /// values). nil = neither records it: the file's own, which
+    /// `EngramTableInitialOrigin.judged(storage:fileComputeDataType:)` trusts
+    /// only where no widening can have hidden a narrow draw.
     case rebuildable(initSeed: UInt64, drawnUnder: ComputeDataType? = nil)
     indirect case graft(EngramGraftedTables)
     case unrecorded(reason: String)
@@ -161,7 +164,10 @@ enum EngramInitialValues: Sendable, Equatable {
                 return .unrecorded(reason: "init scheme \(initialization.scheme) is not one this build draws "
                     + "(\(WeightInitScheme.current))")
             }
-            return .rebuildable(initSeed: initialization.initSeed, drawnUnder: drawnUnder)
+            // The mint's recorded precision is the one the tables were drawn
+            // and narrowed under, whatever a later file or derive states.
+            return .rebuildable(initSeed: initialization.initSeed,
+                                drawnUnder: initialization.computeDataType.value ?? drawnUnder)
         }
         return EngramGraftedTables.resolve(history: history)
     }
@@ -196,6 +202,25 @@ enum EngramTableInitialOrigin: Sendable, Equatable {
     /// (`EngramInitialValues.rebuildable`).
     case drawn(initSeed: UInt64, drawnUnder: ComputeDataType? = nil)
     case unrecorded(reason: String)
+
+    /// This origin for a table of `storage` in a file computing in
+    /// `fileComputeDataType`, with the one case its own record cannot settle
+    /// made unrecorded: a draw whose precision nothing records (`drawnUnder`
+    /// nil), in a table stored at the model's compute dtype, in an fp32 file.
+    /// Such a file may hold a bf16 / fp16 mint loaded as fp32 (Load as
+    /// Float32 widens and records no derive), whose tables hold the narrowed
+    /// draw; rebuilding the fp32 draw would show every untouched row as
+    /// moved. A narrow file cannot hide a wider mint (only a derive narrows,
+    /// and the record states one), and an `fp32`-stored table is fp32 under
+    /// every tower precision, so both rebuild as before.
+    func judged(storage: EngramStorage, fileComputeDataType: ComputeDataType) -> EngramTableInitialOrigin {
+        guard case .drawn(_, nil) = self, storage == .modelComputeDtype, fileComputeDataType == .float32 else {
+            return self
+        }
+        return .unrecorded(reason: "the precision the table was drawn in is not recorded (a record before lineage schema "
+            + "\(LineageRecord.initStartFactsRequiredFromSchema)), and an fp32 file may hold a narrower mint's "
+            + "rounded draw (Load as Float32)")
+    }
 }
 
 /// A grafted lineage's tables, judged table by table from the newest graft

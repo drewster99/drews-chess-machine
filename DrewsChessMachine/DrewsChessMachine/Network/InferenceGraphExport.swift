@@ -154,9 +154,13 @@ struct ModelDescription {
         switch lineage {
         case .unrecorded(let formatVersion):
             object["lineage"] = ["status": "unrecorded", "format_version": formatVersion] as [String: Any]
-        case .recorded:
+            object["weights_totals"] = WeightsTotals.unrecorded(reason: "the file has no lineage record").jsonObject
+        case .recorded(let record):
             object["lineage"] = ["status": "recorded",
                                  "record": try storedJSON(LineageRecord.metadataKey)] as [String: Any]
+            // The totals behind the weights over every run they descend from
+            // (`WeightsTotals`), which the record states only in parts.
+            object["weights_totals"] = record.weightsTotals.jsonObject
         }
         switch testSetResults {
         case .notRecorded:

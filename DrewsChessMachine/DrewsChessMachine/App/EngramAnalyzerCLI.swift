@@ -46,8 +46,10 @@ import Foundation
 ///                   test_sets | corpus_id, corpus_path, sample_seed, sample_stream,
 ///                   rng_stream_derivation, positions_per_game},
 ///     "initial_values": {recorded: true, source "lineage_init_seed", init_seed (string), scheme,
-///                        drawn_under_compute_dtype (string|null: the dtype the tables were drawn under, stated
-///                        when a derive that carried the run's trainer state followed the draw; null = the file's)}
+///                        drawn_under_compute_dtype (string|null: the dtype the tables were drawn under — the
+///                        mint's recorded precision (lineage schema 8), else stated by a derive that carried the
+///                        run's trainer state; null = not recorded, the file's own, and a model-dtype table in
+///                        an fp32 file is then reported unrecorded per head)}
 ///                     | {recorded: "per_table", source "graft", graft_model_id, source_model_id,
 ///                        init_seed (string|null), scheme|null}
 ///                     | {recorded: false, reason},

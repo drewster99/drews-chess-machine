@@ -48,8 +48,10 @@ enum NewModelCLI {
         let resolved = arch.resolvingEngramHashSeeds(initSeed: initSeedChoice.initSeed)
         let net = try ChessMPSNetwork(.randomWeights(initSeed: initSeedChoice.initSeed), arch: resolved)
         let weights = try net.network.exportWeightsBlocking()
+        // `.randomWeights` is the calibrated inference build.
+        let initialization = initSeedChoice.calibratedBuildInitRecord(architecture: resolved)
         let lineage = try LineageTracker.mintRecord(pathKind: .newModel, argv: argv,
-                                                    initialization: initSeedChoice.initRecord, naming: naming, at: date)
+                                                    initialization: initialization, naming: naming, at: date)
         return MintedModel(architecture: resolved, weights: weights, lineage: lineage, buildTimeMs: net.buildTimeMs)
     }
 

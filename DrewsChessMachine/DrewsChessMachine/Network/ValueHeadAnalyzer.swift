@@ -37,8 +37,10 @@ import Foundation
 // The BN running stats (`value_bn_running_mean|var`) are also pulled
 // in even though they're not "weights" per se — they're learned
 // statistics that affect inference behavior, and a sanity check on
-// their magnitudes is cheap. They are reported without init figures:
-// their start depends on how the model was built (`AnalysisInitReference`).
+// their magnitudes is cheap. Their init figures exist only when the model
+// records how its build started them (lineage schema 8,
+// `AnalysisInitReference.RunningStatistics`): exact at mean 0 / variance 1,
+// flagged for a replayed warmup calibration, absent otherwise.
 // An init figure that includes a same-distribution draw rather than the
 // model's own initial values is flagged (`initExact` false; "~" in the
 // text summary).
@@ -63,18 +65,21 @@ enum ValueHeadAnalyzer {
             let mean: Double
             let stdev: Double
             let percentiles: [Double]
-            /// A BN running statistic: no init figures (`AnalysisInitReference`).
+            /// A BN running statistic, which has init figures only when the
+            /// model records how its build started them
+            /// (`AnalysisInitReference.RunningStatistics`).
             let isRunningStatistic: Bool
-            /// `l2Norm / initL2Norm`; nil when the tensor started at zero or is
-            /// a BN running statistic. Near 1.0, the tensor is still at roughly
-            /// its init scale; near 0, weight decay has pulled it close to zero.
+            /// `l2Norm / initL2Norm`; nil when the tensor started at zero or
+            /// has no init figure. Near 1.0, the tensor is still at roughly its
+            /// init scale; near 0, weight decay has pulled it close to zero.
             let l2NormRatioToInit: Double?
             /// The tensor's L2 norm at init (init reference): exact when
-            /// `initExact`, else a draw of the same distribution; nil for a BN
-            /// running statistic.
+            /// `initExact`, else a draw of the same distribution or a replayed
+            /// calibration; nil for a BN running statistic whose start is not
+            /// known.
             let initL2Norm: Double?
-            /// Whether the initial values are known exactly; false for a BN
-            /// running statistic.
+            /// Whether the initial values are known exactly; false for a
+            /// running statistic whose start is calibrated or unknown.
             let initExact: Bool
         }
 
@@ -260,15 +265,17 @@ enum ValueHeadAnalyzer {
     ) -> Result.WeightStats {
         let initial: [Float]?
         let initExact: Bool
+        let isRunningStatistic: Bool
         switch start {
         case .trainable(let startValues, let exact):
             initial = startValues
             initExact = exact
-        case .runningStatistic:
-            initial = nil
-            initExact = false
+            isRunningStatistic = false
+        case .runningStatistic(let startValues, let exact):
+            initial = startValues
+            initExact = exact
+            isRunningStatistic = true
         }
-        let isRunningStatistic = initial == nil
         let initL2: Double? = initial.map { startValues in
             sqrt(startValues.reduce(0.0) { $0 + Double($1) * Double($1) })
         }
@@ -314,7 +321,7 @@ enum ValueHeadAnalyzer {
             percentile(p: Double(p), sortedAscending: sorted)
         }
 
-        // A tensor that started at zero, or a BN running statistic, has no
+        // A tensor that started at zero, or one with no init figure, has no
         // ratio to its start.
         let ratio: Double? = initL2.flatMap { $0 > 0 ? l2 / $0 : nil }
 

@@ -52,6 +52,15 @@
 //  the stream derivation) or entered (`--init-seed`, the Build New Model
 //  field). An older record's init seed reads back with its source unrecorded.
 //
+//  Schema 8 (start facts, `documentation/plans-active/LINEAGE_START_FACTS_PLAN.md`)
+//  adds `rng.init_running_statistics_start` (how the BN running statistics
+//  started: calibrated on a warmup game, or mean 0 / variance 1) and
+//  `rng.init_compute_data_type` (the precision the weights were minted in)
+//  beside `init_seed`, and keeps the drawing run's three init facts (seed
+//  source, running-statistics start, precision) in
+//  `ancestry.runs[].initialization`, which dropped the seed source at a
+//  branch before. An older record reads every one of them back as unrecorded.
+//
 //  The JSON value is the single source of truth. The flat `__metadata__`
 //  mirror keys (`lineage_run_id`, `cum_trainer_step`, …) are derived from it
 //  at write time for grep and header-scanning tools and are never read back.
@@ -88,9 +97,19 @@ struct LineageRecord: Codable, Equatable, Sendable {
     /// model's init seed was chosen (derived from a run seed, with that seed,
     /// or entered), beside `init_seed`. An older record reads it back as
     /// unrecorded.
-    static let currentSchema = 7
+    /// Schema 8 (start facts) adds `rng.init_running_statistics_start` and
+    /// `rng.init_compute_data_type` beside `init_seed`, and the drawing run's
+    /// seed source, running-statistics start and precision in
+    /// `ancestry.runs[].initialization`. An older record reads them back as
+    /// unrecorded.
+    static let currentSchema = 8
     /// The first schema whose `rng` states `init_seed_source`.
     static let initSeedSourceRequiredFromSchema = 7
+    /// The first schema whose `rng` states `init_running_statistics_start`
+    /// and `init_compute_data_type`, and whose ancestry initializations state
+    /// `init_seed_source`, `init_running_statistics_start` and
+    /// `init_compute_data_type`.
+    static let initStartFactsRequiredFromSchema = 8
     /// The oldest schema this build reads (owner decision O-23). Schema 1
     /// stays refused.
     static let oldestDecodableSchema = 2
@@ -871,6 +890,8 @@ struct LineageRecord: Codable, Equatable, Sendable {
             case initSeed = "init_seed"
             case initScheme = "init_scheme"
             case initSeedSource = "init_seed_source"
+            case initRunningStatisticsStart = "init_running_statistics_start"
+            case initComputeDataType = "init_compute_data_type"
             case behaviorFingerprint = "behavior_fingerprint"
         }
 
@@ -904,7 +925,8 @@ struct LineageRecord: Codable, Equatable, Sendable {
         /// `init_seed_source` (how the init seed was chosen) is a schema-7
         /// key: required from schema 7 on — null exactly when `init_seed` is
         /// — and refused before it, where an init seed's source reads back as
-        /// unrecorded.
+        /// unrecorded. `init_running_statistics_start` and
+        /// `init_compute_data_type` follow the same rule from schema 8.
         init(from decoder: Decoder, schema: Int) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             dropoutPhiloxState = try c.decode(DropoutPhiloxState?.self, forKey: .dropoutPhiloxState)
@@ -923,11 +945,32 @@ struct LineageRecord: Codable, Equatable, Sendable {
                 }
                 seedSource = seedText == nil ? nil : .unrecorded
             }
+            let runningStatisticsStart: Recorded<RunningStatisticsStart>?
+            let computeDataType: Recorded<ComputeDataType>?
+            if schema >= LineageRecord.initStartFactsRequiredFromSchema {
+                runningStatisticsStart = try c.decode(Recorded<RunningStatisticsStart>?.self,
+                                                      forKey: .initRunningStatisticsStart)
+                computeDataType = try c.decode(Recorded<ComputeDataType>?.self, forKey: .initComputeDataType)
+            } else {
+                try LineageRecord.refuseKeys(
+                    [.initRunningStatisticsStart, .initComputeDataType], in: c,
+                    reason: "a schema-\(schema) record does not carry this schema-\(LineageRecord.initStartFactsRequiredFromSchema) key")
+                runningStatisticsStart = seedText == nil ? nil : .unrecorded
+                computeDataType = seedText == nil ? nil : .unrecorded
+            }
             switch (seedText, scheme) {
             case (nil, nil):
                 guard seedSource == nil else {
                     throw DecodingError.dataCorruptedError(forKey: .initSeedSource, in: c,
                                                            debugDescription: "init_seed_source without init_seed")
+                }
+                guard runningStatisticsStart == nil else {
+                    throw DecodingError.dataCorruptedError(forKey: .initRunningStatisticsStart, in: c,
+                                                           debugDescription: "init_running_statistics_start without init_seed")
+                }
+                guard computeDataType == nil else {
+                    throw DecodingError.dataCorruptedError(forKey: .initComputeDataType, in: c,
+                                                           debugDescription: "init_compute_data_type without init_seed")
                 }
                 initialization = nil
             case let (seedText?, scheme?):
@@ -942,7 +985,17 @@ struct LineageRecord: Codable, Equatable, Sendable {
                     throw DecodingError.dataCorruptedError(forKey: .initSeedSource, in: c,
                                                            debugDescription: "init_seed without init_seed_source")
                 }
-                initialization = ModelInitRecord(initSeed: seed, scheme: scheme, seedSource: seedSource)
+                guard let runningStatisticsStart else {
+                    throw DecodingError.dataCorruptedError(forKey: .initRunningStatisticsStart, in: c,
+                                                           debugDescription: "init_seed without init_running_statistics_start")
+                }
+                guard let computeDataType else {
+                    throw DecodingError.dataCorruptedError(forKey: .initComputeDataType, in: c,
+                                                           debugDescription: "init_seed without init_compute_data_type")
+                }
+                initialization = ModelInitRecord(initSeed: seed, scheme: scheme, seedSource: seedSource,
+                                                 runningStatisticsStart: runningStatisticsStart,
+                                                 computeDataType: computeDataType)
             case (.some, nil):
                 throw DecodingError.dataCorruptedError(forKey: .initScheme, in: c, debugDescription: "init_seed without init_scheme")
             case (nil, .some):
@@ -959,6 +1012,8 @@ struct LineageRecord: Codable, Equatable, Sendable {
             try c.encode(initialization.map { String($0.initSeed) }, forKey: .initSeed)
             try c.encode(initialization?.scheme, forKey: .initScheme)
             try c.encode(initialization?.seedSource, forKey: .initSeedSource)
+            try c.encode(initialization?.runningStatisticsStart, forKey: .initRunningStatisticsStart)
+            try c.encode(initialization?.computeDataType, forKey: .initComputeDataType)
             try c.encode(behaviorFingerprint, forKey: .behaviorFingerprint)
         }
 
@@ -1331,7 +1386,7 @@ struct LineageRecord: Codable, Equatable, Sendable {
         if schema >= 3 {
             configuration = try c.decode(RecordedIfTrained<TrainingConfiguration>.self, forKey: .configuration)
             runSeeds = try c.decode(RecordedIfTrained<[RunSeedEntry]>.self, forKey: .runSeeds)
-            ancestry = try c.decode(Ancestry.self, forKey: .ancestry)
+            ancestry = try Ancestry(from: try c.superDecoder(forKey: .ancestry), schema: schema)
         } else {
             try Self.refuseSchemaThreeKeys([.configuration, .runSeeds, .ancestry], in: c, schema: schema)
             if rng.streams?.seedOrigin == .commandLine {

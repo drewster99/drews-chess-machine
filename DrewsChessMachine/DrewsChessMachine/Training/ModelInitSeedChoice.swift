@@ -145,9 +145,44 @@ struct ModelInitSeedChoice: Equatable, Sendable {
         return .derived(from: resolveRunSeed())
     }
 
-    /// The init record the model's lineage carries.
-    var initRecord: ModelInitRecord {
-        ModelInitRecord(initSeed: initSeed, scheme: WeightInitScheme.current, seedSource: .recorded(source))
+    /// The init record of a model built as a calibrated inference network
+    /// (`ChessMPSNetwork(.randomWeights)`: GUI Build Network, `--new-model`)
+    /// in `architecture`'s precision: its BN running statistics come from the
+    /// warmup calibration this build runs.
+    func calibratedBuildInitRecord(architecture: NetworkArchitecture) -> ModelInitRecord {
+        initRecord(computeDataType: architecture.computeDataType,
+                   runningStatisticsStart: .calibratedWarmupOfThisBuild)
+    }
+
+    /// How a fresh trainer starts (`ChessTrainer` built `.seeded` under this
+    /// init seed) and the init record its files carry: running statistics at
+    /// the builder's mean 0 / variance 1, in `architecture`'s precision. The
+    /// one function both CLI runners (a fresh corpus-replay or train-vs-UCI
+    /// run, whose files hold the trainer's weights) take both from, so the
+    /// recorded start cannot drift from the trainer actually built.
+    func freshTrainerStart(architecture: NetworkArchitecture) -> FreshTrainerStart {
+        FreshTrainerStart(weightInitialization: .seeded(initSeed: initSeed),
+                          initRecord: initRecord(computeDataType: architecture.computeDataType,
+                                                 runningStatisticsStart: .unit))
+    }
+
+    /// A fresh trainer's weight initialization and its init record
+    /// (`freshTrainerStart(architecture:)`).
+    struct FreshTrainerStart: Equatable, Sendable {
+        let weightInitialization: WeightInitialization
+        let initRecord: ModelInitRecord
+    }
+
+    /// The init record with the start facts the creation path knows and the
+    /// seed cannot (lineage schema 8): the precision it builds the model in
+    /// and how that build starts the BN running statistics. Reached only
+    /// through the two builds above, so a path states its facts by naming
+    /// the build it runs.
+    private func initRecord(computeDataType: ComputeDataType,
+                            runningStatisticsStart: RunningStatisticsStart) -> ModelInitRecord {
+        ModelInitRecord(initSeed: initSeed, scheme: WeightInitScheme.current, seedSource: .recorded(source),
+                        runningStatisticsStart: .recorded(runningStatisticsStart),
+                        computeDataType: .recorded(computeDataType))
     }
 
     /// `init_seed=… (<how>) init_scheme=…` for the creation path's log line.

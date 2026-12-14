@@ -451,8 +451,11 @@ enum TrainVsUciRunner {
             let initSeed = freshInitSeedChoice.initSeed
             emit("[VS-UCI] fresh trainer init_seed=\(initSeed) init_scheme=\(WeightInitScheme.current) "
                 + "(from run seed \(runSeed.masterSeed))")
-            trainerInitialization = .seeded(initSeed: initSeed)
-            lineageStart = .fresh(initialization: freshInitSeedChoice.initRecord, naming: freshNaming)
+            let trainerStart = freshInitSeedChoice.freshTrainerStart(architecture: arch)
+            trainerInitialization = trainerStart.weightInitialization
+            // The saved weights are the fresh trainer's: the record of the
+            // start it is built with.
+            lineageStart = .fresh(initialization: trainerStart.initRecord, naming: freshNaming)
         }
         let trainer = try ChessTrainer(
             dropoutStream: runSeed.streams.generator(.dropout),

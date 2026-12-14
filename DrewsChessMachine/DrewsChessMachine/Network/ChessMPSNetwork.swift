@@ -145,8 +145,10 @@ final class ChessMPSNetwork: @unchecked Sendable {
     /// Number of plies in the BN warmup batch. ~64 plies × 64 spatial
     /// cells = 4096 samples per channel, plenty for stable batch-stat
     /// estimation. Larger batches give marginal gains at proportional
-    /// cost.
-    private static let warmupBatchSize: Int = 64
+    /// cost. A fresh model's lineage records it
+    /// (`RunningStatisticsStart.calibratedWarmupOfThisBuild`), so changing it
+    /// changes what a recorded calibration replays.
+    static let warmupBatchSize: Int = 64
 
     /// Synthesize a varied batch of encoded chess positions for BN
     /// warmup. Walks one random game from `.starting`, each move a uniform

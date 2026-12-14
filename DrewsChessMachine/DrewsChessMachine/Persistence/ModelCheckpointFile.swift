@@ -74,13 +74,182 @@ enum ModelCheckpointError: LocalizedError {
 
 /// How a freshly minted model's weights were drawn: the init seed and the
 /// published scheme that turns it into values (`WeightInitScheme`). Together
-/// they reproduce the mint's tensors exactly. `seedSource` says how the seed
-/// was chosen (`ModelInitSeedSource`: derived from a run seed, or entered);
-/// unrecorded on a record written before lineage schema 7.
+/// they reproduce the mint's drawn tensors in the precision the model was
+/// minted in. `seedSource` says how the seed was chosen
+/// (`ModelInitSeedSource`: derived from a run seed, or entered); unrecorded
+/// on a record written before lineage schema 7.
+///
+/// The two start facts lineage schema 8 adds (owner approval 2026-12-13,
+/// `documentation/plans-active/LINEAGE_START_FACTS_PLAN.md`) are what the
+/// seed and scheme alone do not determine:
+/// - `runningStatisticsStart`: how the BN running statistics started. A GUI
+///   build and `--new-model` calibrate them on a warmup game; a fresh
+///   trainer starts them at mean 0, variance 1. Without it no analyzer can
+///   give running statistics an init figure.
+/// - `computeDataType`: the precision the weights were minted in. A bf16 or
+///   fp16 build rounds its fp32 draw into its working variables and seeds
+///   the fp32 masters from the rounded values, so the rounded values are the
+///   model's real start and no unrounded copy ever exists. A model later
+///   loaded as fp32 (Load as Float32) still started from the rounded values.
+///
+/// Both are unrecorded on a record written before schema 8, never guessed.
 struct ModelInitRecord: Equatable, Sendable {
     let initSeed: UInt64
     let scheme: String
     let seedSource: LineageRecord.Recorded<ModelInitSeedSource>
+    let runningStatisticsStart: LineageRecord.Recorded<RunningStatisticsStart>
+    let computeDataType: LineageRecord.Recorded<ComputeDataType>
+
+    init(initSeed: UInt64, scheme: String, seedSource: LineageRecord.Recorded<ModelInitSeedSource>,
+         runningStatisticsStart: LineageRecord.Recorded<RunningStatisticsStart>,
+         computeDataType: LineageRecord.Recorded<ComputeDataType>) {
+        self.initSeed = initSeed
+        self.scheme = scheme
+        self.seedSource = seedSource
+        self.runningStatisticsStart = runningStatisticsStart
+        self.computeDataType = computeDataType
+    }
+
+    /// A record carried from before lineage schema 8: its seed, scheme and
+    /// seed source as that record states them, and the schema-8 start facts
+    /// unrecorded (that schema never stored them). The decoders of older
+    /// records use it; a fresh build states every fact
+    /// (`ModelInitSeedChoice.initRecord(computeDataType:runningStatisticsStart:)`).
+    init(initSeed: UInt64, scheme: String, seedSource: LineageRecord.Recorded<ModelInitSeedSource>) {
+        self.init(initSeed: initSeed, scheme: scheme, seedSource: seedSource,
+                  runningStatisticsStart: .unrecorded, computeDataType: .unrecorded)
+    }
+}
+
+/// How a fresh model's BN running statistics started (lineage schema 8,
+/// `ModelInitRecord.runningStatisticsStart`). JSON:
+/// `{"kind":"unit"}` or `{"kind":"calibrated_warmup","warmup_stream":"…",
+/// "warmup_plies":64,"stream_derivation":"v1"}`.
+enum RunningStatisticsStart: Equatable, Sendable, Codable {
+    /// Mean 0, variance 1: the builder's own values, with no calibration —
+    /// a fresh trainer (`ChessTrainer` built `.seeded`), the start of every
+    /// fresh corpus-replay and train-vs-UCI run.
+    case unit
+    /// Calibrated from one batched training-mode forward pass over the
+    /// positions of a random game (`ChessMPSNetwork.calibratedFreshNetwork`):
+    /// GUI Build Network and `--new-model`. What a replay of the calibration
+    /// needs (`CalibratedWarmup`). The statistics themselves are a GPU result,
+    /// not bit-reproducible across chips, OS builds or policy-tail precisions.
+    case calibratedWarmup(CalibratedWarmup)
+
+    /// The warmup game of a calibrated start: walked from the stream
+    /// `warmupStream` under the model's init seed (`DCMRandomStreams.childSeed`,
+    /// derivation `streamDerivation`) for `warmupPlies` positions. Built only
+    /// through the validating init, so a value that the decoder would refuse
+    /// cannot be made, encoded and written.
+    struct CalibratedWarmup: Equatable, Sendable {
+        let warmupStream: String
+        let warmupPlies: Int
+        let streamDerivation: String
+
+        struct InvalidValue: Error, CustomStringConvertible, Equatable {
+            let description: String
+        }
+
+        init(warmupStream: String, warmupPlies: Int, streamDerivation: String) throws(InvalidValue) {
+            if let problem = Self.problem(warmupStream: warmupStream, warmupPlies: warmupPlies,
+                                          streamDerivation: streamDerivation) {
+                throw InvalidValue(description: problem)
+            }
+            self.warmupStream = warmupStream
+            self.warmupPlies = warmupPlies
+            self.streamDerivation = streamDerivation
+        }
+
+        /// The one rule a calibration's fields follow; nil when they do.
+        static func problem(warmupStream: String, warmupPlies: Int, streamDerivation: String) -> String? {
+            if warmupStream.isEmpty { return "warmup_stream is empty" }
+            if warmupPlies <= 0 { return "warmup_plies \(warmupPlies) is not positive" }
+            if streamDerivation.isEmpty { return "stream_derivation is empty" }
+            return nil
+        }
+    }
+
+    /// The calibration this build's fresh GUI / `--new-model` network runs:
+    /// what such a build records, and the only recorded calibration the init
+    /// reference can replay. Its fields are this build's constants, so a
+    /// failure here is a programming error in them.
+    static var calibratedWarmupOfThisBuild: RunningStatisticsStart {
+        do {
+            return .calibratedWarmup(try CalibratedWarmup(
+                warmupStream: DCMRandomStreams.batchNormCalibrationStreamName,
+                warmupPlies: ChessMPSNetwork.warmupBatchSize,
+                streamDerivation: DCMRandomStreams.derivationVersion))
+        } catch {
+            preconditionFailure("this build's BN calibration constants are invalid: \(error)")
+        }
+    }
+
+    private enum Kind: String, Codable {
+        case unit
+        case calibratedWarmup = "calibrated_warmup"
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case kind
+        case warmupStream = "warmup_stream"
+        case warmupPlies = "warmup_plies"
+        case streamDerivation = "stream_derivation"
+    }
+
+    /// Any key, so a key the kind does not carry is named and refused.
+    private struct AnyKey: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try c.decode(Kind.self, forKey: .kind)
+        let allowed: Set<String>
+        switch kind {
+        case .unit:
+            self = .unit
+            allowed = [CodingKeys.kind.stringValue]
+        case .calibratedWarmup:
+            do {
+                self = .calibratedWarmup(try CalibratedWarmup(
+                    warmupStream: try c.decode(String.self, forKey: .warmupStream),
+                    warmupPlies: try c.decode(Int.self, forKey: .warmupPlies),
+                    streamDerivation: try c.decode(String.self, forKey: .streamDerivation)))
+            } catch let invalid as CalibratedWarmup.InvalidValue {
+                throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: invalid.description)
+            }
+            allowed = Set(CodingKeys.allCases.map(\.stringValue))
+        }
+        let all = try decoder.container(keyedBy: AnyKey.self)
+        if let extra = all.allKeys.first(where: { !allowed.contains($0.stringValue) }) {
+            throw DecodingError.dataCorruptedError(
+                forKey: extra, in: all,
+                debugDescription: "running_statistics_start of kind '\(kind.rawValue)' does not carry '\(extra.stringValue)'")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .unit:
+            try c.encode(Kind.unit, forKey: .kind)
+        case .calibratedWarmup(let warmup):
+            // The same rule the decoder applies; a value built through the
+            // validating init always passes it.
+            if let problem = CalibratedWarmup.problem(warmupStream: warmup.warmupStream, warmupPlies: warmup.warmupPlies,
+                                                      streamDerivation: warmup.streamDerivation) {
+                throw EncodingError.invalidValue(warmup, .init(codingPath: c.codingPath, debugDescription: problem))
+            }
+            try c.encode(Kind.calibratedWarmup, forKey: .kind)
+            try c.encode(warmup.warmupStream, forKey: .warmupStream)
+            try c.encode(warmup.warmupPlies, forKey: .warmupPlies)
+            try c.encode(warmup.streamDerivation, forKey: .streamDerivation)
+        }
+    }
 }
 
 /// Descriptive metadata written alongside a model's weights in a

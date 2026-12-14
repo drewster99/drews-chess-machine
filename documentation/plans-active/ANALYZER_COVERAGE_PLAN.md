@@ -2,7 +2,7 @@
 
 Owner request 2026-12-13: `--analyze-network` (the whole-network weight analyzer and the value-head analyzer, also
 the GUI's Debug ▸ Analyze Network Weights / Value Head Weights / Run All Analyses) must understand every network
-feature the app builds. Status: **done (G1-G11, coverage test), frozen as DCM-2917-2deaf56e; fix 13 (row-count memory) left alone (owner 2026-12-13); fix 12 (Load as Float32) open; tests written; full suite runs after 17:00 2026-12-13 (owner)**. Validation: R-mxrv 782,000 per-tensor L2 and percentiles identical to build 2905, 57 of 57 trainables exact (41 before), BN 14 + LayerNorm 5 rows (19 BN rows before); minted file drift 0 everywhere (rebuilt start = file); POC-G 44,432 analyzes in 1.48 GB peak, every tensor in its section. Decisions while building: the
+feature the app builds. Status: **done (G1-G11, coverage test), frozen as DCM-2917-2deaf56e; fix 13 (row-count memory) left alone (owner 2026-12-13); fix 12 (Load as Float32) implemented with lineage schema 8 (2026-12-13, build and test pending); tests written; full suite runs after 17:00 2026-12-13 (owner)**. Validation: R-mxrv 782,000 per-tensor L2 and percentiles identical to build 2905, 57 of 57 trainables exact (41 before), BN 14 + LayerNorm 5 rows (19 BN rows before); minted file drift 0 everywhere (rebuilt start = file); POC-G 44,432 analyzes in 1.48 GB peak, every tensor in its section. Decisions while building: the
 section owner map is `NetworkArchitecture.weightTensorSections()`, read from the tensor plan by position (the plan's
 names cannot collide; graph names can); the numerics audit's static checks stay name-based (their tests feed
 hand-made tensors with no plan), and its ReZero lookup reads `block<i>_res_scale`, which no Engram name can end in;
@@ -85,11 +85,17 @@ head with its draw-prior init from the init reference; init-neutral head options
     both value styles, every input encoding, Engram with several feature sets and both gate modes) and asserts that
     both analyzers and the numerics audit run, section every variable without "other", and report no wrong-style
     figures. This test is what keeps the analyzers from going stale again.
-12. **Load as Float32** (recheck 2026-12-13, open): a bf16 file loaded into the GUI with Load as Float32 keeps its
+12. **Load as Float32** (recheck 2026-12-13; implemented 2026-12-13 with lineage schema 8, build and tests pending): a bf16 file loaded into the GUI with Load as Float32 keeps its
     bf16-rounded values, but the init reference is built in fp32 and marks the seed's tensors exact, so an untrained
     champion shows drift. Older than G11 (a file's own seed had it too); G11 adds branched files. The fix needs the
     dtype the champion's file stored, which the champion origin does not carry (`LineageTracker.ParentFile` has no
     architecture); to be planned with the start-facts proposal (`LINEAGE_START_FACTS_PLAN.md`).
+    **Done as:** the mint records its precision (`ModelInitRecord.computeDataType`, lineage schema 8, carried into
+    ancestry) and the init reference is built in that precision whatever precision the weights are analyzed in
+    (`AnalysisInitReference.buildArchitecture`); the reference keeps the analyzed architecture for the audit. With the
+    precision unrecorded (records before schema 8) the reference is the fp32 build and only tensors no rounding to
+    fp32 / bf16 / fp16 changes are exact. BN running statistics get init figures from the recorded start (`unit`
+    exact, `calibrated_warmup` replayed and flagged). Tests: `LineageStartFactsTests`.
 13. **Row-count memory** (review of phases 1-2): `EngramTableAnalysis` holds three `Double`s per row and
     `EngramDistribution` sorts a copy (384 MB for a 2²⁴ × 1 table); its quantiles move to the bounded selection
     (`FloatPercentiles`, extended to `Double` input or fed `Float` norms) in both analyzers. Test: the memory bound of

@@ -28,11 +28,15 @@ final class AnalyzerCoverageTests: XCTestCase {
         )
     }
 
-    /// An untrained network's analysis snapshot under its own seed.
+    /// An untrained network's analysis snapshot under its own seed and its
+    /// recorded mint precision (lineage schema 8; the running statistics'
+    /// start left unrecorded, so they get no init figures).
     private static func snapshot(network: ChessNetwork, initSeed: UInt64) async throws -> AnalyzedNetworkSnapshot {
         let names = (network.trainableVariables + network.bnRunningStatsVariables).map { $0.operation.name }
         let weights = try await network.exportWeights()
-        let recorded = ModelInitRecord(initSeed: initSeed, scheme: WeightInitScheme.current, seedSource: .recorded(.entered))
+        let recorded = ModelInitRecord(initSeed: initSeed, scheme: WeightInitScheme.current, seedSource: .recorded(.entered),
+                                       runningStatisticsStart: .unrecorded,
+                                       computeDataType: .recorded(network.arch.computeDataType))
         let reference = try await AnalysisInitReferenceCache().reference(architecture: network.arch, initialization: recorded)
         return AnalyzedNetworkSnapshot(
             role: .trainer, modelID: "20261213-1-TEST", architecture: network.arch,
@@ -360,10 +364,12 @@ final class AnalyzerCoverageTests: XCTestCase {
 
     /// R-mxrv's 782,000 file's ancestry (segments left out): a branch from
     /// the GUI-minted `20261201-3-MxRV`, whose run drew seed
-    /// 17026497628901686051.
+    /// 17026497628901686051. In the schema-8 shape (decoded at the current
+    /// schema): the drawing run's three start facts stated, here unrecorded
+    /// as a copy carried from a schema-7 file states them.
     private static func ancestry(
         leftBy: String = "branch", initialization: String =
-            #"{"recorded":true,"value":{"init_scheme":"dcm-init-1","init_seed":"17026497628901686051"}}"#,
+            #"{"recorded":true,"value":{"init_compute_data_type":{"recorded":false},"init_running_statistics_start":{"recorded":false},"init_scheme":"dcm-init-1","init_seed":"17026497628901686051","init_seed_source":{"recorded":false}}}"#,
         historyBefore: String = "none"
     ) throws -> LineageRecord.Ancestry {
         let json = """
@@ -599,6 +605,21 @@ final class AnalyzerCoverageTests: XCTestCase {
             XCTAssertNoThrow(try NumericsAudit.runStatic(
                 names: snapshot.names, weights: snapshot.weights, arch: arch, masters: nil, mastersNote: "test",
                 biasInitialMean: { try snapshot.initReference.exactInitialMean(of: $0) }), name)
+        }
+
+        // With the mint's precision unrecorded (a record before schema 8), the
+        // W/D/L bias's draw prior is not known exactly: a narrow mint rounds its
+        // log values. The exact-only yardstick refuses it.
+        let arch = Self.architecture(seStyle: .scaleAndBias)
+        XCTAssertEqual(arch.valueHeadStyle, .wdlSoftmax)
+        let reference = try await AnalysisInitReferenceCache().reference(
+            architecture: arch,
+            initialization: ModelInitRecord(initSeed: 41, scheme: WeightInitScheme.current, seedSource: .recorded(.entered)))
+        XCTAssertEqual(reference.mintPrecision, .unrecorded)
+        XCTAssertThrowsError(try reference.exactInitialMean(of: "value_wdl_fc2_bias")) { error in
+            guard case AnalysisInitReferenceError.initialValuesNotExact = error else {
+                return XCTFail("expected initialValuesNotExact, got \(error)")
+            }
         }
     }
 
