@@ -110,13 +110,29 @@ final class ChessRunner: @unchecked Sendable {
     static func softmax(_ logits: [Float]) -> [Float] {
         guard let maxLogit = logits.max() else { return logits }
         var out = [Float](repeating: 0, count: logits.count)
+        // `while` loops, not `for i in 0..<n`: in an unoptimized build a range
+        // loop steps a generic iterator whose metadata lookups contend across
+        // the fold's threads.
         logits.withUnsafeBufferPointer { source in
             out.withUnsafeMutableBufferPointer { target in
-                for i in 0..<source.count { target[i] = expf(source[i] - maxLogit) }
+                let count = source.count
+                var i = 0
+                while i < count {
+                    target[i] = expf(source[i] - maxLogit)
+                    i += 1
+                }
                 var sum: Float = 0
-                for i in 0..<target.count { sum += target[i] }
+                i = 0
+                while i < count {
+                    sum += target[i]
+                    i += 1
+                }
                 if sum > 0 {
-                    for i in 0..<target.count { target[i] /= sum }
+                    i = 0
+                    while i < count {
+                        target[i] /= sum
+                        i += 1
+                    }
                 }
             }
         }

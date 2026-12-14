@@ -18,8 +18,12 @@ typeset -A offset
 for f in $cmd_log $trainer_logs; do offset[$f]=$(stat -f %z "$f" 2>/dev/null || echo 0); done
 tick=0
 stop() {
-  echo "$(date '+%Y-%m-%d %H:%M:%S') STOP RULE: $1 — SIGINT to $cmd_pid" >> "$notes"
+  echo "$(date '+%Y-%m-%d %H:%M:%S') STOP RULE: $1 — SIGINT to $cmd_pid (SIGTERM after 10 s if still running)" >> "$notes"
   kill -INT $cmd_pid 2>/dev/null
+  # Commands without a SIGINT handler of their own (--probe-model) keep
+  # running on SIGINT; the analysis command is ours to end.
+  for i in {1..10}; do kill -0 $cmd_pid 2>/dev/null || exit 1; sleep 1; done
+  kill -TERM $cmd_pid 2>/dev/null
   exit 1
 }
 while kill -0 $cmd_pid 2>/dev/null; do
