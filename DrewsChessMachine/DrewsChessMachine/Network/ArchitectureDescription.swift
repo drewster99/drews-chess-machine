@@ -77,6 +77,12 @@ struct ArchitectureDescription: Equatable, Sendable {
         /// The trunk width the section runs at, which sizes its box; nil for
         /// markers, heads and Engram branches.
         let channels: Int?
+        /// The expanded-block indices a block-group part covers (a
+        /// projection marker: the one block whose skip it projects); nil for
+        /// every other section. Lets a reader place a block's tensors (the
+        /// ablation glossary's section of a block site) without parsing the
+        /// title.
+        let blocks: ClosedRange<Int>?
 
         var title: String { lines.first?.text ?? "" }
     }
@@ -173,7 +179,7 @@ private struct Builder {
             trunk.append(Self.section(
                 id: "tower_end_bn", role: .plain,
                 lines: [Line(text: "tower-end BN · \(arch.towerEndActivation.rawValue)", style: .title)],
-                parameterCount: breakdown.towerEndBN, channels: arch.towerOutputChannels))
+                parameterCount: breakdown.towerEndBN, channels: arch.towerOutputChannels, blocks: nil))
         }
         if arch.featureSkipEnabled {
             trunk.append(featureSkipSection())
@@ -187,12 +193,12 @@ private struct Builder {
 
     /// A section with its parameter line appended when it owns tensors.
     static func section(id: String, role: ArchitectureDescription.SectionRole, lines: [Line],
-                        parameterCount: Int?, channels: Int?) -> Section {
+                        parameterCount: Int?, channels: Int?, blocks: ClosedRange<Int>?) -> Section {
         var all = lines
         if let parameterCount {
             all.append(Line(text: "\(parameterCount.formatted(.number)) params", style: .parameters))
         }
-        return Section(id: id, role: role, lines: all, parameterCount: parameterCount, channels: channels)
+        return Section(id: id, role: role, lines: all, parameterCount: parameterCount, channels: channels, blocks: blocks)
     }
 
     // MARK: Trunk
@@ -202,7 +208,7 @@ private struct Builder {
             id: "input", role: .plain,
             lines: [Line(text: "input · \(arch.inputEncoding.rawValue)", style: .title),
                     Line(text: "\(arch.inputPlanes) planes · 8×8", style: .body)],
-            parameterCount: nil, channels: arch.inputPlanes)
+            parameterCount: nil, channels: arch.inputPlanes, blocks: nil)
     }
 
     func stemSection() -> Section {
@@ -212,7 +218,7 @@ private struct Builder {
             id: "stem", role: .plain,
             lines: [Line(text: "stem \(k)×\(k) conv", style: .title),
                     Line(text: "\(arch.inputPlanes) → \(arch.stemOutputChannels)ch · BN\(activation)", style: .body)],
-            parameterCount: breakdown.stem, channels: arch.stemOutputChannels)
+            parameterCount: breakdown.stem, channels: arch.stemOutputChannels, blocks: nil)
     }
 
     /// The group's boxes — one per part — each preceded by the 1×1
@@ -244,7 +250,7 @@ private struct Builder {
                 sections.append(Section(
                     id: "projection\(groupIndex).part\(partIndex)", role: .projection,
                     lines: [Line(text: "1×1 proj \(input(of: partStart)) → \(group.channels)", style: .title)],
-                    parameterCount: nil, channels: nil))
+                    parameterCount: nil, channels: nil, blocks: partStart...partStart))
             }
             let local = (partStart - range.lowerBound)..<(partEnd + 1 - range.lowerBound)
             let count = try arch.checkedGroupBlocksParameterCount(groupIndex: groupIndex, localBlocks: local)
@@ -285,7 +291,7 @@ private struct Builder {
             lines.append(Line(text: "◆\(initMarker)", style: .nonStandardInit))
         }
         return Self.section(id: "group\(groupIndex).part\(partIndex)", role: .blockGroup, lines: lines,
-                            parameterCount: parameterCount, channels: g.channels)
+                            parameterCount: parameterCount, channels: g.channels, blocks: blocks)
     }
 
     /// Same β0 and FC1-activation markers as `NetworkArchitecture.groupSummary`.
@@ -304,7 +310,7 @@ private struct Builder {
         (arch.engram?.branches ?? []).filter { $0.insertion == insertion }.map { branch in
             Section(id: Self.addSectionID(branch.name), role: .engramAdd,
                     lines: [Line(text: "⊕ \(branch.name): h + α·W_V e", style: .title)],
-                    parameterCount: nil, channels: nil)
+                    parameterCount: nil, channels: nil, blocks: nil)
         }
     }
 
@@ -325,7 +331,7 @@ private struct Builder {
             id: "feature_skip", role: .featureSkip,
             lines: [Line(text: "⤳ skip \(arch.featureSkipSource.rawValue) → [\(destinations)] · "
                          + "\(arch.featureSkipFusion.rawValue)\(fusionActivation) (\(detail))", style: .title)],
-            parameterCount: compress > 0 ? compress : nil, channels: nil)
+            parameterCount: compress > 0 ? compress : nil, channels: nil, blocks: nil)
     }
 
     // MARK: Heads
@@ -340,7 +346,7 @@ private struct Builder {
         if arch.policyHeadFinalInit != .he {
             lines.append(Line(text: "◆ init: final \(arch.policyHeadFinalInit.rawValue)", style: .nonStandardInit))
         }
-        return Self.section(id: "policy", role: .head, lines: lines, parameterCount: breakdown.policy, channels: nil)
+        return Self.section(id: "policy", role: .head, lines: lines, parameterCount: breakdown.policy, channels: nil, blocks: nil)
     }
 
     func valueSection() -> Section {
@@ -358,7 +364,7 @@ private struct Builder {
             lines.append(Line(text: "◆ init: draw p \(String(format: "%.3g", arch.valueHeadDrawPrior))",
                               style: .nonStandardInit))
         }
-        return Self.section(id: "value", role: .head, lines: lines, parameterCount: breakdown.value, channels: nil)
+        return Self.section(id: "value", role: .head, lines: lines, parameterCount: breakdown.value, channels: nil, blocks: nil)
     }
 
     // MARK: Engram
@@ -408,7 +414,7 @@ private struct Builder {
                           + (branch.gate.hasKeyProjection ? " · W_K \(counts.key.formatted(.number))" : ""),
                           style: .body))
         let section = Self.section(id: "engram.\(branch.name)", role: .engramBranch, lines: lines,
-                                   parameterCount: counts.total, channels: nil)
+                                   parameterCount: counts.total, channels: nil, blocks: nil)
         return ArchitectureDescription.EngramBranchDescription(
             branchIndex: index, name: branch.name, section: section, addSectionID: Self.addSectionID(branch.name),
             trunkChannels: channels, joinedWidth: joinedWidth, counts: counts, heads: heads,

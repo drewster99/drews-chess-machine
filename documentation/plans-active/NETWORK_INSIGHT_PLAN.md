@@ -18,6 +18,13 @@ B1-B6 and S1-S2 all stay; only how they are done changed.
 
 Sizes are base-2 (1 KB = 1024 B, 1 MB = 1024² B, 1 GB = 1024³ B), with exact byte counts where they were computed.
 
+## Implementation status
+
+| Phase | State | Notes |
+|---|---|---|
+| 1 — Basics and run-folder index | code done 2026-12-14 (tests pass, Codex-reviewed); data below | decisions, deviations and review verdicts: `insight-plan-notes.md` "Phase 1" |
+| 2-11 | not started | |
+
 ## What changed in revision 3
 
 1. **Unattended running is specified** (new section "Running unattended"): how to build and test overnight

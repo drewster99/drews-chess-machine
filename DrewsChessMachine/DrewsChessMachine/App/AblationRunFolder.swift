@@ -35,13 +35,32 @@ enum AblationRunFolder {
         case mismatch(String)
         /// A file the run needs is missing.
         case missing(String)
+        /// Another process holds the run folder's `.lock` (a map writing it,
+        /// or another index or analysis).
+        case inUse(String)
 
         var errorDescription: String? {
             switch self {
             case .manifest(let detail): return "manifest: \(detail)"
             case .mismatch(let detail): return detail
             case .missing(let detail): return detail
+            case .inUse(let folder): return "\(folder) is in use by another run (its .lock is held)"
             }
+        }
+    }
+
+    // MARK: - Lock
+
+    /// Takes the run folder's `.lock` without waiting, for a command that
+    /// adds to an existing run (`--ablation-index`, `--ablation-analysis`);
+    /// held until the returned handle closes (at the latest, process exit).
+    /// Refuses a folder whose lock another process holds (a map writing it)
+    /// and a folder with no `.lock` (no ablation run).
+    static func lockExistingRun(_ folder: URL) throws -> FileHandle {
+        switch try FileSafety.openExistingRegularFileWithExclusiveLock(at: folder.appendingPathComponent(".lock")) {
+        case .locked(let handle, _): return handle
+        case .heldByAnotherOpenFile: throw FolderError.inUse(folder.path)
+        case .gone: throw FolderError.missing("\(folder.path) holds no ablation run (no .lock)")
         }
     }
 
@@ -104,6 +123,17 @@ enum AblationRunFolder {
             ["id": id, "fingerprint_sha256": fingerprintSHA256, "puzzles": puzzles,
              "breakdown_fingerprint_sha256": breakdownFingerprintSHA256]
         }
+    }
+
+    /// The model file at `url` and its identity, both from one read of its
+    /// bytes, so the hash checked against a run always names the weights and
+    /// architecture loaded (a file replaced between a hash and a load could
+    /// otherwise pair one file's hash with another's weights).
+    static func loadModel(at url: URL) throws -> (file: ModelCheckpointFile, identity: ModelIdentity) {
+        let data = try CheckpointManager.readModelFileBytes(at: url)
+        let file = try CheckpointManager.loadModelFile(fromBytes: data, source: url.lastPathComponent)
+        return (file, ModelIdentity(fileSHA256: hex(SHA256.hash(data: data)),
+                                    contentSHA256: file.safetensorsProvenance?.contentSHA256, modelID: file.modelID))
     }
 
     /// SHA-256 of the file at `url`, read in 8 MiB pieces.

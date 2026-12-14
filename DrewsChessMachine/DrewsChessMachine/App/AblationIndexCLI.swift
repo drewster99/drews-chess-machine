@@ -1,0 +1,553 @@
+import Foundation
+
+/// Commands that read an existing `--ablation-map` run folder and add to it,
+/// never resuming the map (`documentation/plans-active/NETWORK_INSIGHT_PLAN.md`,
+/// F0 and F0b):
+///
+/// ```
+/// DrewsChessMachine --ablation-index <run folder> [--ablation-set large|wide|200 | --probe-set-file <set.json>]
+/// DrewsChessMachine --ablation-analysis <run folder> --ablation-product replay|means --ablation-sites <s1,s2,…>
+///     [--ablation-set large|wide|200 | --probe-set-file <set.json>]
+/// ```
+///
+/// `--ablation-index` writes `puzzles.json` and `index/solved.bits` (CPU and
+/// disk only: every record is read once, then only records whose checksum
+/// changed). `--ablation-analysis` writes an `analysis/<product>/` product:
+/// `replay` re-runs each site's intact pass and three stored zero passes on
+/// this build and compares them with the stored rows; `means` regenerates
+/// each site's reference means from the run's recorded recipe (after the
+/// replay check passes) and compares them with the legacy arrays.
+///
+/// The set is the one the manifest records (`set.bundled` / `set.path`), or
+/// the flag's; a run that recorded none (maps 1-4) needs the flag. It must
+/// match the run's fingerprint and puzzle count. Both commands hold the run
+/// folder's `.lock` for their whole run, so they never run beside a map
+/// writing the folder.
+///
+/// Exit status: 0 done; 150 usage; 151 model unusable; 152 run folder
+/// unusable (no run, locked, mismatched); 153 puzzle set unusable; 154
+/// reference sample unusable; 155 a pass failed; 157 the replay check refused
+/// a site.
+enum AblationIndexCLI {
+    static let indexFlag = "--ablation-index"
+    static let analysisFlag = "--ablation-analysis"
+    static let productFlag = "--ablation-product"
+    static let sitesFlag = "--ablation-sites"
+
+    private enum ExitCode: Int32 {
+        case usage = 150
+        case modelUnusable = 151
+        case folderUnusable = 152
+        case setUnusable = 153
+        case referenceUnusable = 154
+        case passFailed = 155
+        case replayRefused = 157
+    }
+
+    enum Command: Equatable {
+        case index
+        case analysis(AblationRunFolder.AnalysisProductName, sites: [String])
+    }
+
+    struct Options: Equatable {
+        var command: Command
+        var runPath: String
+        /// The set the flags name; nil: the one the manifest records.
+        var set: AblationMapCLI.PuzzleSet?
+    }
+
+    static func parseOptions(_ rawArgs: [String]) throws -> Options {
+        let isIndex = rawArgs.contains(indexFlag)
+        guard isIndex != rawArgs.contains(analysisFlag) else {
+            throw AblationMapCLI.UsageError(message: "\(indexFlag) and \(analysisFlag) are exclusive")
+        }
+        var values: [String: String] = [:]
+        var index = 0
+        let accepted: Set<String> = isIndex
+            ? [indexFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag]
+            : [analysisFlag, productFlag, sitesFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag]
+        while index < rawArgs.count {
+            let token = rawArgs[index]
+            guard accepted.contains(token) else {
+                throw AblationMapCLI.UsageError(message: "\(isIndex ? indexFlag : analysisFlag) does not accept '\(token)'")
+            }
+            guard values[token] == nil else { throw AblationMapCLI.UsageError(message: "\(token) given more than once") }
+            guard index + 1 < rawArgs.count, !rawArgs[index + 1].hasPrefix("--") else {
+                throw AblationMapCLI.UsageError(message: "\(token) requires a value")
+            }
+            values[token] = rawArgs[index + 1]
+            index += 2
+        }
+        var set: AblationMapCLI.PuzzleSet?
+        switch (values[AblationMapCLI.setFlag], values[ProbeModelCLI.setFileFlag]) {
+        case (nil, nil): set = nil
+        case (.some, .some):
+            throw AblationMapCLI.UsageError(message: "\(AblationMapCLI.setFlag) and \(ProbeModelCLI.setFileFlag) are exclusive")
+        case (let name?, nil): set = try bundledOrLarge(name)
+        case (nil, let path?): set = .file(path)
+        }
+        let command: Command
+        if isIndex {
+            command = .index
+        } else {
+            guard let productName = values[productFlag] else {
+                throw AblationMapCLI.UsageError(message: "\(analysisFlag) requires \(productFlag) replay|means")
+            }
+            guard let product = AblationRunFolder.AnalysisProductName(rawValue: productName) else {
+                throw AblationMapCLI.UsageError(message: "\(productFlag) is replay or means, got '\(productName)'")
+            }
+            guard let sitesText = values[sitesFlag] else {
+                throw AblationMapCLI.UsageError(message: "\(analysisFlag) requires \(sitesFlag) <s1,s2,…>")
+            }
+            let sites = sitesText.split(separator: ",", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            guard !sites.contains(where: \.isEmpty), Set(sites).count == sites.count else {
+                throw AblationMapCLI.UsageError(message: "\(sitesFlag) holds an empty or repeated site")
+            }
+            command = .analysis(product, sites: sites)
+        }
+        guard let runPath = values[isIndex ? indexFlag : analysisFlag] else {
+            throw AblationMapCLI.UsageError(message: "a run folder is required")
+        }
+        return Options(command: command, runPath: runPath, set: set)
+    }
+
+    /// `--ablation-set`'s names, as the map takes them.
+    static func bundledOrLarge(_ name: String) throws -> AblationMapCLI.PuzzleSet {
+        switch name {
+        case "large": return .large
+        case "wide": return .wide
+        case "200": return .set200
+        default: throw AblationMapCLI.UsageError(message: "\(AblationMapCLI.setFlag) is large, wide or 200, got '\(name)'")
+        }
+    }
+
+    /// The set a manifest's recorded source names.
+    static func puzzleSet(recorded source: AblationRunFolder.SetSource) throws -> AblationMapCLI.PuzzleSet {
+        switch source {
+        case .file(let path): return .file(path)
+        case .bundled(let name):
+            guard name == ProbeModelCLI.ProbeSet.wide.rawValue || name == ProbeModelCLI.ProbeSet.set200.rawValue else {
+                throw AblationMapCLI.UsageError(message: "the run records bundled set '\(name)', which this build does not have")
+            }
+            return try bundledOrLarge(name)
+        }
+    }
+
+    /// Never returns when either command is on the command line.
+    @MainActor
+    static func handleIfRequested(rawArgs: [String]) {
+        guard rawArgs.contains(indexFlag) || rawArgs.contains(analysisFlag) else { return }
+        let options: Options
+        do {
+            options = try parseOptions(rawArgs)
+        } catch {
+            fail("error: \(error.localizedDescription)", code: .usage, loggerStarted: false)
+        }
+        run(options)
+    }
+
+    private static func fail(_ message: String, code: ExitCode, loggerStarted: Bool = true) -> Never {
+        FileHandle.standardError.write(Data((message + "\n").utf8))
+        if loggerStarted { SessionLogger.shared.shutdown() }
+        Darwin.exit(code.rawValue)
+    }
+
+    private static func say(_ message: String) {
+        FileHandle.standardError.write(Data((message + "\n").utf8))
+        SessionLogger.shared.log("[ABLATION] \(message)")
+    }
+
+    // MARK: - Shared opening
+
+    /// The run folder, locked, with its manifest and set.
+    private struct OpenedRun {
+        let folder: URL
+        let lock: FileHandle
+        let stored: AblationRunFolder.StoredRun
+        let battery: ProbeModelCLI.ProbeBattery
+        let setIdentity: AblationRunFolder.SetIdentity
+        let setNotes: [String]
+    }
+
+    @MainActor
+    private static func open(_ options: Options) -> OpenedRun {
+        let folder = URL(fileURLWithPath: (options.runPath as NSString).expandingTildeInPath)
+        let lock: FileHandle
+        do {
+            lock = try AblationRunFolder.lockExistingRun(folder)
+        } catch {
+            fail("error: \(folder.path): \(error.localizedDescription)", code: .folderUnusable)
+        }
+        let stored: AblationRunFolder.StoredRun
+        do {
+            let manifestURL = folder.appendingPathComponent("manifest.json")
+            guard let object = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any] else {
+                fail("error: \(manifestURL.path) is not a manifest", code: .folderUnusable)
+            }
+            stored = try AblationRunFolder.StoredRun(manifest: object)
+        } catch {
+            fail("error: \(folder.path): \(error.localizedDescription)", code: .folderUnusable)
+        }
+        let set: AblationMapCLI.PuzzleSet
+        do {
+            if let given = options.set {
+                set = given
+            } else if let recordedSet = stored.manifest["set"] as? [String: Any],
+                      let source = try AblationRunFolder.SetSource.recorded(in: recordedSet) {
+                set = try puzzleSet(recorded: source)
+            } else {
+                fail("error: the run recorded no set source (made before it was recorded); give \(AblationMapCLI.setFlag) "
+                     + "or \(ProbeModelCLI.setFileFlag)", code: .usage)
+            }
+        } catch {
+            fail("error: \(error.localizedDescription)", code: .usage)
+        }
+        let battery: ProbeModelCLI.ProbeBattery
+        do {
+            battery = try AblationMapCLI.openBattery(for: set)
+        } catch {
+            fail("error: puzzle set: \(error.localizedDescription)", code: .setUnusable)
+        }
+        let puzzles = AblationMapCLI.summaryPuzzles(battery.testSet.probes, metadata: battery.puzzleMetadata)
+        let identity = AblationRunFolder.SetIdentity(
+            id: battery.label, fingerprintSHA256: battery.testSet.fingerprintSHA256, puzzles: puzzles.count,
+            breakdownFingerprintSHA256: AblationRunFolder.breakdownFingerprint(puzzles))
+        let notes: [String]
+        do {
+            notes = try stored.requireSameSet(identity)
+        } catch {
+            fail("error: \(folder.path): \(error.localizedDescription)", code: .setUnusable)
+        }
+        for note in notes { say("note: \(note)") }
+        return OpenedRun(folder: folder, lock: lock, stored: stored, battery: battery, setIdentity: identity, setNotes: notes)
+    }
+
+    @MainActor
+    private static func run(_ options: Options) -> Never {
+        SessionLogger.shared.start()
+        let opened = open(options)
+        switch options.command {
+        case .index:
+            index(opened)
+        case .analysis(let product, let sites):
+            analysis(opened, product: product, siteNames: sites)
+        }
+        withExtendedLifetime(opened.lock) {}
+        SessionLogger.shared.shutdown()
+        Darwin.exit(0)
+    }
+
+    // MARK: - Index
+
+    @MainActor
+    private static func index(_ opened: OpenedRun) {
+        let probes = opened.battery.testSet.probes
+        do {
+            try AblationRunFolder.publishPuzzleIndex(
+                AblationRunFolder.PuzzleIndex(probes: probes, metadata: opened.battery.puzzleMetadata, set: opened.setIdentity),
+                runFolder: opened.folder)
+        } catch {
+            fail("error: puzzles.json: \(error.localizedDescription)", code: .folderUnusable)
+        }
+        let bitsURL = AblationRunIndex.bitsURL(opened.folder)
+        var previous: AblationRunIndex?
+        let previousIdentity: FileSafety.FileIdentity?
+        do {
+            previousIdentity = try FileSafety.existingItem(at: bitsURL)?.identity
+            do {
+                previous = try AblationRunIndex.read(runFolder: opened.folder)
+            } catch {
+                say("note: the existing index is unreadable (\(error.localizedDescription)); rebuilding every row")
+            }
+        } catch {
+            fail("error: \(bitsURL.path): \(error.localizedDescription)", code: .folderUnusable)
+        }
+        let start = Date()
+        do {
+            let built = try AblationRunIndex.build(
+                passesURL: opened.folder.appendingPathComponent("passes"), puzzles: probes.count,
+                setFingerprintSHA256: opened.setIdentity.fingerprintSHA256, notes: opened.setNotes, previous: previous)
+            let seconds = Date().timeIntervalSince(start)
+            try built.index.publish(runFolder: opened.folder, previousIdentity: previousIdentity)
+            say("indexed \(built.index.header.records.count) records (\(built.counts.read) read, \(built.counts.reused) reused) "
+                + "in \(String(format: "%.1f", seconds)) s: \(built.index.rows.count) bytes of rows, \(bitsURL.path)")
+        } catch {
+            fail("error: indexing \(opened.folder.path): \(error.localizedDescription)", code: .folderUnusable)
+        }
+    }
+
+    // MARK: - Analysis
+
+    /// The run's model, loaded and checked against the manifest.
+    private struct LoadedModel {
+        let file: ModelCheckpointFile
+        let identity: AblationRunFolder.ModelIdentity
+        let sites: [AblationSite]
+        let units: [AblationMapCLI.Unit]
+    }
+
+    @MainActor
+    private static func loadModel(_ opened: OpenedRun) -> LoadedModel {
+        guard let path = opened.stored.manifest["model_path"] as? String else {
+            fail("error: the run's manifest names no model_path", code: .folderUnusable)
+        }
+        let url = URL(fileURLWithPath: path)
+        do {
+            let (file, identity) = try AblationRunFolder.loadModel(at: url)
+            try opened.stored.requireSameModel(identity)
+            let catalog = try ChessNetwork(arch: file.architecture, bnMode: .inference,
+                                           initialization: .overwrittenByLoad, ablationSites: true)
+            return LoadedModel(file: file, identity: identity, sites: catalog.ablationSites,
+                               units: AblationMapCLI.allUnits(of: catalog.ablationSites))
+        } catch {
+            fail("error: \(url.path): \(error.localizedDescription)", code: .modelUnusable)
+        }
+    }
+
+    /// The sites a run's network for `site` was built with: the site alone
+    /// for a per-site run; every site of the run for a schema-1 single-intact
+    /// run, whose one intact pass (and every pass) ran on one network with
+    /// all its masks (a mask set can move bf16 results with every unit kept).
+    static func instrumentedSites(for site: AblationSiteID, run: AblationRunFolder.StoredRun) -> Set<String> {
+        switch run.intactLayout {
+        case .perSite: return [site.description]
+        case .single: return Set(run.siteNames)
+        }
+    }
+
+    /// A network built with `sites`' masks, holding the run's weights.
+    private static func siteNetwork(_ model: LoadedModel, sites: Set<String>) throws -> ChessNetwork {
+        let network = try ChessNetwork(arch: model.file.architecture, bnMode: .inference, initialization: .overwrittenByLoad,
+                                       ablationSites: true, ablationSiteFilter: sites)
+        network.commandQueue.label = "AblationIndexCLI.network"
+        let baseCount = network.trainableVariables.count + network.bnRunningStatsVariables.count
+        guard model.file.weights.count >= baseCount else {
+            throw AblationError.passFailed("the model holds \(model.file.weights.count) tensors, fewer than the network's \(baseCount)")
+        }
+        try runBlocking { try await network.loadWeights(Array(model.file.weights.prefix(baseCount))) }
+        return network
+    }
+
+    @MainActor
+    private static func analysis(_ opened: OpenedRun, product: AblationRunFolder.AnalysisProductName, siteNames: [String]) {
+        let model = loadModel(opened)
+        var sites: [AblationSiteID] = []
+        for name in siteNames {
+            guard let site = model.sites.first(where: { $0.id.description == name })?.id else {
+                fail("error: \(sitesFlag): '\(name)' is not a site of this model", code: .usage)
+            }
+            guard opened.stored.siteNames.contains(name) else {
+                fail("error: \(sitesFlag): the run did not map site '\(name)'", code: .usage)
+            }
+            sites.append(site)
+        }
+        let replays = replayCheck(opened, model: model, sites: sites)
+        let refused = replays.filter { !$0.accepted }.map(\.site)
+        if product == .means, refused.isEmpty {
+            regenerateMeans(opened, model: model, sites: sites)
+        }
+        guard refused.isEmpty else {
+            fail("error: the replay check refused \(refused.joined(separator: ", ")): this build does not reproduce the "
+                 + "map there (more than one puzzle in a thousand changes solved); no product was made from it",
+                 code: .replayRefused)
+        }
+    }
+
+    /// Re-runs each site's intact pass and three stored zero passes,
+    /// compares them with the stored rows, and records the result in the
+    /// `replay` product (refusals included).
+    @MainActor
+    private static func replayCheck(_ opened: OpenedRun, model: LoadedModel,
+                                    sites: [AblationSiteID]) -> [AblationRunFolder.SiteReplay] {
+        let probes = opened.battery.testSet.probes
+        let classes = model.file.architecture.valueHeadClasses
+        let encoding = model.file.architecture.inputEncoding
+        let boards = probes.map { BoardEncoder.encode($0.state, encoding: encoding) }
+        let passesURL = opened.folder.appendingPathComponent("passes")
+        var results: [AblationRunFolder.SiteReplay] = []
+        for site in sites {
+            do {
+                let network = try siteNetwork(model, sites: instrumentedSites(for: site, run: opened.stored))
+                guard let siteRecord = network.ablationSites.first(where: { $0.id == site }) else {
+                    throw AblationError.passFailed("site \(site) was not built")
+                }
+                let intactName: String
+                switch opened.stored.intactLayout {
+                case .single: intactName = AblationRunFolder.singleIntactRecordURL(passesURL).lastPathComponent
+                case .perSite: intactName = AblationRunFolder.intactRecordURL(passesURL, site: site.description).lastPathComponent
+                }
+                var comparisons: [AblationRunFolder.ReplayComparison] = []
+                let storedIntact = try AblationPassRecord.read(at: passesURL.appendingPathComponent(intactName),
+                                                               rows: probes.count, classes: classes)
+                let intact = try AblationMapCLI.runPass(network: network, probes: probes, boards: boards, feeds: [:],
+                                                        classes: classes)
+                comparisons.append(try .compare(record: intactName, stored: storedIntact, replayed: intact))
+                for unit in AblationRunFolder.replayUnits(site: site, all: model.units, passesURL: passesURL) {
+                    let url = AblationRunFolder.recordURL(passesURL, unit: unit.name, method: .zero)
+                    let stored = try AblationPassRecord.read(at: url, rows: probes.count, classes: classes)
+                    var fill = [Float](repeating: 0, count: siteRecord.fillElementCount)
+                    let keep = unit.keep(unitCount: siteRecord.keepElementCount)
+                    if siteRecord.fillIsAdditive {
+                        fill = AblationMapCLI.additiveFill(fill, keep: keep, unitCount: siteRecord.unitCount)
+                    }
+                    let replayed = try AblationMapCLI.runPass(
+                        network: network, probes: probes, boards: boards,
+                        feeds: [site: ChessNetwork.AblationSiteFeed(keep: keep, fill: fill)], classes: classes)
+                    comparisons.append(try .compare(record: url.lastPathComponent, stored: stored, replayed: replayed))
+                }
+                let replay = AblationRunFolder.SiteReplay(site: site.description, build: BuildInfo.buildNumber,
+                                                          git: BuildInfo.gitHash, passes: comparisons)
+                for comparison in comparisons {
+                    say("replay \(site) \(comparison.record): \(comparison.solveDifferences) of \(comparison.puzzles) puzzles "
+                        + "change solved, max |ΔNLL| \(String(format: "%.3g", comparison.maxNLLDifference))"
+                        + (comparison.withinTolerance ? "" : " (outside tolerance)"))
+                }
+                results.append(replay)
+            } catch {
+                fail("error: replay of \(site): \(error.localizedDescription)", code: .passFailed)
+            }
+        }
+        do {
+            let url = AblationRunFolder.analysisManifestURL(opened.folder, product: .replay)
+            let previousIdentity = try FileSafety.existingItem(at: url)?.identity
+            let previous = try AblationRunFolder.analysisProduct(
+                named: .replay, schema: AblationRunFolder.ReplayPayload.schema, payload: AblationRunFolder.ReplayPayload.self,
+                runFolder: opened.folder, run: opened.stored)
+            let payload = (previous?.payload ?? AblationRunFolder.ReplayPayload(sites: [])).merging(results)
+            try AblationRunFolder.publishAnalysisProduct(
+                makeProduct(.replay, schema: AblationRunFolder.ReplayPayload.schema, opened: opened, model: model,
+                            sites: payload.sites.map(\.site), payload: payload),
+                name: .replay, runFolder: opened.folder, previousIdentity: previousIdentity)
+        } catch {
+            fail("error: recording the replay check: \(error.localizedDescription)", code: .folderUnusable)
+        }
+        return results
+    }
+
+    private static func makeProduct<Payload>(_ name: AblationRunFolder.AnalysisProductName, schema: Int, opened: OpenedRun,
+                                             model: LoadedModel, sites: [String],
+                                             payload: Payload) -> AblationRunFolder.AnalysisProduct<Payload> {
+        AblationRunFolder.AnalysisProduct(
+            product: name.rawValue, schema: schema, build: BuildInfo.buildNumber, git: BuildInfo.gitHash,
+            modelID: model.identity.modelID, modelFileSHA256: model.identity.fileSHA256,
+            modelContentSHA256: model.identity.contentSHA256, setFingerprintSHA256: opened.setIdentity.fingerprintSHA256,
+            sites: sites, payload: payload)
+    }
+
+    /// Rebuilds the run's reference sample from its recipe, reduces each
+    /// site's means on it and compares them with the legacy arrays, then
+    /// writes each site's `SiteMeans` under a name unique to this build and
+    /// sample (`means.<site>.b<build>.<digest12>.json`) and last the manifest
+    /// naming them: a failure before the manifest leaves the published
+    /// product exactly as it was.
+    @MainActor
+    private static func regenerateMeans(_ opened: OpenedRun, model: LoadedModel, sites: [AblationSiteID]) {
+        for site in sites where !site.allowsMeanAblation {
+            fail("error: \(site) has no means (\(site.meanRefusal ?? ""))", code: .usage)
+        }
+        let manifestURL = AblationRunFolder.analysisManifestURL(opened.folder, product: .means)
+        let previousIdentity: FileSafety.FileIdentity?
+        let previous: AblationRunFolder.AnalysisProduct<AblationRunFolder.MeansPayload>?
+        do {
+            previousIdentity = try FileSafety.existingItem(at: manifestURL)?.identity
+            previous = try AblationRunFolder.analysisProduct(
+                named: .means, schema: AblationRunFolder.MeansPayload.schema, payload: AblationRunFolder.MeansPayload.self,
+                runFolder: opened.folder, run: opened.stored)
+        } catch {
+            fail("error: the existing means product: \(error.localizedDescription)", code: .folderUnusable)
+        }
+        let encoding = model.file.architecture.inputEncoding
+        let (recipe, sample, digest) = referenceSample(opened, encoding: encoding)
+        var computed: [(site: AblationSiteID, means: AblationRunFolder.SiteMeans,
+                        legacy: AblationRunFolder.MeansComparison?)] = []
+        for site in sites {
+            do {
+                let network = try siteNetwork(model, sites: [site.description])
+                guard let values = try AblationMapCLI.collectMeans(network: network, sample: sample, encoding: encoding)[site] else {
+                    throw AblationError.passFailed("no means for site \(site)")
+                }
+                let legacy = try AblationRunFolder.legacyMeans(runFolder: opened.folder, site: site.description)
+                    .map { try AblationRunFolder.MeansComparison.compare(regenerated: values, legacy: $0) }
+                if let legacy {
+                    say("means \(site): max |Δ| from the legacy array \(String(format: "%.3g", legacy.maxAbsDifference)) "
+                        + "(threshold \(String(format: "%.3g", legacy.threshold)))"
+                        + (legacy.reproduced ? "" : " — the recipe did not reproduce the legacy means; the regenerated ones are used"))
+                } else {
+                    say("means \(site): the run holds no legacy array for it")
+                }
+                computed.append((site, AblationRunFolder.SiteMeans(
+                    site: site.description, referencePositionsSHA256: digest, modelFileSHA256: model.identity.fileSHA256,
+                    values: values), legacy))
+            } catch {
+                fail("error: means of \(site): \(error.localizedDescription)", code: .passFailed)
+            }
+        }
+        do {
+            try AblationRunFolder.publishAnalysisFolder(opened.folder, product: .means)
+            let folder = AblationRunFolder.analysisFolderURL(opened.folder, product: .means)
+            var regenerated: [AblationRunFolder.SiteMeansRegeneration] = []
+            for item in computed {
+                let name = "means.\(item.site).b\(BuildInfo.buildNumber).\(digest.prefix(12)).json"
+                let url = folder.appendingPathComponent(name)
+                try FileSafety.publishOrReplace(try JSONEncoder().encode(item.means), at: url,
+                                                inspectedIdentity: try FileSafety.existingItem(at: url)?.identity)
+                regenerated.append(AblationRunFolder.SiteMeansRegeneration(
+                    site: item.site.description, file: name, build: BuildInfo.buildNumber, git: BuildInfo.gitHash,
+                    legacy: item.legacy))
+            }
+            let fresh = AblationRunFolder.MeansPayload(corpusID: recipe.corpusID, positions: recipe.positions,
+                                                       sampleSeed: String(recipe.sampleSeed), positionsSHA256: digest, sites: [])
+            // Earlier sites stay only when they were reduced over the same
+            // positions.
+            let base = previous.map(\.payload).flatMap { $0.positionsSHA256 == digest ? $0 : nil } ?? fresh
+            let payload = base.merging(regenerated)
+            try AblationRunFolder.publishAnalysisProduct(
+                makeProduct(.means, schema: AblationRunFolder.MeansPayload.schema, opened: opened, model: model,
+                            sites: payload.sites.map(\.site), payload: payload),
+                name: .means, runFolder: opened.folder, previousIdentity: previousIdentity)
+        } catch {
+            fail("error: recording the means: \(error.localizedDescription)", code: .folderUnusable)
+        }
+    }
+
+    /// The run's reference sample rebuilt from its recipe: the corpus by its
+    /// id, else at its recorded path (the opened corpus must have the
+    /// recorded id), the recorded count, and — when the run recorded them
+    /// (schema 2) — its encoding and positions digest.
+    @MainActor
+    private static func referenceSample(_ opened: OpenedRun, encoding: InputEncoding)
+        -> (AblationRunFolder.ReferenceRecipe, EngramAnalysisPositions, String) {
+        do {
+            guard let recipe = try AblationRunFolder.ReferenceRecipe.recorded(runFolder: opened.folder,
+                                                                               manifest: opened.stored.manifest) else {
+                fail("error: the run recorded no reference sample (a zero-only run)", code: .referenceUnusable)
+            }
+            guard let directory = DrewsChessMachineApp.resolveCorpusDirectory(recipe.corpusID)
+                    ?? recipe.corpusPath.flatMap({ DrewsChessMachineApp.resolveCorpusDirectory($0) }) else {
+                fail("error: corpus \(recipe.corpusID) is neither under \(CorpusPaths.corporaDir.path) nor at its recorded path",
+                     code: .referenceUnusable)
+            }
+            let sample = try EngramAnalysisPositions.corpus(directory: directory, requested: recipe.positions,
+                                                            sampleSeed: recipe.sampleSeed)
+            guard case .corpus(let id, _) = sample.source, id == recipe.corpusID else {
+                fail("error: \(directory.path) holds another corpus than the recipe's \(recipe.corpusID)", code: .referenceUnusable)
+            }
+            guard sample.count == recipe.positions else {
+                fail("error: the corpus gives \(sample.count) positions, the recipe \(recipe.positions)", code: .referenceUnusable)
+            }
+            if let recorded = recipe.encoding, recorded != encoding {
+                fail("error: the recipe was encoded as \(recorded.rawValue), the model reads \(encoding.rawValue)",
+                     code: .referenceUnusable)
+            }
+            let digest = AblationRunFolder.referenceIdentity(sample, encoding: encoding,
+                                                             chunkPositions: AblationMapCLI.referenceChunkPositions).positionsSHA256
+            if let recorded = recipe.positionsSHA256, recorded != digest {
+                fail("error: the rebuilt sample's digest \(digest) differs from the recorded \(recorded)", code: .referenceUnusable)
+            }
+            return (recipe, sample, digest)
+        } catch {
+            fail("error: reference sample: \(error.localizedDescription)", code: .referenceUnusable)
+        }
+    }
+}

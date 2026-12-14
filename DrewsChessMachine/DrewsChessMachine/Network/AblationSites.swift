@@ -364,3 +364,191 @@ final class AblationSiteRecorder {
         return ops.addition(output, fill, name: "\(name)_fill_add")
     }
 }
+
+/// Which sites an intervention at one site can reach, from the forward
+/// graph's dataflow (`documentation/plans-active/NETWORK_INSIGHT_PLAN.md`, R8
+/// and F4b). "Downstream" means reachable through the graph, not later in the
+/// site list: the policy and value heads are parallel, a block's skip
+/// projection does not read its mid or branch, and an Engram branch's rows and
+/// value projection read only the tables (their indices are hashed from the
+/// board on the CPU, outside the graph).
+///
+/// The graph is walked from the architecture exactly as `ChessNetwork` builds
+/// it (stem, per block: pre-activation, mid, SE, branch, skip projection,
+/// merge, Engram branch, state; tower; feature skip; heads), so it holds for
+/// every architecture the builder accepts. `AblationSiteGlossaryTests` checks
+/// it against a built network: removing every unit of a site changes exactly
+/// the downstream sites' intact tensors.
+enum AblationSiteDataflow {
+    /// A node of the dataflow: a site, or a junction between sites that is
+    /// not itself a site (a block's merge, the trunk entering a block, a
+    /// head's input).
+    private enum Node: Hashable {
+        case site(AblationSiteID)
+        case merge(block: Int)
+        case blockInput(block: Int)
+        case policyInput
+        case valueInput
+        case compressNode
+        /// A gated Engram branch's gate · value, before the add.
+        case gatedValue(position: Int)
+    }
+
+    /// How a position's information reaches the heads besides the residual
+    /// stream after a block (`downstreamInputPaths(afterBlock:architecture:)`).
+    enum InputPath: Equatable, Sendable, CustomStringConvertible {
+        /// The stem's routed feature skip into the heads (`policy`,
+        /// `value`): the `.featureSkip` site, which a patch can reach.
+        case featureSkip(destinations: [String])
+        /// The final-block feature skip: the last block reads the stem's own
+        /// output directly, past every site (the `.featureSkip` site masks
+        /// only the heads' route), so a patch never reaches it.
+        case finalBlockSkip
+        /// A later Engram branch, whose rows are hashed from the board
+        /// planes: a patched trunk does not reach them.
+        case engramBranch(name: String, afterBlock: Int)
+
+        var description: String {
+            switch self {
+            case .featureSkip(let destinations): return "feature_skip → \(destinations.joined(separator: ", "))"
+            case .finalBlockSkip: return "stem → final block (direct, no site)"
+            case .engramBranch(let name, let block): return "engram \(name) (after block \(block)) reads the board"
+            }
+        }
+    }
+
+    /// The sites of `built` reachable from `site`, in build order (`site`
+    /// itself excluded).
+    static func downstreamSites(of site: AblationSiteID, among built: [AblationSiteID],
+                                architecture: NetworkArchitecture) -> [AblationSiteID] {
+        let edges = graph(architecture)
+        var seen: Set<Node> = [.site(site)]
+        var frontier: [Node] = [.site(site)]
+        while let node = frontier.popLast() {
+            for next in edges[node] ?? [] where seen.insert(next).inserted {
+                frontier.append(next)
+            }
+        }
+        return built.filter { $0 != site && seen.contains(.site($0)) }.sorted()
+    }
+
+    /// Every way the board reaches the heads other than through the
+    /// residual stream after block `block`: a patch of that stream alone
+    /// leaves these reading the original position (F4b "every downstream
+    /// input path").
+    static func downstreamInputPaths(afterBlock block: Int, architecture arch: NetworkArchitecture) -> [InputPath] {
+        var paths: [InputPath] = []
+        if arch.featureSkipEnabled {
+            var destinations: [String] = []
+            if arch.featureSkipToPolicyHead { destinations.append("policy") }
+            if arch.featureSkipToValueHead { destinations.append("value") }
+            if !destinations.isEmpty { paths.append(.featureSkip(destinations: destinations)) }
+            if arch.finalBlockSkipExtraInputChannels > 0, block < arch.numBlocks - 1 { paths.append(.finalBlockSkip) }
+        }
+        for branch in arch.engram?.branches ?? [] {
+            if case .afterBlock(let index) = branch.insertion, index > block {
+                paths.append(.engramBranch(name: branch.name, afterBlock: index))
+            }
+        }
+        return paths
+    }
+
+    /// The forward graph's edges between sites and junctions, as
+    /// `ChessNetwork` wires them. Edges to sites the architecture lacks are
+    /// harmless (no built site matches them).
+    private static func graph(_ arch: NetworkArchitecture) -> [Node: [Node]] {
+        var edges: [Node: [Node]] = [:]
+        func link(_ from: Node, _ to: Node) { edges[from, default: []].append(to) }
+        let blocks = arch.expandedBlocks
+        let branches = arch.engram?.branches ?? []
+
+        /// An Engram branch reading `trunk` and adding to it: returns the
+        /// nodes whose sum is the trunk after the add.
+        func engram(at position: Int, trunk: Node) -> [Node] {
+            let insertion: EngramInsertion = position < 0 ? .afterStem : .afterBlock(index: position)
+            guard let branch = branches.first(where: { $0.insertion == insertion }) else { return [trunk] }
+            let rows = Node.site(.engramRows(branch: branch.name, position: position))
+            let value = Node.site(.engramContribution(branch: branch.name, position: position))
+            link(rows, value)
+            guard branch.gate != .none else { return [trunk, value] }
+            let gate = Node.site(.engramGate(branch: branch.name, position: position))
+            link(rows, gate)
+            link(trunk, gate)
+            // The gate multiplies the value; the gate itself never reads it.
+            let product = Node.gatedValue(position: position)
+            link(gate, product)
+            link(value, product)
+            return [trunk, product]
+        }
+
+        let stem = Node.site(.stem)
+        link(.site(.inputPlanes), stem)
+        for node in engram(at: -1, trunk: stem) { link(node, .blockInput(block: 0)) }
+        if arch.featureSkipEnabled {
+            link(stem, .site(.featureSkip))
+        }
+        for (index, spec) in blocks.enumerated() {
+            let input = Node.blockInput(block: index)
+            if arch.blockSkipExtraInputChannels(blockIndex: index) > 0 {
+                // The final-block feature skip reads the stem's own output.
+                link(stem, input)
+            }
+            let inChannels = (index == 0 ? arch.stemOutputChannels : blocks[index - 1].channels)
+                + arch.blockSkipExtraInputChannels(blockIndex: index)
+            let mid = Node.site(.blockMid(block: index))
+            var skipSource = input
+            switch spec.activationStyle {
+            case .pre:
+                let preactivation = Node.site(.blockPreactivation(block: index))
+                link(input, preactivation)
+                link(preactivation, mid)
+                skipSource = preactivation
+            case .post:
+                link(input, mid)
+            }
+            let branch = Node.site(.blockBranch(block: index))
+            if spec.hasSEFC1 {
+                let fc1 = Node.site(.blockSEFC1(block: index))
+                let se = Node.site(.blockSE(block: index))
+                link(mid, fc1)
+                link(fc1, se)
+                link(mid, se)
+                link(se, branch)
+            } else {
+                link(mid, branch)
+            }
+            let merge = Node.merge(block: index)
+            link(branch, merge)
+            if inChannels != spec.channels {
+                let projection = Node.site(.blockSkipProjection(block: index))
+                link(skipSource, projection)
+                link(projection, merge)
+            } else {
+                // Identity skip: the block's raw input (both styles).
+                link(input, merge)
+            }
+            let state = Node.site(.blockState(block: index))
+            for node in engram(at: index, trunk: merge) { link(node, state) }
+            link(state, index + 1 < blocks.count ? .blockInput(block: index + 1) : .site(.tower))
+        }
+        let tower = Node.site(.tower)
+        let skip = Node.site(.featureSkip)
+        if arch.featureSkipUsesCompressNode {
+            link(tower, .compressNode)
+            link(skip, .compressNode)
+            link(arch.featureSkipToPolicyHead ? .compressNode : tower, .policyInput)
+            link(arch.featureSkipToValueHead ? .compressNode : tower, .valueInput)
+        } else {
+            link(tower, .policyInput)
+            link(tower, .valueInput)
+            if arch.featureSkipEnabled, arch.featureSkipFusion == .concatDirect {
+                if arch.featureSkipToPolicyHead { link(skip, .policyInput) }
+                if arch.featureSkipToValueHead { link(skip, .valueInput) }
+            }
+        }
+        link(.policyInput, .site(.policyIntermediate))
+        link(.valueInput, .site(.valueConv))
+        link(.site(.valueConv), .site(.valueFC1))
+        return edges
+    }
+}

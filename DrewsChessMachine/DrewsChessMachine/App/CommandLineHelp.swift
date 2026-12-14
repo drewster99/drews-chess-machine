@@ -277,6 +277,28 @@ enum CommandLineHelp {
                                       takes no --ablation-units or --ablation-method). Exit 150 usage,
                                       151 model, 152 output folder, 153 set, 154 reference, 155 pass, 156
                                       intact pass disagrees with production inference or the stored one.
+                                      A new run also writes puzzles.json (the ordered puzzle index) and
+                                      records the set's source (set.bundled / set.path) in the manifest;
+                                      --ablation-list-units also prints, per block, the input paths a
+                                      patch of that block's stream would not reach (feature skip, later
+                                      Engram branches).
+      --ablation-index <run folder> [--ablation-set large|wide|200 | --probe-set-file <set.json>]
+                                      Index an ablation run: puzzles.json and index/solved.bits (every
+                                      record's solved column as a packed bitset, keyed by the record's
+                                      checksum; a rerun re-reads only changed records). CPU and disk only.
+                                      The set defaults to the one the manifest records (runs before it
+                                      was recorded need the flag) and must match the run's fingerprint.
+                                      Holds the run's .lock. Exit 150 usage, 152 folder, 153 set.
+      --ablation-analysis <run folder> --ablation-product replay|means --ablation-sites <s1,…>
+          [--ablation-set large|wide|200 | --probe-set-file <set.json>]
+                                      Add a product to an existing run in analysis/<product>/ (any build;
+                                      never resumes the map). replay: each site's intact pass and three
+                                      stored zero passes re-run on this build and compared with the
+                                      stored rows (>1 in 1000 puzzles changing solved refuses the site,
+                                      exit 157). means: after the replay check, each site's reference
+                                      means regenerated from the run's recorded recipe, written as site
+                                      means and compared with the legacy arrays. Exit 150 usage, 151
+                                      model, 152 folder, 153 set, 154 reference, 155 pass, 157 refused.
       --describe-model <file> [<file> ...]
                                       Print each model file as this build reads it, one JSON line per
                                       file (header only): the resolved architecture (format-version rules

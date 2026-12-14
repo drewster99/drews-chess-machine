@@ -12,6 +12,7 @@ struct AblationUnitDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(pass.map { "\($0.unit) · \($0.method)" } ?? "Select a unit in the map or a list")
                     .font(AblationBrowserStyle.sectionTitle)
+                    .help(pass.map { model.glossary?.help(forUnit: $0.unit, site: $0.site, index: $0.index) ?? "Reading the glossary…" } ?? "")
                 AblationOverallStatsView(pass: pass)
                 AblationExemplarBoardView(exemplar: model.selectedExemplar)
                 AblationExemplarsView(model: model)

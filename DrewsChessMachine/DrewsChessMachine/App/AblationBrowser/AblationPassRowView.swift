@@ -19,6 +19,7 @@ struct AblationPassRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(model.glossary?.help(forUnit: pass.unit, site: pass.site, index: pass.index) ?? "Reading the glossary…")
         .background(pass.id == model.selectedPassID ? AblationBrowserStyle.neutral : .clear)
     }
 }

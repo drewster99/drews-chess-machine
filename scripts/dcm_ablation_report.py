@@ -226,6 +226,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .strip canvas { width: 100%; image-rendering: pixelated; cursor: crosshair; display: block; }
 #tip { position: fixed; pointer-events: none; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px;
   padding: 6px 9px; font-size: .78rem; font-family: var(--mono); box-shadow: 0 4px 16px rgb(0 0 0 / .12); z-index: 5; max-width: 320px; }
+#tip.pinned { pointer-events: auto; padding-right: 26px; }
+#tip button { display: none; position: absolute; top: 3px; right: 4px; border: 0; background: none; color: var(--muted);
+  font: inherit; font-size: .9rem; cursor: pointer; padding: 0 4px; }
+#tip.pinned button { display: block; }
 .tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
 .tablewrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; min-width: 0; }
 table { border-collapse: collapse; width: 100%; font-size: .82rem; }
@@ -256,7 +260,7 @@ a { color: var(--accent); } a:focus-visible { outline: 2px solid var(--accent); 
     <div class="tablewrap"><h2>Constant-offset units</h2><p class="note" style="margin:0 0 6px">Zero costs 100 or more; mean costs under a quarter of that.</p><table id="offsets"></table></div>
   </div>
 </main>
-<div id="tip" hidden></div>
+<div id="tip" hidden role="tooltip"><span id="tip-text"></span><button id="tip-close" type="button" aria-label="Close">×</button></div>
 <script>
 const LIMIT = 0.20;
 function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
@@ -272,7 +276,25 @@ function color(delta) {
 const fmt = (v, d = 0) => (v > 0 ? "+" : "") + v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
 const fmtP = p => p === 0 ? "<1e-300" : p < 0.001 ? p.toExponential(1) : p.toFixed(3);
 let data, method;
-const tip = document.getElementById("tip");
+const tip = document.getElementById("tip"), tipText = document.getElementById("tip-text");
+// The tip follows the browser's overlay rules (AblationOverlayState): hovering
+// a cell previews it; clicking a cell pins it, and a pinned tip closes on
+// Escape, a click outside it, its close button, or a click on another cell.
+// An unpinned preview also hides on leaving the canvas and on scrolling, so it
+// never sticks.
+let pinnedCell = null;
+function showTip(html, x, y) {
+  tipText.innerHTML = html;
+  tip.hidden = false;
+  tip.style.left = Math.min(x + 14, innerWidth - 330) + "px"; tip.style.top = (y + 14) + "px";
+}
+function closeTip() { pinnedCell = null; tip.classList.remove("pinned"); tip.hidden = true; }
+document.getElementById("tip-close").addEventListener("click", closeTip);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeTip(); });
+document.addEventListener("click", e => {
+  if (pinnedCell !== null && !tip.contains(e.target) && !(e.target instanceof HTMLCanvasElement && e.target.dataset.cells)) closeTip();
+});
+addEventListener("scroll", () => { if (pinnedCell === null) tip.hidden = true; }, { passive: true });
 
 function drawLegend() {
   const c = document.getElementById("legend"), g = c.getContext("2d");
@@ -281,6 +303,7 @@ function drawLegend() {
 
 function render() {
   const root = document.getElementById("sites");
+  closeTip();
   root.innerHTML = "";
   const rows = data.categories.length;
   for (const site of data.sites) {
@@ -298,17 +321,32 @@ function render() {
     canvas.style.height = `${rows * 12}px`;
     const g = canvas.getContext("2d");
     for (const p of passes) for (let r = 0; r < rows; r++) { g.fillStyle = color(p.cat[r]); g.fillRect(p.index, r, 1, 1); }
-    canvas.addEventListener("mousemove", e => {
+    canvas.dataset.cells = "1";
+    const cellAt = e => {
       const rect = canvas.getBoundingClientRect();
       const i = Math.floor((e.clientX - rect.left) / rect.width * site.units), r = Math.floor((e.clientY - rect.top) / rect.height * rows);
       const p = passes.find(q => q.index === i);
-      if (!p || r < 0 || r >= rows) { tip.hidden = true; return; }
+      if (!p || r < 0 || r >= rows) return null;
       const v = p.cat[r];
-      tip.innerHTML = `${p.unit} · ${method}<br>${data.categoryLabels[r]}: ${v === null ? "no puzzles" : fmt(v * 100, 1) + " pts"}${p.flag[r] ? " (flagged)" : ""}<br>overall ${fmt(p.dSolved)} puzzles (lost ${p.lost}, gained ${p.gained}), p ${fmtP(p.p)}`;
-      tip.hidden = false;
-      tip.style.left = Math.min(e.clientX + 14, innerWidth - 330) + "px"; tip.style.top = (e.clientY + 14) + "px";
+      return { key: `${site.id}|${p.unit}|${r}`,
+               html: `${p.unit} · ${method}<br>${data.categoryLabels[r]}: ${v === null ? "no puzzles" : fmt(v * 100, 1) + " pts"}${p.flag[r] ? " (flagged)" : ""}<br>overall ${fmt(p.dSolved)} puzzles (lost ${p.lost}, gained ${p.gained}), p ${fmtP(p.p)}` };
+    };
+    canvas.addEventListener("mousemove", e => {
+      if (pinnedCell !== null) return;
+      const cell = cellAt(e);
+      if (!cell) { tip.hidden = true; return; }
+      showTip(cell.html, e.clientX, e.clientY);
     });
-    canvas.addEventListener("mouseleave", () => { tip.hidden = true; });
+    canvas.addEventListener("click", e => {
+      const cell = cellAt(e);
+      if (!cell) { closeTip(); return; }
+      // Selecting another cell closes the pinned tip; the next click pins.
+      if (pinnedCell !== null && pinnedCell !== cell.key) { closeTip(); return; }
+      pinnedCell = cell.key;
+      tip.classList.add("pinned");
+      showTip(cell.html, e.clientX, e.clientY);
+    });
+    canvas.addEventListener("mouseleave", () => { if (pinnedCell === null) tip.hidden = true; });
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", `${site.id}: change in solve rate per unit and category, ${method} ablation`);
     strip.append(labels, canvas); box.append(strip); root.append(box);

@@ -843,6 +843,16 @@ enum FileSafety {
         }
     }
 
+    /// Publish `data` at `destination` as the caller found it: a new file
+    /// when nothing was there at inspection (`inspectedIdentity` nil: a file
+    /// that appeared since is refused, never overwritten), else a
+    /// replacement of exactly the file inspected.
+    @discardableResult
+    static func publishOrReplace(_ data: Data, at destination: URL, inspectedIdentity: FileIdentity?) throws -> FileIdentity {
+        guard let inspectedIdentity else { return try publishNewFile(data, to: destination) }
+        return try replaceRegularFile(data, at: destination, expectedIdentity: inspectedIdentity)
+    }
+
     /// Atomically write `data` at `destination`, replacing it only if it is a
     /// regular file — and, when `expectedIdentity` is given, only if it is
     /// still that very file (`.fileChangedSinceWritten` otherwise). When

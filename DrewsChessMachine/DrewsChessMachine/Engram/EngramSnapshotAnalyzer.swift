@@ -52,6 +52,9 @@ struct EngramAnalysisPositions: Sendable {
     let source: Source
     let requested: Int
     let positions: [Position]
+    /// The master seed a corpus sample was drawn under (what its recipe
+    /// records); the fixed seed unless a recorded recipe named another.
+    var sampleSeed: UInt64 = Self.positionSampleSeed
 
     var count: Int { positions.count }
 
@@ -76,8 +79,16 @@ struct EngramAnalysisPositions: Sendable {
     /// Long synchronous work (reads and replays games): call off the
     /// cooperative pool.
     static func corpus(directory: URL, requested: Int) throws -> EngramAnalysisPositions {
+        try corpus(directory: directory, requested: requested, sampleSeed: positionSampleSeed)
+    }
+
+    /// `corpus(directory:requested:)` under another master seed: what a
+    /// recorded reference recipe names (`AblationRunFolder.ReferenceRecipe`),
+    /// so a sample drawn by an earlier build is rebuilt from what it
+    /// recorded, not from this build's constant.
+    static func corpus(directory: URL, requested: Int, sampleSeed: UInt64) throws -> EngramAnalysisPositions {
         let corpus = try GameCorpus.openReadOnly(directory: directory)
-        var random = DCMRandomStreams(masterSeed: positionSampleSeed).generator(sampleStream)
+        var random = DCMRandomStreams(masterSeed: sampleSeed).generator(sampleStream)
         // No reservation from `requested`: it is the caller's ceiling, not a
         // size (`--positions` may far exceed the corpus), so the array grows
         // with what the shards actually hold.
@@ -96,7 +107,8 @@ struct EngramAnalysisPositions: Sendable {
             }
         }
         return EngramAnalysisPositions(
-            source: .corpus(id: corpus.corpusID, path: directory.path), requested: requested, positions: positions)
+            source: .corpus(id: corpus.corpusID, path: directory.path), requested: requested, positions: positions,
+            sampleSeed: sampleSeed)
     }
 
     /// Positions `range` as `[range.count, planeCount, 8, 8]` input planes —
@@ -122,7 +134,7 @@ struct EngramAnalysisPositions: Sendable {
             object["source"] = "corpus"
             object["corpus_id"] = id
             object["corpus_path"] = path
-            object["sample_seed"] = String(Self.positionSampleSeed)
+            object["sample_seed"] = String(sampleSeed)
             object["sample_stream"] = Self.sampleStream.name
             object["rng_stream_derivation"] = DCMRandomStreams.derivationVersion
             object["positions_per_game"] = 1

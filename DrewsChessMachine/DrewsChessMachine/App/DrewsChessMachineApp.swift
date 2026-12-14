@@ -228,6 +228,12 @@ struct DrewsChessMachineApp: App {
         // writes a run folder. Exits before SwiftUI / Metal GUI init.
         AblationMapCLI.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: ablation run index and analysis products
+        // (--ablation-index, --ablation-analysis). Read an existing run folder
+        // and add to it, never resuming the map. Exits before SwiftUI / Metal
+        // GUI init.
+        AblationIndexCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: headless loss-surface sharpness probe (--sharpness).
         // λmax of the training loss's Hessian at saved trainer checkpoints,
         // through a trainer built in this process; one JSON line per

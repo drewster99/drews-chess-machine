@@ -81,57 +81,86 @@ enum InputEncoding: String, Codable, CaseIterable, Sendable, Hashable {
     /// `recentRepetitionMask`.
     case full10Ply10Reps210
 
-    /// Ordered plane-group spec. `description` renders from this and a unit test
-    /// asserts the encoder fills exactly these ranges (no doc/impl drift).
+    /// Ordered plane-group spec: each run of consecutive planes that share a
+    /// meaning in `planes`, so the groups are derived from the per-plane
+    /// table and can never disagree with it. `description` renders from this
+    /// and a unit test asserts the encoder fills exactly these ranges (no
+    /// doc/impl drift).
     var planeGroups: [PlaneGroup] {
-        let base: [PlaneGroup] = [
-            PlaneGroup(0...5,   "my pieces: pawn, knight, bishop, rook, queen, king"),
-            PlaneGroup(6...11,  "opponent's pieces: same order"),
-            PlaneGroup(12...13, "my castling: kingside, queenside"),
-            PlaneGroup(14...15, "opponent's castling: kingside, queenside"),
-            PlaneGroup(16...16, "en passant target square"),
-            PlaneGroup(17...17, "halfmove / 50-move clock, min(clock,99)/99"),
-            PlaneGroup(18...18, "repetition: current position seen >=1x before"),
-            PlaneGroup(19...19, "repetition: seen >=2x before (3-fold threshold)"),
-        ]
+        var groups: [PlaneGroup] = []
+        var start = 0
+        let rows = planes
+        for index in rows.indices where index == rows.count - 1 || rows[index + 1].meaning != rows[index].meaning {
+            groups.append(PlaneGroup(start...index, rows[index].meaning))
+            start = index + 1
+        }
+        return groups
+    }
+
+    /// The one per-plane table (`planeCount` rows, in plane order): each
+    /// plane's names for every display, its meaning (shared by the planes of
+    /// one group) and how it fills the board. `planeGroups`, `channelNames`,
+    /// `shortChannelNames`, `analyzerPlaneLabels` and the ablation glossary
+    /// all read it; nothing else names a plane.
+    ///
+    /// Built from one `basic20` frame and the ten temporal-repetition planes
+    /// (`InputPlane.basic20Frame`, `InputPlane.repetition`), so a stacked
+    /// frame or a kept repetition plane is the same row wherever it appears,
+    /// tagged with its frame.
+    var planes: [InputPlane] {
         switch self {
+        case .basic20: return Self.basic20Planes
+        case .basic30: return Self.basic30Planes
+        case .basic24: return Self.basic24Planes
+        case .basic25: return Self.basic25Planes
+        case .full10ply200: return Self.full10ply200Planes
+        case .full10Ply10Reps210: return Self.full10Ply10Reps210Planes
+        }
+    }
+
+    // Each encoding's table, built once: `planeCount` reads it on every
+    // encoded position (`BoardEncoder.tensorLength`), and a history
+    // encoding's 210 rows are hundreds of interpolated strings.
+    private static let basic20Planes = makePlanes(.basic20)
+    private static let basic30Planes = makePlanes(.basic30)
+    private static let basic24Planes = makePlanes(.basic24)
+    private static let basic25Planes = makePlanes(.basic25)
+    private static let full10ply200Planes = makePlanes(.full10ply200)
+    private static let full10Ply10Reps210Planes = makePlanes(.full10Ply10Reps210)
+
+    private static func makePlanes(_ encoding: InputEncoding) -> [InputPlane] {
+        let frame = InputPlane.basic20Frame
+        switch encoding {
         case .basic20:
-            return base
+            return frame
         case .basic30:
-            return base + [
-                PlaneGroup(20...29, "temporal-repetition history: plane 20+i = position i+1 plies ago is a strict duplicate")
-            ]
+            return frame + (1...10).map { distance in
+                InputPlane.repetition(
+                    plyDistance: distance,
+                    meaning: "temporal-repetition history: plane 20+i = position i+1 plies ago is a strict duplicate")
+            }
         case .basic24:
-            return base + InputEncoding.possibleRepetitionPlyDistances.enumerated().map { offset, distance in
-                PlaneGroup((20 + offset)...(20 + offset),
-                           "temporal repetition: position \(distance) plies ago is a strict duplicate")
+            return frame + InputEncoding.possibleRepetitionPlyDistances.map { distance in
+                InputPlane.repetition(
+                    plyDistance: distance,
+                    meaning: "temporal repetition: position \(distance) plies ago is a strict duplicate")
             }
         case .basic25:
             // basic24's layout verbatim, so the two never drift.
-            return InputEncoding.basic24.planeGroups + [
-                PlaneGroup(24...24, "constant 1: board-edge marker")
-            ]
+            return InputEncoding.basic24.planes + [InputPlane.boardEdgeMarker]
         case .full10ply200:
             // 10 stacked basic20 frames (current + 9 prior), all from the
             // ply-N mover's perspective. Frame 0 = ply N; frame f = ply N-f.
-            var groups: [PlaneGroup] = []
-            for f in 0..<historyFrameCount {
-                let off = f * planesPerFrame
-                let label = f == 0 ? "ply N" : "ply N-\(f)"
-                for g in base {
-                    groups.append(PlaneGroup(
-                        (g.range.lowerBound + off)...(g.range.upperBound + off),
-                        "[\(label)] \(g.meaning)"))
-                }
-            }
-            return groups
+            return (0..<encoding.historyFrameCount).flatMap { f in frame.map { $0.inHistoryFrame(f) } }
         case .full10Ply10Reps210:
             // full10ply200's 200 planes (10 stacked basic20 frames) + the 10
             // basic30 temporal-repetition planes appended at 200–209. Reuses
-            // full10ply200's group layout verbatim so the two never drift.
-            return InputEncoding.full10ply200.planeGroups + [
-                PlaneGroup(200...209, "temporal-repetition history: plane 200+i = position i+1 plies ago is a strict duplicate")
-            ]
+            // full10ply200's layout verbatim so the two never drift.
+            return InputEncoding.full10ply200.planes + (1...10).map { distance in
+                InputPlane.repetition(
+                    plyDistance: distance,
+                    meaning: "temporal-repetition history: plane 200+i = position i+1 plies ago is a strict duplicate")
+            }
         }
     }
 
@@ -170,20 +199,22 @@ enum InputEncoding: String, Codable, CaseIterable, Sendable, Hashable {
             }
         }
         switch self {
-        case .basic20, .basic24, .full10ply200:
+        case .basic20, .basic24, .basic25, .full10ply200:
             break
         case .basic30:
             markRepetitionBlock(startingAt: 20)
-        case .basic25:
-            support[24] = .constant
         case .full10Ply10Reps210:
             markRepetitionBlock(startingAt: 200)
+        }
+        // A constant plane is the table's own fill (`InputPlane.Fill.constant`).
+        for (index, plane) in planes.enumerated() where plane.fill == .constant {
+            support[index] = .constant
         }
         return support
     }
 
-    /// Number of 8x8 planes — derived from `planeGroups`, never duplicated.
-    var planeCount: Int { (planeGroups.last?.range.upperBound ?? -1) + 1 }
+    /// Number of 8x8 planes — the per-plane table's length, never duplicated.
+    var planeCount: Int { planes.count }
 
     /// Number of stacked position frames (current + history). 1 for single-
     /// frame encodings; 10 for `full10ply200`.
@@ -303,6 +334,100 @@ struct PlaneGroup: Sendable, Hashable {
     init(_ range: ClosedRange<Int>, _ meaning: String) {
         self.range = range
         self.meaning = meaning
+    }
+}
+
+/// One input plane: its names in each display's style, what it means, and how
+/// `BoardEncoder` fills it (`InputEncoding.planes`, the one per-plane table).
+struct InputPlane: Sendable, Hashable {
+    /// How the plane covers the board. A spatial intervention (a square, a
+    /// rank) acts only on a `.perSquare` plane: a broadcast or constant
+    /// plane carries one number for the whole board, so removing it on a
+    /// few squares describes no position.
+    enum Fill: String, Sendable, Hashable {
+        /// Each square has its own value (pieces, the en-passant target).
+        case perSquare = "per_square"
+        /// One value written to all 64 squares, varying between positions
+        /// (castling rights, the halfmove clock, repetition flags).
+        case broadcast
+        /// 1 on every square in every position (`basic25`'s board-edge
+        /// marker).
+        case constant
+    }
+
+    /// Full name for the board / forward-pass visualizers (`My Pawns`).
+    let name: String
+    /// Compact label for the strip thumbnails (`♙`).
+    let shortName: String
+    /// snake_case label of the weight analyzer's stem detail (`mover_pawn`).
+    let analyzerLabel: String
+    /// What the plane's group means; consecutive planes with the same
+    /// meaning form one `PlaneGroup`.
+    let meaning: String
+    let fill: Fill
+
+    /// The 20 planes of one `basic20` frame, in plane order.
+    static let basic20Frame: [InputPlane] = {
+        let myPieces = "my pieces: pawn, knight, bishop, rook, queen, king"
+        let opponentPieces = "opponent's pieces: same order"
+        let myCastling = "my castling: kingside, queenside"
+        let opponentCastling = "opponent's castling: kingside, queenside"
+        return [
+            InputPlane(name: "My Pawns", shortName: "♙", analyzerLabel: "mover_pawn", meaning: myPieces, fill: .perSquare),
+            InputPlane(name: "My Knights", shortName: "♘", analyzerLabel: "mover_knight", meaning: myPieces, fill: .perSquare),
+            InputPlane(name: "My Bishops", shortName: "♗", analyzerLabel: "mover_bishop", meaning: myPieces, fill: .perSquare),
+            InputPlane(name: "My Rooks", shortName: "♖", analyzerLabel: "mover_rook", meaning: myPieces, fill: .perSquare),
+            InputPlane(name: "My Queens", shortName: "♕", analyzerLabel: "mover_queen", meaning: myPieces, fill: .perSquare),
+            InputPlane(name: "My King", shortName: "♔", analyzerLabel: "mover_king", meaning: myPieces, fill: .perSquare),
+            InputPlane(name: "Opp Pawns", shortName: "♟", analyzerLabel: "opp_pawn", meaning: opponentPieces, fill: .perSquare),
+            InputPlane(name: "Opp Knights", shortName: "♞", analyzerLabel: "opp_knight", meaning: opponentPieces, fill: .perSquare),
+            InputPlane(name: "Opp Bishops", shortName: "♝", analyzerLabel: "opp_bishop", meaning: opponentPieces, fill: .perSquare),
+            InputPlane(name: "Opp Rooks", shortName: "♜", analyzerLabel: "opp_rook", meaning: opponentPieces, fill: .perSquare),
+            InputPlane(name: "Opp Queens", shortName: "♛", analyzerLabel: "opp_queen", meaning: opponentPieces, fill: .perSquare),
+            InputPlane(name: "Opp King", shortName: "♚", analyzerLabel: "opp_king", meaning: opponentPieces, fill: .perSquare),
+            InputPlane(name: "My Kingside Castle", shortName: "K-side", analyzerLabel: "mover_kingside_castle",
+                       meaning: myCastling, fill: .broadcast),
+            InputPlane(name: "My Queenside Castle", shortName: "Q-side", analyzerLabel: "mover_queenside_castle",
+                       meaning: myCastling, fill: .broadcast),
+            InputPlane(name: "Opp Kingside Castle", shortName: "K-side", analyzerLabel: "opp_kingside_castle",
+                       meaning: opponentCastling, fill: .broadcast),
+            InputPlane(name: "Opp Queenside Castle", shortName: "Q-side", analyzerLabel: "opp_queenside_castle",
+                       meaning: opponentCastling, fill: .broadcast),
+            InputPlane(name: "En Passant", shortName: "e.p.", analyzerLabel: "en_passant",
+                       meaning: "en passant target square", fill: .perSquare),
+            InputPlane(name: "Halfmove Clock", shortName: "50-mv", analyzerLabel: "halfmove_clock",
+                       meaning: "halfmove / 50-move clock, min(clock,99)/99", fill: .broadcast),
+            InputPlane(name: "Repetition ≥1×", shortName: "rep≥1", analyzerLabel: "rep_>=1",
+                       meaning: "repetition: current position seen >=1x before", fill: .broadcast),
+            InputPlane(name: "Repetition ≥2×", shortName: "rep≥2", analyzerLabel: "rep_>=2",
+                       meaning: "repetition: seen >=2x before (3-fold threshold)", fill: .broadcast),
+        ]
+    }()
+
+    /// The temporal-repetition plane for the position `plyDistance` plies
+    /// ago (1…10), under its encoding's group `meaning`.
+    static func repetition(plyDistance distance: Int, meaning: String) -> InputPlane {
+        let plies = distance == 1 ? "ply" : "plies"
+        return InputPlane(name: "Repetition Same as −\(distance) \(plies)", shortName: "rep−\(distance)",
+                          analyzerLabel: "rep_\(distance)_\(plies)_ago", meaning: meaning, fill: .broadcast)
+    }
+
+    /// `basic25`'s constant plane: 1 on every square, so the zero padding
+    /// of every convolution marks the board's edge.
+    static let boardEdgeMarker = InputPlane(
+        name: "Constant 1 (Board Edge)", shortName: "edge", analyzerLabel: "constant_one_board_edge",
+        meaning: "constant 1: board-edge marker", fill: .constant)
+
+    /// This plane as stacked frame `frame` of a history encoding (frame 0 =
+    /// ply N, the position to move), tagged in each name's style.
+    func inHistoryFrame(_ frame: Int) -> InputPlane {
+        let ply = frame == 0 ? "ply N" : "ply N-\(frame)"
+        return InputPlane(
+            name: "[\(ply)] \(name)",
+            shortName: frame == 0 ? shortName : "−\(frame) \(shortName)",
+            analyzerLabel: frame == 0 ? analyzerLabel : "ply_N-\(frame)_\(analyzerLabel)",
+            meaning: "[\(ply)] \(meaning)",
+            fill: fill)
     }
 }
 

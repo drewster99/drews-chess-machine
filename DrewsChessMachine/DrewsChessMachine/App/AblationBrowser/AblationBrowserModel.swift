@@ -37,6 +37,9 @@ final class AblationBrowserModel {
     /// while loading or when the run recorded none.
     private(set) var exemplars: AblationExemplar.Lists?
     var selectedExemplar: AblationExemplar?
+    /// The run's site glossary, read from its model file after the run
+    /// loads; nil while reading.
+    private(set) var glossary: AblationRunGlossary?
 
     let folder: URL
 
@@ -56,6 +59,7 @@ final class AblationBrowserModel {
                     if !run.manifest.methods.contains(self.method), let first = run.manifest.methods.first {
                         self.method = first
                     }
+                    self.loadGlossary()
                 case .failure(let error):
                     self.state = .failed(error.localizedDescription)
                 }
@@ -64,6 +68,17 @@ final class AblationBrowserModel {
     }
 
     private static let loadQueue = DispatchQueue(label: "AblationBrowserModel.load", qos: .userInitiated)
+
+    /// Reads the glossary on the load queue (it hashes the model file).
+    private func loadGlossary() {
+        let folder = self.folder
+        Self.loadQueue.async { [weak self] in
+            let glossary = AblationRunGlossary.load(folder: folder)
+            Task { @MainActor in
+                self?.glossary = glossary
+            }
+        }
+    }
 
     /// Reads one pass's exemplars on the load queue; a run made before
     /// exemplars were recorded has none (the list stays empty).

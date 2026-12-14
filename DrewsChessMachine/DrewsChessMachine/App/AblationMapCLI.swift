@@ -441,6 +441,7 @@ enum AblationMapCLI {
                 print("\(site.id)\t\(site.unitCount) units\t\(site.layout == .channels ? "channels" : "hidden units")")
             }
             print("\(all.count) units in all")
+            printDownstreamInputPaths(file.architecture)
             SessionLogger.shared.shutdown()
             Darwin.exit(0)
         }
@@ -448,16 +449,7 @@ enum AblationMapCLI {
         // The puzzle set.
         let battery: ProbeModelCLI.ProbeBattery
         do {
-            switch options.set {
-            case .large:
-                guard FileManager.default.fileExists(atPath: largeSetURL.path) else {
-                    fail("error: the large set \(largeSetURL.path) is missing", code: .setUnusable)
-                }
-                battery = try ProbeModelCLI.batteries(for: .setFile(path: largeSetURL.path))[0]
-            case .wide: battery = try ProbeModelCLI.batteries(for: .bundled(.wide))[0]
-            case .set200: battery = try ProbeModelCLI.batteries(for: .bundled(.set200))[0]
-            case .file(let path): battery = try ProbeModelCLI.batteries(for: .setFile(path: path))[0]
-            }
+            battery = try openBattery(for: options.set)
         } catch {
             fail("error: puzzle set: \(error.localizedDescription)", code: .setUnusable)
         }
@@ -466,6 +458,7 @@ enum AblationMapCLI {
         let setIdentity = AblationRunFolder.SetIdentity(
             id: battery.label, fingerprintSHA256: battery.testSet.fingerprintSHA256, puzzles: probes.count,
             breakdownFingerprintSHA256: AblationRunFolder.breakdownFingerprint(puzzles))
+        let setObject: [String: Any] = setIdentity.jsonObject.merging(sourceOfSet(battery).manifestFields) { identity, _ in identity }
         let classes = file.architecture.valueHeadClasses
 
         // The output folder, locked for this process.
@@ -529,11 +522,7 @@ enum AblationMapCLI {
                         "the run's methods (\(stored.methods.map(\.rawValue).joined(separator: "+"))) differ from this one's "
                         + "(\(options.methods.map(\.rawValue).joined(separator: "+")))")
                 }
-                guard stored.manifest["build"] as? Int == BuildInfo.buildNumber else {
-                    throw AblationRunFolder.FolderError.mismatch(
-                        "the run's build (\(stored.manifest["build"] ?? "?")) differs from this one's (\(BuildInfo.buildNumber)); "
-                        + "only \(summariesOnlyFlag) may use another build")
-                }
+                try stored.requireResumableBuild(BuildInfo.buildNumber)
                 (units, widened) = try stored.resumedSelection(requested: requested, all: all)
             } catch {
                 fail("error: \(resumeFlag) \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
@@ -608,7 +597,7 @@ enum AblationMapCLI {
                     "build": BuildInfo.buildNumber,
                     "git": BuildInfo.gitHash,
                     "os": ProcessInfo.processInfo.operatingSystemVersionString,
-                    "set": setIdentity.jsonObject,
+                    "set": setObject,
                     "methods": options.methods.map(\.rawValue),
                     "chunk_positions": chunkPositions,
                     "reference_sample": json(reference?.object),
@@ -632,6 +621,7 @@ enum AblationMapCLI {
         } catch {
             fail("error: the run's manifest: \(error.localizedDescription)", code: .outputUnusable)
         }
+        publishPuzzleIndexOrExit(probes: probes, battery: battery, set: setIdentity, runFolder: outURL)
 
         let encoding = file.architecture.inputEncoding
         let boards = probes.map { BoardEncoder.encode($0.state, encoding: encoding) }
@@ -971,6 +961,48 @@ enum AblationMapCLI {
             let fileURL = outURL.appendingPathComponent(name)
             _ = try FileSafety.replaceRegularFile(data, at: fileURL,
                                                   expectedIdentity: try FileSafety.existingItem(at: fileURL)?.identity)
+        }
+    }
+
+    /// What a patch of each block's residual stream would leave reading the
+    /// original position (F4b): the feature skip, later Engram branches.
+    private static func printDownstreamInputPaths(_ architecture: NetworkArchitecture) {
+        for block in 0..<architecture.numBlocks {
+            let paths = AblationSiteDataflow.downstreamInputPaths(afterBlock: block, architecture: architecture)
+            print("after block\(block).state, other input paths: "
+                + (paths.isEmpty ? "none" : paths.map(\.description).joined(separator: "; ")))
+        }
+    }
+
+    /// The ordered puzzle index the browser joins to every record's rows (a
+    /// resume of a run made before it was written adds it).
+    private static func publishPuzzleIndexOrExit(probes: [TacticalProbe], battery: ProbeModelCLI.ProbeBattery,
+                                                 set: AblationRunFolder.SetIdentity, runFolder: URL) {
+        do {
+            try AblationRunFolder.publishPuzzleIndex(
+                AblationRunFolder.PuzzleIndex(probes: probes, metadata: battery.puzzleMetadata, set: set),
+                runFolder: runFolder)
+        } catch {
+            fail("error: the run's puzzle index: \(error.localizedDescription)", code: .outputUnusable)
+        }
+    }
+
+    /// Where `battery` was read from, as the manifest records it.
+    static func sourceOfSet(_ battery: ProbeModelCLI.ProbeBattery) -> AblationRunFolder.SetSource {
+        battery.setFilePath.map { .file(path: $0) } ?? .bundled(battery.label)
+    }
+
+    /// The battery a puzzle-set choice names.
+    static func openBattery(for set: PuzzleSet) throws -> ProbeModelCLI.ProbeBattery {
+        switch set {
+        case .large:
+            guard FileManager.default.fileExists(atPath: largeSetURL.path) else {
+                throw UsageError(message: "the large set \(largeSetURL.path) is missing")
+            }
+            return try ProbeModelCLI.batteries(for: .setFile(path: largeSetURL.path))[0]
+        case .wide: return try ProbeModelCLI.batteries(for: .bundled(.wide))[0]
+        case .set200: return try ProbeModelCLI.batteries(for: .bundled(.set200))[0]
+        case .file(let path): return try ProbeModelCLI.batteries(for: .setFile(path: path))[0]
         }
     }
 
