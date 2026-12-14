@@ -18,6 +18,8 @@ review fixes of the first release land.
 | R8 | How an ablation changes the rest of the network | Yes, new map runs | per-site activation deltas (`.siteSums` readback exists) | Propagation view |
 | R9 | 3D view of the network | Yes, after R8 | R7 + R8 | 3D window |
 | R10 | What each input plane is | Yes | `InputEncoding` plane names and meanings | Everywhere a plane shows |
+| R11 | Pick one or several puzzle types (click / hover / multi-select) and see which parts of the whole model affect them most, visually and as exact numbers | Yes, data on disk | pass records (per-puzzle solve bits) + puzzle themes | Model-wide puzzle filter |
+| R12 | The same, filtered by puzzle rating range | Yes, data on disk | pass records + puzzle ratings | Same filter |
 
 ## Design
 
@@ -44,6 +46,21 @@ review fixes of the first release land.
 - Views: nearest neighbours of the selected unit (top 20 with r), a clustered heat map of a site's channels
   (average-linkage hierarchical clustering on 1 − r; the first release's deferred clustering), and "channels
   that behave like ch015" across blocks (the residual stream carries the same channel number forward).
+
+### R11 / R12 — a puzzle filter over the whole model
+
+- One filter, shared by every view: a set of puzzle types (click a theme anywhere — theme profile, theme grid,
+  a legend — to add it; hover previews it; any / all of the selected types) and a rating range (a two-handled
+  slider over the set's ratings, plus the seven bands as presets).
+- With a filter on, every unit's numbers are recomputed **for the filtered puzzles only**, from the pass records'
+  per-puzzle solve bits and the site's intact bits: solved, lost, gained, Δ solve rate, exact McNemar p, and the
+  BY q across the units shown. The site map, heat strips and ranked lists recolour by that; the 3D view (R9)
+  colours by it too. Bitsets (90,378 puzzles = 1.4 KB per pass) make a full recompute over 6,217 passes a few
+  milliseconds; the records are memory-mapped, loaded once.
+- Exact numbers: a table of the top units for the filter (Δ solved, lost / gained, Δ rate, q, the unit's
+  overall Δ rate for contrast, and specificity = filtered Δ rate − overall Δ rate), sortable, exportable as CSV;
+  clicking a row shows that unit's filtered puzzles on the exemplar board.
+- Small filters are flagged: fewer than 30 puzzles shows counts only, no p-values.
 
 ### R3 — overlay
 
@@ -98,7 +115,7 @@ without them it has nothing new to show.
 ## Phases (each: build → targeted tests → recheck + Codex + fresh-agent review → commit → push)
 
 1. R3, R5, R10 (overlay fix, glossary, plane meanings).
-2. R1, R4 (theme profile, theme grids, theme-first lookup).
+2. R1, R4, R11, R12 (theme profile, theme grids, the model-wide puzzle-type and rating filter).
 3. R2 (similarity files, neighbours, clustering).
 4. R7 (activation statistics in the means pass; weights stats in detail).
 5. R6 (spatial units; a spatial map of R-mxrv 782,000 on the wide set first).
@@ -109,6 +126,9 @@ without them it has nothing new to show.
 
 - R1 / R4: for a map-4 unit, the theme cells shown equal `breakdowns.jsonl`; the specificity table reproduces
   the 2026-12-13 one.
+- R11 / R12: with one theme selected and the full rating range, every unit's filtered numbers equal its
+  `breakdowns.jsonl` cell for that theme; a rating-band preset equals the rating cell; a two-theme "any" filter
+  equals a CPU recount from the records; the recompute over map 4 is timed (target under 100 ms).
 - R2: correlation of a unit with itself = 1; with its zero / mean pair checked by hand on 3 units; blocked
   computation equals a single-block one bit for bit on a small run.
 - R5 / R10: every site and plane of every architecture in `Presets/` has a description (test iterates them).
