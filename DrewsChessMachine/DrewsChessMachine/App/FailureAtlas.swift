@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The failure atlas (`documentation/plans-active/NETWORK_INSIGHT_PLAN.md`,
 /// A2): puzzles the lineage never solved or forgot, clustered by board labels
@@ -117,10 +118,21 @@ enum FailureAtlas {
             ranges = zip(low, high).map { $1 - $0 }
         }
 
+        // `while` loops throughout the atlas's inner loops: the stability
+        // fits compute tens of millions of distances, and in an unoptimized
+        // build a range loop steps a generic iterator per element.
         func distance(_ a: Features, _ b: Features) -> Double {
             var total = 0.0
-            for j in a.categorical.indices where a.categorical[j] != b.categorical[j] { total += 1 }
-            for j in a.numeric.indices where ranges[j] > 0 { total += abs(a.numeric[j] - b.numeric[j]) / ranges[j] }
+            var j = 0
+            while j < a.categorical.count {
+                if a.categorical[j] != b.categorical[j] { total += 1 }
+                j += 1
+            }
+            j = 0
+            while j < a.numeric.count {
+                if ranges[j] > 0 { total += abs(a.numeric[j] - b.numeric[j]) / ranges[j] }
+                j += 1
+            }
             return total / Double(a.categorical.count + a.numeric.count)
         }
     }
@@ -175,11 +187,19 @@ enum FailureAtlas {
                 for c in medoids.indices {
                     let members = (0..<n).filter { assignment[$0] == c }
                     // The member with the least total distance to the others.
+                    func cost(_ center: Int) -> Double {
+                        let row = distances[center]
+                        var total = 0.0, m = 0
+                        while m < members.count { total += row[members[m]]; m += 1 }
+                        return total
+                    }
                     var center = medoids[c]
-                    var centerCost = members.reduce(0) { $0 + distances[center][$1] }
-                    for candidate in members {
-                        let candidateCost = members.reduce(0) { $0 + distances[candidate][$1] }
-                        if candidateCost < centerCost { center = candidate; centerCost = candidateCost }
+                    var centerCost = cost(center)
+                    var m = 0
+                    while m < members.count {
+                        let candidateCost = cost(members[m])
+                        if candidateCost < centerCost { center = members[m]; centerCost = candidateCost }
+                        m += 1
                     }
                     if center != medoids[c] { medoids[c] = center; changed = true }
                 }
@@ -212,9 +232,14 @@ enum FailureAtlas {
         for i in 0..<n {
             var sums = [Double](repeating: 0, count: k)
             var counts = [Int](repeating: 0, count: k)
-            for j in 0..<n where j != i {
-                sums[assignment[j]] += distances[i][j]
-                counts[assignment[j]] += 1
+            let row = distances[i]
+            var j = 0
+            while j < n {
+                if j != i {
+                    sums[assignment[j]] += row[j]
+                    counts[assignment[j]] += 1
+                }
+                j += 1
             }
             let own = assignment[i]
             guard counts[own] > 0 else { continue }
@@ -262,17 +287,21 @@ enum FailureAtlas {
         return Array(pool.prefix(fitSampleSize))
     }
 
+    /// Every pairwise distance; rows computed in parallel.
     static func distanceMatrix(_ items: [Features], gower: Gower) -> [[Double]] {
         let n = items.count
-        var matrix = [[Double]](repeating: [Double](repeating: 0, count: n), count: n)
-        for i in 0..<n {
-            for j in (i + 1)..<max(i + 1, n) {
-                let d = gower.distance(items[i], items[j])
-                matrix[i][j] = d
-                matrix[j][i] = d
+        let rows = OSAllocatedUnfairLock<[[Double]]>(initialState: [[Double]](repeating: [], count: n))
+        DispatchQueue.concurrentPerform(iterations: n) { i in
+            var row = [Double](repeating: 0, count: n)
+            var j = 0
+            while j < n {
+                if j != i { row[j] = gower.distance(items[i], items[j]) }
+                j += 1
             }
+            let finished = row
+            rows.withLock { $0[i] = finished }
         }
-        return matrix
+        return rows.withLock { $0 }
     }
 
     /// Medoids (as `Features`) fitted on a sample of `indices` of `population`.
