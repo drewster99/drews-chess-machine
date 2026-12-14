@@ -1,0 +1,20 @@
+[PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
+{"argmaxCorrect":49210,"avgProb":0.27659082412719727,"avgRank":2.7681846618652344,"encoding":"basic25","fingerprint_sha256":"7483846931880bf93ec21ac0aaa5b7b358da63c90c2c0647a9609266a075e490","gpuMs":2819.9287909999994,"model":"\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Insight\/averages\/rmxrv-avg-trough-k5-879000-883000.safetensors","modelID":"20261214-8249-oCU8","n":90378,"nll":1.6288728546265594,"params":1788975,"pElo":1691.5412293591903,"policy_logit_abs_max":18.385345458984375,"policy_logit_abs_max_peak":38.932399749755859,"policyTailPrecision":"fp32_from_pre_bn","session":"averages","set":"lichess-large","setFile":"\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/OpsScripts\/lichess_probes_large.json","setID":"lichess-large","setTitle":"Lichess puzzles, large","themes":{"lichessDeflection":"2730\/5983","lichessDiscoveredAttack":"2183\/6390","lichessEndgame":"4279\/7009","lichessFork":"3747\/6652","lichessHangingPiece":"5132\/6272","lichessMateIn1":"5725\/9271","lichessMateIn2":"5407\/11126","lichessMiddlegame":"3969\/6878","lichessOpening":"3055\/5428","lichessPin":"3181\/6202","lichessPromotion":"4319\/6583","lichessSacrifice":"2380\/6449","lichessSkewer":"3103\/6135"},"top5Correct":80529}
+       28.45 real       185.98 user         2.05 sys
+          1606909952  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              199179  page reclaims
+                  61  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   4  voluntary context switches
+              143755  involuntary context switches
+       1683674773201  instructions retired
+        345210832750  cycles elapsed
+          2951989288  peak memory footprint

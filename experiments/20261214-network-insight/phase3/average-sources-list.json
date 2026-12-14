@@ -1,0 +1,90 @@
+{
+ "build": 2993,
+ "count": 12,
+ "entries": [
+  {
+   "model_id": "20261210-1628-iEMZ",
+   "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step872000.safetensors",
+   "sha256": "244880fcd295fce16d0e742280135700de223dfb452a5cc445fddd646f25c06e",
+   "trainer_step": 872000
+  },
+  {
+   "model_id": "20261210-1628-iEMZ",
+   "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step873000.safetensors",
+   "sha256": "83d939ffbb77370d8679fb351d978e057da33ec36c2ae30486958204ec51c7da",
+   "trainer_step": 873000
+  },
+  {
+   "model_id": "20261210-1628-iEMZ",
+   "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step874000.safetensors",
+   "sha256": "94c467e5877206094df1ef9ee333346f982293258bd89bc9ecae592811692309",
+   "trainer_step": 874000
+  },
+  {
+   "model_id": "20261210-1628-iEMZ",
+   "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step875000.safetensors",
+   "sha256": "13fff0cc254852cc1dd2bfe3b5a0f6f5ae4bc4386f372b260f76b0155c54acc4",
+   "trainer_step": 875000
+  },
+  {
+   "model_id": "20261210-1628-iEMZ",
+   "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step876000.safetensors",
+   "sha256": "349844e785c71e3ca0fbffb67bf10999794ee231ff121fc2bfbc0deb5df9da6d",
+   "trainer_step": 876000
+  },
+  {
+   "model_id": "20261210-1628-iEMZ",
+   "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step877000.safetensors",
+   "sha256": "6ba2354751fbc0156e22ebe9014816b215bad7ddd9f5ceb67715feedd45f159c",
+   "trainer_step": 877000
+  },
+  {
+   "model_id": "20261210-1628-iEMZ",
+   "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step878000.safetensors",
+   "sha256": "bd8071295080aa4bc48ee482b933c754cd878774095a0db9b3a4f4530eefb998",
+   "trainer_step": 878000
+  },
+  {
+   "model_id": "20261210-1628-iEMZ",
+   "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step879000.safetensors",
+   "sha256": "24e0ce935b4b192621d859054ac237c18101547b655c2e08673ec93587363d6f",
+   "trainer_step": 879000
+  },
+  {
+   "model_id": "20261210-1628-iEMZ",
+   "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step880000.safetensors",
+   "sha256": "d81369ab6085ef449d5ee21114c2c8dd0e4efe789609942d4dcdec28c696ad6a",
+   "trainer_step": 880000
+  },
+  {
+   "model_id": "20261210-1628-iEMZ",
+   "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step881000.safetensors",
+   "sha256": "5ce36f03fc8f639a753275c4cddb23be6d42d5ba485eba04552b09bd5d948399",
+   "trainer_step": 881000
+  },
+  {
+   "model_id": "20261210-1628-iEMZ",
+   "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step882000.safetensors",
+   "sha256": "4081f5ec27e56f61130def3be91163aa532c2401f796e26b5b2cf3ce0796148b",
+   "trainer_step": 882000
+  },
+  {
+   "model_id": "20261210-1628-iEMZ",
+   "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step883000.safetensors",
+   "sha256": "9546a0a30edd4c8cc3cbc95c4aef34a315ee1aaefdcda53c32e24885382133ae",
+   "trainer_step": 883000
+  }
+ ],
+ "git": "3325e982",
+ "model_ids": [
+  "20261201-5-93aD",
+  "20261201-6-3HH6",
+  "20261202-1-pITc",
+  "20261204-7-misz",
+  "20261205-103-hWOT",
+  "20261206-29-6TlX",
+  "20261210-1628-iEMZ"
+ ],
+ "schema": 1,
+ "source": "/Users/andrew/cursor/drews-chess-machine/experiments/20261201-mxrv-5x3x3-elite/insight/large_probe-snapshot-20261214.jsonl (steps 872,000-883,000, the averages sources)"
+}

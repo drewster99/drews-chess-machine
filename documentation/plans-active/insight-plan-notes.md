@@ -276,3 +276,34 @@ the plan and their reasons, and what was left for the owner.
     checkpoint with the same seven model IDs and five off-grid steps, so the list is the plan's population plus 29
     newer checkpoints; nothing was dropped to reach 866. List SHA-256
     `136c3cd7947cdc189728b6f57b20b757afcd6260062d37702a8f490a03329727`.
+
+### Data run
+
+16. **Speed-only builds.** The first sweeps ran 40-176 s a checkpoint, almost all CPU in the unoptimized build (the
+    serial fold, then range iterators in the softmax, then the atlas's distance matrices). Each fix keeps the
+    arithmetic and its order (bit-identity test for the softmax; every pilot record byte-identical to the first), and
+    each was frozen anew: DCM-2993 → 2997 → 2999 → 3001 (probe records) → 3004 → 3007 (history, averages, losses).
+    Stopped sweeps' records were discarded (they would have mixed builds in one history).
+17. **`--probe-model` ignores SIGINT** (no handler in that path); the first stop needed SIGTERM. `gpu_watch.sh` now
+    sends SIGTERM 10 s after SIGINT. Not a code change: the plan's stop rule is about the analysis command, which is
+    ours to end.
+18. **B1 checkpoints**: 100,000, 500,000 and 890,000 (early, middle, last), puzzles and 2,000 held-out positions. Depth
+    14 took 3 h 37 min for the first checkpoint's 134,482 children beside the probe sweep (the plan guessed 20 min);
+    the cache made each later checkpoint 9-19 k evaluations.
+19. **B2 control added**: recalibrating the batch norms on held-out positions changes a network by itself (−12.2
+    large / −18.5 wide pElo on step 881,000 alone), so a k = 1 "average" was probed beside the k = 3, 5, 10 ones; the
+    averages are read against it.
+20. **B4 inputs**: every run-step with intact, memory-off and same-build (DCM-2896) R-mxrv records, 461 in all, copied
+    into `Insight/engram-geometry/records/` (byte-checked) before the analysis, so it does not depend on the folder the
+    records were rebuilt in.
+21. **A1 phase fold**: intervals sit at their end step's bin of 500 cycle steps, so the 1,000-step grid fills the even
+    bins only (and the off-grid segment ends bins 3 and 19). Left as is: finer bins only expose the grid.
+22. **Killed by me by mistake:** while clearing my own waiting loops (`pkill -f "while pgrep -f regen_positions"`) I
+    also ended the launching agent's own waiter on `regen_positions.py` (it only reported counts once the job ended;
+    the job itself had already finished, 712 / 712 ok).
+
+### Left for the owner
+
+- Screenshots and on-screen checks of the Checkpoints tab (GUI not launched unattended).
+- The full test suite (not run unattended).
+- Whether to try B2 with averaged running statistics instead of recalibration (decision 19).

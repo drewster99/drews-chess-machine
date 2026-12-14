@@ -1,0 +1,20 @@
+[PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
+{"argmaxCorrect":5964,"avgProb":0.05611414834856987,"avgRank":17.257020950317383,"encoding":"basic25","fingerprint_sha256":"7483846931880bf93ec21ac0aaa5b7b358da63c90c2c0647a9609266a075e490","gpuMs":3313.0979599999996,"model":"\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Models\/20261201-mxrv-elite-unlik-latest-step765.safetensors","modelID":"20261201-5-93aD","n":90378,"nll":5.2879323840309755,"params":1788975,"pElo":582.70731816174884,"policy_logit_abs_max":9.4878139495849609,"policy_logit_abs_max_peak":14.204562187194824,"policyTailPrecision":"fp32_from_pre_bn","session":"Models","set":"lichess-large","setFile":"\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/OpsScripts\/lichess_probes_large.json","setID":"lichess-large","setTitle":"Lichess puzzles, large","themes":{"lichessDeflection":"338\/5983","lichessDiscoveredAttack":"389\/6390","lichessEndgame":"793\/7009","lichessFork":"347\/6652","lichessHangingPiece":"601\/6272","lichessMateIn1":"190\/9271","lichessMateIn2":"282\/11126","lichessMiddlegame":"388\/6878","lichessOpening":"299\/5428","lichessPin":"334\/6202","lichessPromotion":"1489\/6583","lichessSacrifice":"253\/6449","lichessSkewer":"261\/6135"},"top5Correct":21169}
+       65.43 real       175.83 user         2.50 sys
+          2079309824  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              254207  page reclaims
+                 858  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  41  voluntary context switches
+              130658  involuntary context switches
+       1797473577131  instructions retired
+        349017848855  cycles elapsed
+          2973894672  peak memory footprint

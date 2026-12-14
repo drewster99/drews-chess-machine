@@ -1,0 +1,7 @@
+[SF-LOSS] 4 engines (Stockfish dev-20260529-b1053e60, depth 14); 153210 cached evaluations
+[SF-LOSS] 9157 evaluations to run, 153210 from the cache
+[SF-LOSS] 5001 of 9157 evaluated
+[SF-LOSS] step 100000: mean capped loss 688.4 cp
+[SF-LOSS] step 500000: mean capped loss 502.3 cp
+[SF-LOSS] step 890000: mean capped loss 481.5 cp
+[SF-LOSS] done: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/stockfish-loss/puzzles-3-checkpoints

@@ -1,0 +1,23 @@
+[HISTORY] reading 895 records from /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/probe-records
+[HISTORY] classes: durable=2376 flapping=79351 forgotten=9272 late=2944 never=8385
+[HISTORY] atlas: 17657 never-solved or forgotten puzzles, 2376 durable controls
+[HISTORY] dynamics: 815758 samples from 7 logs (314 superseded samples dropped)
+[HISTORY] done: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/history-rmxrv
+      318.25 real      1148.17 user         7.68 sys
+          1333231616  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              163225  page reclaims
+                1798  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                1012  voluntary context switches
+              955709  involuntary context switches
+       7839756523474  instructions retired
+       2514060423513  cycles elapsed
+          1741260960  peak memory footprint

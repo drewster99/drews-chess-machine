@@ -1,0 +1,20 @@
+[PROBE-MODEL] 1 checkpoint(s), sets=wide (4435 puzzles)
+{"argmaxCorrect":2325,"avgProb":0.26621681451797485,"avgRank":2.9443066120147705,"encoding":"basic25","fingerprint_sha256":"695db74acfdcab2295640ad5d57363df4d5ecc293b6b7aa2d19a4f8528a4fd4c","gpuMs":225.72066699999999,"model":"\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Insight\/averages\/rmxrv-avg-trough-k3-880000-882000.safetensors","modelID":"20261214-8206-dOlO","n":4435,"nll":1.6924925616769371,"params":1788975,"pElo":1688.5175534829664,"policy_logit_abs_max":18.414236068725586,"policy_logit_abs_max_peak":33.608524322509766,"policyTailPrecision":"fp32_from_pre_bn","session":"averages","set":"wide","setID":"lichess-wide","setTitle":"Lichess puzzles, wide","themes":{"lichessDeflection":"147\/305","lichessDiscoveredAttack":"115\/311","lichessEndgame":"188\/315","lichessFork":"173\/315","lichessHangingPiece":"247\/309","lichessMateIn1":"272\/482","lichessMateIn2":"231\/548","lichessMiddlegame":"187\/315","lichessOpening":"152\/290","lichessPin":"165\/310","lichessPromotion":"195\/312","lichessSacrifice":"114\/315","lichessSkewer":"139\/308"},"top5Correct":3913}
+        2.17 real         9.23 user         0.23 sys
+           455884800  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               29116  page reclaims
+                  60  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   3  voluntary context switches
+                7428  involuntary context switches
+         92809770627  instructions retired
+         19213733075  cycles elapsed
+          1223951584  peak memory footprint

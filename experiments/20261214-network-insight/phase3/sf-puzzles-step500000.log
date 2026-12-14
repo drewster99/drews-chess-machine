@@ -1,0 +1,7 @@
+[SF-LOSS] 4 engines (Stockfish dev-20260529-b1053e60, depth 14); 134482 cached evaluations
+[SF-LOSS] 18728 evaluations to run, 104283 from the cache
+[SF-LOSS] 5001 of 18728 evaluated
+[SF-LOSS] 10004 of 18728 evaluated
+[SF-LOSS] 15001 of 18728 evaluated
+[SF-LOSS] step 500000: mean capped loss 502.3 cp
+[SF-LOSS] done: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/stockfish-loss/puzzles-step500000

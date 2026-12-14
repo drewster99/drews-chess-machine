@@ -1,0 +1,273 @@
+{
+  "build" : 3007,
+  "checkpoint_list_sha256" : "136c3cd7947cdc189728b6f57b20b757afcd6260062d37702a8f490a03329727",
+  "checkpoints" : [
+    {
+      "model_id" : "20261201-6-3HH6",
+      "trainer_step" : 100000,
+      "versus_game_move" : {
+        "all" : {
+          "mate_missed" : 8,
+          "mean_capped_loss" : 68.874499999999998,
+          "median_loss" : 0,
+          "n" : 2000,
+          "played_right" : 898
+        },
+        "phase:0-4" : {
+          "mate_missed" : 3,
+          "mean_capped_loss" : 84.256198347107443,
+          "median_loss" : 0,
+          "n" : 242,
+          "played_right" : 116
+        },
+        "phase:5-8" : {
+          "mate_missed" : 2,
+          "mean_capped_loss" : 88.308924485125857,
+          "median_loss" : 0,
+          "n" : 437,
+          "played_right" : 164
+        },
+        "phase:9-14" : {
+          "mate_missed" : 3,
+          "mean_capped_loss" : 94.844736842105263,
+          "median_loss" : 0,
+          "n" : 760,
+          "played_right" : 321
+        },
+        "phase:15-22" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 11.918003565062389,
+          "median_loss" : 0,
+          "n" : 561,
+          "played_right" : 297
+        }
+      },
+      "versus_stockfish_best" : {
+        "all" : {
+          "mate_missed" : 8,
+          "mean_capped_loss" : 83.709999999999994,
+          "median_loss" : 0,
+          "n" : 2000,
+          "played_right" : 832
+        },
+        "phase:0-4" : {
+          "mate_missed" : 3,
+          "mean_capped_loss" : 88.673553719008268,
+          "median_loss" : 0,
+          "n" : 242,
+          "played_right" : 95
+        },
+        "phase:5-8" : {
+          "mate_missed" : 2,
+          "mean_capped_loss" : 111,
+          "median_loss" : 7,
+          "n" : 437,
+          "played_right" : 146
+        },
+        "phase:9-14" : {
+          "mate_missed" : 3,
+          "mean_capped_loss" : 114.78026315789474,
+          "median_loss" : 9,
+          "n" : 760,
+          "played_right" : 294
+        },
+        "phase:15-22" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 18.219251336898395,
+          "median_loss" : 0,
+          "n" : 561,
+          "played_right" : 297
+        }
+      }
+    },
+    {
+      "model_id" : "20261205-103-hWOT",
+      "trainer_step" : 500000,
+      "versus_game_move" : {
+        "all" : {
+          "mate_missed" : 6,
+          "mean_capped_loss" : 54.393000000000001,
+          "median_loss" : 0,
+          "n" : 2000,
+          "played_right" : 977
+        },
+        "phase:0-4" : {
+          "mate_missed" : 4,
+          "mean_capped_loss" : 96.665289256198349,
+          "median_loss" : 0,
+          "n" : 242,
+          "played_right" : 117
+        },
+        "phase:5-8" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 60.51029748283753,
+          "median_loss" : 0,
+          "n" : 437,
+          "played_right" : 191
+        },
+        "phase:9-14" : {
+          "mate_missed" : 2,
+          "mean_capped_loss" : 72.286842105263162,
+          "median_loss" : 0,
+          "n" : 760,
+          "played_right" : 360
+        },
+        "phase:15-22" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 7.1515151515151514,
+          "median_loss" : 0,
+          "n" : 561,
+          "played_right" : 309
+        }
+      },
+      "versus_stockfish_best" : {
+        "all" : {
+          "mate_missed" : 7,
+          "mean_capped_loss" : 71.009,
+          "median_loss" : 0,
+          "n" : 2000,
+          "played_right" : 921
+        },
+        "phase:0-4" : {
+          "mate_missed" : 4,
+          "mean_capped_loss" : 109.09090909090909,
+          "median_loss" : 0,
+          "n" : 242,
+          "played_right" : 105
+        },
+        "phase:5-8" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 82.812356979405038,
+          "median_loss" : 0,
+          "n" : 437,
+          "played_right" : 180
+        },
+        "phase:9-14" : {
+          "mate_missed" : 3,
+          "mean_capped_loss" : 94.815789473684205,
+          "median_loss" : 0,
+          "n" : 760,
+          "played_right" : 332
+        },
+        "phase:15-22" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 13.135472370766488,
+          "median_loss" : 0,
+          "n" : 561,
+          "played_right" : 304
+        }
+      }
+    },
+    {
+      "model_id" : "20261210-1628-iEMZ",
+      "trainer_step" : 890000,
+      "versus_game_move" : {
+        "all" : {
+          "mate_missed" : 6,
+          "mean_capped_loss" : 55.854500000000002,
+          "median_loss" : 0,
+          "n" : 2000,
+          "played_right" : 998
+        },
+        "phase:0-4" : {
+          "mate_missed" : 4,
+          "mean_capped_loss" : 101.31404958677686,
+          "median_loss" : 0,
+          "n" : 242,
+          "played_right" : 120
+        },
+        "phase:5-8" : {
+          "mate_missed" : 1,
+          "mean_capped_loss" : 73.288329519450798,
+          "median_loss" : 0,
+          "n" : 437,
+          "played_right" : 184
+        },
+        "phase:9-14" : {
+          "mate_missed" : 1,
+          "mean_capped_loss" : 66.711842105263159,
+          "median_loss" : 0,
+          "n" : 760,
+          "played_right" : 380
+        },
+        "phase:15-22" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 7.9554367201426022,
+          "median_loss" : 0,
+          "n" : 561,
+          "played_right" : 314
+        }
+      },
+      "versus_stockfish_best" : {
+        "all" : {
+          "mate_missed" : 7,
+          "mean_capped_loss" : 71.906999999999996,
+          "median_loss" : 0,
+          "n" : 2000,
+          "played_right" : 933
+        },
+        "phase:0-4" : {
+          "mate_missed" : 4,
+          "mean_capped_loss" : 114.01239669421487,
+          "median_loss" : 0,
+          "n" : 242,
+          "played_right" : 108
+        },
+        "phase:5-8" : {
+          "mate_missed" : 1,
+          "mean_capped_loss" : 92.956521739130437,
+          "median_loss" : 0,
+          "n" : 437,
+          "played_right" : 169
+        },
+        "phase:9-14" : {
+          "mate_missed" : 2,
+          "mean_capped_loss" : 89.584210526315786,
+          "median_loss" : 0,
+          "n" : 760,
+          "played_right" : 343
+        },
+        "phase:15-22" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 13.399286987522281,
+          "median_loss" : 0,
+          "n" : 561,
+          "played_right" : 313
+        }
+      }
+    }
+  ],
+  "corpus" : {
+    "corpus_id" : "20261108-100629-lahw9i",
+    "corpus_path" : "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Corpora\/20261108-100629-lahw9i",
+    "note" : null,
+    "positions_per_game" : 1,
+    "requested" : 2000,
+    "rng_stream_derivation" : "v1",
+    "sample_seed" : "6000567457101840385",
+    "sample_stream" : "analyzer.engram.position_sample",
+    "source" : "corpus",
+    "used" : 2000
+  },
+  "engine" : {
+    "binary_sha256" : "a13cb9cd8b52646ef82adb50fa192336e4413fcfef215c54874178ef6ef9b64a",
+    "depth" : 14,
+    "hash_mb" : 64,
+    "id_name" : "Stockfish dev-20260529-b1053e60",
+    "multipv" : 1,
+    "path" : "\/Users\/andrew\/bin\/stockfish",
+    "processes" : 4,
+    "threads" : 1
+  },
+  "git" : "e01df9be",
+  "mode" : "ordinary_play",
+  "rules" : {
+    "checkmate_child" : 100000,
+    "engine_mate_n" : "±(100000 − 100·|n|)",
+    "loss_cap" : 2000,
+    "mate_missed" : "right child ≥ 50000, played below",
+    "perspective" : "child scored with the opponent to move, negated into the mover's view",
+    "stalemate_child" : 0
+  },
+  "schema" : 1
+}

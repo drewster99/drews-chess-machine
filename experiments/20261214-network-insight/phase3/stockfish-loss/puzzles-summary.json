@@ -1,0 +1,2108 @@
+{
+  "build" : 3007,
+  "checkpoint_list_sha256" : "136c3cd7947cdc189728b6f57b20b757afcd6260062d37702a8f490a03329727",
+  "checkpoints" : [
+    {
+      "groups" : {
+        "all" : {
+          "mate_missed" : 18101,
+          "mean_capped_loss" : 688.39525105667303,
+          "median_loss" : 470,
+          "n" : 90378,
+          "played_right" : 36862
+        },
+        "category:lichessDeflection" : {
+          "mate_missed" : 332,
+          "mean_capped_loss" : 552.64298846732413,
+          "median_loss" : 498,
+          "n" : 5983,
+          "played_right" : 2031
+        },
+        "category:lichessDiscoveredAttack" : {
+          "mate_missed" : 174,
+          "mean_capped_loss" : 589.39999999999998,
+          "median_loss" : 556,
+          "n" : 6390,
+          "played_right" : 1798
+        },
+        "category:lichessEndgame" : {
+          "mate_missed" : 274,
+          "mean_capped_loss" : 389.65587102297047,
+          "median_loss" : 0,
+          "n" : 7009,
+          "played_right" : 3634
+        },
+        "category:lichessFork" : {
+          "mate_missed" : 150,
+          "mean_capped_loss" : 420.98451593505712,
+          "median_loss" : 342,
+          "n" : 6652,
+          "played_right" : 3118
+        },
+        "category:lichessHangingPiece" : {
+          "mate_missed" : 21,
+          "mean_capped_loss" : 242.63472576530611,
+          "median_loss" : 0,
+          "n" : 6272,
+          "played_right" : 4557
+        },
+        "category:lichessMateIn1" : {
+          "mate_missed" : 6289,
+          "mean_capped_loss" : 1356.7036997087694,
+          "median_loss" : 100000,
+          "n" : 9271,
+          "played_right" : 2928
+        },
+        "category:lichessMateIn2" : {
+          "mate_missed" : 7753,
+          "mean_capped_loss" : 1393.6724788783031,
+          "median_loss" : 100016,
+          "n" : 11126,
+          "played_right" : 3373
+        },
+        "category:lichessMiddlegame" : {
+          "mate_missed" : 258,
+          "mean_capped_loss" : 455.27871474265777,
+          "median_loss" : 367,
+          "n" : 6878,
+          "played_right" : 3111
+        },
+        "category:lichessOpening" : {
+          "mate_missed" : 92,
+          "mean_capped_loss" : 355.32406042741343,
+          "median_loss" : 354,
+          "n" : 5428,
+          "played_right" : 2336
+        },
+        "category:lichessPin" : {
+          "mate_missed" : 149,
+          "mean_capped_loss" : 507.76604321186716,
+          "median_loss" : 499,
+          "n" : 6202,
+          "played_right" : 2212
+        },
+        "category:lichessPromotion" : {
+          "mate_missed" : 49,
+          "mean_capped_loss" : 322.54078687528482,
+          "median_loss" : 0,
+          "n" : 6583,
+          "played_right" : 3971
+        },
+        "category:lichessSacrifice" : {
+          "mate_missed" : 2553,
+          "mean_capped_loss" : 1059.4983718405954,
+          "median_loss" : 822,
+          "n" : 6449,
+          "played_right" : 1480
+        },
+        "category:lichessSkewer" : {
+          "mate_missed" : 7,
+          "mean_capped_loss" : 462.99967400163001,
+          "median_loss" : 461,
+          "n" : 6135,
+          "played_right" : 2313
+        },
+        "phase:0-4" : {
+          "mate_missed" : 556,
+          "mean_capped_loss" : 344.83424934914666,
+          "median_loss" : 0,
+          "n" : 13828,
+          "played_right" : 7862
+        },
+        "phase:5-8" : {
+          "mate_missed" : 6857,
+          "mean_capped_loss" : 749.41774622295497,
+          "median_loss" : 515,
+          "n" : 29719,
+          "played_right" : 11997
+        },
+        "phase:9-14" : {
+          "mate_missed" : 9837,
+          "mean_capped_loss" : 774.52704202248276,
+          "median_loss" : 548,
+          "n" : 41454,
+          "played_right" : 14899
+        },
+        "phase:15-22" : {
+          "mate_missed" : 851,
+          "mean_capped_loss" : 570.6207922633439,
+          "median_loss" : 390,
+          "n" : 5377,
+          "played_right" : 2104
+        },
+        "rating:400-799" : {
+          "mate_missed" : 2577,
+          "mean_capped_loss" : 662.87712287712293,
+          "median_loss" : 0,
+          "n" : 10010,
+          "played_right" : 5530
+        },
+        "rating:800-1199" : {
+          "mate_missed" : 3944,
+          "mean_capped_loss" : 650.96572920633196,
+          "median_loss" : 317,
+          "n" : 18383,
+          "played_right" : 9128
+        },
+        "rating:1200-1599" : {
+          "mate_missed" : 4078,
+          "mean_capped_loss" : 750.14237548799247,
+          "median_loss" : 517,
+          "n" : 16906,
+          "played_right" : 6716
+        },
+        "rating:1600-1999" : {
+          "mate_missed" : 4426,
+          "mean_capped_loss" : 800.89476071671584,
+          "median_loss" : 552,
+          "n" : 17636,
+          "played_right" : 6018
+        },
+        "rating:2000-2399" : {
+          "mate_missed" : 2674,
+          "mean_capped_loss" : 703.54149837133548,
+          "median_loss" : 503,
+          "n" : 15350,
+          "played_right" : 5081
+        },
+        "rating:2400-2799" : {
+          "mate_missed" : 401,
+          "mean_capped_loss" : 499.58512110726645,
+          "median_loss" : 427,
+          "n" : 11560,
+          "played_right" : 4201
+        },
+        "rating:2800-3199" : {
+          "mate_missed" : 1,
+          "mean_capped_loss" : 436.45403377110694,
+          "median_loss" : 408,
+          "n" : 533,
+          "played_right" : 188
+        },
+        "tag:advancedPawn" : {
+          "mate_missed" : 329,
+          "mean_capped_loss" : 378.32788753799394,
+          "median_loss" : 0,
+          "n" : 10528,
+          "played_right" : 5855
+        },
+        "tag:advantage" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 396.58354016042591,
+          "median_loss" : 384,
+          "n" : 27801,
+          "played_right" : 12037
+        },
+        "tag:anastasiaMate" : {
+          "mate_missed" : 82,
+          "mean_capped_loss" : 1324.7903225806451,
+          "median_loss" : 100191,
+          "n" : 124,
+          "played_right" : 41
+        },
+        "tag:arabianMate" : {
+          "mate_missed" : 59,
+          "mean_capped_loss" : 1100.9174311926606,
+          "median_loss" : 99817,
+          "n" : 109,
+          "played_right" : 49
+        },
+        "tag:attackingF2F7" : {
+          "mate_missed" : 256,
+          "mean_capped_loss" : 1096.4470989761091,
+          "median_loss" : 955,
+          "n" : 586,
+          "played_right" : 143
+        },
+        "tag:attraction" : {
+          "mate_missed" : 1395,
+          "mean_capped_loss" : 954.98358585858591,
+          "median_loss" : 729,
+          "n" : 4752,
+          "played_right" : 1095
+        },
+        "tag:backRankMate" : {
+          "mate_missed" : 1795,
+          "mean_capped_loss" : 1309.020415603354,
+          "median_loss" : 99928,
+          "n" : 2743,
+          "played_right" : 945
+        },
+        "tag:balestraMate" : {
+          "mate_missed" : 25,
+          "mean_capped_loss" : 1250,
+          "median_loss" : 99949.5,
+          "n" : 40,
+          "played_right" : 15
+        },
+        "tag:bishopEndgame" : {
+          "mate_missed" : 30,
+          "mean_capped_loss" : 337.1968838526912,
+          "median_loss" : 0,
+          "n" : 1412,
+          "played_right" : 709
+        },
+        "tag:blindSwineMate" : {
+          "mate_missed" : 73,
+          "mean_capped_loss" : 1520.8333333333333,
+          "median_loss" : 100024.5,
+          "n" : 96,
+          "played_right" : 23
+        },
+        "tag:bodenMate" : {
+          "mate_missed" : 39,
+          "mean_capped_loss" : 1591.8367346938776,
+          "median_loss" : 99988,
+          "n" : 49,
+          "played_right" : 10
+        },
+        "tag:capturingDefender" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 350.94474153297682,
+          "median_loss" : 379,
+          "n" : 561,
+          "played_right" : 217
+        },
+        "tag:castling" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 419.86153846153849,
+          "median_loss" : 421,
+          "n" : 65,
+          "played_right" : 26
+        },
+        "tag:clearance" : {
+          "mate_missed" : 285,
+          "mean_capped_loss" : 715.41655266757869,
+          "median_loss" : 503.5,
+          "n" : 1462,
+          "played_right" : 489
+        },
+        "tag:collinearMove" : {
+          "mate_missed" : 51,
+          "mean_capped_loss" : 971.69780219780216,
+          "median_loss" : 805,
+          "n" : 182,
+          "played_right" : 34
+        },
+        "tag:cornerMate" : {
+          "mate_missed" : 142,
+          "mean_capped_loss" : 1427.1356783919598,
+          "median_loss" : 100000,
+          "n" : 199,
+          "played_right" : 57
+        },
+        "tag:crushing" : {
+          "mate_missed" : 16,
+          "mean_capped_loss" : 410.89544347248369,
+          "median_loss" : 353,
+          "n" : 36124,
+          "played_right" : 16734
+        },
+        "tag:defensiveMove" : {
+          "mate_missed" : 6,
+          "mean_capped_loss" : 335.87528580336726,
+          "median_loss" : 0,
+          "n" : 4811,
+          "played_right" : 2573
+        },
+        "tag:deflection" : {
+          "mate_missed" : 696,
+          "mean_capped_loss" : 607.97058823529414,
+          "median_loss" : 518,
+          "n" : 8024,
+          "played_right" : 2643
+        },
+        "tag:discoveredAttack" : {
+          "mate_missed" : 701,
+          "mean_capped_loss" : 661.30480404551201,
+          "median_loss" : 571,
+          "n" : 7910,
+          "played_right" : 2259
+        },
+        "tag:discoveredCheck" : {
+          "mate_missed" : 963,
+          "mean_capped_loss" : 941.94906249999997,
+          "median_loss" : 742.5,
+          "n" : 3200,
+          "played_right" : 901
+        },
+        "tag:doubleBishopMate" : {
+          "mate_missed" : 18,
+          "mean_capped_loss" : 1028.5714285714287,
+          "median_loss" : 99719,
+          "n" : 35,
+          "played_right" : 17
+        },
+        "tag:doubleCheck" : {
+          "mate_missed" : 581,
+          "mean_capped_loss" : 1444.3872437357631,
+          "median_loss" : 100003.5,
+          "n" : 878,
+          "played_right" : 154
+        },
+        "tag:dovetailMate" : {
+          "mate_missed" : 55,
+          "mean_capped_loss" : 1157.8947368421052,
+          "median_loss" : 99923,
+          "n" : 95,
+          "played_right" : 40
+        },
+        "tag:endgame" : {
+          "mate_missed" : 7413,
+          "mean_capped_loss" : 620.94550715319076,
+          "median_loss" : 406,
+          "n" : 43547,
+          "played_right" : 19859
+        },
+        "tag:enPassant" : {
+          "mate_missed" : 18,
+          "mean_capped_loss" : 568.51020408163265,
+          "median_loss" : 411,
+          "n" : 147,
+          "played_right" : 58
+        },
+        "tag:epauletteMate" : {
+          "mate_missed" : 264,
+          "mean_capped_loss" : 1329.9748110831233,
+          "median_loss" : 99978,
+          "n" : 397,
+          "played_right" : 132
+        },
+        "tag:equality" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 207,
+          "median_loss" : 0,
+          "n" : 10,
+          "played_right" : 6
+        },
+        "tag:exposedKing" : {
+          "mate_missed" : 313,
+          "mean_capped_loss" : 587.43486286919835,
+          "median_loss" : 473.5,
+          "n" : 3792,
+          "played_right" : 1495
+        },
+        "tag:fork" : {
+          "mate_missed" : 425,
+          "mean_capped_loss" : 451.23123518567292,
+          "median_loss" : 295.5,
+          "n" : 7594,
+          "played_right" : 3702
+        },
+        "tag:hangingPiece" : {
+          "mate_missed" : 159,
+          "mean_capped_loss" : 264.85047142015321,
+          "median_loss" : 0,
+          "n" : 6788,
+          "played_right" : 4934
+        },
+        "tag:hookMate" : {
+          "mate_missed" : 88,
+          "mean_capped_loss" : 1197.2789115646258,
+          "median_loss" : 99913,
+          "n" : 147,
+          "played_right" : 59
+        },
+        "tag:interference" : {
+          "mate_missed" : 16,
+          "mean_capped_loss" : 561.65768194070085,
+          "median_loss" : 477,
+          "n" : 371,
+          "played_right" : 134
+        },
+        "tag:intermezzo" : {
+          "mate_missed" : 66,
+          "mean_capped_loss" : 529.57142857142856,
+          "median_loss" : 478.5,
+          "n" : 1232,
+          "played_right" : 422
+        },
+        "tag:killBoxMate" : {
+          "mate_missed" : 95,
+          "mean_capped_loss" : 1165.6441717791411,
+          "median_loss" : 99900,
+          "n" : 163,
+          "played_right" : 68
+        },
+        "tag:kingsideAttack" : {
+          "mate_missed" : 2822,
+          "mean_capped_loss" : 976.94462958215843,
+          "median_loss" : 743.5,
+          "n" : 7802,
+          "played_right" : 2294
+        },
+        "tag:knightEndgame" : {
+          "mate_missed" : 42,
+          "mean_capped_loss" : 286.63141683778235,
+          "median_loss" : 0,
+          "n" : 974,
+          "played_right" : 607
+        },
+        "tag:long" : {
+          "mate_missed" : 3317,
+          "mean_capped_loss" : 595.22861666482561,
+          "median_loss" : 445,
+          "n" : 27159,
+          "played_right" : 10944
+        },
+        "tag:master" : {
+          "mate_missed" : 1910,
+          "mean_capped_loss" : 620.87426132632959,
+          "median_loss" : 438,
+          "n" : 12184,
+          "played_right" : 4981
+        },
+        "tag:masterVsMaster" : {
+          "mate_missed" : 178,
+          "mean_capped_loss" : 614.98866608544029,
+          "median_loss" : 432,
+          "n" : 1147,
+          "played_right" : 461
+        },
+        "tag:mate" : {
+          "mate_missed" : 18055,
+          "mean_capped_loss" : 1388.295049200492,
+          "median_loss" : 100000,
+          "n" : 26016,
+          "played_right" : 7893
+        },
+        "tag:mateIn1" : {
+          "mate_missed" : 6289,
+          "mean_capped_loss" : 1356.7036997087694,
+          "median_loss" : 100000,
+          "n" : 9271,
+          "played_right" : 2928
+        },
+        "tag:mateIn2" : {
+          "mate_missed" : 7753,
+          "mean_capped_loss" : 1393.6724788783031,
+          "median_loss" : 100016,
+          "n" : 11126,
+          "played_right" : 3373
+        },
+        "tag:mateIn3" : {
+          "mate_missed" : 3312,
+          "mean_capped_loss" : 1425.7650602409637,
+          "median_loss" : 99999,
+          "n" : 4648,
+          "played_right" : 1329
+        },
+        "tag:mateIn4" : {
+          "mate_missed" : 528,
+          "mean_capped_loss" : 1477.4148044692738,
+          "median_loss" : 99986.5,
+          "n" : 716,
+          "played_right" : 185
+        },
+        "tag:mateIn5" : {
+          "mate_missed" : 173,
+          "mean_capped_loss" : 1369.0156862745098,
+          "median_loss" : 99779,
+          "n" : 255,
+          "played_right" : 78
+        },
+        "tag:middlegame" : {
+          "mate_missed" : 9809,
+          "mean_capped_loss" : 804.50323901326703,
+          "median_loss" : 572,
+          "n" : 38592,
+          "played_right" : 13688
+        },
+        "tag:morphysMate" : {
+          "mate_missed" : 141,
+          "mean_capped_loss" : 1382.3529411764705,
+          "median_loss" : 100008,
+          "n" : 204,
+          "played_right" : 60
+        },
+        "tag:oneMove" : {
+          "mate_missed" : 6289,
+          "mean_capped_loss" : 1353.2257717543293,
+          "median_loss" : 100000,
+          "n" : 9297,
+          "played_right" : 2948
+        },
+        "tag:opening" : {
+          "mate_missed" : 879,
+          "mean_capped_loss" : 501.0417526398835,
+          "median_loss" : 390,
+          "n" : 8239,
+          "played_right" : 3315
+        },
+        "tag:operaMate" : {
+          "mate_missed" : 563,
+          "mean_capped_loss" : 1321.5962441314555,
+          "median_loss" : 99998,
+          "n" : 852,
+          "played_right" : 288
+        },
+        "tag:pawnEndgame" : {
+          "mate_missed" : 16,
+          "mean_capped_loss" : 229.58330517066577,
+          "median_loss" : 0,
+          "n" : 2959,
+          "played_right" : 1982
+        },
+        "tag:pillsburysMate" : {
+          "mate_missed" : 705,
+          "mean_capped_loss" : 1470.359375,
+          "median_loss" : 100004.5,
+          "n" : 960,
+          "played_right" : 253
+        },
+        "tag:pin" : {
+          "mate_missed" : 1144,
+          "mean_capped_loss" : 683.48758002560817,
+          "median_loss" : 557,
+          "n" : 7810,
+          "played_right" : 2567
+        },
+        "tag:promotion" : {
+          "mate_missed" : 196,
+          "mean_capped_loss" : 364.1423985618901,
+          "median_loss" : 0,
+          "n" : 7788,
+          "played_right" : 4494
+        },
+        "tag:queenEndgame" : {
+          "mate_missed" : 218,
+          "mean_capped_loss" : 732.47018572825027,
+          "median_loss" : 527,
+          "n" : 1023,
+          "played_right" : 403
+        },
+        "tag:queenRookEndgame" : {
+          "mate_missed" : 103,
+          "mean_capped_loss" : 644.56162246489862,
+          "median_loss" : 400,
+          "n" : 641,
+          "played_right" : 303
+        },
+        "tag:queensideAttack" : {
+          "mate_missed" : 601,
+          "mean_capped_loss" : 1071.8604497354497,
+          "median_loss" : 917.5,
+          "n" : 1512,
+          "played_right" : 420
+        },
+        "tag:quietMove" : {
+          "mate_missed" : 101,
+          "mean_capped_loss" : 403.32859209257475,
+          "median_loss" : 333,
+          "n" : 4148,
+          "played_right" : 1920
+        },
+        "tag:rookEndgame" : {
+          "mate_missed" : 455,
+          "mean_capped_loss" : 492.27837129610964,
+          "median_loss" : 387,
+          "n" : 4961,
+          "played_right" : 2216
+        },
+        "tag:sacrifice" : {
+          "mate_missed" : 5083,
+          "mean_capped_loss" : 1101.6840172441323,
+          "median_loss" : 881,
+          "n" : 12526,
+          "played_right" : 2406
+        },
+        "tag:short" : {
+          "mate_missed" : 7757,
+          "mean_capped_loss" : 660.23565808384694,
+          "median_loss" : 459,
+          "n" : 41051,
+          "played_right" : 17204
+        },
+        "tag:skewer" : {
+          "mate_missed" : 8,
+          "mean_capped_loss" : 461.45801647655259,
+          "median_loss" : 460,
+          "n" : 6312,
+          "played_right" : 2394
+        },
+        "tag:smotheredMate" : {
+          "mate_missed" : 149,
+          "mean_capped_loss" : 1179.3162055335968,
+          "median_loss" : 99883,
+          "n" : 253,
+          "played_right" : 103
+        },
+        "tag:superGM" : {
+          "mate_missed" : 6,
+          "mean_capped_loss" : 520.9655172413793,
+          "median_loss" : 322,
+          "n" : 58,
+          "played_right" : 27
+        },
+        "tag:swallowstailMate" : {
+          "mate_missed" : 106,
+          "mean_capped_loss" : 1494.5915492957747,
+          "median_loss" : 100043.5,
+          "n" : 142,
+          "played_right" : 35
+        },
+        "tag:trappedPiece" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 381.31729518855656,
+          "median_loss" : 421,
+          "n" : 769,
+          "played_right" : 276
+        },
+        "tag:triangleMate" : {
+          "mate_missed" : 54,
+          "mean_capped_loss" : 1102.0408163265306,
+          "median_loss" : 99905.5,
+          "n" : 98,
+          "played_right" : 44
+        },
+        "tag:underPromotion" : {
+          "mate_missed" : 12,
+          "mean_capped_loss" : 954.43396226415098,
+          "median_loss" : 743,
+          "n" : 53,
+          "played_right" : 18
+        },
+        "tag:veryLong" : {
+          "mate_missed" : 708,
+          "mean_capped_loss" : 493.28768884603022,
+          "median_loss" : 371,
+          "n" : 12444,
+          "played_right" : 5574
+        },
+        "tag:vukovicMate" : {
+          "mate_missed" : 52,
+          "mean_capped_loss" : 1223.5294117647059,
+          "median_loss" : 99992,
+          "n" : 85,
+          "played_right" : 33
+        },
+        "tag:xRayAttack" : {
+          "mate_missed" : 144,
+          "mean_capped_loss" : 1145.9022082018928,
+          "median_loss" : 1110,
+          "n" : 317,
+          "played_right" : 85
+        },
+        "tag:zugzwang" : {
+          "mate_missed" : 5,
+          "mean_capped_loss" : 235.13095238095238,
+          "median_loss" : 0,
+          "n" : 504,
+          "played_right" : 316
+        }
+      },
+      "model_id" : "20261201-6-3HH6",
+      "trainer_step" : 100000
+    },
+    {
+      "groups" : {
+        "all" : {
+          "mate_missed" : 12591,
+          "mean_capped_loss" : 502.25406625506207,
+          "median_loss" : 0,
+          "n" : 90378,
+          "played_right" : 48328
+        },
+        "category:lichessDeflection" : {
+          "mate_missed" : 251,
+          "mean_capped_loss" : 425.79475179675745,
+          "median_loss" : 353,
+          "n" : 5983,
+          "played_right" : 2734
+        },
+        "category:lichessDiscoveredAttack" : {
+          "mate_missed" : 153,
+          "mean_capped_loss" : 504.71768388106415,
+          "median_loss" : 495,
+          "n" : 6390,
+          "played_right" : 2219
+        },
+        "category:lichessEndgame" : {
+          "mate_missed" : 170,
+          "mean_capped_loss" : 295.65002140105577,
+          "median_loss" : 0,
+          "n" : 7009,
+          "played_right" : 4211
+        },
+        "category:lichessFork" : {
+          "mate_missed" : 122,
+          "mean_capped_loss" : 322.70174383644019,
+          "median_loss" : 0,
+          "n" : 6652,
+          "played_right" : 3698
+        },
+        "category:lichessHangingPiece" : {
+          "mate_missed" : 9,
+          "mean_capped_loss" : 142.67251275510205,
+          "median_loss" : 0,
+          "n" : 6272,
+          "played_right" : 5204
+        },
+        "category:lichessMateIn1" : {
+          "mate_missed" : 3801,
+          "mean_capped_loss" : 819.97627008952645,
+          "median_loss" : 0,
+          "n" : 9271,
+          "played_right" : 5404
+        },
+        "category:lichessMateIn2" : {
+          "mate_missed" : 5860,
+          "mean_capped_loss" : 1053.3884594643177,
+          "median_loss" : 99848.5,
+          "n" : 11126,
+          "played_right" : 5266
+        },
+        "category:lichessMiddlegame" : {
+          "mate_missed" : 170,
+          "mean_capped_loss" : 338.34821168944461,
+          "median_loss" : 0,
+          "n" : 6878,
+          "played_right" : 3862
+        },
+        "category:lichessOpening" : {
+          "mate_missed" : 55,
+          "mean_capped_loss" : 265.9060427413412,
+          "median_loss" : 0,
+          "n" : 5428,
+          "played_right" : 2925
+        },
+        "category:lichessPin" : {
+          "mate_missed" : 110,
+          "mean_capped_loss" : 381.46323766526928,
+          "median_loss" : 273.5,
+          "n" : 6202,
+          "played_right" : 3043
+        },
+        "category:lichessPromotion" : {
+          "mate_missed" : 30,
+          "mean_capped_loss" : 257.291356524381,
+          "median_loss" : 0,
+          "n" : 6583,
+          "played_right" : 4357
+        },
+        "category:lichessSacrifice" : {
+          "mate_missed" : 1854,
+          "mean_capped_loss" : 815.32563188091171,
+          "median_loss" : 524,
+          "n" : 6449,
+          "played_right" : 2315
+        },
+        "category:lichessSkewer" : {
+          "mate_missed" : 6,
+          "mean_capped_loss" : 341.68883455582721,
+          "median_loss" : 0,
+          "n" : 6135,
+          "played_right" : 3090
+        },
+        "phase:0-4" : {
+          "mate_missed" : 435,
+          "mean_capped_loss" : 278.34278275961816,
+          "median_loss" : 0,
+          "n" : 13828,
+          "played_right" : 8724
+        },
+        "phase:5-8" : {
+          "mate_missed" : 4745,
+          "mean_capped_loss" : 541.44496786567515,
+          "median_loss" : 0,
+          "n" : 29719,
+          "played_right" : 15961
+        },
+        "phase:9-14" : {
+          "mate_missed" : 6859,
+          "mean_capped_loss" : 561.01664495585464,
+          "median_loss" : 0,
+          "n" : 41454,
+          "played_right" : 20871
+        },
+        "phase:15-22" : {
+          "mate_missed" : 552,
+          "mean_capped_loss" : 408.4446717500465,
+          "median_loss" : 0,
+          "n" : 5377,
+          "played_right" : 2772
+        },
+        "rating:400-799" : {
+          "mate_missed" : 1280,
+          "mean_capped_loss" : 363.45864135864139,
+          "median_loss" : 0,
+          "n" : 10010,
+          "played_right" : 7260
+        },
+        "rating:800-1199" : {
+          "mate_missed" : 2072,
+          "mean_capped_loss" : 383.46793232878201,
+          "median_loss" : 0,
+          "n" : 18383,
+          "played_right" : 12295
+        },
+        "rating:1200-1599" : {
+          "mate_missed" : 2802,
+          "mean_capped_loss" : 528.30356086596476,
+          "median_loss" : 0,
+          "n" : 16906,
+          "played_right" : 9317
+        },
+        "rating:1600-1999" : {
+          "mate_missed" : 3648,
+          "mean_capped_loss" : 649.9836130641869,
+          "median_loss" : 400,
+          "n" : 17636,
+          "played_right" : 7936
+        },
+        "rating:2000-2399" : {
+          "mate_missed" : 2428,
+          "mean_capped_loss" : 608.17107491856677,
+          "median_loss" : 420,
+          "n" : 15350,
+          "played_right" : 6223
+        },
+        "rating:2400-2799" : {
+          "mate_missed" : 360,
+          "mean_capped_loss" : 413.30155709342563,
+          "median_loss" : 338,
+          "n" : 11560,
+          "played_right" : 5068
+        },
+        "rating:2800-3199" : {
+          "mate_missed" : 1,
+          "mean_capped_loss" : 370.36210131332081,
+          "median_loss" : 314,
+          "n" : 533,
+          "played_right" : 229
+        },
+        "tag:advancedPawn" : {
+          "mate_missed" : 231,
+          "mean_capped_loss" : 303.13981762917933,
+          "median_loss" : 0,
+          "n" : 10528,
+          "played_right" : 6490
+        },
+        "tag:advantage" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 308.1947052264307,
+          "median_loss" : 0,
+          "n" : 27801,
+          "played_right" : 14787
+        },
+        "tag:anastasiaMate" : {
+          "mate_missed" : 74,
+          "mean_capped_loss" : 1200.3951612903227,
+          "median_loss" : 99995.5,
+          "n" : 124,
+          "played_right" : 49
+        },
+        "tag:arabianMate" : {
+          "mate_missed" : 40,
+          "mean_capped_loss" : 733.94495412844037,
+          "median_loss" : 0,
+          "n" : 109,
+          "played_right" : 69
+        },
+        "tag:attackingF2F7" : {
+          "mate_missed" : 127,
+          "mean_capped_loss" : 590.63993174061432,
+          "median_loss" : 0,
+          "n" : 586,
+          "played_right" : 309
+        },
+        "tag:attraction" : {
+          "mate_missed" : 1336,
+          "mean_capped_loss" : 891.86910774410774,
+          "median_loss" : 649,
+          "n" : 4752,
+          "played_right" : 1261
+        },
+        "tag:backRankMate" : {
+          "mate_missed" : 1014,
+          "mean_capped_loss" : 739.57090776522057,
+          "median_loss" : 0,
+          "n" : 2743,
+          "played_right" : 1727
+        },
+        "tag:balestraMate" : {
+          "mate_missed" : 21,
+          "mean_capped_loss" : 1050,
+          "median_loss" : 99816.5,
+          "n" : 40,
+          "played_right" : 19
+        },
+        "tag:bishopEndgame" : {
+          "mate_missed" : 25,
+          "mean_capped_loss" : 268.59560906515583,
+          "median_loss" : 0,
+          "n" : 1412,
+          "played_right" : 815
+        },
+        "tag:blindSwineMate" : {
+          "mate_missed" : 57,
+          "mean_capped_loss" : 1187.5,
+          "median_loss" : 99930,
+          "n" : 96,
+          "played_right" : 39
+        },
+        "tag:bodenMate" : {
+          "mate_missed" : 29,
+          "mean_capped_loss" : 1183.6734693877552,
+          "median_loss" : 99889,
+          "n" : 49,
+          "played_right" : 20
+        },
+        "tag:capturingDefender" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 325.98752228163994,
+          "median_loss" : 356,
+          "n" : 561,
+          "played_right" : 233
+        },
+        "tag:castling" : {
+          "mate_missed" : 1,
+          "mean_capped_loss" : 291.89230769230767,
+          "median_loss" : 0,
+          "n" : 65,
+          "played_right" : 35
+        },
+        "tag:clearance" : {
+          "mate_missed" : 271,
+          "mean_capped_loss" : 644.69493844049248,
+          "median_loss" : 430.5,
+          "n" : 1462,
+          "played_right" : 570
+        },
+        "tag:collinearMove" : {
+          "mate_missed" : 46,
+          "mean_capped_loss" : 887.59890109890114,
+          "median_loss" : 752,
+          "n" : 182,
+          "played_right" : 46
+        },
+        "tag:cornerMate" : {
+          "mate_missed" : 122,
+          "mean_capped_loss" : 1226.1306532663316,
+          "median_loss" : 99900,
+          "n" : 199,
+          "played_right" : 77
+        },
+        "tag:crushing" : {
+          "mate_missed" : 12,
+          "mean_capped_loss" : 319.26353670689844,
+          "median_loss" : 0,
+          "n" : 36124,
+          "played_right" : 19911
+        },
+        "tag:defensiveMove" : {
+          "mate_missed" : 7,
+          "mean_capped_loss" : 256.70255664103098,
+          "median_loss" : 0,
+          "n" : 4811,
+          "played_right" : 2989
+        },
+        "tag:deflection" : {
+          "mate_missed" : 545,
+          "mean_capped_loss" : 467.32315553339981,
+          "median_loss" : 374,
+          "n" : 8024,
+          "played_right" : 3622
+        },
+        "tag:discoveredAttack" : {
+          "mate_missed" : 631,
+          "mean_capped_loss" : 573.11934260429837,
+          "median_loss" : 505,
+          "n" : 7910,
+          "played_right" : 2769
+        },
+        "tag:discoveredCheck" : {
+          "mate_missed" : 852,
+          "mean_capped_loss" : 799.32624999999996,
+          "median_loss" : 556,
+          "n" : 3200,
+          "played_right" : 1215
+        },
+        "tag:doubleBishopMate" : {
+          "mate_missed" : 11,
+          "mean_capped_loss" : 628.57142857142856,
+          "median_loss" : 0,
+          "n" : 35,
+          "played_right" : 24
+        },
+        "tag:doubleCheck" : {
+          "mate_missed" : 502,
+          "mean_capped_loss" : 1245.7209567198179,
+          "median_loss" : 99862,
+          "n" : 878,
+          "played_right" : 251
+        },
+        "tag:dovetailMate" : {
+          "mate_missed" : 41,
+          "mean_capped_loss" : 863.15789473684208,
+          "median_loss" : 0,
+          "n" : 95,
+          "played_right" : 54
+        },
+        "tag:endgame" : {
+          "mate_missed" : 5180,
+          "mean_capped_loss" : 457.89898270833811,
+          "median_loss" : 0,
+          "n" : 43547,
+          "played_right" : 24685
+        },
+        "tag:enPassant" : {
+          "mate_missed" : 15,
+          "mean_capped_loss" : 444.86394557823127,
+          "median_loss" : 0,
+          "n" : 147,
+          "played_right" : 79
+        },
+        "tag:epauletteMate" : {
+          "mate_missed" : 207,
+          "mean_capped_loss" : 1042.8211586901764,
+          "median_loss" : 99791,
+          "n" : 397,
+          "played_right" : 189
+        },
+        "tag:equality" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 75.599999999999994,
+          "median_loss" : 0,
+          "n" : 10,
+          "played_right" : 8
+        },
+        "tag:exposedKing" : {
+          "mate_missed" : 237,
+          "mean_capped_loss" : 452.395305907173,
+          "median_loss" : 249,
+          "n" : 3792,
+          "played_right" : 1871
+        },
+        "tag:fork" : {
+          "mate_missed" : 296,
+          "mean_capped_loss" : 335.29773505398998,
+          "median_loss" : 0,
+          "n" : 7594,
+          "played_right" : 4410
+        },
+        "tag:hangingPiece" : {
+          "mate_missed" : 78,
+          "mean_capped_loss" : 152.15704183853859,
+          "median_loss" : 0,
+          "n" : 6788,
+          "played_right" : 5650
+        },
+        "tag:hookMate" : {
+          "mate_missed" : 64,
+          "mean_capped_loss" : 870.74829931972783,
+          "median_loss" : 0,
+          "n" : 147,
+          "played_right" : 83
+        },
+        "tag:interference" : {
+          "mate_missed" : 9,
+          "mean_capped_loss" : 389.4743935309973,
+          "median_loss" : 201,
+          "n" : 371,
+          "played_right" : 184
+        },
+        "tag:intermezzo" : {
+          "mate_missed" : 54,
+          "mean_capped_loss" : 450.05681818181819,
+          "median_loss" : 406,
+          "n" : 1232,
+          "played_right" : 517
+        },
+        "tag:killBoxMate" : {
+          "mate_missed" : 71,
+          "mean_capped_loss" : 871.16564417177915,
+          "median_loss" : 0,
+          "n" : 163,
+          "played_right" : 90
+        },
+        "tag:kingsideAttack" : {
+          "mate_missed" : 1906,
+          "mean_capped_loss" : 695.4516790566521,
+          "median_loss" : 428,
+          "n" : 7802,
+          "played_right" : 3566
+        },
+        "tag:knightEndgame" : {
+          "mate_missed" : 40,
+          "mean_capped_loss" : 244.22176591375771,
+          "median_loss" : 0,
+          "n" : 974,
+          "played_right" : 650
+        },
+        "tag:long" : {
+          "mate_missed" : 2319,
+          "mean_capped_loss" : 447.74509370742663,
+          "median_loss" : 0,
+          "n" : 27159,
+          "played_right" : 13948
+        },
+        "tag:master" : {
+          "mate_missed" : 1326,
+          "mean_capped_loss" : 462.58839461588968,
+          "median_loss" : 0,
+          "n" : 12184,
+          "played_right" : 6361
+        },
+        "tag:masterVsMaster" : {
+          "mate_missed" : 126,
+          "mean_capped_loss" : 477.87445510026157,
+          "median_loss" : 254,
+          "n" : 1147,
+          "played_right" : 564
+        },
+        "tag:mate" : {
+          "mate_missed" : 12554,
+          "mean_capped_loss" : 965.26956488314886,
+          "median_loss" : 0,
+          "n" : 26016,
+          "played_right" : 13386
+        },
+        "tag:mateIn1" : {
+          "mate_missed" : 3801,
+          "mean_capped_loss" : 819.97627008952645,
+          "median_loss" : 0,
+          "n" : 9271,
+          "played_right" : 5404
+        },
+        "tag:mateIn2" : {
+          "mate_missed" : 5860,
+          "mean_capped_loss" : 1053.3884594643177,
+          "median_loss" : 99848.5,
+          "n" : 11126,
+          "played_right" : 5266
+        },
+        "tag:mateIn3" : {
+          "mate_missed" : 2316,
+          "mean_capped_loss" : 996.91135972461268,
+          "median_loss" : 0,
+          "n" : 4648,
+          "played_right" : 2326
+        },
+        "tag:mateIn4" : {
+          "mate_missed" : 431,
+          "mean_capped_loss" : 1206.4650837988827,
+          "median_loss" : 99725.5,
+          "n" : 716,
+          "played_right" : 283
+        },
+        "tag:mateIn5" : {
+          "mate_missed" : 146,
+          "mean_capped_loss" : 1148.9411764705883,
+          "median_loss" : 99549,
+          "n" : 255,
+          "played_right" : 107
+        },
+        "tag:middlegame" : {
+          "mate_missed" : 6867,
+          "mean_capped_loss" : 584.41863598673297,
+          "median_loss" : 143,
+          "n" : 38592,
+          "played_right" : 19231
+        },
+        "tag:morphysMate" : {
+          "mate_missed" : 110,
+          "mean_capped_loss" : 1078.4313725490197,
+          "median_loss" : 99768,
+          "n" : 204,
+          "played_right" : 92
+        },
+        "tag:oneMove" : {
+          "mate_missed" : 3801,
+          "mean_capped_loss" : 817.8243519414865,
+          "median_loss" : 0,
+          "n" : 9297,
+          "played_right" : 5427
+        },
+        "tag:opening" : {
+          "mate_missed" : 544,
+          "mean_capped_loss" : 351.82752761257433,
+          "median_loss" : 0,
+          "n" : 8239,
+          "played_right" : 4412
+        },
+        "tag:operaMate" : {
+          "mate_missed" : 427,
+          "mean_capped_loss" : 1002.3474178403756,
+          "median_loss" : 99669.5,
+          "n" : 852,
+          "played_right" : 424
+        },
+        "tag:pawnEndgame" : {
+          "mate_missed" : 12,
+          "mean_capped_loss" : 179.43562014193984,
+          "median_loss" : 0,
+          "n" : 2959,
+          "played_right" : 2154
+        },
+        "tag:pillsburysMate" : {
+          "mate_missed" : 546,
+          "mean_capped_loss" : 1139.109375,
+          "median_loss" : 99863,
+          "n" : 960,
+          "played_right" : 412
+        },
+        "tag:pin" : {
+          "mate_missed" : 921,
+          "mean_capped_loss" : 529.35723431498081,
+          "median_loss" : 371.5,
+          "n" : 7810,
+          "played_right" : 3633
+        },
+        "tag:promotion" : {
+          "mate_missed" : 137,
+          "mean_capped_loss" : 290.78351309707244,
+          "median_loss" : 0,
+          "n" : 7788,
+          "played_right" : 4954
+        },
+        "tag:queenEndgame" : {
+          "mate_missed" : 169,
+          "mean_capped_loss" : 571.98338220918868,
+          "median_loss" : 0,
+          "n" : 1023,
+          "played_right" : 512
+        },
+        "tag:queenRookEndgame" : {
+          "mate_missed" : 69,
+          "mean_capped_loss" : 450.23868954758188,
+          "median_loss" : 0,
+          "n" : 641,
+          "played_right" : 391
+        },
+        "tag:queensideAttack" : {
+          "mate_missed" : 451,
+          "mean_capped_loss" : 805.12764550264546,
+          "median_loss" : 518,
+          "n" : 1512,
+          "played_right" : 650
+        },
+        "tag:quietMove" : {
+          "mate_missed" : 91,
+          "mean_capped_loss" : 322.31822565091608,
+          "median_loss" : 0,
+          "n" : 4148,
+          "played_right" : 2263
+        },
+        "tag:rookEndgame" : {
+          "mate_missed" : 357,
+          "mean_capped_loss" : 397.4525297319089,
+          "median_loss" : 0,
+          "n" : 4961,
+          "played_right" : 2611
+        },
+        "tag:sacrifice" : {
+          "mate_missed" : 4187,
+          "mean_capped_loss" : 928.30312949065944,
+          "median_loss" : 637,
+          "n" : 12526,
+          "played_right" : 3568
+        },
+        "tag:short" : {
+          "mate_missed" : 5863,
+          "mean_capped_loss" : 502.45109741541012,
+          "median_loss" : 0,
+          "n" : 41051,
+          "played_right" : 22030
+        },
+        "tag:skewer" : {
+          "mate_missed" : 7,
+          "mean_capped_loss" : 340.5396070975919,
+          "median_loss" : 0,
+          "n" : 6312,
+          "played_right" : 3193
+        },
+        "tag:smotheredMate" : {
+          "mate_missed" : 90,
+          "mean_capped_loss" : 712.91304347826087,
+          "median_loss" : 0,
+          "n" : 253,
+          "played_right" : 161
+        },
+        "tag:superGM" : {
+          "mate_missed" : 5,
+          "mean_capped_loss" : 421.68965517241378,
+          "median_loss" : 99,
+          "n" : 58,
+          "played_right" : 29
+        },
+        "tag:swallowstailMate" : {
+          "mate_missed" : 78,
+          "mean_capped_loss" : 1099.4084507042253,
+          "median_loss" : 99843,
+          "n" : 142,
+          "played_right" : 63
+        },
+        "tag:trappedPiece" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 290.49154746423926,
+          "median_loss" : 294,
+          "n" : 769,
+          "played_right" : 370
+        },
+        "tag:triangleMate" : {
+          "mate_missed" : 38,
+          "mean_capped_loss" : 775.51020408163265,
+          "median_loss" : 0,
+          "n" : 98,
+          "played_right" : 60
+        },
+        "tag:underPromotion" : {
+          "mate_missed" : 12,
+          "mean_capped_loss" : 1004.6415094339623,
+          "median_loss" : 917,
+          "n" : 53,
+          "played_right" : 13
+        },
+        "tag:veryLong" : {
+          "mate_missed" : 583,
+          "mean_capped_loss" : 387.71006107360978,
+          "median_loss" : 0,
+          "n" : 12444,
+          "played_right" : 6687
+        },
+        "tag:vukovicMate" : {
+          "mate_missed" : 32,
+          "mean_capped_loss" : 752.94117647058829,
+          "median_loss" : 0,
+          "n" : 85,
+          "played_right" : 52
+        },
+        "tag:xRayAttack" : {
+          "mate_missed" : 119,
+          "mean_capped_loss" : 957.32176656151421,
+          "median_loss" : 720,
+          "n" : 317,
+          "played_right" : 116
+        },
+        "tag:zugzwang" : {
+          "mate_missed" : 4,
+          "mean_capped_loss" : 199.97222222222223,
+          "median_loss" : 0,
+          "n" : 504,
+          "played_right" : 340
+        }
+      },
+      "model_id" : "20261205-103-hWOT",
+      "trainer_step" : 500000
+    },
+    {
+      "groups" : {
+        "all" : {
+          "mate_missed" : 12160,
+          "mean_capped_loss" : 481.46743676558452,
+          "median_loss" : 0,
+          "n" : 90378,
+          "played_right" : 49888
+        },
+        "category:lichessDeflection" : {
+          "mate_missed" : 243,
+          "mean_capped_loss" : 414.87481196724053,
+          "median_loss" : 338,
+          "n" : 5983,
+          "played_right" : 2789
+        },
+        "category:lichessDiscoveredAttack" : {
+          "mate_missed" : 154,
+          "mean_capped_loss" : 488.47543035993738,
+          "median_loss" : 481,
+          "n" : 6390,
+          "played_right" : 2315
+        },
+        "category:lichessEndgame" : {
+          "mate_missed" : 178,
+          "mean_capped_loss" : 282.96689970038523,
+          "median_loss" : 0,
+          "n" : 7009,
+          "played_right" : 4339
+        },
+        "category:lichessFork" : {
+          "mate_missed" : 118,
+          "mean_capped_loss" : 298.11906193625975,
+          "median_loss" : 0,
+          "n" : 6652,
+          "played_right" : 3891
+        },
+        "category:lichessHangingPiece" : {
+          "mate_missed" : 10,
+          "mean_capped_loss" : 137.65035076530611,
+          "median_loss" : 0,
+          "n" : 6272,
+          "played_right" : 5226
+        },
+        "category:lichessMateIn1" : {
+          "mate_missed" : 3473,
+          "mean_capped_loss" : 749.21799158666806,
+          "median_loss" : 0,
+          "n" : 9271,
+          "played_right" : 5726
+        },
+        "category:lichessMateIn2" : {
+          "mate_missed" : 5753,
+          "mean_capped_loss" : 1034.1542333273414,
+          "median_loss" : 99822,
+          "n" : 11126,
+          "played_right" : 5373
+        },
+        "category:lichessMiddlegame" : {
+          "mate_missed" : 163,
+          "mean_capped_loss" : 316.47819133469034,
+          "median_loss" : 0,
+          "n" : 6878,
+          "played_right" : 4031
+        },
+        "category:lichessOpening" : {
+          "mate_missed" : 57,
+          "mean_capped_loss" : 245.94546794399412,
+          "median_loss" : 0,
+          "n" : 5428,
+          "played_right" : 3108
+        },
+        "category:lichessPin" : {
+          "mate_missed" : 107,
+          "mean_capped_loss" : 356.64930667526602,
+          "median_loss" : 0,
+          "n" : 6202,
+          "played_right" : 3206
+        },
+        "category:lichessPromotion" : {
+          "mate_missed" : 38,
+          "mean_capped_loss" : 249.0581801610208,
+          "median_loss" : 0,
+          "n" : 6583,
+          "played_right" : 4429
+        },
+        "category:lichessSacrifice" : {
+          "mate_missed" : 1861,
+          "mean_capped_loss" : 812.97301907272447,
+          "median_loss" : 517,
+          "n" : 6449,
+          "played_right" : 2324
+        },
+        "category:lichessSkewer" : {
+          "mate_missed" : 5,
+          "mean_capped_loss" : 329.69568052159741,
+          "median_loss" : 0,
+          "n" : 6135,
+          "played_right" : 3131
+        },
+        "phase:0-4" : {
+          "mate_missed" : 429,
+          "mean_capped_loss" : 264.00781024009257,
+          "median_loss" : 0,
+          "n" : 13828,
+          "played_right" : 8995
+        },
+        "phase:5-8" : {
+          "mate_missed" : 4706,
+          "mean_capped_loss" : 531.34812746054718,
+          "median_loss" : 0,
+          "n" : 29719,
+          "played_right" : 16141
+        },
+        "phase:9-14" : {
+          "mate_missed" : 6544,
+          "mean_capped_loss" : 533.21117383123465,
+          "median_loss" : 0,
+          "n" : 41454,
+          "played_right" : 21770
+        },
+        "phase:15-22" : {
+          "mate_missed" : 481,
+          "mean_capped_loss" : 366.09503440580249,
+          "median_loss" : 0,
+          "n" : 5377,
+          "played_right" : 2982
+        },
+        "rating:400-799" : {
+          "mate_missed" : 1296,
+          "mean_capped_loss" : 359.3992007992008,
+          "median_loss" : 0,
+          "n" : 10010,
+          "played_right" : 7319
+        },
+        "rating:800-1199" : {
+          "mate_missed" : 1973,
+          "mean_capped_loss" : 361.07485176521789,
+          "median_loss" : 0,
+          "n" : 18383,
+          "played_right" : 12644
+        },
+        "rating:1200-1599" : {
+          "mate_missed" : 2683,
+          "mean_capped_loss" : 502.54720217674196,
+          "median_loss" : 0,
+          "n" : 16906,
+          "played_right" : 9674
+        },
+        "rating:1600-1999" : {
+          "mate_missed" : 3476,
+          "mean_capped_loss" : 622.49994329779997,
+          "median_loss" : 355,
+          "n" : 17636,
+          "played_right" : 8284
+        },
+        "rating:2000-2399" : {
+          "mate_missed" : 2371,
+          "mean_capped_loss" : 586.14879478827356,
+          "median_loss" : 395,
+          "n" : 15350,
+          "played_right" : 6521
+        },
+        "rating:2400-2799" : {
+          "mate_missed" : 360,
+          "mean_capped_loss" : 399.73615916955015,
+          "median_loss" : 317,
+          "n" : 11560,
+          "played_right" : 5209
+        },
+        "rating:2800-3199" : {
+          "mate_missed" : 1,
+          "mean_capped_loss" : 349.03001876172607,
+          "median_loss" : 281,
+          "n" : 533,
+          "played_right" : 237
+        },
+        "tag:advancedPawn" : {
+          "mate_missed" : 241,
+          "mean_capped_loss" : 295.06022036474167,
+          "median_loss" : 0,
+          "n" : 10528,
+          "played_right" : 6597
+        },
+        "tag:advantage" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 290.92302435164203,
+          "median_loss" : 0,
+          "n" : 27801,
+          "played_right" : 15327
+        },
+        "tag:anastasiaMate" : {
+          "mate_missed" : 70,
+          "mean_capped_loss" : 1129.0322580645161,
+          "median_loss" : 99950,
+          "n" : 124,
+          "played_right" : 54
+        },
+        "tag:arabianMate" : {
+          "mate_missed" : 44,
+          "mean_capped_loss" : 807.33944954128435,
+          "median_loss" : 0,
+          "n" : 109,
+          "played_right" : 65
+        },
+        "tag:attackingF2F7" : {
+          "mate_missed" : 91,
+          "mean_capped_loss" : 441.67576791808875,
+          "median_loss" : 0,
+          "n" : 586,
+          "played_right" : 374
+        },
+        "tag:attraction" : {
+          "mate_missed" : 1324,
+          "mean_capped_loss" : 878.44781144781143,
+          "median_loss" : 630,
+          "n" : 4752,
+          "played_right" : 1323
+        },
+        "tag:backRankMate" : {
+          "mate_missed" : 1067,
+          "mean_capped_loss" : 777.98031352533724,
+          "median_loss" : 0,
+          "n" : 2743,
+          "played_right" : 1675
+        },
+        "tag:balestraMate" : {
+          "mate_missed" : 15,
+          "mean_capped_loss" : 750,
+          "median_loss" : 0,
+          "n" : 40,
+          "played_right" : 25
+        },
+        "tag:bishopEndgame" : {
+          "mate_missed" : 20,
+          "mean_capped_loss" : 248.15934844192634,
+          "median_loss" : 0,
+          "n" : 1412,
+          "played_right" : 849
+        },
+        "tag:blindSwineMate" : {
+          "mate_missed" : 63,
+          "mean_capped_loss" : 1312.5,
+          "median_loss" : 99967,
+          "n" : 96,
+          "played_right" : 33
+        },
+        "tag:bodenMate" : {
+          "mate_missed" : 32,
+          "mean_capped_loss" : 1306.1224489795918,
+          "median_loss" : 99900,
+          "n" : 49,
+          "played_right" : 17
+        },
+        "tag:capturingDefender" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 312.38859180035649,
+          "median_loss" : 343,
+          "n" : 561,
+          "played_right" : 243
+        },
+        "tag:castling" : {
+          "mate_missed" : 1,
+          "mean_capped_loss" : 276.56923076923078,
+          "median_loss" : 0,
+          "n" : 65,
+          "played_right" : 35
+        },
+        "tag:clearance" : {
+          "mate_missed" : 266,
+          "mean_capped_loss" : 630.69767441860461,
+          "median_loss" : 420.5,
+          "n" : 1462,
+          "played_right" : 586
+        },
+        "tag:collinearMove" : {
+          "mate_missed" : 42,
+          "mean_capped_loss" : 823.1868131868132,
+          "median_loss" : 692,
+          "n" : 182,
+          "played_right" : 57
+        },
+        "tag:cornerMate" : {
+          "mate_missed" : 110,
+          "mean_capped_loss" : 1105.5276381909548,
+          "median_loss" : 99828,
+          "n" : 199,
+          "played_right" : 89
+        },
+        "tag:crushing" : {
+          "mate_missed" : 13,
+          "mean_capped_loss" : 304.47109954600819,
+          "median_loss" : 0,
+          "n" : 36124,
+          "played_right" : 20503
+        },
+        "tag:defensiveMove" : {
+          "mate_missed" : 7,
+          "mean_capped_loss" : 249.16399916857202,
+          "median_loss" : 0,
+          "n" : 4811,
+          "played_right" : 3027
+        },
+        "tag:deflection" : {
+          "mate_missed" : 524,
+          "mean_capped_loss" : 453.23005982053837,
+          "median_loss" : 350,
+          "n" : 8024,
+          "played_right" : 3699
+        },
+        "tag:discoveredAttack" : {
+          "mate_missed" : 630,
+          "mean_capped_loss" : 555.55385587863464,
+          "median_loss" : 488,
+          "n" : 7910,
+          "played_right" : 2908
+        },
+        "tag:discoveredCheck" : {
+          "mate_missed" : 825,
+          "mean_capped_loss" : 765.4659375,
+          "median_loss" : 511.5,
+          "n" : 3200,
+          "played_right" : 1313
+        },
+        "tag:doubleBishopMate" : {
+          "mate_missed" : 10,
+          "mean_capped_loss" : 571.42857142857144,
+          "median_loss" : 0,
+          "n" : 35,
+          "played_right" : 25
+        },
+        "tag:doubleCheck" : {
+          "mate_missed" : 462,
+          "mean_capped_loss" : 1146.127562642369,
+          "median_loss" : 99792,
+          "n" : 878,
+          "played_right" : 302
+        },
+        "tag:dovetailMate" : {
+          "mate_missed" : 44,
+          "mean_capped_loss" : 926.31578947368416,
+          "median_loss" : 0,
+          "n" : 95,
+          "played_right" : 51
+        },
+        "tag:endgame" : {
+          "mate_missed" : 5135,
+          "mean_capped_loss" : 446.45635749879443,
+          "median_loss" : 0,
+          "n" : 43547,
+          "played_right" : 25136
+        },
+        "tag:enPassant" : {
+          "mate_missed" : 16,
+          "mean_capped_loss" : 459.45578231292518,
+          "median_loss" : 0,
+          "n" : 147,
+          "played_right" : 78
+        },
+        "tag:epauletteMate" : {
+          "mate_missed" : 212,
+          "mean_capped_loss" : 1068.0100755667506,
+          "median_loss" : 99800,
+          "n" : 397,
+          "played_right" : 184
+        },
+        "tag:equality" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 146.5,
+          "median_loss" : 0,
+          "n" : 10,
+          "played_right" : 7
+        },
+        "tag:exposedKing" : {
+          "mate_missed" : 226,
+          "mean_capped_loss" : 436.22494725738397,
+          "median_loss" : 0,
+          "n" : 3792,
+          "played_right" : 1921
+        },
+        "tag:fork" : {
+          "mate_missed" : 270,
+          "mean_capped_loss" : 307.66842243876744,
+          "median_loss" : 0,
+          "n" : 7594,
+          "played_right" : 4624
+        },
+        "tag:hangingPiece" : {
+          "mate_missed" : 61,
+          "mean_capped_loss" : 142.21317030053035,
+          "median_loss" : 0,
+          "n" : 6788,
+          "played_right" : 5689
+        },
+        "tag:hookMate" : {
+          "mate_missed" : 68,
+          "mean_capped_loss" : 925.17006802721085,
+          "median_loss" : 0,
+          "n" : 147,
+          "played_right" : 79
+        },
+        "tag:interference" : {
+          "mate_missed" : 9,
+          "mean_capped_loss" : 383.6576819407008,
+          "median_loss" : 0,
+          "n" : 371,
+          "played_right" : 190
+        },
+        "tag:intermezzo" : {
+          "mate_missed" : 49,
+          "mean_capped_loss" : 423.72077922077921,
+          "median_loss" : 381,
+          "n" : 1232,
+          "played_right" : 543
+        },
+        "tag:killBoxMate" : {
+          "mate_missed" : 68,
+          "mean_capped_loss" : 834.35582822085894,
+          "median_loss" : 0,
+          "n" : 163,
+          "played_right" : 93
+        },
+        "tag:kingsideAttack" : {
+          "mate_missed" : 1827,
+          "mean_capped_loss" : 664.94027172519861,
+          "median_loss" : 347,
+          "n" : 7802,
+          "played_right" : 3761
+        },
+        "tag:knightEndgame" : {
+          "mate_missed" : 37,
+          "mean_capped_loss" : 218.27207392197124,
+          "median_loss" : 0,
+          "n" : 974,
+          "played_right" : 691
+        },
+        "tag:long" : {
+          "mate_missed" : 2340,
+          "mean_capped_loss" : 437.91674951213224,
+          "median_loss" : 0,
+          "n" : 27159,
+          "played_right" : 14237
+        },
+        "tag:master" : {
+          "mate_missed" : 1287,
+          "mean_capped_loss" : 444.63402823374918,
+          "median_loss" : 0,
+          "n" : 12184,
+          "played_right" : 6564
+        },
+        "tag:masterVsMaster" : {
+          "mate_missed" : 122,
+          "mean_capped_loss" : 458.93025283347862,
+          "median_loss" : 0,
+          "n" : 1147,
+          "played_right" : 594
+        },
+        "tag:mate" : {
+          "mate_missed" : 12126,
+          "mean_capped_loss" : 932.40221402214024,
+          "median_loss" : 0,
+          "n" : 26016,
+          "played_right" : 13809
+        },
+        "tag:mateIn1" : {
+          "mate_missed" : 3473,
+          "mean_capped_loss" : 749.21799158666806,
+          "median_loss" : 0,
+          "n" : 9271,
+          "played_right" : 5726
+        },
+        "tag:mateIn2" : {
+          "mate_missed" : 5753,
+          "mean_capped_loss" : 1034.1542333273414,
+          "median_loss" : 99822,
+          "n" : 11126,
+          "played_right" : 5373
+        },
+        "tag:mateIn3" : {
+          "mate_missed" : 2336,
+          "mean_capped_loss" : 1005.2854991394148,
+          "median_loss" : 99680,
+          "n" : 4648,
+          "played_right" : 2308
+        },
+        "tag:mateIn4" : {
+          "mate_missed" : 423,
+          "mean_capped_loss" : 1184.1187150837989,
+          "median_loss" : 99717,
+          "n" : 716,
+          "played_right" : 291
+        },
+        "tag:mateIn5" : {
+          "mate_missed" : 141,
+          "mean_capped_loss" : 1117.5686274509803,
+          "median_loss" : 99496,
+          "n" : 255,
+          "played_right" : 111
+        },
+        "tag:middlegame" : {
+          "mate_missed" : 6538,
+          "mean_capped_loss" : 554.83836028192377,
+          "median_loss" : 0,
+          "n" : 38592,
+          "played_right" : 20087
+        },
+        "tag:morphysMate" : {
+          "mate_missed" : 101,
+          "mean_capped_loss" : 990.1960784313726,
+          "median_loss" : 0,
+          "n" : 204,
+          "played_right" : 101
+        },
+        "tag:oneMove" : {
+          "mate_missed" : 3473,
+          "mean_capped_loss" : 747.30041949015811,
+          "median_loss" : 0,
+          "n" : 9297,
+          "played_right" : 5748
+        },
+        "tag:opening" : {
+          "mate_missed" : 487,
+          "mean_capped_loss" : 322.84342760043694,
+          "median_loss" : 0,
+          "n" : 8239,
+          "played_right" : 4665
+        },
+        "tag:operaMate" : {
+          "mate_missed" : 428,
+          "mean_capped_loss" : 1004.6948356807512,
+          "median_loss" : 99674.5,
+          "n" : 852,
+          "played_right" : 423
+        },
+        "tag:pawnEndgame" : {
+          "mate_missed" : 13,
+          "mean_capped_loss" : 164.66914498141264,
+          "median_loss" : 0,
+          "n" : 2959,
+          "played_right" : 2224
+        },
+        "tag:pillsburysMate" : {
+          "mate_missed" : 576,
+          "mean_capped_loss" : 1201.609375,
+          "median_loss" : 99890.5,
+          "n" : 960,
+          "played_right" : 382
+        },
+        "tag:pin" : {
+          "mate_missed" : 850,
+          "mean_capped_loss" : 490.58898847631241,
+          "median_loss" : 237.5,
+          "n" : 7810,
+          "played_right" : 3871
+        },
+        "tag:promotion" : {
+          "mate_missed" : 142,
+          "mean_capped_loss" : 281.09347714432459,
+          "median_loss" : 0,
+          "n" : 7788,
+          "played_right" : 5054
+        },
+        "tag:queenEndgame" : {
+          "mate_missed" : 157,
+          "mean_capped_loss" : 540.3059628543499,
+          "median_loss" : 0,
+          "n" : 1023,
+          "played_right" : 532
+        },
+        "tag:queenRookEndgame" : {
+          "mate_missed" : 63,
+          "mean_capped_loss" : 444.19188767550702,
+          "median_loss" : 0,
+          "n" : 641,
+          "played_right" : 385
+        },
+        "tag:queensideAttack" : {
+          "mate_missed" : 435,
+          "mean_capped_loss" : 768.90873015873012,
+          "median_loss" : 432,
+          "n" : 1512,
+          "played_right" : 694
+        },
+        "tag:quietMove" : {
+          "mate_missed" : 89,
+          "mean_capped_loss" : 315.88476374156221,
+          "median_loss" : 0,
+          "n" : 4148,
+          "played_right" : 2299
+        },
+        "tag:rookEndgame" : {
+          "mate_missed" : 358,
+          "mean_capped_loss" : 388.80911106631726,
+          "median_loss" : 0,
+          "n" : 4961,
+          "played_right" : 2669
+        },
+        "tag:sacrifice" : {
+          "mate_missed" : 4230,
+          "mean_capped_loss" : 928.74820373622867,
+          "median_loss" : 628,
+          "n" : 12526,
+          "played_right" : 3600
+        },
+        "tag:short" : {
+          "mate_missed" : 5757,
+          "mean_capped_loss" : 484.28993203576039,
+          "median_loss" : 0,
+          "n" : 41051,
+          "played_right" : 22809
+        },
+        "tag:skewer" : {
+          "mate_missed" : 6,
+          "mean_capped_loss" : 327.67633079847911,
+          "median_loss" : 0,
+          "n" : 6312,
+          "played_right" : 3240
+        },
+        "tag:smotheredMate" : {
+          "mate_missed" : 75,
+          "mean_capped_loss" : 594.33596837944663,
+          "median_loss" : 0,
+          "n" : 253,
+          "played_right" : 176
+        },
+        "tag:superGM" : {
+          "mate_missed" : 6,
+          "mean_capped_loss" : 494.22413793103448,
+          "median_loss" : 322,
+          "n" : 58,
+          "played_right" : 27
+        },
+        "tag:swallowstailMate" : {
+          "mate_missed" : 75,
+          "mean_capped_loss" : 1057.1549295774648,
+          "median_loss" : 99788,
+          "n" : 142,
+          "played_right" : 66
+        },
+        "tag:trappedPiece" : {
+          "mate_missed" : 0,
+          "mean_capped_loss" : 269.81274382314695,
+          "median_loss" : 0,
+          "n" : 769,
+          "played_right" : 395
+        },
+        "tag:triangleMate" : {
+          "mate_missed" : 38,
+          "mean_capped_loss" : 775.51020408163265,
+          "median_loss" : 0,
+          "n" : 98,
+          "played_right" : 60
+        },
+        "tag:underPromotion" : {
+          "mate_missed" : 12,
+          "mean_capped_loss" : 908.88679245283015,
+          "median_loss" : 581,
+          "n" : 53,
+          "played_right" : 19
+        },
+        "tag:veryLong" : {
+          "mate_missed" : 569,
+          "mean_capped_loss" : 371.57561877209901,
+          "median_loss" : 0,
+          "n" : 12444,
+          "played_right" : 6852
+        },
+        "tag:vukovicMate" : {
+          "mate_missed" : 33,
+          "mean_capped_loss" : 776.47058823529414,
+          "median_loss" : 0,
+          "n" : 85,
+          "played_right" : 51
+        },
+        "tag:xRayAttack" : {
+          "mate_missed" : 112,
+          "mean_capped_loss" : 876.69085173501583,
+          "median_loss" : 580,
+          "n" : 317,
+          "played_right" : 135
+        },
+        "tag:zugzwang" : {
+          "mate_missed" : 4,
+          "mean_capped_loss" : 169.49007936507937,
+          "median_loss" : 0,
+          "n" : 504,
+          "played_right" : 365
+        }
+      },
+      "model_id" : "20261210-1628-iEMZ",
+      "trainer_step" : 890000
+    }
+  ],
+  "engine" : {
+    "binary_sha256" : "a13cb9cd8b52646ef82adb50fa192336e4413fcfef215c54874178ef6ef9b64a",
+    "depth" : 14,
+    "hash_mb" : 64,
+    "id_name" : "Stockfish dev-20260529-b1053e60",
+    "multipv" : 1,
+    "path" : "\/Users\/andrew\/bin\/stockfish",
+    "processes" : 4,
+    "threads" : 1
+  },
+  "git" : "e01df9be",
+  "mode" : "puzzles",
+  "rules" : {
+    "checkmate_child" : 100000,
+    "engine_mate_n" : "±(100000 − 100·|n|)",
+    "loss_cap" : 2000,
+    "mate_missed" : "right child ≥ 50000, played below",
+    "perspective" : "child scored with the opponent to move, negated into the mover's view",
+    "stalemate_child" : 0
+  },
+  "schema" : 1,
+  "set" : {
+    "fingerprint_sha256" : "7483846931880bf93ec21ac0aaa5b7b358da63c90c2c0647a9609266a075e490",
+    "id" : "lichess-large",
+    "puzzles" : 90378
+  }
+}

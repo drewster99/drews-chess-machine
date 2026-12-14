@@ -1,0 +1,20 @@
+[AVERAGE] averaged 10 checkpoints (steps 872000, 873000, 874000, 875000, 876000, 877000, 878000, 879000, 880000, 881000); recalibrated 14 batch norms on 16384 positions; trainables unchanged by calibration
+[AVERAGE] wrote /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/averages/rmxrv-avg-cycle-k10-872000-881000.safetensors (model 20261214-8283-pgXC)
+      334.02 real       332.17 user         4.38 sys
+          1926119424  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              587704  page reclaims
+                 606  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  31  voluntary context switches
+              124302  involuntary context switches
+       5033091463846  instructions retired
+        742780696911  cycles elapsed
+          2640185696  peak memory footprint

@@ -1,0 +1,25 @@
+[SF-LOSS] 4 engines (Stockfish dev-20260529-b1053e60, depth 14); 162367 cached evaluations
+[SF-LOSS] 5594 evaluations to run, 0 from the cache
+[SF-LOSS] 585 evaluations to run, 1334 from the cache
+[SF-LOSS] step 100000: mean capped loss vs game 68.9 cp, vs best 83.7 cp
+[SF-LOSS] step 500000: mean capped loss vs game 54.4 cp, vs best 71.0 cp
+[SF-LOSS] step 890000: mean capped loss vs game 55.9 cp, vs best 71.9 cp
+[SF-LOSS] done: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/stockfish-loss/corpus-3-checkpoints
+      229.54 real       836.07 user        10.24 sys
+          1768439808  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              225705  page reclaims
+                  67  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+               12841  voluntary context switches
+              579004  involuntary context switches
+        708494053277  instructions retired
+        142317384036  cycles elapsed
+          1724336048  peak memory footprint

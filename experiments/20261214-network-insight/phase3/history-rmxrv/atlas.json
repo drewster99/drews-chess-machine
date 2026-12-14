@@ -1,0 +1,396 @@
+{
+  "candidate_rule" : "never solved, or forgotten (CheckpointHistory.Classes)",
+  "candidates" : 17657,
+  "categorical_features" : [
+    "phase",
+    "category",
+    "played_instead",
+    "right_move_type",
+    "in_check"
+  ],
+  "checkpoint_list_sha256" : "136c3cd7947cdc189728b6f57b20b757afcd6260062d37702a8f490a03329727",
+  "clusters" : [
+    {
+      "cluster" : 0,
+      "control_mean_rating" : 1558.9921011058452,
+      "control_profile" : {
+        "category" : {
+          "lichessDeflection" : 0.052922590837282783,
+          "lichessDiscoveredAttack" : 0.069510268562401265,
+          "lichessEndgame" : 0.13665086887835703,
+          "lichessFork" : 0.092417061611374404,
+          "lichessHangingPiece" : 0.06398104265402843,
+          "lichessMateIn1" : 0.070300157977883096,
+          "lichessMateIn2" : 0.07582938388625593,
+          "lichessMiddlegame" : 0.10742496050552923,
+          "lichessOpening" : 0.073459715639810422,
+          "lichessPin" : 0.056872037914691941,
+          "lichessPromotion" : 0.14691943127962084,
+          "lichessSacrifice" : 0.012638230647709321,
+          "lichessSkewer" : 0.041074249605055291
+        },
+        "count" : 1266,
+        "in_check" : {
+          "check" : 0.0023696682464454978,
+          "no_check" : 0.99763033175355453
+        },
+        "legal_moves" : 25.820695102685622,
+        "material_lead" : -2.7322274881516586,
+        "mobility_difference" : -3.7227488151658767,
+        "mover_hanging" : 0.55213270142180093,
+        "mover_king_ring_attacked" : 1.773301737756714,
+        "mover_passed_pawns" : 0.5110584518167457,
+        "mover_pinned" : 0.090837282780410741,
+        "opponent_hanging" : 0.57582938388625593,
+        "opponent_king_ring_attacked" : 1.6145339652448658,
+        "opponent_passed_pawns" : 0.62164296998420221,
+        "opponent_pinned" : 0.13428120063191154,
+        "phase" : {
+          "0-4" : 0.28672985781990523,
+          "5-8" : 0.27962085308056872,
+          "9-14" : 0.36492890995260663,
+          "15-22" : 0.068720379146919433
+        },
+        "played_instead" : {
+          "other" : 1
+        },
+        "right_move_type" : {
+          "capture" : 0.37677725118483413,
+          "capture+check" : 0.27488151658767773,
+          "capture+check+en_passant" : 0.00078988941548183253,
+          "capture+check+promotion" : 0.0039494470774091624,
+          "capture+en_passant" : 0.0015797788309636651,
+          "check" : 0.10900473933649289,
+          "check+promotion" : 0.0071090047393364926,
+          "promotion" : 0.012638230647709321,
+          "quiet" : 0.2132701421800948
+        }
+      },
+      "example_ids" : [
+        "001h8",
+        "06Sro",
+        "0Di12",
+        "0Ieoa",
+        "0MVb6",
+        "0MfEk",
+        "0MfoO",
+        "0UlCn",
+        "0VQiI",
+        "0WxFD"
+      ],
+      "mean_rating" : 1834.6987068965518,
+      "medoid_categorical" : {
+        "category" : "lichessMateIn2",
+        "in_check" : "no_check",
+        "phase" : "9-14",
+        "played_instead" : "other",
+        "right_move_type" : "check"
+      },
+      "medoid_numeric" : {
+        "legal_moves" : 36,
+        "material_lead" : 0,
+        "mobility_difference" : -2,
+        "mover_hanging" : 1,
+        "mover_king_ring_attacked" : 2,
+        "mover_passed_pawns" : 0,
+        "mover_pinned" : 0,
+        "opponent_hanging" : 0,
+        "opponent_king_ring_attacked" : 2,
+        "opponent_passed_pawns" : 0,
+        "opponent_pinned" : 0
+      },
+      "played_instead" : {
+        "capture_instead_of_quiet" : 2158,
+        "check_instead_of_quiet" : 264,
+        "missed_underpromotion" : 14,
+        "other" : 6172,
+        "same_piece_wrong_square" : 2679,
+        "wrong_piece_same_target" : 313
+      },
+      "profile" : {
+        "category" : {
+          "lichessDeflection" : 0.10931034482758621,
+          "lichessDiscoveredAttack" : 0.086551724137931038,
+          "lichessEndgame" : 0.018362068965517241,
+          "lichessFork" : 0.067413793103448277,
+          "lichessHangingPiece" : 0.0069827586206896554,
+          "lichessMateIn1" : 0.095086206896551728,
+          "lichessMateIn2" : 0.22,
+          "lichessMiddlegame" : 0.076982758620689651,
+          "lichessOpening" : 0.043017241379310345,
+          "lichessPin" : 0.071724137931034479,
+          "lichessPromotion" : 0.017241379310344827,
+          "lichessSacrifice" : 0.13267241379310346,
+          "lichessSkewer" : 0.054655172413793106
+        },
+        "count" : 11600,
+        "in_check" : {
+          "check" : 0.0078448275862068959,
+          "no_check" : 0.99215517241379314
+        },
+        "legal_moves" : 35.987155172413793,
+        "material_lead" : -2.2048275862068967,
+        "mobility_difference" : -0.21706896551724139,
+        "mover_hanging" : 0.83801724137931033,
+        "mover_king_ring_attacked" : 1.6943103448275862,
+        "mover_passed_pawns" : 0.34215517241379312,
+        "mover_pinned" : 0.16405172413793104,
+        "opponent_hanging" : 0.45853448275862069,
+        "opponent_king_ring_attacked" : 2.4551724137931035,
+        "opponent_passed_pawns" : 0.52534482758620693,
+        "opponent_pinned" : 0.2595689655172414,
+        "phase" : {
+          "0-4" : 0.080689655172413791,
+          "5-8" : 0.18577586206896551,
+          "9-14" : 0.69293103448275861,
+          "15-22" : 0.04060344827586207
+        },
+        "played_instead" : {
+          "capture_instead_of_quiet" : 0.1860344827586207,
+          "check_instead_of_quiet" : 0.022758620689655173,
+          "missed_underpromotion" : 0.001206896551724138,
+          "other" : 0.53206896551724137,
+          "same_piece_wrong_square" : 0.23094827586206895,
+          "wrong_piece_same_target" : 0.026982758620689655
+        },
+        "right_move_type" : {
+          "capture" : 0.12491379310344827,
+          "capture+check" : 0.2317241379310345,
+          "capture+check+promotion+underpromotion" : 8.6206896551724131e-05,
+          "castling" : 0.00017241379310344826,
+          "check" : 0.56000000000000005,
+          "check+castling" : 0.00017241379310344826,
+          "check+promotion" : 0.00068965517241379305,
+          "check+promotion+underpromotion" : 0.0010344827586206897,
+          "promotion" : 0.00043103448275862068,
+          "promotion+underpromotion" : 8.6206896551724131e-05,
+          "quiet" : 0.080689655172413791
+        }
+      },
+      "rating_matched_controls" : 1266,
+      "size" : 11600,
+      "unmatched_members" : 10334
+    },
+    {
+      "cluster" : 1,
+      "control_mean_rating" : 1260.6958762886597,
+      "control_profile" : {
+        "category" : {
+          "lichessEndgame" : 0.33505154639175255,
+          "lichessFork" : 0.046391752577319589,
+          "lichessHangingPiece" : 0.24742268041237114,
+          "lichessMateIn1" : 0.015463917525773196,
+          "lichessMiddlegame" : 0.0051546391752577319,
+          "lichessOpening" : 0.010309278350515464,
+          "lichessPin" : 0.041237113402061855,
+          "lichessPromotion" : 0.29896907216494845
+        },
+        "count" : 194,
+        "in_check" : {
+          "check" : 0.0051546391752577319,
+          "no_check" : 0.99484536082474229
+        },
+        "legal_moves" : 18.164948453608247,
+        "material_lead" : -2.7371134020618557,
+        "mobility_difference" : -5.5979381443298966,
+        "mover_hanging" : 0.634020618556701,
+        "mover_king_ring_attacked" : 2.0567010309278349,
+        "mover_passed_pawns" : 0.82474226804123707,
+        "mover_pinned" : 0.041237113402061855,
+        "opponent_hanging" : 0.63917525773195871,
+        "opponent_king_ring_attacked" : 1.4329896907216495,
+        "opponent_passed_pawns" : 0.67010309278350511,
+        "opponent_pinned" : 0.046391752577319589,
+        "phase" : {
+          "0-4" : 0.50515463917525771,
+          "5-8" : 0.34020618556701032,
+          "9-14" : 0.13402061855670103,
+          "15-22" : 0.020618556701030927
+        },
+        "played_instead" : {
+          "other" : 1
+        },
+        "right_move_type" : {
+          "capture" : 0.5,
+          "capture+check" : 0.12371134020618557,
+          "capture+check+promotion" : 0.0051546391752577319,
+          "capture+promotion" : 0.0051546391752577319,
+          "check" : 0.077319587628865982,
+          "check+promotion" : 0.010309278350515464,
+          "promotion" : 0.0051546391752577319,
+          "quiet" : 0.27319587628865977
+        }
+      },
+      "example_ids" : [
+        "00ybx",
+        "01Dcf",
+        "0Cb7u",
+        "0SPSA",
+        "0dJBn",
+        "0gBV7",
+        "0z9u2",
+        "0zAnf",
+        "1ERze",
+        "1PK6M"
+      ],
+      "mean_rating" : 1883.4974409773815,
+      "medoid_categorical" : {
+        "category" : "lichessDiscoveredAttack",
+        "in_check" : "no_check",
+        "phase" : "5-8",
+        "played_instead" : "other",
+        "right_move_type" : "quiet"
+      },
+      "medoid_numeric" : {
+        "legal_moves" : 28,
+        "material_lead" : 0,
+        "mobility_difference" : 0,
+        "mover_hanging" : 0,
+        "mover_king_ring_attacked" : 0,
+        "mover_passed_pawns" : 0,
+        "mover_pinned" : 0,
+        "opponent_hanging" : 0,
+        "opponent_king_ring_attacked" : 1,
+        "opponent_passed_pawns" : 0,
+        "opponent_pinned" : 0
+      },
+      "played_instead" : {
+        "capture_instead_of_quiet" : 872,
+        "check_instead_of_quiet" : 322,
+        "missed_underpromotion" : 7,
+        "other" : 3347,
+        "same_piece_wrong_square" : 1342,
+        "wrong_piece_same_target" : 167
+      },
+      "profile" : {
+        "category" : {
+          "lichessDeflection" : 0.079742446755819707,
+          "lichessDiscoveredAttack" : 0.24087832260194816,
+          "lichessEndgame" : 0.11226679874525343,
+          "lichessFork" : 0.059435364041604752,
+          "lichessHangingPiece" : 0.0079247152055473002,
+          "lichessMateIn1" : 0.015519233944196797,
+          "lichessMateIn2" : 0.017335314512134721,
+          "lichessMiddlegame" : 0.032524351989433715,
+          "lichessOpening" : 0.059765560508502562,
+          "lichessPin" : 0.08287931319134885,
+          "lichessPromotion" : 0.087832260194815909,
+          "lichessSacrifice" : 0.12481426448736999,
+          "lichessSkewer" : 0.079082053822024101
+        },
+        "count" : 6057,
+        "in_check" : {
+          "check" : 0.018656100379725937,
+          "no_check" : 0.98134389962027402
+        },
+        "legal_moves" : 29.46442133069176,
+        "material_lead" : -1.3389466732705959,
+        "mobility_difference" : -0.73699851411589901,
+        "mover_hanging" : 0.4787848770018161,
+        "mover_king_ring_attacked" : 1.4234769687964339,
+        "mover_passed_pawns" : 0.44510483737824003,
+        "mover_pinned" : 0.10434208353970613,
+        "opponent_hanging" : 0.29222387320455673,
+        "opponent_king_ring_attacked" : 1.7551593197952782,
+        "opponent_passed_pawns" : 0.65098233448902099,
+        "opponent_pinned" : 0.2048869077100875,
+        "phase" : {
+          "0-4" : 0.15222057123988772,
+          "5-8" : 0.58114578174013543,
+          "9-14" : 0.18375433382862805,
+          "15-22" : 0.08287931319134885
+        },
+        "played_instead" : {
+          "capture_instead_of_quiet" : 0.14396565956744262,
+          "check_instead_of_quiet" : 0.053161631170546474,
+          "missed_underpromotion" : 0.0011556876341423147,
+          "other" : 0.55258378735347535,
+          "same_piece_wrong_square" : 0.2215618292884266,
+          "wrong_piece_same_target" : 0.027571404985966649
+        },
+        "right_move_type" : {
+          "capture" : 0.13174839029222388,
+          "capture+check" : 0.22519399042430246,
+          "capture+check+en_passant" : 0.00016509823344890211,
+          "capture+check+promotion+underpromotion" : 0.00016509823344890211,
+          "capture+promotion+underpromotion" : 0.00016509823344890211,
+          "check" : 0.16410764404820868,
+          "check+promotion" : 0.0014858841010401188,
+          "check+promotion+underpromotion" : 0.00082549116724451048,
+          "promotion" : 0.0021462770348357274,
+          "quiet" : 0.4739970282317979
+        }
+      },
+      "rating_matched_controls" : 194,
+      "size" : 6057,
+      "unmatched_members" : 5863
+    }
+  ],
+  "k" : 2,
+  "method" : "k-medoids on Gower distance, fitted on a seeded sample of at most 2000; k by mean silhouette",
+  "numeric_features" : [
+    "legal_moves",
+    "material_lead",
+    "mover_hanging",
+    "opponent_hanging",
+    "mover_pinned",
+    "opponent_pinned",
+    "mover_king_ring_attacked",
+    "opponent_king_ring_attacked",
+    "mover_passed_pawns",
+    "opponent_passed_pawns",
+    "mobility_difference"
+  ],
+  "played_instead" : {
+    "capture_instead_of_quiet" : 3030,
+    "check_instead_of_quiet" : 586,
+    "missed_underpromotion" : 21,
+    "other" : 9519,
+    "same_piece_wrong_square" : 4021,
+    "wrong_piece_same_target" : 480
+  },
+  "schema" : 1,
+  "seed" : "4707471353961316353",
+  "silhouettes" : {
+    "2" : 0.14884752869817247,
+    "3" : 0.12715980920968595,
+    "4" : 0.099629652057345044,
+    "5" : 0.13221878095437753,
+    "6" : 0.099084327497685615,
+    "7" : 0.10622069372380583,
+    "8" : 0.11152669706238932,
+    "9" : 0.11238608805260974,
+    "10" : 0.10720314521537168
+  },
+  "stability" : {
+    "ari" : [
+      0.31515319778518602,
+      0.4171696800362254,
+      0.31147414597168122,
+      0.31412018631608951,
+      0.28010848556696355,
+      0.62843901217247744,
+      0.51940340731782009,
+      0.31359974191790158,
+      0.35981046844261527,
+      0.32013403984034033,
+      0.29934564049017609,
+      0.21275363587165091,
+      0.3228316100444778,
+      0.57514058781193556,
+      0.25549516062634942,
+      0.37081927860645403,
+      0.31923991454711481,
+      0.27455201567633952,
+      0.17355178724941073,
+      0.28153467499752005
+    ],
+    "max" : 0.62843901217247744,
+    "median" : 0.31463669205063777,
+    "min" : 0.17355178724941073,
+    "rule" : "two disjoint halves by a seeded hash of the puzzle ID; each half fitted at k; ARI between the nearest-medoid assignments of every clustered puzzle under the two fits",
+    "splits" : 20,
+    "splits_too_small" : 0,
+    "stable" : false
+  }
+}

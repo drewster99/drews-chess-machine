@@ -1,0 +1,30 @@
+[SF-LOSS] 4 engines (Stockfish dev-20260529-b1053e60, depth 14); 0 cached evaluations
+[SF-LOSS] 134482 evaluations to run, 0 from the cache
+[SF-LOSS] 5000 of 134482 evaluated
+[SF-LOSS] 10000 of 134482 evaluated
+[SF-LOSS] 15001 of 134482 evaluated
+[SF-LOSS] 20001 of 134482 evaluated
+[SF-LOSS] 25001 of 134482 evaluated
+[SF-LOSS] 30000 of 134482 evaluated
+[SF-LOSS] 35000 of 134482 evaluated
+[SF-LOSS] 40001 of 134482 evaluated
+[SF-LOSS] 45000 of 134482 evaluated
+[SF-LOSS] 50002 of 134482 evaluated
+[SF-LOSS] 55001 of 134482 evaluated
+[SF-LOSS] 60001 of 134482 evaluated
+[SF-LOSS] 65000 of 134482 evaluated
+[SF-LOSS] 70002 of 134482 evaluated
+[SF-LOSS] 75002 of 134482 evaluated
+[SF-LOSS] 80000 of 134482 evaluated
+[SF-LOSS] 85003 of 134482 evaluated
+[SF-LOSS] 90000 of 134482 evaluated
+[SF-LOSS] 95001 of 134482 evaluated
+[SF-LOSS] 100002 of 134482 evaluated
+[SF-LOSS] 105000 of 134482 evaluated
+[SF-LOSS] 110003 of 134482 evaluated
+[SF-LOSS] 115000 of 134482 evaluated
+[SF-LOSS] 120001 of 134482 evaluated
+[SF-LOSS] 125000 of 134482 evaluated
+[SF-LOSS] 130000 of 134482 evaluated
+[SF-LOSS] step 100000: mean capped loss 688.4 cp
+[SF-LOSS] done: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/stockfish-loss/puzzles-step100000
