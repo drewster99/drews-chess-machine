@@ -139,3 +139,39 @@ without them it has nothing new to show.
   the analysis taps.
 - R9: the scene's instance count and colours match R7 / R8 data for a small network (test); screenshot check.
 - Every phase: all `Ablation*` test classes pass; the full suite before the last commit.
+
+## Candidate analyses beyond the browser (2026-12-14)
+
+Owner asked for creative ideas from three independent sources: this session (C), Codex (X) and agy (A). Each
+wrote its list without seeing the others' (the full lists and the shared prompt are in
+`analysis-ideas-20261214/`). Merged and ranked here by value for cost; the owner picks which become phases.
+
+| # | Analysis | What it reveals | Data / cost | Proposed by |
+|---|---|---|---|---|
+| 1 | Puzzle learning and forgetting across checkpoints | durable solves, flips with the LR cycle, late learning, persistent misses | probe every 20k steps on the wide set; minutes | C X A |
+| 2 | Failure atlas / persistent miss clusters | which motifs, phases, move types the net never gets | reuses #1 + board labels; CPU minutes | C X A |
+| 3 | Where Engram file memory earns its keep | genuine new solves vs restored ones, by open file, ray length, first blocker | existing paired records + board labels; CPU minutes | X A |
+| 4 | Dose-response for "harmful" units (block1.branch ch011) | whether removing it helps beyond puzzles, offset vs signal | tens of passes + ordinary game positions; GPU minutes | X A |
+| 5 | Linear probes for chess concepts per block | where material, attacks, pins, passed pawns, king safety become readable | one shared activation dump (10-20k positions) + CPU fits | C X A |
+| 6 | Logit lens / tuned lens per block | how early the right move is known; reversals in late blocks | same dump; minutes | C X A |
+| 7 | Channel feature cards (top-activating boards + matched quiet ones) | what a channel responds to | same dump; minutes | C X A |
+| 8 | Board saliency (occlusion, gradient × input on solution − rival logit) | which squares decided the move | 64 passes per puzzle or a gradient capture; seconds-minutes | C X A |
+| 9 | Policy vs value: does value prefer the move policy missed? calibration | head disagreement, over/under-confidence by phase | two child evaluations per miss; minutes | C X A |
+| 10 | What wrong move wins (rival classification) | the training data a fix needs | one pass exporting chosen move + logits; CPU minutes | C X |
+| 11 | CKA and channel identity across checkpoints, runs, architectures | stable vs reorganizing layers; whether Engram changes the trunk | same dump; minutes | C X A |
+| 12 | Minimal board edits that flip a decision + activation patching | where decisive information travels | pair mining + injection hook; minutes once built | C X A |
+| 13 | Pairwise / cumulative ablations | backup circuits, substitutes, cancellation | tens of passes; GPU minutes | C X A |
+| 14 | Training dynamics folded on the LR cycle | what changes at peaks; telemetry joined to #1 | existing logs; CPU minutes | X A |
+| 15 | Checkpoint averaging (soup / SWA) across LR troughs | possible free strength; basin connectivity | average a few checkpoints, probe; seconds of GPU | A |
+| 16 | Left-right mirror invariance | learned file biases, augmentation value | one pass on eligible positions | X A |
+| 17 | Illegal-move mass anatomy | which near-legal moves soak up probability | one pass + rule labels | X A |
+| 18 | Multi-ply puzzle continuation | recognition vs follow-through failures | full puzzle lines; minutes | X A |
+| 19 | Puzzle gains vs ordinary play | screen interventions before training time | 5-10 settings on held-out corpus; minutes | X |
+| 20 | Engram key frequency, collisions, generalization to rare keys | interference and memorization limits | analyzer key accounting; CPU tens of minutes | X A |
+| 21 | Stockfish centipawn-loss curves | blunder size by phase and rating, beyond solve/miss | external engine evaluations; hours of CPU | A |
+| 22 | Negative-advantage signal audit | what the unlikelihood loss pushes on, in replay data | replay batches; minutes | A |
+| 23 | Weight spectra, effective rank, residual dimensionality | capacity use; collinear channel twins | weights + dump; CPU minutes | C A |
+| 24 | Unit card / puzzle card / position microscope (UI) | one place for every lens on a unit or a puzzle | builds on the browser | C X A |
+
+Shared prerequisite: one activation-dump command (sampled positions × every site, written once per checkpoint)
+unlocks #5, #6, #7, #11 and #23. All three lists suggest starting with #1-#4, which need little or no new GPU work.
