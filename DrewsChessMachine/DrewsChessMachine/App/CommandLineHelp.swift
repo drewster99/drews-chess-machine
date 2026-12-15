@@ -154,6 +154,11 @@ enum CommandLineHelp {
                                       the same per ply bucket, and skipped games by reason. --eval-out must
                                       not exist unless --eval-out-overwrite is given, and is never a model.
                                       Exits non-zero after the sweep if any model failed.
+                         [--eval-affine <unit> <g> <b> ... --eval-affine-means <affine run folder>]
+                                      Also score each model with one unit made g·x + b·μ (μ its reference
+                                      mean from the --ablation-affine run's means of this exact model
+                                      file) through the same affine network; one more line per arm, with
+                                      an "affine" object. Every arm scores the plain line's batches.
       --engram-frequency <corpus id or folder> --engram-parameters <file> --engram-model <file>
                          --engram-seed <n> --engram-positions <n>[,<n>...] --engram-out <new folder>
                          --engram-sets all|<set>[,<set>...]
@@ -299,6 +304,36 @@ enum CommandLineHelp {
                                       The set defaults to the one the manifest records (runs before it
                                       was recorded need the flag) and must match the run's fingerprint.
                                       Holds the run's .lock. Exit 150 usage, 152 folder, 153 set.
+      --ablation-similarity <run folder> [--ablation-method zero|mean|both] [--ablation-puzzle-subset all|selection]
+                                      Similarity of an ablation map's units: per-puzzle Δ NLL (value sites:
+                                      Δv), Spearman correlation raw and residualized on the first principal
+                                      component, a 10,000-random-pair baseline, each site's average-linkage
+                                      channel order. Writes similarity/<method>[.selection].bin in the run
+                                      folder (selection: A10's selection half). CPU only. Exit 210-214.
+      --ablation-choose-pairs <map run folder> --ablation-pairs-out <new pairs.json>
+          [--ablation-method zero|mean|both] [--ablation-pairs-seed <n>]
+                                      Choose A10's pairs from the selection-half similarity: correlated,
+                                      anticorrelated and unrelated pairs of the costliest units, random null
+                                      pairs from the same sites and method, cumulative top-8 curves and
+                                      random-8 curves from the same sites. CPU only. Exit 220-221.
+      --ablation-pairs <pairs.json> --ablation-out <folder> [--ablation-set large|wide|200 | --probe-set-file
+          <set.json>] [--ablation-reference-corpus <id>] [--ablation-reference-positions <n>]
+          [--ablation-chunk-positions <n>] [--resume]
+                                      Run the pairs and curves: one network per site set with its own
+                                      intact pass, arms A, B and A+B (curves: k = 1..8), records under
+                                      pairs/<site set>/. Writes interactions.jsonl (evaluation half: Δ NLL
+                                      and Δ frozen-margin interactions, independence per category, chosen
+                                      pairs against their nulls), curves.jsonl and summary.json. Exit
+                                      220-226.
+      --ablation-affine <model file> --ablation-affine-settings <settings.json> --ablation-out <folder>
+          --ablation-reference-corpus <id> [--ablation-reference-positions <n>]
+          [--ablation-set large|wide|200 | --probe-set-file <set.json>] [--ablation-chunk-positions <n>] [--resume]
+                                      Dose-response: each listed unit made g·x + b·μ for each listed
+                                      setting ({"units": [...], "settings": [{"g": .., "b": ..}]}; b is the
+                                      multiple of the unit's reference mean μ), on one affine network per
+                                      site with its own intact pass; records under affine/<site>/ and
+                                      summary.jsonl. Exit 230-235. --ablation-chunk-positions (both runs;
+                                      1-8192, default 8192) sets positions per GPU submission (pilot ladder).
       --freeze-checkpoint-list <probes.jsonl> --checkpoint-list-out <new file>
                                       Freeze a lineage's checkpoint list: every model file a probe log names,
                                       described from its header (model ID, trainer step) with its SHA-256,

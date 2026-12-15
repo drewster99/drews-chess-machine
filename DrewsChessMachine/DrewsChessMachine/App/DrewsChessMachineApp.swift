@@ -234,6 +234,16 @@ struct DrewsChessMachineApp: App {
         // GUI init.
         AblationIndexCLI.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: network-insight similarity and interventions
+        // (NETWORK_INSIGHT_PLAN phase 4): unit similarity of a map
+        // (--ablation-similarity), pairwise and cumulative ablations
+        // (--ablation-choose-pairs, --ablation-pairs) and the affine
+        // dose-response (--ablation-affine). Exit before SwiftUI / Metal GUI
+        // init.
+        AblationSimilarityCLI.handleIfRequested(rawArgs: rawArgs)
+        AblationPairsCLI.handleIfRequested(rawArgs: rawArgs)
+        AblationAffineCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: network-insight checkpoint history (NETWORK_INSIGHT_PLAN
         // phase 3): the frozen checkpoint list and the lineage's puzzle
         // history / failure atlas / dynamics on the LR cycle

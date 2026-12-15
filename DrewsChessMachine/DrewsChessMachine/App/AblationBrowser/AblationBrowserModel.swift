@@ -39,6 +39,7 @@ final class AblationBrowserModel {
         case filter = "Filter"
         case compare = "Compare"
         case checkpoints = "Checkpoints"
+        case similarity = "Similarity"
 
         var id: String { rawValue }
     }
@@ -71,6 +72,8 @@ final class AblationBrowserModel {
     let compare: AblationCompareModel
     /// A lineage's checkpoint history (A1), opened on its own.
     let checkpoints = AblationCheckpointHistoryModel()
+    /// The run's unit similarity (R2), read from `similarity/<method>.bin`.
+    let similarity: AblationSimilarityModel
 
     /// A pass's puzzles under a filter: the puzzles it loses and gains.
     struct PuzzleList: Equatable {
@@ -127,6 +130,7 @@ final class AblationBrowserModel {
         filter = AblationPuzzleFilterModel(runFolder: folder)
         compare = AblationCompareModel(runFolder: folder)
         livePass = AblationLivePass(runFolder: folder)
+        similarity = AblationSimilarityModel(runFolder: folder)
     }
 
     func open() {

@@ -8,6 +8,12 @@ enum AblationBrowserStyle {
     static let gain = Color(nsColor: .systemBlue)
     static let neutral = Color(nsColor: .quaternaryLabelColor)
     static let selection = Color(nsColor: .labelColor)
+    /// Correlated and anticorrelated units in the similarity views (R2):
+    /// their own pair, never cost and gain's.
+    static let similarNS = NSColor.systemTeal
+    static let dissimilarNS = NSColor.systemPurple
+    static let similar = Color(nsColor: similarNS)
+    static let dissimilar = Color(nsColor: dissimilarNS)
     /// |change in solve rate| at full color.
     static let fullScale = 0.20
 

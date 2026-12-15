@@ -44,6 +44,15 @@ import Foundation
 /// `"event":"error"` line, never numbers; the run carries on with the next
 /// model and exits non-zero naming every failed one.
 ///
+/// **Affine arms** (`--eval-affine <unit> <g> <b>`, repeatable, with
+/// `--eval-affine-means <affine run folder>`; `NETWORK_INSIGHT_PLAN.md` B3):
+/// each model is also scored with one unit made `g·x + b·μ`
+/// (`AblationAffineSetting`; b is the multiple of the unit's reference mean
+/// μ) through the same affine network `--ablation-affine` runs, μ read from
+/// that run's means for this exact model file (SHA-256 checked). Every arm
+/// scores the same encoded batches as the plain line (one replay), and adds
+/// one line per model and arm with an `affine` object.
+///
 /// Threading: the corpus read, the replay and the encoding run on the
 /// launching (main) thread; only the forward passes cross into Swift
 /// concurrency, one `runBlocking` per batch, and each batch is scored inside
@@ -59,6 +68,10 @@ enum EvalCorpusCLI {
     /// `--eval-out` refuses an existing file unless this flag is also given
     /// (the `--probe-out-overwrite` rule).
     static let replaceOutFlag = "--eval-out-overwrite"
+    /// `--eval-affine <unit> <g> <b>`: one affine arm (three values; may repeat).
+    static let affineFlag = "--eval-affine"
+    /// The `--ablation-affine` run folder whose means the arms use.
+    static let affineMeansFlag = "--eval-affine-means"
 
     static let defaultGameCount = 50_000
     /// Positions per forward pass.
@@ -84,6 +97,15 @@ enum EvalCorpusCLI {
         var origin: CorpusEvaluationGameSelection.Origin
         var outPath: String?
         var replaceExistingOut: Bool
+        /// Affine arms, in command-line order.
+        var affine: [AffineArm] = []
+        var affineMeansRun: String?
+    }
+
+    /// One `--eval-affine` arm.
+    struct AffineArm: Equatable, Sendable {
+        let unit: String
+        let setting: AblationAffineSetting
     }
 
     struct UsageError: LocalizedError, Equatable {
@@ -97,14 +119,38 @@ enum EvalCorpusCLI {
     /// except a single-dash argument the system adds (`-NSDocumentRevisionsDebugMode
     /// YES` when launched from Xcode) and its value.
     static func parseOptions(_ rawArgs: [String]) throws -> Options {
-        let valueFlags: Set<String> = [corpusFlag, modelFlag, gamesFlag, outFlag]
+        let valueFlags: Set<String> = [corpusFlag, modelFlag, gamesFlag, outFlag, affineMeansFlag]
         let booleanFlags: Set<String> = [fromEndFlag, replaceOutFlag]
         var values: [String: [String]] = [:]
         var present: Set<String> = []
+        var affine: [AffineArm] = []
         var index = 0
         while index < rawArgs.count {
             let token = rawArgs[index]
-            if valueFlags.contains(token) {
+            if token == affineFlag {
+                // Three values; g and b may be negative ("-0.5"), never a flag.
+                guard index + 3 < rawArgs.count,
+                      !rawArgs[(index + 1)...(index + 3)].contains(where: { $0.hasPrefix("--") }) else {
+                    throw UsageError("\(affineFlag) requires <unit> <g> <b>")
+                }
+                guard let gain = Float(rawArgs[index + 2]), let coefficient = Float(rawArgs[index + 3]),
+                      gain.isFinite, coefficient.isFinite else {
+                    throw UsageError("\(affineFlag) \(rawArgs[index + 1]): g and b must be numbers, got "
+                                     + "'\(rawArgs[index + 2])' '\(rawArgs[index + 3])'")
+                }
+                let arm = AffineArm(unit: rawArgs[index + 1],
+                                    setting: AblationAffineSetting(gain: gain, meanCoefficient: coefficient))
+                do {
+                    try arm.setting.requireExactLabel()
+                } catch {
+                    throw UsageError("\(affineFlag) \(arm.unit): \(error.localizedDescription)")
+                }
+                guard !affine.contains(where: { $0.unit == arm.unit && $0.setting.label == arm.setting.label }) else {
+                    throw UsageError("\(affineFlag) \(arm.unit) \(arm.setting.label) given twice")
+                }
+                affine.append(arm)
+                index += 4
+            } else if valueFlags.contains(token) {
                 let valueIndex = index + 1
                 guard valueIndex < rawArgs.count, !rawArgs[valueIndex].hasPrefix("--") else {
                     throw UsageError("\(token) requires a value")
@@ -123,7 +169,7 @@ enum EvalCorpusCLI {
                 throw UsageError("unexpected argument '\(token)' (each model needs its own \(modelFlag))")
             }
         }
-        for flag in [corpusFlag, gamesFlag, outFlag] where (values[flag]?.count ?? 0) > 1 {
+        for flag in [corpusFlag, gamesFlag, outFlag, affineMeansFlag] where (values[flag]?.count ?? 0) > 1 {
             throw UsageError("\(flag) given more than once")
         }
         guard let corpus = values[corpusFlag]?.first else {
@@ -144,9 +190,14 @@ enum EvalCorpusCLI {
         if replaceExistingOut && outPath == nil {
             throw UsageError("\(replaceOutFlag) needs \(outFlag) <file>")
         }
+        let affineMeansRun = values[affineMeansFlag]?.first
+        if affine.isEmpty != (affineMeansRun == nil) {
+            throw UsageError("\(affineFlag) and \(affineMeansFlag) <affine run folder> go together")
+        }
         return Options(corpusArgument: corpus, modelPaths: models, gameCount: gameCount,
                        origin: present.contains(fromEndFlag) ? .end : .start,
-                       outPath: outPath, replaceExistingOut: replaceExistingOut)
+                       outPath: outPath, replaceExistingOut: replaceExistingOut,
+                       affine: affine, affineMeansRun: affineMeansRun)
     }
 
     /// Never returns when `--eval-corpus` is on the command line. Main
@@ -239,14 +290,17 @@ enum EvalCorpusCLI {
         var failedModels: [String] = []
         for model in models {
             let started = DispatchTime.now()
-            let line: Data
+            var lines: [Data] = []
             do {
-                let evaluation = try evaluate(modelURL: model, games: screening.games,
-                                              totalPositions: screening.positionCount)
+                let evaluations = try evaluate(modelURL: model, games: screening.games,
+                                               totalPositions: screening.positionCount, affine: options.affine,
+                                               affineMeansRun: options.affineMeansRun)
                 let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000
-                line = try ProbeModelCLI.encodeLine(record(of: evaluation, modelURL: model, corpus: corpus,
-                                                           selection: selection, screening: screening,
-                                                           elapsedMs: elapsedMs))
+                for evaluation in evaluations {
+                    lines.append(try ProbeModelCLI.encodeLine(record(of: evaluation, modelURL: model, corpus: corpus,
+                                                                     selection: selection, screening: screening,
+                                                                     elapsedMs: elapsedMs)))
+                }
             } catch {
                 failedModels.append(model.path)
                 let failure: Data
@@ -261,7 +315,7 @@ enum EvalCorpusCLI {
                 emit(failure)
                 continue
             }
-            emit(line)
+            for line in lines { emit(line) }
         }
 
         if let output, let outPath = options.outPath {
@@ -539,6 +593,73 @@ enum EvalCorpusCLI {
         let file: ModelCheckpointFile
         let tally: CorpusEvaluationTally
         let gamesScored: Int
+        /// The affine arm scored with the affine run folder and the means'
+        /// digest it used, or nil for the plain network.
+        let affine: (arm: AffineArm, run: String, meansSHA256: String)?
+    }
+
+    /// One affine arm ready to run: its network (one per site, shared by
+    /// the site's arms) and its feed.
+    private struct PreparedArm: Sendable {
+        let arm: AffineArm
+        let site: AblationSiteID
+        let network: ChessNetwork
+        let feed: ChessNetwork.AblationSiteFeed
+        let meansSHA256: String
+    }
+
+    /// Each arm's affine network and feed for `file`: the unit's site's
+    /// affine network (built once per site), μ from `run`'s means of that
+    /// site, which must have been reduced on this exact model file.
+    private static func prepareAffine(_ arms: [AffineArm], run: String, file: ModelCheckpointFile, modelURL: URL,
+                                      baseWeights: [[Float]]) throws -> [PreparedArm] {
+        guard !arms.isEmpty else { return [] }
+        let runURL = URL(fileURLWithPath: (run as NSString).expandingTildeInPath)
+        guard let manifest = try JSONSerialization.jsonObject(
+            with: Data(contentsOf: runURL.appendingPathComponent("manifest.json"))) as? [String: Any],
+              manifest[AblationInterventionRun.kindKey] as? String == AblationInterventionRun.Kind.affine.rawValue,
+              let reference = manifest["reference_sample"] as? [String: Any],
+              let digest = reference["positions_sha256"] as? String else {
+            throw AblationError.passFailed("\(affineMeansFlag) \(runURL.path) is not an --ablation-affine run with a reference sample")
+        }
+        let modelSHA256 = try AblationRunFolder.fileSHA256(at: modelURL)
+        let units = try AblationInterventionRun.unitsByName(file.architecture)
+        var networks: [AblationSiteID: ChessNetwork] = [:]
+        var prepared: [PreparedArm] = []
+        for arm in arms {
+            guard let unit = units[arm.unit] else { throw AblationError.passFailed("no unit \(arm.unit) in \(modelURL.lastPathComponent)") }
+            let network: ChessNetwork
+            if let built = networks[unit.site] {
+                network = built
+            } else {
+                network = try ChessNetwork(arch: file.architecture, bnMode: .inference, initialization: .overwrittenByLoad,
+                                           ablationSites: true, ablationSiteFilter: [unit.site.description],
+                                           ablationIntervention: .affine)
+                network.commandQueue.label = "EvalCorpusCLI.affine"
+                try runBlocking { try await network.loadWeights(baseWeights) }
+                networks[unit.site] = network
+            }
+            guard let site = network.ablationSites.first(where: { $0.id == unit.site }) else {
+                throw AblationError.passFailed("site \(unit.site) was not built")
+            }
+            let siteFolder = AblationInterventionRun.networkFolder(runURL, kind: .affine, siteSet: AblationSiteSet([unit.site]))
+            // The site's means count only where its affine network passed its
+            // intact check in that run, on that run's build.
+            guard let agreement = try JSONSerialization.jsonObject(
+                with: Data(contentsOf: AblationInterventionRun.agreementURL(siteFolder))) as? [String: Any],
+                  let differences = agreement["solve_differences"] as? Int, let puzzles = agreement["puzzles"] as? Int,
+                  agreement["build"] as? Int == manifest["build"] as? Int,
+                  !AblationRunFolder.intactOutsideTolerance(solveDifferences: differences, puzzles: puzzles) else {
+                throw AblationError.passFailed("\(unit.site) in \(runURL.path) has no passing intact check on the run's build")
+            }
+            let means = try AblationRunFolder.SiteMeans.read(
+                at: AblationInterventionRun.meansURL(siteFolder, site: unit.site),
+                site: unit.site.description, referencePositionsSHA256: digest, modelFileSHA256: modelSHA256)
+            prepared.append(PreparedArm(arm: arm, site: unit.site, network: network,
+                                        feed: try arm.setting.feed(for: unit, site: site, means: means.values),
+                                        meansSHA256: means.valuesSHA256))
+        }
+        return prepared
     }
 
     /// One batch's per-position facts, handed to the scoring callback.
@@ -563,8 +684,10 @@ enum EvalCorpusCLI {
     private static func evaluate(
         modelURL: URL,
         games: [(corpusIndex: Int, record: GameRecord)],
-        totalPositions: Int
-    ) throws -> ModelEvaluation {
+        totalPositions: Int,
+        affine: [AffineArm],
+        affineMeansRun: String?
+    ) throws -> [ModelEvaluation] {
         let file = try CheckpointManager.loadModelFile(at: modelURL)
         let network = try ChessMPSNetwork(.overwrittenByLoad, arch: file.architecture)
         // Trainer files carry optimizer velocity after the base block;
@@ -576,6 +699,10 @@ enum EvalCorpusCLI {
         }
         let baseWeights = Array(file.weights.prefix(baseCount))
         try runBlocking { try await network.network.loadWeights(baseWeights) }
+        let arms = try affineMeansRun.map {
+            try prepareAffine(affine, run: $0, file: file, modelURL: modelURL, baseWeights: baseWeights)
+        } ?? []
+        var armTallies = [CorpusEvaluationTally](repeating: CorpusEvaluationTally(), count: arms.count)
 
         let encoding = network.inputEncoding
         let tensorLength = BoardEncoder.tensorLength(for: encoding)
@@ -606,6 +733,24 @@ enum EvalCorpusCLI {
                 throw EvalCorpusError.nonFiniteOutputs(positions: positions, of: batchTargets.count)
             case let .outputSizeMismatch(policy, wdl):
                 throw EvalCorpusError.forwardPassOutputSizeMismatch(policy: policy, wdl: wdl, positions: batchTargets.count)
+            }
+            // The same batch through each affine arm.
+            for (k, prepared) in arms.enumerated() {
+                let result = try runBlocking {
+                    try await prepared.network.evaluateAblationPass(
+                        boards: batchBoards, count: batchTargets.count, feeds: [prepared.site: prepared.feed], readback: .outputs)
+                }
+                let scoring = result.policy.withUnsafeBufferPointer { policy in
+                    result.valueProbs.withUnsafeBufferPointer { wdl in score(batchTargets, policy: policy, wdl: wdl) }
+                }
+                switch scoring {
+                case .scored(let batchTally):
+                    armTallies[k].merge(batchTally)
+                case .nonFinite(let positions):
+                    throw EvalCorpusError.nonFiniteOutputs(positions: positions, of: batchTargets.count)
+                case let .outputSizeMismatch(policy, wdl):
+                    throw EvalCorpusError.forwardPassOutputSizeMismatch(policy: policy, wdl: wdl, positions: batchTargets.count)
+                }
             }
             scoredPositions += batchTargets.count
             targets = BatchTargets()
@@ -657,7 +802,14 @@ enum EvalCorpusCLI {
         if targets.count > 0 {
             try scoreBatch()
         }
-        return ModelEvaluation(file: file, tally: tally, gamesScored: games.count)
+        var evaluations = [ModelEvaluation(file: file, tally: tally, gamesScored: games.count, affine: nil)]
+        if let run = affineMeansRun {
+            for (k, prepared) in arms.enumerated() {
+                evaluations.append(ModelEvaluation(file: file, tally: armTallies[k], gamesScored: games.count,
+                                                   affine: (prepared.arm, run, prepared.meansSHA256)))
+            }
+        }
+        return evaluations
     }
 
     /// Score one forward pass. Runs inside the network's serial queue (the
@@ -754,6 +906,12 @@ enum EvalCorpusCLI {
         object["skipped"] = screening.skips.jsonObject
         object["rejections"] = screening.rejections
         object["elapsed_ms"] = elapsedMs.rounded()
+        if let affine = evaluation.affine {
+            object["affine"] = [
+                "unit": affine.arm.unit, "g": Double(affine.arm.setting.gain), "b": Double(affine.arm.setting.meanCoefficient),
+                "label": affine.arm.setting.label, "means_run": affine.run, "means_values_sha256": affine.meansSHA256,
+            ] as [String: Any]
+        }
         return object
     }
 }

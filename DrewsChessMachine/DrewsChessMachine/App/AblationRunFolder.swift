@@ -231,6 +231,11 @@ enum AblationRunFolder {
 
         init(manifest: [String: Any]) throws {
             self.manifest = manifest
+            // An intervention run (`--ablation-pairs`, `--ablation-affine`)
+            // keeps its records per instrumented network: never read as a map.
+            if let kind = manifest[AblationInterventionRun.kindKey] {
+                throw FolderError.manifest("a \(kind) run (records keyed by their network's site set), not an ablation map")
+            }
             guard let schema = manifest["schema"] as? Int else { throw FolderError.manifest("no schema") }
             guard schema == 1 || schema == AblationRunFolder.currentSchema else {
                 throw FolderError.manifest("schema \(schema) is not one this build reads (1, \(AblationRunFolder.currentSchema))")

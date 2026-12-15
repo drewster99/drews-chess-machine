@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The selected pass: its overall statistics, specialists, its theme
-/// profile and every breakdown cell (flagged cells marked).
+/// profile, its most similar units (R2) and every breakdown cell (flagged
+/// cells marked).
 struct AblationUnitDetailView: View {
     let run: AblationRun
     let pass: AblationRun.Pass?
@@ -18,6 +19,7 @@ struct AblationUnitDetailView: View {
                 AblationExemplarBoardView(exemplar: model.selectedExemplar)
                 AblationExemplarsView(model: model)
                 AblationThemeProfileView(model: model, run: run, pass: pass, breakdown: breakdown)
+                AblationNeighboursView(similarity: model.similarity, model: model, run: run, pass: pass)
                 AblationBreakdownTableView(cells: breakdown?.cells ?? [], exportName: pass.map { "\($0.id)-breakdown.csv" })
             }
             .frame(maxWidth: .infinity, alignment: .leading)

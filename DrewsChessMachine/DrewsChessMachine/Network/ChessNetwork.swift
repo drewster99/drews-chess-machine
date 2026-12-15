@@ -35,6 +35,10 @@ enum ChessNetworkError: LocalizedError {
     /// An ablation pass on a network built without ablation sites, or a
     /// feed for a site it does not have / of the wrong size.
     case ablationFeed(String)
+    /// An instrumented network asked for an intervention some of its sites
+    /// cannot take (`AblationSiteID.interventionRefusal`), or one no network
+    /// of this build is built for; each refusal is named.
+    case ablationInterventionRefused([String])
     /// A submission's feeds miss a graph input its targets need, or don't
     /// match an executable's compiled inputs (`GPUSubmission.requireFeeds` /
     /// `requireInputs`); MPSGraph itself would abort the process.
@@ -82,6 +86,8 @@ enum ChessNetworkError: LocalizedError {
             return "An ablation network cannot be recorded (Core ML export or graph audit): its masks have no recorded form"
         case .ablationFeed(let detail):
             return "Ablation pass: \(detail)"
+        case .ablationInterventionRefused(let refusals):
+            return "Ablation network refused: " + refusals.joined(separator: "; ")
         case .graphInputsNotFed(let stage, let detail):
             return "GPU submission \(stage): \(detail)"
         case .engramIndexFeedMissing(let site):
@@ -726,11 +732,17 @@ final class ChessNetwork: @unchecked Sendable {
          analysisTaps: Bool = false,
          ablationSites: Bool = false,
          ablationSiteFilter: Set<String>? = nil,
+         ablationIntervention: AblationIntervention = .channelSelect,
          graphRecorder: InferenceGraphRecorder? = nil) throws {
         try arch.validate()
         // An ablation network's masks have no recorded form (export or audit).
         if ablationSites, graphRecorder != nil {
             throw ChessNetworkError.ablationNetworkRecording
+        }
+        // Activation injection (F4b) has its refusals declared
+        // (`AblationSiteID.interventionRefusal`) but no graph in this build.
+        if ablationSites, ablationIntervention == .inject {
+            throw ChessNetworkError.ablationInterventionRefused(["activation injection is not built by this build"])
         }
         // An architecture file may leave an Engram hash seed out; only a
         // creation path, which knows the model's init seed, fills it in.
@@ -818,7 +830,8 @@ final class ChessNetwork: @unchecked Sendable {
         let taps: AnalysisTapRecorder? = analysisTaps ? AnalysisTapRecorder() : nil
         // Ablation sites (`AblationSiteRecorder`): nil (the production default)
         // builds no mask nodes, so every production graph is unchanged.
-        let ablation: AblationSiteRecorder? = ablationSites ? AblationSiteRecorder(only: ablationSiteFilter) : nil
+        let ablation: AblationSiteRecorder? = ablationSites
+            ? AblationSiteRecorder(only: ablationSiteFilter, intervention: ablationIntervention) : nil
 
         // Hands every conv / FC weight its initial values by plan name and
         // checks the build covers the plan exactly (see `TensorInitializer`).
@@ -1218,6 +1231,9 @@ final class ChessNetwork: @unchecked Sendable {
             }
         } else {
             analysisTapReadbacks = []
+        }
+        if let ablation, !ablation.refusals.isEmpty {
+            throw ChessNetworkError.ablationInterventionRefused(ablation.refusals)
         }
         self.ablationSites = ablation?.sites ?? []
 
@@ -2620,12 +2636,27 @@ final class ChessNetwork: @unchecked Sendable {
         }
     }
 
-    /// One site's feeds for an ablation pass: `keep` (`keepElementCount`
-    /// values, non-zero keeps the unit) and `fill` (`fillElementCount`, the
-    /// value a removed unit takes), in the site's layout.
+    /// One site's feeds for an ablation pass, in the site's layout. In a
+    /// select network (`AblationIntervention.channelSelect` /
+    /// `.spatialSelect`): `keep` (`keepElementCount` values, non-zero keeps
+    /// the unit, per unit or per unit and square) and `fill`
+    /// (`fillElementCount`, the value a removed unit takes). In an affine
+    /// network the same two placeholders hold the gain g (`keep`) and the
+    /// offset b (`fill`): every unit is `g·x + b` (`init(gain:offset:)`).
     struct AblationSiteFeed: Sendable {
         let keep: [Float]
         let fill: [Float]
+
+        init(keep: [Float], fill: [Float]) {
+            self.keep = keep
+            self.fill = fill
+        }
+
+        /// An affine network's feed: gain g per unit, offset b per unit
+        /// (and square, on a channel site).
+        init(gain: [Float], offset: [Float]) {
+            self.init(keep: gain, fill: offset)
+        }
     }
 
     /// What an ablation pass reads back.
@@ -2729,6 +2760,26 @@ final class ChessNetwork: @unchecked Sendable {
                 throw ChessNetworkError.ablationFeed(
                     "site \(site.id): keep \(feed.keep.count) / fill \(feed.fill.count) values, "
                     + "expected \(site.keepElementCount) / \(site.fillElementCount)")
+            }
+            // A spatial keep cuts only per-square input planes by square
+            // (`AblationIntervention.unitRefusal`): a broadcast or constant
+            // plane is kept or removed on all 64 squares together.
+            if site.intervention == .spatialSelect, site.id == .inputPlanes {
+                let squares = Self.boardSize * Self.boardSize
+                for (plane, spec) in arch.inputEncoding.planes.enumerated() where spec.fill != .perSquare {
+                    let keeps = feed.keep[(plane * squares)..<((plane + 1) * squares)]
+                    guard let first = keeps.first, keeps.allSatisfy({ ($0 != 0) == (first != 0) }) else {
+                        throw ChessNetworkError.ablationFeed(
+                            "input plane \(plane) (\(spec.name)) is a \(spec.fill.rawValue) plane: never cut by square")
+                    }
+                }
+            }
+            // A weight-masked site takes the affine kind as a gain only
+            // (`AblationSiteID.interventionRefusal`): its offset is refused,
+            // never ignored.
+            if site.intervention == .affine, site.fillIsAdditive, feed.fill.contains(where: { $0 != 0 }) {
+                throw ChessNetworkError.ablationFeed(
+                    "site \(site.id) is masked through its weights: an affine feed there is a gain only (offset 0)")
             }
             guard let keepShape = site.keepPlaceholder.shape, let fillShape = site.fillPlaceholder.shape else {
                 throw ChessNetworkError.variableShapeMissing("ablation site \(site.id)")

@@ -320,3 +320,73 @@ No changed results were found (parallel loops publish by original index; sums an
 - Screenshots and on-screen checks of the Checkpoints tab (GUI not launched unattended).
 - The full test suite (not run unattended).
 - Whether to try B2 with averaged running statistics instead of recalibration (decision 19).
+
+## Phase 4 — Similarity and interventions (F4a, R2, A10, B3)
+
+### Decisions
+
+1. **Files.** As planned (`Network/AblationSites.swift`, `Network/ChessNetwork.swift`, `App/AblationSimilarity.swift`, the two
+   browser views, `EvalCorpusCLI`), plus: `App/AblationSimilarityCLI.swift` (`--ablation-similarity`, the plan named no
+   command for R2), `App/AblationPairs.swift` (halves, site sets, the pairs file, the choice, the interaction arithmetic,
+   the arm planner), `App/AblationPairsCLI.swift` (`--ablation-choose-pairs`, `--ablation-pairs`), `App/AblationAffineCLI.swift`
+   (`--ablation-affine`) and `App/AblationInterventionRun.swift` (what the pair and affine runs share). `AblationMapCLI.swift`
+   (already 1,474 lines) gained only the multi-unit feed and a chunk parameter, so `--ablation-pairs` / `--ablation-affine`
+   are their own commands rather than map flags.
+2. **One network per intervention kind.** `AblationIntervention` (`channel_select`, `spatial_select`, `affine`, `inject`)
+   is chosen when a network is built; its sites' keep / fill placeholders then mean keep / fill, per-square keep, or
+   gain / offset. The existing channel-select graph is unchanged byte for byte (same ops, names and feeds), so map
+   records still replay. A site that refuses the kind is named and the whole network refused (never built without it).
+   `inject` has its refusals declared (V-F4a) but no graph until phase 8: building one is refused.
+3. **Affine on a weight-masked Engram contribution** scales the output channel's projection weights (the plan's g
+   only); a non-zero offset feed is refused at submission. Spatial cuts of broadcast / constant input planes are refused
+   at submission too, not only by the query helper.
+4. **B3's b is a multiple of μ.** `--ablation-affine` settings and `--eval-affine <unit> <g> <b>` take β with
+   b = β·μ (μ the unit's reference mean per square): toward the mean is (g, 1 − g), remove the offset is (1, −h). The
+   plan's literal `<g> <b>` cannot name a per-square mean on the command line. A setting whose `%g` label does not read
+   back as its exact values is refused (two settings could otherwise share a record).
+5. **R2 first component.** Power iteration on the unit × unit Gram matrix of the standardized rank vectors, not centred
+   across units (the shared "fragility" direction is the mean direction), from a seeded random start; residual
+   correlations come from the Gram matrix (G_ij − p_i p_j), with no second pass over the vectors. Convergence is recorded
+   in the file. Gram blocks are Float64 (`vDSP_mmulD`) over a Float32 scratch file in the system temporary folder
+   (removed at the end); peak memory two 256-unit blocks.
+6. **Clusters** use residualized r (raw r mostly ranks effect size); the order is stored in the file's header so the
+   browser and any report share it. **The cheap profile** beside each neighbour is the Pearson correlation of the two
+   units' stored tag cells (Δ solve rate, cells of ≥ 30 puzzles).
+7. **Halves:** first byte of SHA-256(puzzle ID, else set name) even = selection (`AblationPuzzleHalf.rule`, recorded in
+   every product).
+8. **Pair choice per method:** the 64 costliest pairable units on the selection half (lost − gained; single channels of
+   select sites, policy space), then 34 most correlated, 33 most anticorrelated and 33 least correlated pairs by
+   residualized r (100 per method, 200 in all: the plan's "≈ 200 chosen pairs"), one null per chosen pair from the
+   same site set and method, a top-8 curve and 9 random-8 curves (each position drawn from the top unit's site, never a
+   top unit). A short choice is refused, never published.
+9. **Damage signs:** Δ NLL = arm − intact, Δ margin = intact margin − arm frozen margin, so larger is worse on both and
+   redundant units interact positively on both. **NLL at the probe's floor** (1e-8) is clipped, so a puzzle where any
+   arm sits at the floor is left out of the NLL interaction (counted, `nll_floor_excluded`); the margin keeps it.
+10. **Pair results are made network by network** from records read back as needed (a network's arms are never all
+    resident; ≈ 3 MB a record on the large set).
+11. **`--ablation-chunk-positions`** (pairs and affine runs; production and every pass alike) exists for the pilot
+    ladder; it is part of a run's resume identity.
+12. **B3 settings** add (g 0, b 0), zero ablation, to the plan's 11 so each checkpoint carries the zero-record check.
+
+### Independent review (Codex, `codex exec -s read-only`; every finding checked against the code)
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | Curve IDs became path components unchecked; duplicate IDs could reuse arms | valid | IDs must be letters, digits, `-`, `_`, unique; arms of one name on one network with other units refused; checked before the folder is created |
+| 2 | Resume replaced whatever sat at a product path; site folders could be links | valid | products replaced only when they decode as the run's own; existing folders must be directories |
+| 3 | A reused record was accepted beside any companion | valid | the companion must describe exactly this arm (units, setting, site set, intervention, build); an orphan companion is replaced only when it does. Binding the record's digest is declined (records are published once, never rewritten; phase 1 #8) |
+| 4 | The chooser checked only the set fingerprint of the selection file | valid | subset, method, model SHA-256, row count and row digest checked; the bytes hashed are the bytes decoded |
+| 5 | Power iteration from all-ones can be orthogonal to the leading eigenvector | valid; regression test shown failing first (eigenvalue 0 instead of 2, residuals −1 instead of undefined) | seeded random start; convergence recorded |
+| 6 | Spatial input-plane rule only a query; plan units' methods unchecked | valid | enforced at feed submission; the plan's units and methods validated against the model |
+| 7 | All of a site set's records resident (≥ 525 MB for 210 arms) | valid | records read back per pair |
+| 8 | `%g` labels can collide | valid | exact-label check |
+| 9 | Too few nulls / curves published silently | valid | refused |
+| 10 | Interactions used the floored NLL | valid | floored rows left out of the NLL interaction and counted (decision 9) |
+| 11 | Eval read means of a site that failed its intact check | valid | means are reduced only on a passing network; `--eval-affine` requires the site's passing agreement on the run's build |
+| 12 | Chunk not plumbed (snapshot) | valid at review time | `--ablation-chunk-positions` |
+| 13 | No union of completed arms | partly | `summary.json` records arms planned and measured; results are rebuilt from records on every run |
+| 14 | Four fixtures could not fail for their claims | valid | fractional gain against scaled weights; A+B against both singles; a linkage fixture that orders differently under single, complete and average; the half test drives the production split from real puzzle IDs |
+| 15 | Undefined unit looked like an empty list | valid | the header names it undefined |
+| 16 | Center view body over 20 lines | valid | each tab's modifiers on one line |
+
+Also reviewed first: phase 3's speed-only commits (Phase 3, "Review of the speed-only commits").

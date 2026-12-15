@@ -260,6 +260,19 @@ struct ForwardGraphOps {
         return t
     }
 
+    /// An affine intervention at an ablation site (`AblationIntervention.affine`):
+    /// `gain · x + offset`, both broadcast against `x` and in its dtype. g = 1,
+    /// b = 0 is the intact tensor; g = 0 gives b exactly (for a finite `x`:
+    /// unlike `ablationSelect`, an infinite activation times 0 is NaN, which
+    /// fails the pass). No recording has a form for it (`ablationSelect`'s
+    /// rule).
+    func ablationAffine(_ x: MPSGraphTensor, gain: MPSGraphTensor, offset: MPSGraphTensor, name: String) -> MPSGraphTensor {
+        let scaled = graph.multiplication(x, gain, name: "\(name)_gain")
+        let t = graph.addition(scaled, offset, name: name)
+        recorder?.fail(.ablationNotSupported(site: name))
+        return t
+    }
+
     func indexPlaceholder(shape: [NSNumber]?, name: String?) -> MPSGraphTensor {
         let t = graph.placeholder(shape: shape, dataType: .int32, name: name)
         recorder?.fail(.engramNotSupported(detail: "the Int32 input '\(name ?? "")'"))

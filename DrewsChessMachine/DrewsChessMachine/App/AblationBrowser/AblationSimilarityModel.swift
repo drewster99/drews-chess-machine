@@ -1,0 +1,200 @@
+import AppKit
+import Foundation
+import Observation
+
+/// The browser's view of a run's R2 similarity (`similarity/<method>.bin`,
+/// `AblationSimilarity`): the selected unit's nearest neighbours with their
+/// percentile in the random-pair baseline and the cheap theme-profile
+/// correlation beside them, the same channel across a residual-coordinate
+/// group, and a site's clustered heat map in the order the file stores (so
+/// browser and report share it). Every number comes from the file or
+/// `AblationSimilarity`'s functions; nothing is recomputed here. Reads run
+/// off the main actor and publish only for the request still current.
+@MainActor
+@Observable
+final class AblationSimilarityModel {
+    enum State {
+        case empty
+        case loading
+        case loaded(AblationSimilarity.File)
+        case failed(String)
+    }
+
+    /// One listed unit beside the selected one.
+    struct Row: Identifiable, Equatable, Sendable {
+        var id: String { unit }
+        let unit: String
+        let r: Float
+        /// Mid-rank percentile in the space's random-pair baseline.
+        let percentile: Double
+        /// Pearson correlation of the two units' tag profiles (Δ solve rate
+        /// per tag, stored breakdown cells); nil without enough shared tags.
+        let profileR: Double?
+    }
+
+    /// Neighbours listed.
+    nonisolated static let neighbourCount = 20
+
+    private(set) var state: State = .empty
+    /// The method the loaded (or loading) file is for.
+    private(set) var method: String?
+    /// Rank neighbours by residualized r (the default: raw r mostly ranks
+    /// effect size) or raw r.
+    var residualized = true
+    private(set) var neighbours: [Row] = []
+    private(set) var sameChannel: [Row] = []
+    /// Why the selected unit has no neighbours in the chosen mode (its effect
+    /// is constant, or it lies on the first component), or nil.
+    private(set) var selectionNote: String?
+    /// The clustered heat map of `clusterSite`'s channels, residualized r.
+    private(set) var clusterImage: CGImage?
+    private(set) var clusterOrder: [String] = []
+    private(set) var clusterSite: String?
+    private var generation = 0
+    let runFolder: URL
+
+    init(runFolder: URL) {
+        self.runFolder = runFolder
+    }
+
+    var file: AblationSimilarity.File? {
+        if case .loaded(let file) = state { return file }
+        return nil
+    }
+
+    /// Reads the method's similarity file (once per method).
+    func load(method: String) {
+        guard method != self.method else { return }
+        self.method = method
+        generation += 1
+        let requested = generation
+        state = .loading
+        neighbours = []
+        sameChannel = []
+        clusterImage = nil
+        clusterOrder = []
+        clusterSite = nil
+        guard let parsed = AblationMapCLI.Method(rawValue: method) else {
+            state = .failed("unknown method \(method)")
+            return
+        }
+        let url = AblationSimilarity.fileURL(runFolder: runFolder, method: parsed, subset: .all)
+        Task.detached(priority: .userInitiated) {
+            let result: Result<AblationSimilarity.File, Error>
+            if FileManager.default.fileExists(atPath: url.path) {
+                result = Result { try AblationSimilarity.read(at: url) }
+            } else {
+                result = .failure(AblationSimilarity.SimilarityError.invalid(
+                    "no \(url.lastPathComponent) in this run (run --ablation-similarity on it)"))
+            }
+            await MainActor.run { [weak self] in
+                guard let self, self.generation == requested else { return }
+                switch result {
+                case .success(let file): self.state = .loaded(file)
+                case .failure(let error): self.state = .failed(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    /// The selected unit's neighbours and same-channel rows; profiles from
+    /// `run`'s stored breakdowns of the loaded method.
+    func select(unit: String?, run: AblationRun) {
+        selectionNote = nil
+        guard let file, let unit, let method, let index = file.header.units.firstIndex(where: { $0.name == unit }) else {
+            neighbours = []
+            sameChannel = []
+            if let unit, file != nil { selectionNote = "\(unit) is not in this similarity file" }
+            return
+        }
+        let residualized = self.residualized
+        let entry = file.header.units[index]
+        if !entry.defined {
+            selectionNote = "\(unit): undefined (its effect is the same on every puzzle)"
+        } else if residualized && !entry.residualDefined {
+            selectionNote = "\(unit): undefined after residualizing (its effect lies on the first component); see raw r"
+        }
+        let space = file.header.units[index].space
+        let baseline = file.baseline(space, residualized: residualized)
+        let profile = Self.profile(run.breakdowns["\(unit).\(method)"]?.cells)
+        func row(_ other: Int, r: Float) -> Row {
+            let name = file.header.units[other].name
+            return Row(unit: name, r: r, percentile: AblationSimilarity.percentile(r, in: baseline),
+                       profileR: AblationSimilarity.profileCorrelation(
+                           profile, Self.profile(run.breakdowns["\(name).\(method)"]?.cells)))
+        }
+        neighbours = AblationSimilarity.neighbours(of: index, in: file, residualized: residualized, limit: Self.neighbourCount)
+            .map { row($0.unit, r: $0.r) }
+        sameChannel = AblationSimilarity.sameChannelAcrossBlocks(index, in: file).compactMap { other in
+            let r = residualized ? file.residual(index, other) : file.raw(index, other)
+            return r.isFinite ? row(other, r: r) : nil
+        }
+    }
+
+    /// A unit's tag profile: Δ solve rate per tag with enough puzzles.
+    nonisolated static func profile(_ cells: [AblationSummary.Cell]?) -> [String: Double] {
+        var out: [String: Double] = [:]
+        for cell in cells ?? [] where cell.kind == "tag" && !cell.small { out[cell.key] = cell.deltaSolveRate }
+        return out
+    }
+
+    /// Draws `site`'s clustered heat map (residualized r, one pixel per
+    /// pair, in the file's stored cluster order).
+    func showCluster(site: String?) {
+        guard let file, let site, let cluster = file.header.clusters.first(where: { $0.site == site }) else {
+            clusterImage = nil
+            clusterOrder = []
+            clusterSite = nil
+            return
+        }
+        clusterSite = site
+        clusterOrder = cluster.order
+        let positions = Dictionary(uniqueKeysWithValues: file.header.units.enumerated().map { ($1.name, $0) })
+        let indices = cluster.order.compactMap { positions[$0] }
+        let count = indices.count
+        var pixels = [UInt8](repeating: 0, count: count * count * 4)
+        let similar = Self.rgb(AblationBrowserStyle.similarNS), dissimilar = Self.rgb(AblationBrowserStyle.dissimilarNS)
+        for (y, a) in indices.enumerated() {
+            for (x, b) in indices.enumerated() {
+                let r = file.residual(a, b)
+                let offset = (y * count + x) * 4
+                guard r.isFinite else { continue }
+                let strength = Double(min(1, abs(r))).squareRoot()
+                let color = r >= 0 ? similar : dissimilar
+                // Premultiplied RGBA: the color at `strength` opacity.
+                pixels[offset] = UInt8((color.0 * strength * 255).rounded())
+                pixels[offset + 1] = UInt8((color.1 * strength * 255).rounded())
+                pixels[offset + 2] = UInt8((color.2 * strength * 255).rounded())
+                pixels[offset + 3] = UInt8((strength * 255).rounded())
+            }
+        }
+        clusterImage = pixels.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: count, height: count, bitsPerComponent: 8, bytesPerRow: count * 4,
+                      space: Self.sRGB,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+        }
+    }
+
+    /// The unit pair under a point of the cluster image, for the caption.
+    func clusterCaption(at point: CGPoint?) -> String? {
+        guard let point, let file, clusterOrder.count > 0 else { return nil }
+        let x = Int(point.x), y = Int(point.y)
+        guard (0..<clusterOrder.count).contains(x), (0..<clusterOrder.count).contains(y),
+              let a = file.header.units.firstIndex(where: { $0.name == clusterOrder[y] }),
+              let b = file.header.units.firstIndex(where: { $0.name == clusterOrder[x] }) else { return nil }
+        let r = file.residual(a, b)
+        return "\(clusterOrder[y]) × \(clusterOrder[x]): residualized r " + (r.isFinite ? String(format: "%.3f", r) : "undefined")
+    }
+
+    private static func rgb(_ color: NSColor) -> (Double, Double, Double) {
+        guard let srgb = color.usingColorSpace(.sRGB) else {
+            preconditionFailure("a system color always converts to sRGB")
+        }
+        return (Double(srgb.redComponent), Double(srgb.greenComponent), Double(srgb.blueComponent))
+    }
+
+    private static let sRGB: CGColorSpace = {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { preconditionFailure("sRGB is always available") }
+        return space
+    }()
+}

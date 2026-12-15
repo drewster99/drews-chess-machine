@@ -849,7 +849,23 @@ enum AblationMapCLI {
     /// passes and the browser's live pass both build it here.
     static func feed(for unit: Unit, method: Method, site: AblationSite, means: [Float]?) throws
         -> ChessNetwork.AblationSiteFeed {
-        let keep = unit.keep(unitCount: site.keepElementCount)
+        try feed(removing: [unit], method: method, site: site, means: means)
+    }
+
+    /// The feed that removes every unit of `units` (all of one site) at once
+    /// by `method`: a pair's or a curve's arm on a select network (A10).
+    static func feed(removing units: [Unit], method: Method, site: AblationSite, means: [Float]?) throws
+        -> ChessNetwork.AblationSiteFeed {
+        guard site.intervention == .channelSelect else {
+            throw AblationError.passFailed("site \(site.id) is a \(site.intervention.rawValue) site, not a channel select")
+        }
+        guard !units.isEmpty, units.allSatisfy({ $0.site == site.id }) else {
+            throw AblationError.passFailed("a feed for site \(site.id) names no unit or another site's")
+        }
+        var keep = [Float](repeating: 1, count: site.keepElementCount)
+        for unit in units {
+            for (k, value) in unit.keep(unitCount: site.keepElementCount).enumerated() where value == 0 { keep[k] = 0 }
+        }
         var fill: [Float]
         switch method {
         case .zero: fill = [Float](repeating: 0, count: site.fillElementCount)
@@ -910,18 +926,21 @@ enum AblationMapCLI {
     /// fails the pass (never an ordinary loss).
     static func runPass(network: ChessNetwork, probes: [TacticalProbe], boards: [[Float]],
                         feeds: [AblationSiteID: ChessNetwork.AblationSiteFeed], classes: Int,
-                        reference: AblationPassRecord? = nil, recordsTopMoves: Bool = false) throws -> AblationPassRecord {
+                        reference: AblationPassRecord? = nil, recordsTopMoves: Bool = false,
+                        chunk: Int = chunkPositions) throws -> AblationPassRecord {
         try runPassWithTopMoves(network: network, probes: probes, boards: boards, feeds: feeds, classes: classes,
-                                reference: reference, recordsTopMoves: recordsTopMoves).record
+                                reference: reference, recordsTopMoves: recordsTopMoves, chunk: chunk).record
     }
 
     /// `runPass` with each puzzle's top-5 moves (for the exemplars).
     /// `reference` is the margin reference (F2): the site's intact pass, whose
     /// recorded rival every arm's frozen margin is measured against; nil for
-    /// the intact pass itself (each row its own reference).
+    /// the intact pass itself (each row its own reference). `chunk`: positions
+    /// per submission (the map's 8,192; the pilot ladder's smaller rungs).
     static func runPassWithTopMoves(network: ChessNetwork, probes: [TacticalProbe], boards: [[Float]],
                                     feeds: [AblationSiteID: ChessNetwork.AblationSiteFeed], classes: Int,
-                                    reference: AblationPassRecord? = nil, recordsTopMoves: Bool = false) throws
+                                    reference: AblationPassRecord? = nil, recordsTopMoves: Bool = false,
+                                    chunk: Int = chunkPositions) throws
         -> (record: AblationPassRecord, top: [[AblationExemplar.TopMove]]) {
         var record = AblationPassRecord(classes: classes, recordsTopMoves: recordsTopMoves)
         let referenceRivals: [UInt16]?
@@ -936,7 +955,7 @@ enum AblationMapCLI {
         var top: [[AblationExemplar.TopMove]] = []
         var start = 0
         while start < probes.count {
-            let end = min(start + chunkPositions, probes.count)
+            let end = min(start + chunk, probes.count)
             let planes = Array(boards[start..<end].joined())
             let count = end - start
             let result = try runBlocking {
@@ -952,18 +971,18 @@ enum AblationMapCLI {
     /// The same puzzles through production inference (`ChessMPSNetwork`,
     /// `TacticalProbeRunner.runBatch`), for the intact pass's agreement.
     static func productionRecord(file: ModelCheckpointFile, probes: [TacticalProbe], boards: [[Float]],
-                                 classes: Int) throws -> AblationPassRecord {
+                                 classes: Int, chunk: Int = chunkPositions) throws -> AblationPassRecord {
         let production = try ChessMPSNetwork(.overwrittenByLoad, arch: file.architecture)
         let baseCount = production.network.trainableVariables.count + production.network.bnRunningStatsVariables.count
         try runBlocking { try await production.network.loadWeights(Array(file.weights.prefix(baseCount))) }
         var record = AblationPassRecord(classes: classes)
         var start = 0
         while start < probes.count {
-            let end = min(start + chunkPositions, probes.count)
-            let chunk = Array(probes[start..<end])
+            let end = min(start + chunk, probes.count)
+            let chunkProbes = Array(probes[start..<end])
             let planes = Array(boards[start..<end].joined())
-            let batch = try runBlocking { await TacticalProbeRunner.runBatch(chunk, encodedInput: planes, against: production) }
-            guard batch.results.count == chunk.count, batch.nonFinitePositions == 0,
+            let batch = try runBlocking { await TacticalProbeRunner.runBatch(chunkProbes, encodedInput: planes, against: production) }
+            guard batch.results.count == chunkProbes.count, batch.nonFinitePositions == 0,
                   !batch.results.contains(where: { $0.verdict == .error }) else {
                 throw AblationError.passFailed("production inference failed or returned non-finite outputs")
             }

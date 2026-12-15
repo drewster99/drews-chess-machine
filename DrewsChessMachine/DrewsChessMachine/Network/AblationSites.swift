@@ -1,6 +1,49 @@
 import Foundation
 import MetalPerformanceShadersGraph
 
+/// How an instrumented network changes a site's units
+/// (`documentation/plans-active/NETWORK_INSIGHT_PLAN.md`, F4a). One network is
+/// built for one kind: its sites' placeholders take that kind's feeds
+/// (`ChessNetwork.AblationSiteFeed`). A site that cannot honour the kind
+/// refuses it by name (`AblationSiteID.interventionRefusal(_:)`); nothing is
+/// approximated.
+enum AblationIntervention: String, CaseIterable, Sendable {
+    /// `select(keep ≠ 0, x, fill)` with one keep value per unit: the
+    /// ablation map's mask (zero and mean ablation).
+    case channelSelect = "channel_select"
+    /// The same select with a keep value per unit and square (`[1, C, 8, 8]`):
+    /// a unit removed on chosen squares only (R6).
+    case spatialSelect = "spatial_select"
+    /// `g·x + b`, g per unit, b per unit and square (B3's dose-response).
+    /// g = 1, b = 0 is intact; g = 0 is a select with fill b.
+    case affine
+    /// Another position's activations put in (F4b). Its refusals are
+    /// declared here; no network of this build is built for it.
+    case inject
+}
+
+extension AblationIntervention {
+    /// Why one unit (`index`; nil for the whole site) cannot take this kind
+    /// although its site does, or nil. A spatial select acts only on a
+    /// `.perSquare` input plane: a broadcast or constant plane carries one
+    /// number for the board, and removing it on some squares describes no
+    /// position (`InputPlane.Fill`).
+    func unitRefusal(site: AblationSiteID, index: Int?, encoding: InputEncoding) -> String? {
+        guard self == .spatialSelect, site == .inputPlanes else { return nil }
+        let planes = encoding.planes
+        guard let index else {
+            return "the whole input site holds broadcast and constant planes, which are never cut by square"
+        }
+        guard planes.indices.contains(index) else { return "input plane \(index) is not a plane of \(encoding.rawValue)" }
+        let plane = planes[index]
+        guard plane.fill == .perSquare else {
+            return "input plane \(index) (\(plane.name)) is a \(plane.fill.rawValue) plane: one value for the whole board, "
+                + "never cut by square"
+        }
+        return nil
+    }
+}
+
 /// Where in the forward graph an ablation mask acts
 /// (`documentation/plans-active/NETWORK_ABLATION_MAP_PLAN.md`, "Where each site
 /// is"). The graph builder records each site while it builds
@@ -147,6 +190,54 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
     /// Whether mean ablation applies to the site's units.
     var allowsMeanAblation: Bool { meanRefusal == nil }
 
+    /// Why the site cannot take intervention `kind` (the table of
+    /// `NETWORK_INSIGHT_PLAN.md` F4a), or nil when it can. A unit may still
+    /// refuse a kind its site takes (`AblationIntervention.unitRefusal`), and
+    /// a weight-masked Engram contribution takes the affine kind as a gain
+    /// only (its offset feed must be 0; `ChessNetwork` checks the feed).
+    func interventionRefusal(_ kind: AblationIntervention) -> String? {
+        switch kind {
+        case .channelSelect:
+            return nil
+        case .spatialSelect:
+            switch self {
+            case .valueFC1, .blockSEFC1:
+                return "\(self) holds hidden units, which have no squares"
+            case .engramRows, .engramContribution:
+                return "\(self) is masked through a convolution's weights, and a shared weight cannot touch one square"
+            case .blockSE:
+                return "\(self) is a whole SE module, bypassed as a whole"
+            default:
+                return nil
+            }
+        case .affine:
+            switch self {
+            case .inputPlanes:
+                return "a scaled or shifted input plane describes no chess position"
+            case .engramRows:
+                return "\(self) is removed through the projections' input weights (zero ablation only)"
+            case .blockSE:
+                return "\(self) is a whole SE module, bypassed, never scaled"
+            default:
+                return nil
+            }
+        case .inject:
+            switch self {
+            case .inputPlanes:
+                return "an injected input plane is another board, not a patched activation"
+            case .engramRows, .engramContribution:
+                return "\(self) is masked through a convolution's weights; it has no activation to replace"
+            case .engramGate:
+                return "\(self) has no consumer for an injection: a patch carries a position's trunk, and the gate is "
+                    + "recomputed from the trunk it gates"
+            case .blockSE:
+                return "\(self) is a whole SE module, bypassed as a whole"
+            default:
+                return nil
+            }
+        }
+    }
+
     /// Build order, then the name: a total order, so the run order never
     /// depends on sort stability (two sites share a build position only if
     /// two Engram branches shared an insertion point, which `validate()`
@@ -176,9 +267,12 @@ struct AblationSite: @unchecked Sendable {
     /// The site tensor's dtype; masks and fills are fed in it.
     let dataType: MPSDataType
     /// `[1, units, 1, 1]` (channels) / `[1, units]` (hidden units): a unit is
-    /// kept where its entry is non-zero.
+    /// kept where its entry is non-zero. A spatial select's is
+    /// `[1, units, 8, 8]` (per unit and square); an affine network's holds
+    /// the gain g instead.
     let keepPlaceholder: MPSGraphTensor
-    /// `[1, units, 8, 8]` / `[1, units]`: the value a removed unit takes.
+    /// `[1, units, 8, 8]` / `[1, units]`: the value a removed unit takes; an
+    /// affine network's holds the offset b instead.
     let fillPlaceholder: MPSGraphTensor
     /// fp32 sum over the batch of the intact (pre-mask) site tensor, shaped
     /// like the fill: what the mean collector reads (`AblationRunner`).
@@ -196,8 +290,18 @@ struct AblationSite: @unchecked Sendable {
     /// mean ablation: a value channel replaced by its own mean, still gated.
     var wholeSiteMeanRefusal: String?
 
-    /// Elements of one keep feed.
-    var keepElementCount: Int { unitCount }
+    /// The kind of network the site was built in (`AblationIntervention`):
+    /// what its keep and fill feeds mean.
+    var intervention: AblationIntervention = .channelSelect
+
+    /// Elements of one keep feed (one per unit; per unit and square in a
+    /// spatial select).
+    var keepElementCount: Int {
+        switch (intervention, layout) {
+        case (.spatialSelect, .channels): return unitCount * ChessNetwork.boardSize * ChessNetwork.boardSize
+        default: return unitCount
+        }
+    }
     /// Elements of one fill feed (and of the batch sum).
     var fillElementCount: Int {
         switch layout {
@@ -235,32 +339,55 @@ final class AblationSiteRecorder {
     /// with every unit kept where it splits fused work; the intact check then
     /// names the run's own sites).
     let only: Set<String>?
+    /// The kind of intervention every built site takes.
+    let intervention: AblationIntervention
+    /// Each site to build that refused `intervention`, with its reason
+    /// (`AblationSiteID.interventionRefusal`). The site is left unbuilt and
+    /// `ChessNetwork.init` throws naming every one: a network never runs with
+    /// a site silently missing.
+    private(set) var refusals: [String] = []
 
-    init(only: Set<String>? = nil) {
+    init(only: Set<String>? = nil, intervention: AblationIntervention = .channelSelect) {
         self.only = only
+        self.intervention = intervention
     }
 
     /// Whether site `id` is built.
     func builds(_ id: AblationSiteID) -> Bool { only?.contains(id.description) ?? true }
 
+    /// Whether site `id` is built with this recorder's intervention; a site
+    /// to build that refuses it is recorded in `refusals` and not built.
+    private func accepts(_ id: AblationSiteID) -> Bool {
+        guard builds(id) else { return false }
+        precondition(!sites.contains { $0.id == id }, "ablation site \(id) recorded twice")
+        if let refusal = id.interventionRefusal(intervention) {
+            refusals.append("\(id): \(intervention.rawValue) refused (\(refusal))")
+            return false
+        }
+        return true
+    }
+
     /// Mask `x` (a `[batch, units, 8, 8]` or `[batch, units]` tensor) at site
-    /// `id`: returns `select(keep ≠ 0, x, fill)`. Records the site with its
-    /// placeholders and the fp32 batch sum of the intact `x`.
+    /// `id` by the recorder's intervention: `select(keep ≠ 0, x, fill)` (keep
+    /// per unit, or per unit and square for a spatial select), or `g·x + b`
+    /// (affine). Records the site with its placeholders and the fp32 batch
+    /// sum of the intact `x`.
     func mask(_ x: MPSGraphTensor, at id: AblationSiteID, layout: AblationSite.Layout, units: Int,
               groups: [AblationUnitGroup] = [], ops: ForwardGraphOps) -> MPSGraphTensor {
-        guard builds(id) else { return x }
-        precondition(!sites.contains { $0.id == id }, "ablation site \(id) recorded twice")
+        guard accepts(id) else { return x }
         let units = NSNumber(value: units)
-        let keepShape: [NSNumber]
+        let board = NSNumber(value: ChessNetwork.boardSize)
+        var keepShape: [NSNumber]
         let fillShape: [NSNumber]
         switch layout {
         case .channels:
             keepShape = [1, units, 1, 1]
-            fillShape = [1, units, NSNumber(value: ChessNetwork.boardSize), NSNumber(value: ChessNetwork.boardSize)]
+            fillShape = [1, units, board, board]
         case .hiddenUnits:
             keepShape = [1, units]
             fillShape = [1, units]
         }
+        if intervention == .spatialSelect { keepShape = fillShape }
         let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
         // Raw placeholders: the site's own inputs, not the network's board
         // input (an ablation network refuses recorders anyway).
@@ -270,10 +397,18 @@ final class AblationSiteRecorder {
         // over the batch, accumulated in fp32.
         let wide = x.dataType == .float32 ? x : ops.graph.cast(x, to: .float32, name: "\(name)_sum_input")
         let sum = ops.graph.reductionSum(with: wide, axis: 0, name: "\(name)_batch_sum")
-        sites.append(AblationSite(
+        var site = AblationSite(
             id: id, layout: layout, unitCount: units.intValue, unitGroups: groups, dataType: x.dataType,
-            keepPlaceholder: keep, fillPlaceholder: fill, batchSum: sum))
-        return ops.ablationSelect(x, keep: keep, fill: fill, name: name)
+            keepPlaceholder: keep, fillPlaceholder: fill, batchSum: sum)
+        site.intervention = intervention
+        sites.append(site)
+        switch intervention {
+        case .affine:
+            return ops.ablationAffine(x, gain: keep, offset: fill, name: name)
+        case .channelSelect, .spatialSelect, .inject:
+            // `.inject` never gets here: `ChessNetwork.init` refuses it first.
+            return ops.ablationSelect(x, keep: keep, fill: fill, name: name)
+        }
     }
 
     /// A whole-module site (`blockSE`): `select(keep ≠ 0, x, alternative)`
@@ -282,8 +417,7 @@ final class AblationSiteRecorder {
     /// site's and never read.
     func bypass(_ x: MPSGraphTensor, with alternative: MPSGraphTensor, at id: AblationSiteID,
                 ops: ForwardGraphOps) -> MPSGraphTensor {
-        guard builds(id) else { return x }
-        precondition(!sites.contains { $0.id == id }, "ablation site \(id) recorded twice")
+        guard accepts(id) else { return x }
         let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
         let keep = ops.graph.placeholder(shape: [1, 1, 1, 1], dataType: x.dataType, name: "\(name)_keep_feed")
         let fill = ops.graph.placeholder(shape: [1, 1], dataType: x.dataType, name: "\(name)_fill_feed")
@@ -304,8 +438,7 @@ final class AblationSiteRecorder {
     /// POC-G). Zero ablation only (`AblationSiteID.allowsMeanAblation`).
     func inputChannelKeep(at id: AblationSiteID, units: Int, groups: [AblationUnitGroup], sumOf input: MPSGraphTensor,
                           dataType: MPSDataType, ops: ForwardGraphOps) -> MPSGraphTensor? {
-        guard builds(id) else { return nil }
-        precondition(!sites.contains { $0.id == id }, "ablation site \(id) recorded twice")
+        guard accepts(id) else { return nil }
         let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
         let unitNumber = NSNumber(value: units)
         let keep = ops.graph.placeholder(shape: [1, unitNumber, 1, 1], dataType: dataType, name: "\(name)_keep_feed")
@@ -343,13 +476,23 @@ final class AblationSiteRecorder {
         weights: MPSGraphTensor, at id: AblationSiteID, units: Int, wholeSiteMeanRefusal: String?,
         ops: ForwardGraphOps, convolve: (MPSGraphTensor) throws -> MPSGraphTensor
     ) rethrows -> MPSGraphTensor {
-        guard builds(id) else { return try convolve(weights) }
-        precondition(!sites.contains { $0.id == id }, "ablation site \(id) recorded twice")
+        guard accepts(id) else { return try convolve(weights) }
         let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
         let unitNumber = NSNumber(value: units)
         let keep = ops.graph.placeholder(shape: [unitNumber, 1, 1, 1], dataType: weights.dataType, name: "\(name)_keep_feed")
-        let zero = ops.graph.constant(0, dataType: weights.dataType)
-        let masked = ops.ablationSelect(weights, keep: keep, fill: zero, name: "\(name)_weights")
+        let masked: MPSGraphTensor
+        switch intervention {
+        case .affine:
+            // The gain scales each output channel's weights: exactly g times
+            // the channel for a bias-free convolution. The offset feed must
+            // stay 0 (`ChessNetwork` checks it): the plan's gain-only rule.
+            masked = ops.ablationAffine(weights, gain: keep, offset: ops.graph.constant(0, dataType: weights.dataType),
+                                        name: "\(name)_weights")
+        case .channelSelect, .spatialSelect, .inject:
+            // Spatial and inject were refused by `accepts`.
+            masked = ops.ablationSelect(weights, keep: keep, fill: ops.graph.constant(0, dataType: weights.dataType),
+                                        name: "\(name)_weights")
+        }
         let output = try convolve(masked)
         let fillShape: [NSNumber] = [1, unitNumber, NSNumber(value: ChessNetwork.boardSize), NSNumber(value: ChessNetwork.boardSize)]
         let fill = ops.graph.placeholder(shape: fillShape, dataType: output.dataType, name: "\(name)_fill_feed")
@@ -360,6 +503,7 @@ final class AblationSiteRecorder {
             keepPlaceholder: keep, fillPlaceholder: fill, batchSum: sum)
         site.fillIsAdditive = true
         site.wholeSiteMeanRefusal = wholeSiteMeanRefusal
+        site.intervention = intervention
         sites.append(site)
         return ops.addition(output, fill, name: "\(name)_fill_add")
     }
@@ -451,6 +595,35 @@ enum AblationSiteDataflow {
             }
         }
         return paths
+    }
+
+    /// The residual-coordinate group of `site`'s channels, or nil when its
+    /// channel numbers are not residual-stream coordinates (R2's "channels
+    /// like ch015 across blocks"): the stem, each block's pre-activation (a
+    /// per-channel function of the block's input), branch (added into the
+    /// state's channels), state, and the tower share coordinates until a
+    /// width change re-projects the skip, which starts a new group. A
+    /// block's mid, skip projection, the heads and the value sites have
+    /// unrelated channel numbers (nil).
+    static func residualCoordinateGroup(of site: AblationSiteID, architecture arch: NetworkArchitecture) -> Int? {
+        let blocks = arch.expandedBlocks
+        // groupAfter[i]: the group of block i's output; the stem is group 0.
+        var groupAfter: [Int] = []
+        var group = 0
+        for (index, spec) in blocks.enumerated() {
+            let inChannels = (index == 0 ? arch.stemOutputChannels : blocks[index - 1].channels)
+                + arch.blockSkipExtraInputChannels(blockIndex: index)
+            if inChannels != spec.channels { group += 1 }
+            groupAfter.append(group)
+        }
+        func groupBefore(_ block: Int) -> Int { block == 0 ? 0 : groupAfter[block - 1] }
+        switch site {
+        case .stem: return 0
+        case .blockPreactivation(let block): return blocks.indices.contains(block) ? groupBefore(block) : nil
+        case .blockBranch(let block), .blockState(let block): return groupAfter.indices.contains(block) ? groupAfter[block] : nil
+        case .tower: return groupAfter.last ?? 0
+        default: return nil
+        }
     }
 
     /// The forward graph's edges between sites and junctions, as
