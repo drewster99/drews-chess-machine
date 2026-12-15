@@ -8,7 +8,8 @@ import Foundation
 /// - Overall: delta solved (lost, gained), exact McNemar on the discordant
 ///   pairs, mean delta NLL with a paired bootstrap interval, delta pElo with a
 ///   paired bootstrap interval (puzzles resampled, both ratings refitted).
-/// - Per breakdown cell (category, 400-point rating bucket, Lichess tag):
+/// - Per breakdown cell (category, 400-point rating bucket, Lichess tag,
+///   side to move):
 ///   delta solve rate with lost / gained / denominator, exact McNemar, mean
 ///   delta NLL. No per-cell pElo. Cells under `minimumCellPuzzles` are shown,
 ///   flagged and left out of the correction family.
@@ -42,6 +43,41 @@ enum AblationSummary {
         let category: String
         let rating: Int?
         let tags: [String]
+        /// The side to move in the puzzle's position (`side_to_move` cells,
+        /// R6: one spatial pass mixes both sides, whose absolute ranks are
+        /// mirrored); nil when the caller has no position (it then joins no
+        /// side-to-move cell, as an unrated puzzle joins no rating cell).
+        let sideToMove: PieceColor?
+
+        init(category: String, rating: Int?, tags: [String], sideToMove: PieceColor) {
+            self.category = category
+            self.rating = rating
+            self.tags = tags
+            self.sideToMove = sideToMove
+        }
+
+        /// A puzzle known by its breakdown keys only, without its position
+        /// (the breakdown fingerprint reads no side to move).
+        init(category: String, rating: Int?, tags: [String]) {
+            self.category = category
+            self.rating = rating
+            self.tags = tags
+            sideToMove = nil
+        }
+    }
+
+    /// The side-to-move cell a puzzle belongs to (none without a position).
+    private static func sideToMoveKeys(_ puzzle: Puzzle) -> [String] {
+        guard let side = puzzle.sideToMove else { return [] }
+        return [sideToMoveKey(side)]
+    }
+
+    /// A side-to-move cell's key.
+    static func sideToMoveKey(_ side: PieceColor) -> String {
+        switch side {
+        case .white: return "white"
+        case .black: return "black"
+        }
     }
 
     struct Interval: Codable, Sendable, Equatable {
@@ -72,7 +108,8 @@ enum AblationSummary {
         static let category = "category"
         static let rating = "rating"
         static let tag = "tag"
-        static let all = [category, rating, tag]
+        static let sideToMove = "side_to_move"
+        static let all = [category, rating, tag, sideToMove]
     }
 
     /// One group's specificity (ST2): its mean per-puzzle solve change
@@ -248,6 +285,7 @@ enum AblationSummary {
         group(Kind.category) { [$0.category] }
         group(Kind.rating) { puzzle in puzzle.rating.map { [ratingBandKey($0)] } ?? [] }
         group(Kind.tag) { $0.tags }
+        group(Kind.sideToMove, sideToMoveKeys)
         var cells: [Cell] = []
         var pValues: [Double] = []
         // Each group's solve changes, for its contrast with the complement.

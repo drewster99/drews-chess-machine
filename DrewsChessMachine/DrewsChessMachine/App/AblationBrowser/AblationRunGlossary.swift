@@ -85,10 +85,20 @@ struct AblationRunGlossary: Sendable {
         return "\(entry.title): \(entry.tensor)\n\(entry.placement)"
     }
 
-    /// A unit's tooltip: the input plane it is, or its site's unit and
-    /// tensor.
-    func help(forUnit unit: String, site: String, index: Int?) -> String {
+    /// A unit's tooltip: the input plane it is, an R6 cut's squares (`spatial`),
+    /// or its site's unit and tensor.
+    func help(forUnit unit: String, site: String, index: Int?, spatial: AblationSpatialCut?) -> String {
         guard let entry = entry(forSite: site) else { return unavailableReason ?? unit }
+        if let spatial {
+            let squares: String
+            switch spatial.squares {
+            case .rank(let rank): squares = "mover-relative rank \(rank) (1 = the side to move's back rank)"
+            case .file: squares = "file \(spatial.squaresName.dropFirst(4))"
+            case .square: squares = "square \(spatial.squaresName.dropFirst(2)) of the mover's board, named as White sees it"
+            }
+            return "\(unit): \(squares), " + (spatial.channel.map { "channel \($0)" } ?? "every channel")
+                + "\nSpatial: \(entry.spatial)\n\(entry.title): \(entry.tensor)"
+        }
         if entry.site == .inputPlanes, let index, inputPlanes.indices.contains(index) {
             let plane = inputPlanes[index]
             return "\(unit): \(plane.name) — \(plane.meaning) (\(plane.fill.rawValue))"

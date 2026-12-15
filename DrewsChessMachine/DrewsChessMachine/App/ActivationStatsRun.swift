@@ -138,7 +138,9 @@ final class ActivationReadbackNetworks: @unchecked Sendable {
     }
 
     /// Each network's agreement with production on `battery` (production
-    /// run once, or `production` when the caller has it), site by site.
+    /// run once at the same `chunk` — bf16 results can depend on the
+    /// batch's shape — or `production` when the caller has it at that
+    /// chunk), site by site.
     /// `progress` hears each site's result.
     func agreements(battery: ProbeModelCLI.ProbeBattery, production: AblationPassRecord? = nil, chunk: Int,
                     allowingDifferenceAt allowed: Set<String> = [],
@@ -153,7 +155,7 @@ final class ActivationReadbackNetworks: @unchecked Sendable {
         let classes = file.architecture.valueHeadClasses
         let boards = probes.map { BoardEncoder.encode($0.state, encoding: encoding) }
         let reference = try production
-            ?? AblationMapCLI.productionRecord(file: file, probes: probes, boards: boards, classes: classes)
+            ?? AblationMapCLI.productionRecord(file: file, probes: probes, boards: boards, classes: classes, chunk: chunk)
         var out: [ActivationStatsRun.Agreement] = []
         for (site, network) in zip(sites, networks) {
             var record = AblationPassRecord(classes: classes)

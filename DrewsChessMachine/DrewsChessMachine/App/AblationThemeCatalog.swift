@@ -18,6 +18,7 @@ struct AblationTheme: Hashable, Sendable, Comparable {
         switch kind {
         case AblationSummary.Kind.category: return "category " + (ProbeCategory(rawValue: key)?.lichessThemeID ?? key)
         case AblationSummary.Kind.rating: return "rating \(key)"
+        case AblationSummary.Kind.sideToMove: return "\(key) to move"
         default: return key
         }
     }

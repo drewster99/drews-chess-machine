@@ -228,6 +228,15 @@ enum AblationRunFolder {
         let siteNames: [String]
         /// The resolved selection (schema 2); nil for schema 1.
         let unitNames: [String]?
+        /// The kind of network every site ran on: a channel select, or a
+        /// spatial select (an R6 map of spatial units). A run made before the
+        /// key existed is a channel-select map.
+        let intervention: AblationIntervention
+        /// Positions per submission (`chunk_positions`, 1-8,192). A map
+        /// made before the intervention was recorded and without the key ran
+        /// at the map's then-fixed chunk (`AblationMapCLI.chunkPositions`);
+        /// any other manifest must state it.
+        let chunkPositions: Int
 
         init(manifest: [String: Any]) throws {
             self.manifest = manifest
@@ -247,6 +256,29 @@ enum AblationRunFolder {
                     throw FolderError.manifest("unknown method '\(name)'")
                 }
                 return method
+            }
+            switch manifest["intervention"] {
+            case nil:
+                intervention = .channelSelect
+            case let name as String:
+                guard let kind = AblationIntervention(rawValue: name), kind == .channelSelect || kind == .spatialSelect else {
+                    throw FolderError.manifest("intervention '\(name)' is not a map's (channel_select, spatial_select)")
+                }
+                intervention = kind
+            case let other?:
+                throw FolderError.manifest("intervention is \(other), not a name")
+            }
+            switch manifest["chunk_positions"] {
+            case nil:
+                guard manifest["intervention"] == nil else {
+                    throw FolderError.manifest("no chunk_positions beside an intervention (every such map records it)")
+                }
+                chunkPositions = AblationMapCLI.chunkPositions
+            case let number as NSNumber where CFGetTypeID(number) != CFBooleanGetTypeID()
+                && (1...AblationMapCLI.chunkPositions).contains(number.intValue) && Double(number.intValue) == number.doubleValue:
+                chunkPositions = number.intValue
+            case let other?:
+                throw FolderError.manifest("chunk_positions is \(other), not a whole number 1-\(AblationMapCLI.chunkPositions)")
             }
             guard let sites = manifest["sites"] as? [[String: Any]] else { throw FolderError.manifest("no sites") }
             siteNames = try sites.map { site in
@@ -363,6 +395,15 @@ enum AblationRunFolder {
             fileManager.fileExists(atPath: recordURL(passesURL, unit: unit.name, method: method).path)
         }
         var candidates: [AblationMapCLI.Unit]
+        // A map's units are all of its networks' kind: spatial units on a
+        // spatial select, every other unit on a channel select.
+        let spatialRun = run.intervention == .spatialSelect
+        if let names = run.unitNames.map(Set.init),
+           let other = all.first(where: { $0.isSpatial != spatialRun && names.contains($0.name) }) {
+            throw FolderError.mismatch("the run's unit \(other.name) is \(other.isSpatial ? "a spatial unit" : "not a spatial unit"), "
+                + "but the run's networks are \(run.intervention.rawValue)")
+        }
+        let all = all.filter { $0.isSpatial == spatialRun }
         if let names = run.unitNames {
             let known = Set(all.map(\.name))
             if let unknown = names.first(where: { !known.contains($0) }) {

@@ -324,7 +324,7 @@ enum AblationIndexCLI {
             let catalog = try ChessNetwork(arch: file.architecture, bnMode: .inference,
                                            initialization: .overwrittenByLoad, ablationSites: true)
             return LoadedModel(file: file, identity: identity, sites: catalog.ablationSites,
-                               units: AblationMapCLI.allUnits(of: catalog.ablationSites))
+                               units: AblationMapCLI.everyUnit(of: catalog.ablationSites))
         } catch {
             fail("error: \(url.path): \(error.localizedDescription)", code: .modelUnusable)
         }
@@ -341,10 +341,12 @@ enum AblationIndexCLI {
         }
     }
 
-    /// A network built with `sites`' masks, holding the run's weights.
-    private static func siteNetwork(_ model: LoadedModel, sites: Set<String>) throws -> ChessNetwork {
+    /// A network built with `sites`' masks of the run's kind (a channel or,
+    /// for an R6 map, a spatial select), holding the run's weights.
+    private static func siteNetwork(_ model: LoadedModel, sites: Set<String>,
+                                    intervention: AblationIntervention) throws -> ChessNetwork {
         let network = try ChessNetwork(arch: model.file.architecture, bnMode: .inference, initialization: .overwrittenByLoad,
-                                       ablationSites: true, ablationSiteFilter: sites)
+                                       ablationSites: true, ablationSiteFilter: sites, ablationIntervention: intervention)
         network.commandQueue.label = "AblationIndexCLI.network"
         let baseCount = network.trainableVariables.count + network.bnRunningStatsVariables.count
         guard model.file.weights.count >= baseCount else {
@@ -397,7 +399,10 @@ enum AblationIndexCLI {
         var results: [AblationRunFolder.SiteReplay] = []
         for site in sites {
             do {
-                let network = try siteNetwork(model, sites: instrumentedSites(for: site, run: opened.stored))
+                let network = try siteNetwork(model, sites: instrumentedSites(for: site, run: opened.stored),
+                                              intervention: opened.stored.intervention)
+                // The run's own chunk: bf16 results can depend on the batch's shape.
+                let chunk = opened.stored.chunkPositions
                 guard let siteRecord = network.ablationSites.first(where: { $0.id == site }) else {
                     throw AblationError.passFailed("site \(site) was not built")
                 }
@@ -410,20 +415,16 @@ enum AblationIndexCLI {
                 let storedIntact = try AblationPassRecord.read(at: passesURL.appendingPathComponent(intactName),
                                                                rows: probes.count, classes: classes)
                 let intact = try AblationMapCLI.runPass(network: network, probes: probes, boards: boards, feeds: [:],
-                                                        classes: classes)
+                                                        classes: classes, chunk: chunk)
                 comparisons.append(try .compare(record: intactName, stored: storedIntact, replayed: intact))
                 for unit in AblationRunFolder.replayUnits(site: site, all: model.units, passesURL: passesURL) {
                     let url = AblationRunFolder.recordURL(passesURL, unit: unit.name, method: .zero)
                     let stored = try AblationPassRecord.read(at: url, rows: probes.count, classes: classes)
-                    var fill = [Float](repeating: 0, count: siteRecord.fillElementCount)
-                    let keep = unit.keep(unitCount: siteRecord.keepElementCount)
-                    if siteRecord.fillIsAdditive {
-                        fill = AblationMapCLI.additiveFill(fill, keep: keep, unitCount: siteRecord.unitCount)
-                    }
+                    let feed = try AblationMapCLI.passFeed(for: unit, method: .zero, site: siteRecord, means: nil,
+                                                           encoding: encoding)
                     let replayed = try AblationMapCLI.runPass(
-                        network: network, probes: probes, boards: boards,
-                        feeds: [site: ChessNetwork.AblationSiteFeed(keep: keep, fill: fill)], classes: classes,
-                        reference: intact)
+                        network: network, probes: probes, boards: boards, feeds: [site: feed], classes: classes,
+                        reference: intact, chunk: chunk)
                     comparisons.append(try .compare(record: url.lastPathComponent, stored: stored, replayed: replayed))
                 }
                 let replay = AblationRunFolder.SiteReplay(site: site.description, build: BuildInfo.buildNumber,
@@ -493,7 +494,8 @@ enum AblationIndexCLI {
                         legacy: AblationRunFolder.MeansComparison?)] = []
         for site in sites {
             do {
-                let network = try siteNetwork(model, sites: [site.description])
+                // Means are the intact tensor's sums: any select network reads them.
+                let network = try siteNetwork(model, sites: [site.description], intervention: opened.stored.intervention)
                 guard let values = try AblationMapCLI.collectMeans(network: network, sample: sample, encoding: encoding)[site] else {
                     throw AblationError.passFailed("no means for site \(site)")
                 }

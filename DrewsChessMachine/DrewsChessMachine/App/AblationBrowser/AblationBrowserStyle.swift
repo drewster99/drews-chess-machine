@@ -35,8 +35,15 @@ enum AblationBrowserStyle {
 
     /// The heat-map color of a change in solve rate (nil: no puzzles).
     static func color(forDelta delta: Double?) -> Color {
+        color(forDelta: delta, fullScale: fullScale)
+    }
+
+    /// The same color with full color at `scale` (> 0): R6's board view,
+    /// whose single-rank and single-square changes are far below a whole
+    /// channel's, scales to the largest change it shows.
+    static func color(forDelta delta: Double?, fullScale scale: Double) -> Color {
         guard let delta else { return .clear }
-        let strength = min(1, abs(delta) / fullScale).squareRoot()
+        let strength = min(1, abs(delta) / scale).squareRoot()
         return (delta < 0 ? cost : gain).opacity(0.12 + 0.88 * strength)
     }
 }

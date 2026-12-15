@@ -270,6 +270,7 @@ enum CommandLineHelp {
           [--ablation-method zero|mean|both] [--ablation-set large|wide|200 | --probe-set-file <set.json>]
           [--ablation-reference-corpus <id or folder>] [--ablation-reference-positions <n>] [--resume]
           [--ablation-allow-intact-difference] [--ablation-record-top-moves] [--ablation-stats]
+          [--ablation-chunk-positions <n>]
       --ablation-map <file> --ablation-out <run folder> --resume --ablation-summaries-only
                                       Network ablation map: remove a unit (an input plane, a channel, a
                                       hidden unit, a whole block branch, SE module, feature skip or Engram
@@ -301,6 +302,17 @@ enum CommandLineHelp {
                                       too) writes stats/<site>.json: each mapped site's statistics per
                                       unit over the reference sample through a readback network per site,
                                       each checked against production.
+                                      Spatial units (R6): <site>.rank1-8 (mover-relative: rank 1 is the
+                                      side to move's back rank), <site>.filea-h, <site>.sqa1-h8 (named as
+                                      White sees the mover's board), all channels at once, and on channel
+                                      sites <site>.ch<c>.rank<m> / .file<f>; selected by 'spatial' (every
+                                      rank, file and square unit), exact names or patterns with * inside a
+                                      component (block2.state.sq*, block2.state.ch*.rank*). At the input
+                                      site only per-square planes are cut. A run holds spatial or channel
+                                      units, never both (its networks are spatial selects). Summaries
+                                      split every pass by side to move. --ablation-chunk-positions
+                                      (1-8192, default 8192; production checked at the same chunk; a
+                                      resume must use the run's) is for the pilot ladder.
       --ablation-index <run folder> [--ablation-set large|wide|200 | --probe-set-file <set.json>]
                                       Index an ablation run: puzzles.json and index/solved.bits (every
                                       record's solved column as a packed bitset, keyed by the record's

@@ -67,7 +67,8 @@ struct AblationFilterIndex: Sendable {
     /// What the index and the set check record about provenance (a
     /// schema-1 run's tags, read from the set as it is now).
     let notes: [String]
-    /// Each category's and tag's puzzles as a bitset (`words` long).
+    /// Each category's, tag's and side to move's puzzles as a bitset
+    /// (`words` long).
     let themeBits: [AblationTheme: [UInt64]]
     /// Every puzzle's rating (nil: unrated), in puzzle order.
     let ratings: [Int?]
@@ -109,14 +110,26 @@ struct AblationFilterIndex: Sendable {
         // tags would silently change what a filter keeps.
         let run = try AblationRunFolder.readStoredRun(runFolder)
         let breakdown = puzzleIndex.puzzles.map { AblationSummary.Puzzle(category: $0.category, rating: $0.rating, tags: $0.tags) }
+        // Each puzzle's side to move, from its position (the stored
+        // `side_to_move` cells' groups).
+        let sides = try puzzleIndex.puzzles.map { puzzle -> PieceColor in
+            do {
+                return try FENParser.parse(puzzle.fen).currentPlayer
+            } catch {
+                throw LoadError.mismatch("puzzles.json: puzzle \(puzzle.name): \(error.localizedDescription)")
+            }
+        }
         let setNotes = try run.requireSameSet(AblationRunFolder.SetIdentity(
             id: puzzleIndex.setID, fingerprintSHA256: puzzleIndex.setFingerprintSHA256, puzzles: puzzleIndex.puzzles.count,
             breakdownFingerprintSHA256: AblationRunFolder.breakdownFingerprint(breakdown)))
-        return AblationFilterIndex(index: index, puzzles: puzzleIndex.puzzles, intactLayout: run.intactLayout, notes: setNotes)
+        return AblationFilterIndex(index: index, puzzles: puzzleIndex.puzzles, sidesToMove: sides, intactLayout: run.intactLayout,
+                                   notes: setNotes)
     }
 
-    init(index: AblationRunIndex, puzzles: [AblationRunFolder.IndexedPuzzle],
+    /// `sidesToMove`: each puzzle's side to move, in puzzle order.
+    init(index: AblationRunIndex, puzzles: [AblationRunFolder.IndexedPuzzle], sidesToMove: [PieceColor],
          intactLayout: AblationRunFolder.StoredRun.IntactLayout, notes setNotes: [String]) {
+        precondition(sidesToMove.count == puzzles.count, "one side to move per puzzle")
         self.puzzles = puzzles
         self.intactLayout = intactLayout
         notes = index.header.notes + setNotes.filter { !index.header.notes.contains($0) }
@@ -142,7 +155,8 @@ struct AblationFilterIndex: Sendable {
         var themeBits: [AblationTheme: [UInt64]] = [:]
         for (i, puzzle) in puzzles.enumerated() {
             let bit: UInt64 = 1 << UInt64(i % 64)
-            for theme in [AblationTheme(kind: AblationSummary.Kind.category, key: puzzle.category)]
+            let side = AblationTheme(kind: AblationSummary.Kind.sideToMove, key: AblationSummary.sideToMoveKey(sidesToMove[i]))
+            for theme in [AblationTheme(kind: AblationSummary.Kind.category, key: puzzle.category), side]
                 + Set(puzzle.tags).map({ AblationTheme(kind: AblationSummary.Kind.tag, key: $0) }) {
                 themeBits[theme, default: [UInt64](repeating: 0, count: words)][i / 64] |= bit
             }

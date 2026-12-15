@@ -50,6 +50,9 @@ struct AblationRun: Sendable {
         /// The flagged cells only (the full table is in `breakdowns`).
         let cells: [AblationSummary.Cell]
         let specialists: [AblationSummary.Specialist]
+        /// R6: the squares a spatial unit removes; absent for every other
+        /// unit (and in every run made before spatial units).
+        let spatial: AblationSpatialCut?
 
         var id: String { "\(unit).\(method)" }
         var deltaSolved: Int { solved - intactSolved }

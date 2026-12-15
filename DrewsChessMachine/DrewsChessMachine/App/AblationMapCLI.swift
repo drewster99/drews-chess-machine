@@ -20,12 +20,17 @@ import os
 ///     [--ablation-method zero|mean|both]
 ///     [--ablation-set large|wide|200 | --probe-set-file <set.json>]
 ///     [--ablation-reference-corpus <id or folder>] [--ablation-reference-positions <n>]
-///     [--resume] [--ablation-summaries-only]
+///     [--resume] [--ablation-summaries-only] [--ablation-chunk-positions <n>]
 /// ```
 ///
 /// Units (`--ablation-units`, comma-separated): the selection grammar of
 /// `selectUnits` (exact names, whole sites, `site.*`, ranges, level keywords,
-/// `-` removals).
+/// `-` removals), and R6's spatial units (`AblationSpatialUnits`: a rank,
+/// file or square of a site; `spatial`, exact names, `*` patterns). A run
+/// maps channel units or spatial units: its manifest's `intervention` names
+/// the kind of network every site ran on (`channel_select` /
+/// `spatial_select`), and a resume must be of the same kind and chunk
+/// (`--ablation-chunk-positions`, the pilot ladder's).
 ///
 /// Output folder (new; `--resume` reopens one; `AblationRunFolder`):
 /// - `manifest.json` (schema 2): model path, file SHA-256 and content hash,
@@ -128,6 +133,11 @@ enum AblationMapCLI {
         /// sample (`stats/<site>.json`), whatever the methods; needs
         /// `--ablation-reference-corpus`.
         var stats = false
+        /// Positions per submission (`--ablation-chunk-positions`, 1-8,192):
+        /// the pilot ladder's rungs. Production inference runs at the same
+        /// chunk, so every intact check compares like with like; recorded in
+        /// the manifest, and a resume must use the run's.
+        var chunk = AblationMapCLI.chunkPositions
     }
 
     /// Whether the run reads the reference sample: for mean ablation's means
@@ -147,7 +157,7 @@ enum AblationMapCLI {
         var setGiven = false
         var index = 0
         let valueFlags: Set<String> = [flag, outFlag, unitsFlag, methodFlag, setFlag, ProbeModelCLI.setFileFlag,
-                                       referenceCorpusFlag, referencePositionsFlag]
+                                       referenceCorpusFlag, referencePositionsFlag, AblationInterventionRun.chunkFlag]
         while index < rawArgs.count {
             let token = rawArgs[index]
             if token == listUnitsFlag || token == resumeFlag || token == summariesOnlyFlag || token == allowIntactDifferenceFlag
@@ -207,6 +217,12 @@ enum AblationMapCLI {
                     throw UsageError(message: "\(referencePositionsFlag) requires a positive whole number, got '\(value)'")
                 }
                 options.referencePositions = n
+            case AblationInterventionRun.chunkFlag:
+                guard let n = Int(value), (1...chunkPositions).contains(n) else {
+                    throw UsageError(message: "\(AblationInterventionRun.chunkFlag) requires a whole number 1-\(chunkPositions), "
+                        + "got '\(value)'")
+                }
+                options.chunk = n
             default:
                 break
             }
@@ -222,7 +238,7 @@ enum AblationMapCLI {
                 // A rebuild summarizes the run's own selection and methods
                 // with the records it holds: nothing here may change them.
                 for refused in [unitsFlag, methodFlag, referenceCorpusFlag, referencePositionsFlag, allowIntactDifferenceFlag,
-                                recordTopMovesFlag, statsFlag]
+                                recordTopMovesFlag, statsFlag, AblationInterventionRun.chunkFlag]
                 where seen.contains(refused) {
                     throw UsageError(message: "\(summariesOnlyFlag) rebuilds the run's recorded selection and methods; "
                         + "it takes no \(refused)")
@@ -282,6 +298,9 @@ enum AblationMapCLI {
         /// does (`AblationSiteID.meanRefusal`, and a whole site's
         /// `AblationSite.wholeSiteMeanRefusal`).
         let meanRefusal: String?
+        /// R6: the squares a spatial unit removes (`AblationSpatialUnits`);
+        /// nil for a channel unit, a group or a whole site.
+        let spatial: AblationSpatialCut?
 
         init(name: String, site: AblationSiteID, index: Int?, members: Range<Int>?, meanRefusal: String?) {
             self.name = name
@@ -289,7 +308,21 @@ enum AblationMapCLI {
             self.index = index
             self.members = members
             self.meanRefusal = meanRefusal
+            spatial = nil
         }
+
+        /// A spatial unit (R6): its squares of every channel, or of one.
+        init(spatial: AblationSpatialCut, site: AblationSiteID, name: String, meanRefusal: String?) {
+            self.name = name
+            self.site = site
+            index = nil
+            members = nil
+            self.meanRefusal = meanRefusal
+            self.spatial = spatial
+        }
+
+        /// Whether the unit is a spatial cut (taken on a spatial-select network).
+        var isSpatial: Bool { spatial != nil }
 
         /// The methods of `requested` this unit runs (zero always; mean
         /// unless refused).
@@ -339,6 +372,13 @@ enum AblationMapCLI {
         return units
     }
 
+    /// Every unit a map can name: the channel units (`allUnits(of:)`) and
+    /// the spatial units (`AblationSpatialUnits.units(of:)`). What a stored
+    /// run's unit names resolve against.
+    static func everyUnit(of sites: [AblationSite]) -> [Unit] {
+        allUnits(of: sites) + AblationSpatialUnits.units(of: sites)
+    }
+
     /// The units `items` name, in run order (the selection grammar,
     /// `NETWORK_ABLATION_MAP_PLAN.md` "The CLI"):
     /// - an exact unit name (`block3.branch.ch017`) or whole site (`block3.branch`);
@@ -348,13 +388,26 @@ enum AblationMapCLI {
     ///   and whole branches), `channels` (every channel unit), `heads` (tower,
     ///   policy and value sites), `engram` (every Engram branch's sites:
     ///   whole branch, gate, heads, feature sets, coordinates);
-    /// - `-` before any of these removes it.
-    /// Items apply left to right, from the empty set, or from every unit when
-    /// the first item is a removal; duplicates collapse. An empty result, an
-    /// item naming nothing and a range outside its site are refused.
+    /// - `-` before any of these removes it;
+    /// - R6's spatial units (`AblationSpatialUnits`): `spatial` (every rank,
+    ///   file and square unit), an exact name (`block2.state.rank1`), or a
+    ///   pattern with `*` inside a component (`block2.state.sq*`,
+    ///   `block2.state.ch*.rank*`). Only these items name spatial units.
+    /// Items apply left to right, from the empty set, or, when the first
+    /// item is a removal, from every unit of its kind (every channel unit, or
+    /// every spatial unit without a channel); duplicates collapse. An empty
+    /// result, an item naming nothing, a range outside its site and a
+    /// selection mixing channel and spatial units (a map takes one kind of
+    /// network, `AblationIntervention`) are refused.
     static func selectUnits(_ items: [String], from all: [Unit]) throws -> [Unit] {
         guard let first = items.first else { throw UsageError(message: "\(unitsFlag) names no unit") }
-        var chosen: Set<String> = first.hasPrefix("-") ? Set(all.map(\.name)) : []
+        var chosen: Set<String> = []
+        if first.hasPrefix("-") {
+            let spatial = namesSpatialUnits(String(first.dropFirst()), in: all)
+            let start = spatial ? AblationSpatialUnits.units(named: AblationSpatialUnits.keyword, in: all.filter(\.isSpatial))
+                : all.filter { !$0.isSpatial }
+            chosen = Set(start.map(\.name))
+        }
         for rawItem in items {
             let removing = rawItem.hasPrefix("-")
             let item = removing ? String(rawItem.dropFirst()) : rawItem
@@ -363,11 +416,36 @@ enum AblationMapCLI {
         }
         let selected = all.filter { chosen.contains($0.name) }
         guard !selected.isEmpty else { throw UsageError(message: "\(unitsFlag) selects no unit") }
+        if let spatial = selected.first(where: \.isSpatial), let channel = selected.first(where: { !$0.isSpatial }) {
+            throw UsageError(message: "\(unitsFlag) mixes spatial units (\(spatial.name)) and channel units (\(channel.name)): "
+                + "a map takes one kind of network; map them in two runs")
+        }
         return selected
     }
 
+    /// Whether `item` (without its `-`) names spatial units: an item of the
+    /// spatial grammar (`AblationSpatialUnits.isSpatialItem`) that is not
+    /// the exact name of a channel unit, group or whole site (an Engram
+    /// branch may be named `rank1`: `engram.rank1` stays that branch).
+    static func namesSpatialUnits(_ item: String, in every: [Unit]) -> Bool {
+        AblationSpatialUnits.isSpatialItem(item) && !every.contains { !$0.isSpatial && $0.name == item }
+    }
+
     /// The units one selection item (without its `-`) names.
-    static func unitsNamed(by item: String, in all: [Unit]) throws -> [Unit] {
+    static func unitsNamed(by item: String, in every: [Unit]) throws -> [Unit] {
+        if namesSpatialUnits(item, in: every) {
+            let spatial = every.filter(\.isSpatial)
+            let matches = AblationSpatialUnits.units(named: item, in: spatial)
+            guard !matches.isEmpty else {
+                let site = item.split(separator: ".").dropLast().joined(separator: ".")
+                let near = spatial.map(\.name).filter { $0.hasPrefix(site) }.prefix(5)
+                throw UsageError(message: "\(unitsFlag): '\(item)' names no spatial unit"
+                    + (near.isEmpty ? " (no site of this model takes spatial units there)" : " (near: \(near.joined(separator: ", ")))"))
+            }
+            return matches
+        }
+        // Every other item names channel units, groups and whole sites only.
+        let all = every.filter { !$0.isSpatial }
         func isHead(_ site: AblationSiteID) -> Bool {
             switch site {
             case .tower, .policyIntermediate, .valueConv, .valueFC1: return true
@@ -460,12 +538,15 @@ enum AblationMapCLI {
         } catch {
             fail("error: \(modelURL.path): \(error.localizedDescription)", code: .modelUnusable)
         }
-        let all = allUnits(of: catalog.ablationSites)
+        let all = everyUnit(of: catalog.ablationSites)
         if options.listUnits {
             for site in catalog.ablationSites {
                 print("\(site.id)\t\(site.unitCount) units\t\(site.layout == .channels ? "channels" : "hidden units")")
             }
-            print("\(all.count) units in all")
+            let spatial = all.filter(\.isSpatial)
+            print("\(all.count - spatial.count) units in all")
+            print("\(spatial.count) spatial units (R6: rank / file / square cuts, \(spatial.filter { $0.spatial?.channel == nil }.count) "
+                + "of every channel; one kind per run)")
             printDownstreamInputPaths(file.architecture)
             SessionLogger.shared.shutdown()
             Darwin.exit(0)
@@ -580,6 +661,16 @@ enum AblationMapCLI {
                 fail("error: \(resumeFlag) \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
             }
         }
+        // One kind of network per run: spatial units take a keep per unit
+        // and square (R6), every other unit the channel select.
+        let intervention: AblationIntervention = units.contains(where: \.isSpatial) ? .spatialSelect : .channelSelect
+        if let stored {
+            do {
+                try requireSameNetworks(stored, intervention: intervention, chunk: options.chunk)
+            } catch {
+                fail("error: \(resumeFlag) \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
+            }
+        }
         if options.methods.contains(.mean), let refused = units.first(where: { $0.meanRefusal != nil }),
            let reason = refused.meanRefusal {
             say("note: some units are zero ablation only (e.g. \(refused.name): \(reason))")
@@ -651,7 +742,9 @@ enum AblationMapCLI {
                     "os": ProcessInfo.processInfo.operatingSystemVersionString,
                     "set": setObject,
                     "methods": options.methods.map(\.rawValue),
-                    "chunk_positions": chunkPositions,
+                    "chunk_positions": options.chunk,
+                    "means_chunk_positions": meansChunk(options.chunk),
+                    "intervention": intervention.rawValue,
                     "reference_sample": json(reference?.object),
                     "allow_intact_difference": options.allowIntactDifference,
                     "record_top_moves": options.recordTopMoves,
@@ -685,7 +778,7 @@ enum AblationMapCLI {
         // pass must reproduce.
         let production: AblationPassRecord
         do {
-            production = try productionRecord(file: file, probes: probes, boards: boards, classes: classes)
+            production = try productionRecord(file: file, probes: probes, boards: boards, classes: classes, chunk: options.chunk)
         } catch {
             fail("error: production inference: \(error.localizedDescription)", code: .passFailed)
         }
@@ -694,7 +787,8 @@ enum AblationMapCLI {
         if options.stats, let sample, let reference {
             do {
                 try writeStatistics(file: file, fileSHA256: model.fileSHA256, sites: sites, battery: battery,
-                                    production: production, sample: sample, reference: reference, outURL: outURL)
+                                    production: production, productionChunk: options.chunk, sample: sample,
+                                    reference: reference, outURL: outURL)
             } catch {
                 fail("error: statistics: \(error.localizedDescription)", code: .passFailed)
             }
@@ -709,7 +803,8 @@ enum AblationMapCLI {
             let network: ChessNetwork
             do {
                 network = try ChessNetwork(arch: file.architecture, bnMode: .inference, initialization: .overwrittenByLoad,
-                                           ablationSites: true, ablationSiteFilter: [site.description])
+                                           ablationSites: true, ablationSiteFilter: [site.description],
+                                           ablationIntervention: intervention)
                 network.commandQueue.label = "AblationMapCLI.network"
                 let baseCount = network.trainableVariables.count + network.bnRunningStatsVariables.count
                 guard file.weights.count >= baseCount else {
@@ -733,7 +828,7 @@ enum AblationMapCLI {
             let intactTop: [[AblationExemplar.TopMove]]
             do {
                 let run = try runPassWithTopMoves(network: network, probes: probes, boards: boards, feeds: [:], classes: classes,
-                                                  recordsTopMoves: options.recordTopMoves)
+                                                  recordsTopMoves: options.recordTopMoves, chunk: options.chunk)
                 intactTop = run.top
                 intact = run.record
                 if FileManager.default.fileExists(atPath: intactURL.path) {
@@ -782,7 +877,8 @@ enum AblationMapCLI {
                             at: meansURL, site: site.description, referencePositionsSHA256: reference.positionsSHA256,
                             modelFileSHA256: model.fileSHA256).values
                     } else {
-                        guard let collected = try collectMeans(network: network, sample: sample, encoding: encoding)[site] else {
+                        guard let collected = try collectMeans(network: network, sample: sample, encoding: encoding,
+                                                               chunk: meansChunk(options.chunk))[site] else {
                             fail("error: no reference mean for site \(site)", code: .passFailed)
                         }
                         siteMeans = collected
@@ -820,10 +916,10 @@ enum AblationMapCLI {
                     }
                     if method == .mean, siteMeans == nil { fail("error: no reference mean for site \(site)", code: .passFailed) }
                     do {
-                        let feed = try self.feed(for: unit, method: method, site: siteRecord, means: siteMeans)
+                        let feed = try passFeed(for: unit, method: method, site: siteRecord, means: siteMeans, encoding: encoding)
                         let run = try runPassWithTopMoves(
                             network: network, probes: probes, boards: boards, feeds: [site: feed], classes: classes,
-                            reference: intact, recordsTopMoves: options.recordTopMoves)
+                            reference: intact, recordsTopMoves: options.recordTopMoves, chunk: options.chunk)
                         let record = run.record
                         let exemplars = AblationExemplar.select(
                             probes: probes, metadata: battery.puzzleMetadata, intact: intact, intactTop: intactTop,
@@ -860,6 +956,27 @@ enum AblationMapCLI {
         Darwin.exit(0)
     }
 
+    /// The site-sum chunk of a map run at `chunk` positions per pass: the
+    /// map's 2,048, or the pass chunk when smaller (a pilot rung), so no
+    /// submission exceeds the rung. Recorded in the manifest
+    /// (`means_chunk_positions`); a resume runs at the run's chunk, so its
+    /// means are taken at the same one.
+    static func meansChunk(_ chunk: Int) -> Int { min(referenceChunkPositions, chunk) }
+
+    /// Refuses a resume whose networks differ from the run's: another kind
+    /// (channel or spatial select) or another chunk.
+    private static func requireSameNetworks(_ stored: AblationRunFolder.StoredRun, intervention: AblationIntervention,
+                                            chunk: Int) throws {
+        guard stored.intervention == intervention else {
+            throw AblationRunFolder.FolderError.mismatch("the run's networks are \(stored.intervention.rawValue), "
+                + "this selection's \(intervention.rawValue)")
+        }
+        guard stored.chunkPositions == chunk else {
+            throw AblationRunFolder.FolderError.mismatch("the run ran \(stored.chunkPositions) positions per submission, "
+                + "this one \(chunk) (\(AblationInterventionRun.chunkFlag))")
+        }
+    }
+
     /// R7 for a new map (`--ablation-stats`): a readback network per site of
     /// the run (a whole-SE bypass has no unit tensor and is left out), each
     /// checked against production on the run's set under the intact rule,
@@ -867,8 +984,8 @@ enum AblationMapCLI {
     /// keeps what an earlier invocation wrote: same model, set and sample).
     @MainActor
     private static func writeStatistics(file: ModelCheckpointFile, fileSHA256: String, sites: [AblationSiteID],
-                                        battery: ProbeModelCLI.ProbeBattery, production: AblationPassRecord,
-                                        sample: EngramAnalysisPositions,
+                                        battery: ProbeModelCLI.ProbeBattery, production runProduction: AblationPassRecord,
+                                        productionChunk: Int, sample: EngramAnalysisPositions,
                                         reference: (object: [String: Any], positionsSHA256: String), outURL: URL) throws {
         let folder = AblationRunFolder.statsFolderURL(outURL)
         if let existing = try FileSafety.existingItem(at: folder) {
@@ -900,6 +1017,11 @@ enum AblationMapCLI {
         }
         guard !missing.isEmpty else { return }
         let chunk = ActivationStatsRun.defaultChunkPositions
+        // The readback networks run at their own chunk: production is
+        // compared at the same one (bf16 results can depend on the batch's
+        // shape); the run's own production record serves only when its
+        // passes use that chunk, else `agreements` runs production there.
+        let production = productionChunk == chunk ? runProduction : nil
         let networks = try ActivationReadbackNetworks(file: file, sites: missing.map(\.description),
                                                       label: "AblationMapCLI.readback")
         let agreements = try networks.agreements(battery: battery, production: production, chunk: chunk) { agreement in
@@ -954,13 +1076,35 @@ enum AblationMapCLI {
         Darwin.exit(0)
     }
 
-    /// The feed that removes `unit` at its site by `method`: the keep mask,
-    /// and the fill (zeros, or the site's reference `means` for mean
-    /// ablation), additive on a site masked through its weights. The map's
-    /// passes and the browser's live pass both build it here.
+    /// The feed that removes `unit` at its site by `method` on a channel
+    /// select: the keep mask, and the fill (zeros, or the site's reference
+    /// `means` for mean ablation), additive on a site masked through its
+    /// weights.
     static func feed(for unit: Unit, method: Method, site: AblationSite, means: [Float]?) throws
         -> ChessNetwork.AblationSiteFeed {
         try feed(removing: [unit], method: method, site: site, means: means)
+    }
+
+    /// The feed of one map pass on whichever select `site` was built with:
+    /// a channel unit's (`feed(for:method:site:means:)`) or a spatial unit's
+    /// (R6: its squares' keep, `AblationSpatialUnits.keep`). The map's passes,
+    /// the replay check and the browser's live pass all build it here.
+    /// `encoding`: the model's, for a spatial cut of the input site (only
+    /// its per-square planes are cut).
+    static func passFeed(for unit: Unit, method: Method, site: AblationSite, means: [Float]?,
+                         encoding: InputEncoding) throws -> ChessNetwork.AblationSiteFeed {
+        switch site.intervention {
+        case .spatialSelect:
+            guard unit.isSpatial else {
+                throw AblationError.passFailed("\(unit.name) is not a spatial unit; site \(site.id) is a spatial select")
+            }
+            return try fillFeed(keep: AblationSpatialUnits.keep(removing: [unit], site: site, encoding: encoding),
+                                method: method, site: site, means: means)
+        case .channelSelect:
+            return try feed(for: unit, method: method, site: site, means: means)
+        case .affine, .inject:
+            throw AblationError.passFailed("site \(site.id) is a \(site.intervention.rawValue) site, not a select")
+        }
     }
 
     /// The feed that removes every unit of `units` (all of one site) at once
@@ -970,13 +1114,21 @@ enum AblationMapCLI {
         guard site.intervention == .channelSelect else {
             throw AblationError.passFailed("site \(site.id) is a \(site.intervention.rawValue) site, not a channel select")
         }
-        guard !units.isEmpty, units.allSatisfy({ $0.site == site.id }) else {
-            throw AblationError.passFailed("a feed for site \(site.id) names no unit or another site's")
+        guard !units.isEmpty, units.allSatisfy({ $0.site == site.id && !$0.isSpatial }) else {
+            throw AblationError.passFailed("a feed for site \(site.id) names no unit, another site's or a spatial unit")
         }
         var keep = [Float](repeating: 1, count: site.keepElementCount)
         for unit in units {
             for (k, value) in unit.keep(unitCount: site.keepElementCount).enumerated() where value == 0 { keep[k] = 0 }
         }
+        return try fillFeed(keep: keep, method: method, site: site, means: means)
+    }
+
+    /// A select's feed from its keep: the fill of `method` (zeros, or the
+    /// site's `means`, per unit and square), additive on a site masked
+    /// through its weights.
+    private static func fillFeed(keep: [Float], method: Method, site: AblationSite, means: [Float]?) throws
+        -> ChessNetwork.AblationSiteFeed {
         var fill: [Float]
         switch method {
         case .zero: fill = [Float](repeating: 0, count: site.fillElementCount)
@@ -1011,12 +1163,14 @@ enum AblationMapCLI {
 
     /// Each site's per-unit mean of its intact tensor over `sample`, reduced
     /// in the graph (fp32 sums per chunk, summed in Double here, divided once).
+    /// `chunk`: positions per site-sum submission (the map's 2,048; a pilot
+    /// rung below it caps it, so no submission is larger than the rung).
     static func collectMeans(network: ChessNetwork, sample: EngramAnalysisPositions,
-                             encoding: InputEncoding) throws -> [AblationSiteID: [Float]] {
+                             encoding: InputEncoding, chunk: Int = referenceChunkPositions) throws -> [AblationSiteID: [Float]] {
         var totals: [AblationSiteID: [Double]] = [:]
         var start = 0
         while start < sample.count {
-            let end = min(start + referenceChunkPositions, sample.count)
+            let end = min(start + chunk, sample.count)
             let planes = sample.encoded(start..<end, encoding)
             let count = end - start
             let result = try runBlocking {
@@ -1217,7 +1371,7 @@ enum AblationMapCLI {
         probes.map { probe in
             let meta = metadata[probe.name]
             return AblationSummary.Puzzle(category: probe.category.rawValue, rating: meta?.rating,
-                                          tags: meta?.allThemes ?? [])
+                                          tags: meta?.allThemes ?? [], sideToMove: probe.state.currentPlayer)
         }
     }
 
@@ -1253,6 +1407,9 @@ enum AblationMapCLI {
         line["site"] = unit.site.description
         line["index"] = json(unit.index)
         line["members"] = unit.members.map { [$0.lowerBound, $0.upperBound - 1] } ?? NSNull()
+        if let cut = unit.spatial {
+            line["spatial"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(cut))
+        }
         line["method"] = method.rawValue
         line["deltaSolved"] = result.solved - result.intactSolved
         let breakdown: [String: Any] = ["unit": unit.name, "method": method.rawValue, "cells": cells, "contrasts": contrasts]

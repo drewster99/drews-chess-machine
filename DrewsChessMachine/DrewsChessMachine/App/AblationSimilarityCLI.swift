@@ -242,7 +242,7 @@ struct OpenedMap {
         try stored.requireSameModel(identity)
         let catalog = try ChessNetwork(arch: file.architecture, bnMode: .inference, initialization: .overwrittenByLoad,
                                        ablationSites: true)
-        return Model(file: file, identity: identity, units: AblationMapCLI.allUnits(of: catalog.ablationSites))
+        return Model(file: file, identity: identity, units: AblationMapCLI.everyUnit(of: catalog.ablationSites))
     }
 
     func recordedPasses(model: Model) throws -> AblationRunFolder.RecordedPasses {

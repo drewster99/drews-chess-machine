@@ -56,6 +56,8 @@ def build_data(run):
         cells = {c["key"]: c for c in breakdowns[(u["unit"], u["method"])]["cells"] if c["kind"] == "category"}
         passes.append({
             "unit": u["unit"], "site": site, "index": u["index"], "method": u["method"],
+            # R6 spatial units (a rank, file or square cut) carry their cut; every other unit has none.
+            "spatial": u.get("spatial"),
             "dSolved": u["deltaSolved"], "lost": u["lost"], "gained": u["gained"], "p": u["mcnemarP"],
             "dPElo": u.get("deltaPElo"), "ci": u.get("deltaPEloInterval"),
             "dNLL": u["meanDeltaNLL"], "value": u["value"]["meanDelta"],
@@ -63,12 +65,23 @@ def build_data(run):
             "flag": [bool(cells[k]["flagged"]) if k in cells else False for k in categories],
             "spec": [category_specialist(s) for s in u["specialists"] if category_specialist(s) is not None],
         })
+    # Each pass's column in its site's strip: its channel index, or, for an R6 spatial unit, the unit's place
+    # among the site's spatial units in run order (null for whole sites and groups).
+    spatial_columns = {}
+    for p in passes:
+        if p["spatial"]:
+            spatial_columns.setdefault(p["site"], {}).setdefault(p["unit"], len(spatial_columns.get(p["site"], {})))
+    for p in passes:
+        p["col"] = p["index"] if p["index"] is not None else spatial_columns.get(p["site"], {}).get(p["unit"])
     for s in sites:
-        s["units"] = max([p["index"] for p in passes if p["site"] == s["id"] and p["index"] is not None], default=-1) + 1
+        # Units mapped at the site: its channel count (highest index + 1), or, on an R6 spatial map, its distinct cuts.
+        s["units"] = (max([p["index"] for p in passes if p["site"] == s["id"] and p["index"] is not None], default=-1) + 1
+                      or len({p["unit"] for p in passes if p["site"] == s["id"] and p["spatial"]}))
     # Exemplars of the 25 most costly single units per method (when the run recorded them).
     exemplars = {}
     for method in manifest["methods"]:
-        ranked = sorted((p for p in passes if p["method"] == method and p["index"] is not None), key=lambda p: p["dSolved"])[:25]
+        ranked = sorted((p for p in passes if p["method"] == method and (p["index"] is not None or p["spatial"])),
+                        key=lambda p: p["dSolved"])[:25]
         for p in ranked:
             path = os.path.join(run, "exemplars", f"{p['unit']}.{method}.json")
             if os.path.exists(path):
@@ -177,12 +190,12 @@ def markdown(data, title):
         lines.append(f"| {site['id']} | {site['units']:,} | {site['intactSolved']:,} |")
     lines += ["", "## Whole sites", "", "| unit | method | delta solved | delta pElo (95% interval) | McNemar p |", "|---|---|---:|---|---:|"]
     for p in data["passes"]:
-        if p["index"] is None:
+        if p["index"] is None and not p["spatial"]:
             lines.append(f"| {p['unit']} | {p['method']} | {p['dSolved']:+,} | {pelo_text(p)} | {fmt_p(p['p'])} |")
     lines += ["", "## Most costly units (top 30 by delta solved)", "",
               "| unit | method | delta solved | lost | gained | delta pElo (95% interval) | McNemar p |",
               "|---|---|---:|---:|---:|---|---:|"]
-    channel = [p for p in data["passes"] if p["index"] is not None]
+    channel = [p for p in data["passes"] if p["index"] is not None or p["spatial"]]
     for p in sorted(channel, key=lambda p: p["dSolved"])[:30]:
         lines.append(f"| {p['unit']} | {p['method']} | {p['dSolved']:+,} | {p['lost']:,} | {p['gained']:,} | {pelo_text(p)} | {fmt_p(p['p'])} |")
     by = {}
@@ -318,7 +331,7 @@ function render() {
   root.innerHTML = "";
   const rows = data.categories.length;
   for (const site of data.sites) {
-    const passes = data.passes.filter(p => p.site === site.id && p.method === method && p.index !== null);
+    const passes = data.passes.filter(p => p.site === site.id && p.method === method && p.col !== null);
     if (!passes.length) continue;
     const box = document.createElement("section"); box.className = "site";
     const worst = passes.reduce((a, b) => (a.dSolved < b.dSolved ? a : b));
@@ -331,12 +344,12 @@ function render() {
     canvas.width = site.units; canvas.height = rows;
     canvas.style.height = `${rows * 12}px`;
     const g = canvas.getContext("2d");
-    for (const p of passes) for (let r = 0; r < rows; r++) { g.fillStyle = color(p.cat[r]); g.fillRect(p.index, r, 1, 1); }
+    for (const p of passes) for (let r = 0; r < rows; r++) { g.fillStyle = color(p.cat[r]); g.fillRect(p.col, r, 1, 1); }
     canvas.dataset.cells = "1";
     const cellAt = e => {
       const rect = canvas.getBoundingClientRect();
       const i = Math.floor((e.clientX - rect.left) / rect.width * site.units), r = Math.floor((e.clientY - rect.top) / rect.height * rows);
-      const p = passes.find(q => q.index === i);
+      const p = passes.find(q => q.col === i);
       if (!p || r < 0 || r >= rows) return null;
       const v = p.cat[r];
       return { key: `${site.id}|${p.unit}|${r}`,
@@ -365,20 +378,20 @@ function render() {
   const pelo = p => p.dPElo === null ? "n/a" : p.ci ? `${fmt(p.dPElo)} (${fmt(p.ci.low)} to ${fmt(p.ci.high)})` : `${fmt(p.dPElo)} (interval n/a)`;
   const cls = v => v < 0 ? "neg" : v > 0 ? "pos" : "";
   document.getElementById("whole").innerHTML = "<tr><th>Unit</th><th>Δ solved</th><th>Δ pElo (95%)</th></tr>" +
-    data.passes.filter(p => p.index === null && p.method === method).map(p =>
+    data.passes.filter(p => p.index === null && !p.spatial && p.method === method).map(p =>
       `<tr><td>${p.unit}</td><td class="${cls(p.dSolved)}">${fmt(p.dSolved)}</td><td>${pelo(p)}</td></tr>`).join("");
   document.getElementById("costly").innerHTML = "<tr><th>Unit</th><th>Δ solved</th><th>Δ pElo (95%)</th><th>p</th></tr>" +
-    data.passes.filter(p => p.index !== null && p.method === method).sort((a, b) => a.dSolved - b.dSolved).slice(0, 25).map(p =>
+    data.passes.filter(p => (p.index !== null || p.spatial) && p.method === method).sort((a, b) => a.dSolved - b.dSolved).slice(0, 25).map(p =>
       `<tr><td>${p.unit}</td><td class="${cls(p.dSolved)}">${fmt(p.dSolved)}</td><td>${pelo(p)}</td><td>${fmtP(p.p)}</td></tr>`).join("");
   const ex = data.exemplars || {};
-  const rowsEx = data.passes.filter(p => p.index !== null && p.method === method).sort((a, b) => a.dSolved - b.dSolved).slice(0, 25)
+  const rowsEx = data.passes.filter(p => (p.index !== null || p.spatial) && p.method === method).sort((a, b) => a.dSolved - b.dSolved).slice(0, 25)
     .flatMap(p => (ex[p.unit + "." + method] || []).map((x, i) =>
       `<tr><td>${i === 0 ? p.unit : ""}</td><td>${x.id ? `<a href="https://lichess.org/training/${x.id}" target="_blank" rel="noopener">${x.id}</a>` : "?"}</td><td>${x.rating ?? ""}</td><td>${x.move}</td><td>${x.ranks[0]} → ${x.ranks[1]}</td><td style="text-align:left">${x.intact.join(", ")}</td><td style="text-align:left">${x.ablated.join(", ")}</td></tr>`));
   document.getElementById("exemplars").innerHTML = rowsEx.length
     ? "<tr><th>Unit</th><th>Puzzle</th><th>Rating</th><th>Right move</th><th>Rank</th><th style='text-align:left'>Intact top 3</th><th style='text-align:left'>Ablated top 3</th></tr>" + rowsEx.join("")
     : "<tr><td>This run recorded no exemplars.</td></tr>";
   const by = {};
-  for (const p of data.passes) if (p.index !== null) (by[p.unit] ??= {})[p.method] = p;
+  for (const p of data.passes) if (p.index !== null || p.spatial) (by[p.unit] ??= {})[p.method] = p;
   const offsets = Object.entries(by).filter(([, m]) => m.zero && m.mean && m.zero.dSolved <= -100 && Math.abs(m.mean.dSolved) < 0.25 * Math.abs(m.zero.dSolved))
     .sort((a, b) => a[1].zero.dSolved - b[1].zero.dSolved);
   document.getElementById("offsets").innerHTML = "<tr><th>Unit</th><th>Zero</th><th>Mean</th></tr>" +

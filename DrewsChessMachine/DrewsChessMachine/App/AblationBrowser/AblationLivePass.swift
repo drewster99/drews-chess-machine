@@ -126,7 +126,7 @@ final class AblationLivePass: @unchecked Sendable {
             // Every site, to find units by name; never run, so no weights.
             let catalog = try ChessNetwork(arch: file.architecture, bnMode: .inference, initialization: .overwrittenByLoad,
                                            ablationSites: true)
-            model = (file, run, AblationMapCLI.allUnits(of: catalog.ablationSites))
+            model = (file, run, AblationMapCLI.everyUnit(of: catalog.ablationSites))
         }
         guard let loaded = model else { throw LivePassError.refused("the run's model did not load") }
         let (file, run, units) = loaded
@@ -137,9 +137,10 @@ final class AblationLivePass: @unchecked Sendable {
             throw LivePassError.refused("\(unitName) is zero ablation only (\(refusal))")
         }
         let (network, site) = try network(for: unit.site, sites: AblationIndexCLI.instrumentedSites(for: unit.site, run: run),
-                                          file: file)
+                                          intervention: run.intervention, file: file)
         let (means, meansSource) = method == .mean ? try siteMeans(site: unit.site, run: run) : (nil, nil)
-        let feed = try AblationMapCLI.feed(for: unit, method: method, site: site, means: means)
+        let feed = try AblationMapCLI.passFeed(for: unit, method: method, site: site, means: means,
+                                               encoding: file.architecture.inputEncoding)
         let probe = try Self.probe(puzzle)
         let board = BoardEncoder.encode(probe.state, encoding: file.architecture.inputEncoding)
         let classes = file.architecture.valueHeadClasses
@@ -163,7 +164,7 @@ final class AblationLivePass: @unchecked Sendable {
     /// per-site run, every site of a schema-1 single-intact run, whose passes
     /// all ran on one network — a mask set can move bf16 results with every
     /// unit kept). Kept until another site set is needed.
-    private func network(for siteID: AblationSiteID, sites: Set<String>,
+    private func network(for siteID: AblationSiteID, sites: Set<String>, intervention: AblationIntervention,
                          file: ModelCheckpointFile) throws -> (ChessNetwork, AblationSite) {
         if let siteNetwork, siteNetwork.sites == sites, siteNetwork.site.id == siteID {
             return (siteNetwork.network, siteNetwork.site)
@@ -174,7 +175,7 @@ final class AblationLivePass: @unchecked Sendable {
             return (siteNetwork.network, site)
         }
         let network = try ChessNetwork(arch: file.architecture, bnMode: .inference, initialization: .overwrittenByLoad,
-                                       ablationSites: true, ablationSiteFilter: sites)
+                                       ablationSites: true, ablationSiteFilter: sites, ablationIntervention: intervention)
         network.commandQueue.label = "AblationLivePass.network"
         let baseCount = network.trainableVariables.count + network.bnRunningStatsVariables.count
         guard file.weights.count >= baseCount else {

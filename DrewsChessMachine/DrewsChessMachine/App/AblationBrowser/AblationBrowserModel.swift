@@ -21,7 +21,10 @@ final class AblationBrowserModel {
     var method = "zero" {
         didSet {
             guard method != oldValue else { return }
-            if let run { filter.use(method: method, passes: run.filterPasses(method: method)) }
+            if let run {
+                filter.use(method: method, passes: run.filterPasses(method: method))
+                boardHeat.use(run: run, method: method)
+            }
             refreshThemeGrid()
             // Lists and pinned cells of the old method describe other passes.
             clearPuzzleList()
@@ -40,6 +43,7 @@ final class AblationBrowserModel {
         case compare = "Compare"
         case checkpoints = "Checkpoints"
         case similarity = "Similarity"
+        case board = "Board"
 
         var id: String { rawValue }
     }
@@ -76,6 +80,8 @@ final class AblationBrowserModel {
     let similarity: AblationSimilarityModel
     /// The selected unit's R7 statistics and A5 feature card.
     let unitStatistics: AblationUnitStatisticsModel
+    /// R6's board heat maps of the run's spatial passes.
+    let boardHeat = AblationBoardHeatModel()
 
     /// A pass's puzzles under a filter: the puzzles it loses and gains.
     struct PuzzleList: Equatable {
@@ -148,7 +154,14 @@ final class AblationBrowserModel {
                     if !run.manifest.methods.contains(self.method), let first = run.manifest.methods.first {
                         self.method = first
                     }
+                    // R6: on a spatial map, mean ablation first where it
+                    // was run (a zeroed rank at a convolution site adds an
+                    // artificial edge).
+                    if run.passes.contains(where: { $0.spatial != nil && $0.method == AblationMapCLI.Method.mean.rawValue }) {
+                        self.method = AblationMapCLI.Method.mean.rawValue
+                    }
                     self.filter.use(method: self.method, passes: run.filterPasses(method: self.method))
+                    self.boardHeat.use(run: run, method: self.method)
                     // The first site after the input planes; `gridSites` refreshes the grid.
                     self.gridSites = run.manifest.sites.first(where: { $0.id != AblationSiteID.inputPlanes.description }).map { [$0.id] } ?? []
                     self.loadGlossary()
