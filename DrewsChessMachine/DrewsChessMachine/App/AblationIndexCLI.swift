@@ -18,8 +18,8 @@ import Foundation
 /// each site's reference means from the run's recorded recipe (after the
 /// replay check passes) and compares them with the legacy arrays; `stats`
 /// (R7) takes each site's statistics per unit over the regenerated reference
-/// sample through one readback network (after the replay check passes, and
-/// only when that network agrees with production) and writes
+/// sample through a readback network per site (after the replay check
+/// passes, and only when every one agrees with production) and writes
 /// `analysis/stats/<site>.json`.
 ///
 /// The set is the one the manifest records (`set.bundled` / `set.path`), or
@@ -521,9 +521,9 @@ enum AblationIndexCLI {
     }
 
     /// R7's statistics per unit of `sites` over the run's regenerated
-    /// reference sample, through one readback network of those sites whose
-    /// outputs must agree with production on the run's set; each site's file
-    /// is published, then the manifest naming them.
+    /// reference sample, through one readback network per site whose outputs
+    /// must agree with production on the run's set; each site's file is
+    /// published, then the manifest naming them.
     @MainActor
     private static func statistics(_ opened: OpenedRun, model: LoadedModel, sites: [AblationSiteID]) {
         let manifestURL = AblationRunFolder.analysisManifestURL(opened.folder, product: .stats)
@@ -542,23 +542,25 @@ enum AblationIndexCLI {
         let chunk = ActivationStatsRun.defaultChunkPositions
         let files: [AblationSiteStatistics]
         do {
-            let network = try ActivationStatsRun.readbackNetwork(file: model.file, sites: Set(sites.map(\.description)),
-                                                                 label: "AblationIndexCLI.readback")
-            let agreement = try ActivationStatsRun.agreement(network: network, file: model.file, battery: opened.battery,
-                                                             chunk: chunk)
-            say("stats readback network (\(sites.count) sites): \(agreement.solveDifferences) of \(agreement.puzzles) puzzles "
-                + "change solved against production, max |ΔNLL| \(String(format: "%.3g", agreement.maxNLLDifference))")
-            guard agreement.withinTolerance else {
-                fail("error: the readback network differs from production on \(agreement.solveDifferences) puzzles "
-                     + "(more than one in a thousand); no statistics were written", code: .readbackDisagrees)
+            let networks = try ActivationReadbackNetworks(file: model.file, sites: sites.map(\.description),
+                                                          label: "AblationIndexCLI.readback")
+            let agreements = try networks.agreements(battery: opened.battery, chunk: chunk) { agreement in
+                say("stats readback network \(agreement.sites.joined(separator: ",")): \(agreement.solveDifferences) of "
+                    + "\(agreement.puzzles) puzzles change solved against production, max |ΔNLL| "
+                    + String(format: "%.3g", agreement.maxNLLDifference))
+            }
+            let refused = agreements.filter { !$0.withinTolerance }.flatMap(\.sites)
+            guard refused.isEmpty else {
+                fail("error: the readback networks of \(refused.joined(separator: ", ")) differ from production on more "
+                     + "than one puzzle in a thousand; no statistics were written", code: .readbackDisagrees)
             }
             let start = Date()
             files = try AblationSiteStatistics.make(
-                network: network, file: model.file, modelFileSHA256: model.identity.fileSHA256,
+                networks: networks, modelFileSHA256: model.identity.fileSHA256,
                 positions: sample.positions.map { ($0.state, $0.history) },
                 sample: AblationSiteStatistics.Sample(corpusID: recipe.corpusID, positions: sample.count,
                                                       positionsSHA256: digest),
-                readback: agreement, chunk: chunk)
+                agreements: agreements, chunk: chunk)
             say(String(format: "statistics of %d sites over %d positions in %.1f s", files.count, sample.count,
                        Date().timeIntervalSince(start)))
         } catch {
@@ -570,11 +572,19 @@ enum AblationIndexCLI {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             var written: [AblationRunFolder.StatsPayload.SiteFile] = []
+            // Names unique to this build and sample: the manifest, written
+            // last, names exactly the files of one generation, and an
+            // earlier generation's files stay as they were until it does.
             for file in files {
-                let name = AblationSiteStatistics.fileName(site: file.site)
+                let name = AblationSiteStatistics.productFileName(site: file.site, build: BuildInfo.buildNumber,
+                                                                  sampleSHA256: digest)
                 let url = folder.appendingPathComponent(name)
-                try FileSafety.publishOrReplace(try encoder.encode(file), at: url,
-                                                inspectedIdentity: try FileSafety.existingItem(at: url)?.identity)
+                // Only this command's own earlier file of the same name is replaced.
+                let existing = try FileSafety.existingItem(at: url)
+                if existing != nil {
+                    _ = try AblationRunFolder.decodeStatistics(at: url, modelFileSHA256: model.identity.fileSHA256, site: file.site)
+                }
+                try FileSafety.publishOrReplace(try encoder.encode(file), at: url, inspectedIdentity: existing?.identity)
                 written.append(.init(site: file.site, file: name, build: BuildInfo.buildNumber))
             }
             let sampleRef = AblationSiteStatistics.Sample(corpusID: recipe.corpusID, positions: sample.count,
@@ -583,7 +593,7 @@ enum AblationIndexCLI {
             let payload = base.merging(sites: written, sample: sampleRef)
             try AblationRunFolder.publishAnalysisProduct(
                 makeProduct(.stats, schema: AblationRunFolder.StatsPayload.schema, opened: opened, model: model,
-                            sites: payload.sites.map(\.site), payload: payload),
+                            sites: payload.allSites, payload: payload),
                 name: .stats, runFolder: opened.folder, previousIdentity: previousIdentity)
             say("wrote \(written.count) statistics files to \(folder.path)")
         } catch {

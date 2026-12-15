@@ -299,8 +299,8 @@ enum CommandLineHelp {
                                       row; a resume must give it exactly when the run did).
                                       --ablation-stats (needs --ablation-reference-corpus, zero-only runs
                                       too) writes stats/<site>.json: each mapped site's statistics per
-                                      unit over the reference sample through a readback network checked
-                                      against production.
+                                      unit over the reference sample through a readback network per site,
+                                      each checked against production.
       --ablation-index <run folder> [--ablation-set large|wide|200 | --probe-set-file <set.json>]
                                       Index an ablation run: puzzles.json and index/solved.bits (every
                                       record's solved column as a packed bitset, keyed by the record's
@@ -383,8 +383,8 @@ enum CommandLineHelp {
                                       means and compared with the legacy arrays. stats: after the replay
                                       check, each site's statistics per unit (mean, std, mean |x|,
                                       fraction > 0, max, min, per square; weight norms, BN γ / β) over
-                                      the regenerated reference sample through one readback network
-                                      checked against production (exit 158 when it disagrees), written
+                                      the regenerated reference sample through a readback network per site,
+                                      each checked against production (exit 158 when one disagrees), written
                                       to analysis/stats/<site>.json. Exit 150 usage, 151 model, 152
                                       folder, 153 set, 154 reference, 155 pass, 157 refused.
       --activation-sample <corpus id or folder> --activation-count <n> --activation-seed <n>
@@ -396,7 +396,7 @@ enum CommandLineHelp {
       --activation-stats <model> --activation-sample-file <file> --activation-out <new folder>
           [--ablation-set large|wide|200 | --probe-set-file <set.json>] [--activation-chunk-positions <n>]
                                       Streamed activation statistics over the sample through a readback
-                                      network of every site (no mask), which must first agree with
+                                      network per site (no mask), each of which must first agree with
                                       production on the puzzle set (default large) under the intact rule.
                                       Per fold: each site's moments per unit and square, a Gram matrix
                                       over (position, square) rows and one over position rows (site

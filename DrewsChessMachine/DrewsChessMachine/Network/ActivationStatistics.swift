@@ -67,13 +67,7 @@ struct ActivationStatistics: Sendable, Equatable {
             throw StatisticsError.shape("\(values.count) values for \(count) positions of \(n) elements")
         }
         guard count > 0, let base = values.baseAddress else { return }
-        var total: Float = 0
-        vDSP_sve(base, 1, &total, vDSP_Length(values.count))
-        var magnitude: Float = 0
-        vDSP_maxmgv(base, 1, &magnitude, vDSP_Length(values.count))
-        guard total.isFinite, magnitude.isFinite else {
-            throw StatisticsError.nonFinite("\(count) positions")
-        }
+        try Self.requireFinite(values, what: "\(count) positions")
         var wide = [Double](repeating: 0, count: n)
         var scratch = [Double](repeating: 0, count: n)
         let length = vDSP_Length(n)
@@ -95,6 +89,25 @@ struct ActivationStatistics: Sendable, Equatable {
             vDSP_vaddD(positiveCount, 1, scratch, 1, &positiveCount, 1, length)
         }
         positions += count
+    }
+
+    /// Throws when any of `values` is NaN or infinite. The values are
+    /// widened to Float64 in pieces and summed there: IEEE addition carries
+    /// a NaN or an infinity through, and a sum of finite Float values cannot
+    /// overflow a Float64, so the sum is finite exactly when every value is.
+    static func requireFinite(_ values: UnsafeBufferPointer<Float>, what: String) throws {
+        guard let base = values.baseAddress, !values.isEmpty else { return }
+        let piece = 65_536
+        var wide = [Double](repeating: 0, count: min(piece, values.count))
+        var start = 0
+        while start < values.count {
+            let length = min(piece, values.count - start)
+            vDSP_vspdp(base + start, 1, &wide, 1, vDSP_Length(length))
+            var total = 0.0
+            vDSP_sveD(wide, 1, &total, vDSP_Length(length))
+            guard total.isFinite else { throw StatisticsError.nonFinite(what) }
+            start += length
+        }
     }
 
     /// `self` with `other`'s observations added (both of one site).
@@ -331,6 +344,9 @@ struct ActivationTopActivations: Sendable, Equatable {
     private(set) var entries: [[Entry]]
     /// Per unit, the smallest kept value once full (−∞ until then).
     private var thresholds: [Float]
+    /// Per unit, the index in `entries` of the lowest-ranked kept entry once
+    /// full.
+    private var worst: [Int]
 
     init(units: Int, squares: Int, capacity: Int) {
         precondition(units > 0 && squares > 0 && capacity > 0, "a heap needs units, squares and room")
@@ -339,6 +355,7 @@ struct ActivationTopActivations: Sendable, Equatable {
         self.capacity = capacity
         entries = Array(repeating: [], count: units)
         thresholds = Array(repeating: -.infinity, count: units)
+        worst = Array(repeating: 0, count: units)
     }
 
     /// Offers `count` positions (`units × squares` values each); position j
@@ -355,8 +372,11 @@ struct ActivationTopActivations: Sendable, Equatable {
                 if entries[unit].count == capacity {
                     var largest: Float = 0
                     vDSP_maxv(row, 1, &largest, vDSP_Length(squares))
-                    // An equal value may still rank higher (an earlier position).
-                    if !(largest >= thresholds[unit]) { continue }
+                    // Below the cutoff, or equal to it from a later position
+                    // than the lowest-ranked kept entry: nothing here can rank
+                    // above it (a dead or constant unit stops here at once).
+                    if largest < thresholds[unit] { continue }
+                    if largest == thresholds[unit], sampleIndices[position] > entries[unit][worst[unit]].position { continue }
                 }
                 for square in 0..<squares {
                     insert(Entry(value: row[square], position: sampleIndices[position], square: square), unit: unit)
@@ -368,16 +388,20 @@ struct ActivationTopActivations: Sendable, Equatable {
     private mutating func insert(_ entry: Entry, unit: Int) {
         if entries[unit].count < capacity {
             entries[unit].append(entry)
-            if entries[unit].count == capacity { thresholds[unit] = entries[unit].map(\.value).min() ?? -.infinity }
+            if entries[unit].count == capacity { refreshWorst(unit) }
             return
         }
-        guard entry.value >= thresholds[unit] else { return }
-        // The lowest-ranked kept entry; replaced only by one ranking above it.
-        var drop = 0
-        for i in entries[unit].indices where Self.ranksBelow(entries[unit][i], entries[unit][drop]) { drop = i }
-        guard Self.ranksBelow(entries[unit][drop], entry) else { return }
-        entries[unit][drop] = entry
-        thresholds[unit] = entries[unit].map(\.value).min() ?? -.infinity
+        // Replaced only by an entry ranking above the lowest-ranked kept one.
+        guard Self.ranksBelow(entries[unit][worst[unit]], entry) else { return }
+        entries[unit][worst[unit]] = entry
+        refreshWorst(unit)
+    }
+
+    private mutating func refreshWorst(_ unit: Int) {
+        var lowest = 0
+        for i in entries[unit].indices where Self.ranksBelow(entries[unit][i], entries[unit][lowest]) { lowest = i }
+        worst[unit] = lowest
+        thresholds[unit] = entries[unit][lowest].value
     }
 
     /// Whether `a` ranks below `b`: a smaller value, or an equal value seen

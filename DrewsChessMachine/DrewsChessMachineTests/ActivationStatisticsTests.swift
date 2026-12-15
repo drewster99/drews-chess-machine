@@ -40,6 +40,42 @@ final class ActivationStatisticsTests: XCTestCase {
         XCTAssertTrue(network.ablationSites.isEmpty, "a readback network has no masks")
     }
 
+    /// Protects: the statistics read every site through its own network
+    /// (`ActivationReadbackNetworks`, one per site, as the map builds them)
+    /// and file each site's values under that site. On an fp32 model file
+    /// the per-site values equal one all-site network's within fp32 rounding
+    /// (another site's values are far off), every site
+    /// is read, and each network agrees with production on a real puzzle set
+    /// with no solve change. Fails if a site were skipped, read from another
+    /// site's network or the per-site networks lost the model's weights.
+    func testPerSiteNetworksReadEverySiteAndAgreeWithProduction() async throws {
+        try Fixtures.requireMetal()
+        let arch = Fixtures.architecture
+        let (weights, _) = try await Fixtures.seededWeights(arch)
+        let file = try modelFile(arch, weights: weights)
+        let boards = try Fixtures.boards(arch)
+        let all = try await readbackNetwork(weights)
+        let expected = try await all.evaluateReadbackPass(boards: boards.planes, count: boards.count)
+        let networks = try await runOffTheCooperativePool {
+            try ActivationReadbackNetworks(file: file, sites: nil, label: "ActivationStatisticsTests")
+        }
+        XCTAssertEqual(networks.sites.map(\.id), all.ablationReadbackSites.map(\.id))
+        let read = try await runOffTheCooperativePool { try networks.read(boards: boards.planes, count: boards.count) }
+        XCTAssertEqual(Set(read.keys), Set(all.ablationReadbackSites.map(\.id)))
+        // Within fp32 rounding, not bit for bit: which tensors a graph reads
+        // back changes how MPSGraph fuses the rest (the reason for one
+        // network per site), so last-place differences are expected.
+        for site in all.ablationReadbackSites {
+            let mine = try XCTUnwrap(read[site.id]), theirs = try XCTUnwrap(expected.sites[site.id])
+            XCTAssertLessThanOrEqual(Fixtures.maxAbsDifference(mine, theirs), 1e-4, "\(site.id)")
+        }
+        let agreements = try await runOffTheCooperativePool {
+            try networks.agreements(battery: try AblationMapCLI.openBattery(for: .set200), chunk: 64) { _ in }
+        }
+        XCTAssertEqual(agreements.map(\.sites), networks.sites.map { [$0.id.description] })
+        XCTAssertTrue(agreements.allSatisfy { $0.solveDifferences == 0 && $0.withinTolerance && $0.puzzles == 200 })
+    }
+
     /// Protects: the readback reads the site the ablation map names, not a
     /// neighbouring tensor. The ablation network's own batch sum (the mean
     /// collector, an independent graph path) must equal the readback's sum
@@ -362,6 +398,145 @@ final class ActivationStatisticsTests: XCTestCase {
         let skip = try AblationUnitWeights.site(.featureSkip, units: 4, arch: arch, weights: named)
         XCTAssertTrue(skip.units.isEmpty)
         XCTAssertNotNil(skip.note)
+    }
+
+    /// A model file of `arch` holding `weights`, written and read back as
+    /// the commands read one.
+    private func modelFile(_ arch: NetworkArchitecture, weights: [[Float]]) throws -> ModelCheckpointFile {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ActivationStatisticsTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+        let data = try SafetensorsModelIO.encode(
+            modelID: "20261215-1-STAT", createdAtUnix: 1_790_000_000,
+            metadata: ModelCheckpointMetadata(creator: "test", trainingStep: nil, parentModelID: "", notes: "statistics"),
+            weights: weights, architecture: arch, includesVelocity: false,
+            lineage: try LineageRecord.forTests(trainerCompletedSteps: nil, corpus: nil))
+        let url = directory.appendingPathComponent("stats.safetensors")
+        try data.write(to: url, options: .withoutOverwriting)
+        return try AblationRunFolder.loadModel(at: url).file
+    }
+
+    /// Protects: the paired pass's chunk operation (the one the command
+    /// runs) puts the same positions through both models, each in its own
+    /// encoding, and the cross block of its Gram matrix equals the CPU
+    /// product of two independent readbacks. Fails if model B were fed A's
+    /// planes or another order of positions, or a model's values were filed
+    /// under the other's name.
+    func testThePairedChunkUsesEachModelsEncodingOnTheSamePositions() async throws {
+        try Fixtures.requireMetal()
+        let archA = Fixtures.architecture
+        var archB = Fixtures.architecture
+        archB.inputEncoding = .basic25
+        try archB.validate()
+        let (weightsA, _) = try await Fixtures.seededWeights(archA)
+        let (weightsB, _) = try await Fixtures.seededWeights(archB)
+        let fileA = try modelFile(archA, weights: weightsA)
+        let fileB = try modelFile(archB, weights: weightsB)
+        let positions = try Self.fixtureStates().map {
+            ActivationSample.Position(state: $0, history: [], fold: .train)
+        }
+        let indices = [4, 0, 2, 5]
+        let values = try await runOffTheCooperativePool { () -> [String: [Float]] in
+            let networksA = try ActivationReadbackNetworks(file: fileA, sites: ["block1.state"], label: "A")
+            let networksB = try ActivationReadbackNetworks(file: fileB, sites: ["block0.mid"], label: "B")
+            return try ActivationStatsCLI.pairedValues(networksA, networksB, positions: positions, indices: indices)
+        }
+        // Independent readbacks of the same boards, each model encoding them itself.
+        func independent(_ arch: NetworkArchitecture, _ weights: [[Float]], site: String) async throws -> [Float] {
+            let network = try ChessNetwork(arch: arch, bnMode: .inference, initialization: .overwrittenByLoad,
+                                           ablationSiteFilter: [site], ablationReadback: true)
+            try await network.loadWeights(weights)
+            let boards = indices.flatMap { BoardEncoder.encode(positions[$0].state, encoding: arch.inputEncoding) }
+            let read = try await network.evaluateReadbackPass(boards: boards, count: indices.count)
+            return try XCTUnwrap(read.sites.values.first)
+        }
+        let expectedA = try await independent(archA, weightsA, site: "block1.state")
+        let expectedB = try await independent(archB, weightsB, site: "block0.mid")
+        XCTAssertEqual(values["A:block1.state"], expectedA)
+        XCTAssertEqual(values["B:block0.mid"], expectedB)
+        let units = archA.towerOutputChannels
+        let accumulator = ActivationStatsAccumulator(
+            sites: [.init(name: "A:block1.state", units: units, squares: 64), .init(name: "B:block0.mid", units: units, squares: 64)],
+            withLabels: false, withMoments: false)
+        try accumulator.add(fold: .train, count: indices.count, values: values, sampleIndices: indices,
+                            squareLabels: [], globalLabels: [])
+        let gram = try XCTUnwrap(accumulator.squareGrams[.train])
+        var largest = 0.0
+        for i in 0..<units {
+            for j in 0..<units {
+                var expected = 0.0
+                for p in 0..<indices.count {
+                    for square in 0..<64 {
+                        expected += Double(expectedA[(p * units + i) * 64 + square]) * Double(expectedB[(p * units + j) * 64 + square])
+                    }
+                }
+                largest = max(largest, abs(gram.entry(1 + i, 1 + units + j) - expected) / max(1, abs(expected)))
+            }
+        }
+        XCTAssertLessThanOrEqual(largest, 1e-5)
+    }
+
+    /// Protects: R7 on a zero-only site through the path the map and the
+    /// analysis product run (`AblationSiteStatistics.make`): the input
+    /// planes' statistics over a real corpus sample equal the moments of
+    /// the encoded planes themselves, per square, with the sample's identity
+    /// and the site's own agreement stored. Fails if the input site were
+    /// skipped (as the means pass skips it), read from another site, or a
+    /// per-square table dropped.
+    func testZeroOnlyInputStatisticsComeFromTheSampleThroughTheStatisticsPath() async throws {
+        try Fixtures.requireMetal()
+        let arch = Fixtures.architecture
+        let (weights, _) = try await Fixtures.seededWeights(arch)
+        let file = try modelFile(arch, weights: weights)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ActivationStatisticsTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        let corpus = try GameCorpus.create(name: "r7", comment: "ActivationStatisticsTests", shardSoftLimitBytes: 4096,
+                                           parentDirectory: root)
+        try corpus.beginSource(kind: "selfPlay")
+        var lcg: UInt64 = 0x5EED_0000_0000_00B7
+        for index in 0..<12 {
+            var state = GameState.starting
+            var moves: [ChessMove] = []
+            while moves.count < 10 + index {
+                let legal = MoveGenerator.legalMoves(for: state)
+                if legal.isEmpty { break }
+                lcg = lcg &* 6364136223846793005 &+ 1442695040888963407
+                let move = legal[Int((lcg >> 33) % UInt64(legal.count))]
+                moves.append(move)
+                state = MoveGenerator.applyMove(move, to: state)
+            }
+            try corpus.append(GameRecord(moves: moves, outcome: .draw, terminationReason: .maxPlies))
+        }
+        try corpus.seal()
+        let sample = try EngramAnalysisPositions.corpus(directory: corpus.directory, requested: 12)
+        let positions = sample.positions.map { (state: $0.state, history: $0.history) }
+        let files = try await runOffTheCooperativePool { () -> [AblationSiteStatistics] in
+            let networks = try ActivationReadbackNetworks(file: file, sites: ["input", "block0.mid"], label: "R7")
+            let agreements = try networks.agreements(battery: try AblationMapCLI.openBattery(for: .set200), chunk: 64) { _ in }
+            return try AblationSiteStatistics.make(
+                networks: networks, modelFileSHA256: "fixture-sha",
+                positions: positions, sample: .init(corpusID: "r7", positions: positions.count, positionsSHA256: "sample-sha"),
+                agreements: agreements, chunk: 5)
+        }
+        XCTAssertEqual(files.map(\.site), ["input", "block0.mid"])
+        let input = files[0]
+        XCTAssertEqual(input.sample.positionsSHA256, "sample-sha")
+        XCTAssertEqual(input.readback.sites, ["input"])
+        XCTAssertEqual(input.units, arch.inputPlanes)
+        let planes = positions.map { BoardEncoder.encode($0.state, history: $0.history, encoding: arch.inputEncoding) }
+        for plane in [0, 6, 12, 17] {
+            for square in [0, 12, 36, 63] {
+                let column = planes.map { Double($0[plane * 64 + square]) }
+                XCTAssertEqual(input.squareMeans[plane][square], column.reduce(0, +) / Double(column.count), accuracy: 1e-12)
+                XCTAssertEqual(input.squareMaxima[plane][square], column.max())
+                XCTAssertEqual(input.squareMinima[plane][square], column.min())
+                XCTAssertEqual(input.squareFractionPositive[plane][square],
+                               Double(column.filter { $0 > 0 }.count) / Double(column.count))
+            }
+        }
+        XCTAssertEqual(input.weights.incoming, nil)
+        XCTAssertEqual(input.weights.outgoing, ["stem.conv.weight"])
     }
 
     /// The fixture boards' states, in `AblationInterventionFixtures.boards` order.

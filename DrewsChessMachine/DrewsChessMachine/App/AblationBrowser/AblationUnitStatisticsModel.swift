@@ -4,8 +4,9 @@ import Observation
 /// The selected unit's R7 statistics and A5 feature card, read from the
 /// run's statistics files (`AblationRunFolder.siteStatistics` and
 /// `quietMatches`, the one readers): a site's files are read once, off the
-/// main actor, and published only for the request still current. Nothing
-/// is recomputed here.
+/// main actor, and published only for the request still current. Every
+/// displayed string and board is prepared here when the selection or the
+/// files change, so the views only show them; nothing is recomputed.
 @MainActor
 @Observable
 final class AblationUnitStatisticsModel {
@@ -17,12 +18,36 @@ final class AblationUnitStatisticsModel {
         case failed(String)
     }
 
+    /// One board of the feature card, ready to draw.
+    struct BoardPresentation {
+        /// `GameState.board` order; empty squares when there is no board.
+        let pieces: [Piece?]
+        /// 1 on the channel's square (displayed frame), else 0.
+        let mark: [Float]
+        let line: String
+        let caption: String
+        let available: Bool
+
+        static let unavailable = BoardPresentation(pieces: Array(repeating: nil, count: 64),
+                                                   mark: Array(repeating: 0, count: 64), line: "—", caption: "", available: false)
+    }
+
     private(set) var statistics: SiteFile<AblationSiteStatistics> = .absent("Select a unit")
     private(set) var quiet: SiteFile<ActivationQuietMatches.File> = .absent("Select a unit")
-    /// The selected unit's index in its site, or nil for a whole-site unit.
-    private(set) var unitIndex: Int?
-    /// The feature card shown (an index into the channel's cards).
-    var cardIndex = 0
+    /// The statistics rows of the selected unit.
+    private(set) var rows: [AblationStatRow] = []
+    /// The selected channel's feature cards.
+    private(set) var cards: [ActivationQuietMatches.Card] = []
+    private(set) var stepperLabel = "Top board 0 of 0"
+    private(set) var top = BoardPresentation.unavailable
+    private(set) var match = BoardPresentation.unavailable
+    private(set) var caption = ""
+    /// The feature card shown (an index into `cards`).
+    var cardIndex = 0 {
+        didSet { if cardIndex != oldValue { presentCard() } }
+    }
+    private var unitIndex: Int?
+    private var themes = "—"
     private var site: String?
     private var generation = 0
     let runFolder: URL
@@ -31,13 +56,22 @@ final class AblationUnitStatisticsModel {
         self.runFolder = runFolder
     }
 
-    /// Shows `site`'s unit `index` (nil: the whole site, which has no
-    /// statistics row).
-    func select(site: String?, index: Int?) {
-        unitIndex = index
-        cardIndex = 0
-        guard site != self.site else { return }
-        self.site = site
+    /// Shows `pass`'s unit (nil: none; a whole-site unit has no row).
+    func select(pass: AblationRun.Pass?) {
+        unitIndex = pass?.index
+        themes = pass.map { pass in
+            pass.specialists.isEmpty ? "none flagged"
+                : pass.specialists.map { AblationBrowserModel.groupLabel(kind: $0.kind, key: $0.key) }.joined(separator: ", ")
+        } ?? "—"
+        let site = pass?.site
+        if site != self.site {
+            self.site = site
+            load(site: site)
+        }
+        present()
+    }
+
+    private func load(site: String?) {
         generation += 1
         let requested = generation
         guard let site else {
@@ -54,16 +88,93 @@ final class AblationUnitStatisticsModel {
                 guard let self, self.generation == requested else { return }
                 self.statistics = loaded.statistics
                 self.quiet = loaded.quiet
+                self.present()
             }
         }
     }
 
     private static let queue = DispatchQueue(label: "AblationUnitStatisticsModel.load", qos: .userInitiated)
 
-    /// The channel's cards, when the quiet matches are loaded and hold it.
-    var cards: [ActivationQuietMatches.Card] {
-        guard case .loaded(let file) = quiet, let unitIndex else { return [] }
-        return file.channels.first { $0.index == unitIndex }?.cards ?? []
+    private func present() {
+        rows = Self.rows(statistics, unit: unitIndex)
+        if case .loaded(let file) = quiet, let unitIndex {
+            cards = file.channels.first { $0.index == unitIndex }?.cards ?? []
+        } else {
+            cards = []
+        }
+        switch quiet {
+        case .loading: caption = "Reading…"
+        case .absent(let text), .failed(let text): caption = text
+        case .loaded: caption = cards.isEmpty ? "No cards for this unit (cards are made per channel of a site)."
+            : "Ablation themes: \(themes)"
+        }
+        if cardIndex != 0 { cardIndex = 0 } else { presentCard() }
+    }
+
+    private func presentCard() {
+        stepperLabel = "Top board \(cards.isEmpty ? 0 : cardIndex + 1) of \(cards.count)"
+        let card = cards.indices.contains(cardIndex) ? cards[cardIndex] : nil
+        top = card.map { Self.present($0.top, caption: $0.top.game) } ?? .unavailable
+        match = card.map { card in
+            card.match.map { Self.present($0, caption: Self.matchNote(card)) }
+                ?? BoardPresentation(pieces: BoardPresentation.unavailable.pieces, mark: BoardPresentation.unavailable.mark,
+                                     line: "—", caption: Self.matchNote(card), available: false)
+        } ?? .unavailable
+    }
+
+    nonisolated static func matchNote(_ card: ActivationQuietMatches.Card) -> String {
+        guard let distance = card.hammingDistance else { return "no board below the median in another game" }
+        return distance == 0 ? "same 3×3 neighbourhood" : "\(distance) of 9 neighbourhood squares differ"
+    }
+
+    nonisolated static func present(_ board: ActivationQuietMatches.Board, caption: String) -> BoardPresentation {
+        let state: GameState
+        do {
+            state = try FENParser.parse(board.fen)
+        } catch {
+            return BoardPresentation(pieces: BoardPresentation.unavailable.pieces, mark: BoardPresentation.unavailable.mark,
+                                     line: "—", caption: "unreadable FEN: \(error.localizedDescription)", available: false)
+        }
+        var mark = [Float](repeating: 0, count: 64)
+        if mark.indices.contains(board.boardSquare) { mark[board.boardSquare] = 1 }
+        return BoardPresentation(pieces: state.board, mark: mark,
+                                 line: String(format: "%@  activation %+.3f", board.algebraic, board.activation),
+                                 caption: caption, available: true)
+    }
+
+    nonisolated static func rows(_ statistics: SiteFile<AblationSiteStatistics>, unit: Int?) -> [AblationStatRow] {
+        switch statistics {
+        case .loading: return [AblationStatRow(label: "Reading", value: "…")]
+        case .absent(let text), .failed(let text): return [AblationStatRow(label: "None", value: text)]
+        case .loaded(let file):
+            guard let unit, file.summaries.indices.contains(unit) else {
+                return [AblationStatRow(label: "None", value: "a whole-site unit has no statistics row")]
+            }
+            return rows(file, unit: unit)
+        }
+    }
+
+    nonisolated static func rows(_ file: AblationSiteStatistics, unit: Int) -> [AblationStatRow] {
+        let s = file.summaries[unit]
+        let w = file.weights.units.indices.contains(unit) ? file.weights.units[unit] : nil
+        func number(_ value: Double?) -> String { value.map { String(format: "%+.4f", $0) } ?? "—" }
+        let offset: String
+        if s.standardDeviation > 0 {
+            offset = String(format: "%.2f", abs(s.mean) / s.standardDeviation)
+        } else {
+            offset = s.mean == 0 ? "— (always 0)" : "∞ (constant)"
+        }
+        return [
+            AblationStatRow(label: "Mean / std", value: "\(number(s.mean)) / \(number(s.standardDeviation))  (|mean| / std \(offset))"),
+            AblationStatRow(label: "Mean |x|, > 0", value: "\(number(s.meanAbs)), \(String(format: "%.1f%%", s.fractionPositive * 100))"),
+            AblationStatRow(label: "Min / max", value: "\(number(s.minimum)) / \(number(s.maximum))"),
+            AblationStatRow(label: "Spatial std", value: file.squares > 1 ? number(s.spatialStandardDeviation) : "— (no squares)"),
+            AblationStatRow(label: "Weights in / out", value: "\(number(w?.incomingL2)) / \(number(w?.outgoingL2))"),
+            AblationStatRow(label: "Norm γ / β, β/|γ|", value: "\(number(w?.normGamma)) / \(number(w?.normBeta)), \(number(w?.betaOverAbsGamma))"),
+            AblationStatRow(label: "Sample", value: "\(file.sample.positions) positions of \(file.sample.corpusID); readback "
+                + "\(file.readback.solveDifferences) of \(file.readback.puzzles) puzzles off production"
+                + (file.weights.note.map { "; weights: \($0)" } ?? "")),
+        ]
     }
 
     nonisolated private static func read(folder: URL, site: String)

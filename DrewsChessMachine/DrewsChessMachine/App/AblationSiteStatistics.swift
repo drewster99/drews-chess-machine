@@ -38,13 +38,18 @@ struct AblationSiteStatistics: Codable, Equatable, Sendable {
     let build: Int
     let git: String
     let sample: Sample
-    /// The readback network that took the moments, against production.
+    /// The site's readback network, against production.
     let readback: ActivationStatsRun.Agreement
     let summaries: [ActivationStatistics.UnitSummary]
-    /// Per unit, its mean and standard deviation at each encoder-frame
-    /// square (empty on a hidden-unit site).
+    /// Per unit, at each encoder-frame square: mean, standard deviation,
+    /// mean |x|, fraction > 0, maximum and minimum (each empty on a
+    /// hidden-unit site, whose single "square" is the pooled summary).
     let squareMeans: [[Double]]
     let squareStandardDeviations: [[Double]]
+    let squareMeanAbs: [[Double]]
+    let squareFractionPositive: [[Double]]
+    let squareMaxima: [[Double]]
+    let squareMinima: [[Double]]
     let weights: AblationUnitWeights.Site
 
     enum CodingKeys: String, CodingKey {
@@ -53,6 +58,10 @@ struct AblationSiteStatistics: Codable, Equatable, Sendable {
         case modelFileSHA256 = "model_file_sha256"
         case squareMeans = "square_means"
         case squareStandardDeviations = "square_std"
+        case squareMeanAbs = "square_mean_abs"
+        case squareFractionPositive = "square_fraction_positive"
+        case squareMaxima = "square_max"
+        case squareMinima = "square_min"
     }
 
     /// The file for `site`, from its moments and weights.
@@ -78,16 +87,33 @@ struct AblationSiteStatistics: Codable, Equatable, Sendable {
             return summary
         }
         let perSquare = moments.squares > 1
-        squareMeans = perSquare ? (0..<moments.units).map { unit in
-            (0..<moments.squares).map { moments.mean(unit * moments.squares + $0) ?? .nan }
-        } : []
-        squareStandardDeviations = perSquare ? (0..<moments.units).map { unit in
-            (0..<moments.squares).map { moments.standardDeviation(unit * moments.squares + $0) ?? .nan }
-        } : []
+        let positions = Double(moments.positions)
+        func table(_ value: (Int) throws -> Double) rethrows -> [[Double]] {
+            guard perSquare else { return [] }
+            return try (0..<moments.units).map { unit in try (0..<moments.squares).map { try value(unit * moments.squares + $0) } }
+        }
+        func observed(_ value: Double?) throws -> Double {
+            guard let value else { throw ActivationStatistics.StatisticsError.shape("no observations of \(site)") }
+            return value
+        }
+        squareMeans = try table { try observed(moments.mean($0)) }
+        squareStandardDeviations = try table { try observed(moments.standardDeviation($0)) }
+        squareMeanAbs = table { moments.sumAbs[$0] / positions }
+        squareFractionPositive = table { moments.positiveCount[$0] / positions }
+        squareMaxima = table { moments.maximum[$0] }
+        squareMinima = table { moments.minimum[$0] }
         self.weights = weights
     }
 
+    /// A new map's own file (`stats/<site>.json`).
     static func fileName(site: String) -> String { "\(site).json" }
+
+    /// An analysis product's file, unique to the build and the sample
+    /// (`analysis/stats/<site>.b<build>.<sample digest 12>.json`), as the
+    /// regenerated means are named.
+    static func productFileName(site: String, build: Int, sampleSHA256: String) -> String {
+        "\(site).b\(build).\(sampleSHA256.prefix(12)).json"
+    }
 
     /// The unit names of `site` as the map names them (`AblationSite.unitName`).
     static func unitNames(site: AblationReadbackSite) -> [String] {
@@ -95,26 +121,30 @@ struct AblationSiteStatistics: Codable, Equatable, Sendable {
     }
 
     /// Every readback site's statistics file over one sample: the moments
-    /// (`ActivationStatsRun.siteMoments`) and each site's weight statistics
-    /// from `file`.
-    static func make(network: ChessNetwork, file: ModelCheckpointFile, modelFileSHA256: String,
+    /// (`ActivationReadbackNetworks.siteMoments`), each site's weight
+    /// statistics from the model and its network's agreement with production
+    /// (`agreements`, one per site).
+    static func make(networks: ActivationReadbackNetworks, modelFileSHA256: String,
                      positions: [(state: GameState, history: [GameState])], sample: Sample,
-                     readback: ActivationStatsRun.Agreement, chunk: Int) throws -> [AblationSiteStatistics] {
-        let moments = try ActivationStatsRun.siteMoments(network: network, positions: positions,
-                                                         encoding: file.architecture.inputEncoding, chunk: chunk)
+                     agreements: [ActivationStatsRun.Agreement], chunk: Int) throws -> [AblationSiteStatistics] {
+        let file = networks.file
+        let moments = try networks.siteMoments(positions: positions, chunk: chunk)
         let plan = file.architecture.weightTensorPlan()
         guard file.weights.count >= plan.count else {
             throw AblationUnitWeights.WeightError.shape("the model holds \(file.weights.count) tensors, its plan \(plan.count)")
         }
         let weights = Dictionary(uniqueKeysWithValues: zip(plan.map(\.name), file.weights.prefix(plan.count)))
-        return try network.ablationReadbackSites.map { site in
+        return try networks.sites.map { site in
             guard let siteMoments = moments[site.id] else {
                 throw ActivationStatistics.StatisticsError.shape("no moments of \(site.id)")
+            }
+            guard let agreement = agreements.first(where: { $0.sites == [site.id.description] }) else {
+                throw ActivationStatistics.StatisticsError.shape("no agreement with production for \(site.id)")
             }
             return try AblationSiteStatistics(
                 site: site.id, unitNames: unitNames(site: site), moments: siteMoments,
                 weights: try AblationUnitWeights.site(site.id, units: site.unitCount, arch: file.architecture, weights: weights),
-                modelFileSHA256: modelFileSHA256, sample: sample, readback: readback)
+                modelFileSHA256: modelFileSHA256, sample: sample, readback: agreement)
         }
     }
 }
@@ -141,6 +171,10 @@ extension AblationRunFolder {
             case quietMatches = "quiet_matches"
         }
 
+        /// Every site the product holds a file of (statistics or quiet
+        /// matches), in name order: the product manifest's `sites`.
+        var allSites: [String] { Array(Set(sites.map(\.site) + quietMatches.map(\.site))).sorted() }
+
         /// `self` with `updates` replacing those sites' earlier files.
         func merging(sites updates: [SiteFile], sample: AblationSiteStatistics.Sample) -> StatsPayload {
             let replaced = Set(updates.map(\.site))
@@ -161,16 +195,25 @@ extension AblationRunFolder {
     /// Site `site`'s statistics: the map's own (`stats/`) when it made them,
     /// else the `stats` analysis product's; nil when neither holds the site.
     /// The one reader of statistics files.
+    ///
+    /// A map's own files exist only on maps that record their model file's
+    /// SHA-256 (schema 2, which `--ablation-stats` writes); a product's files
+    /// are checked against the product's manifest, which `analysisProduct`
+    /// has checked against the run (schema-1 maps such as map 4 record only
+    /// the data-region hash).
     static func siteStatistics(runFolder: URL, run: StoredRun, site: String) throws -> AblationSiteStatistics? {
         let own = statsFolderURL(runFolder).appendingPathComponent(AblationSiteStatistics.fileName(site: site))
         if try FileSafety.existingItem(at: own) != nil {
-            return try decodeStatistics(at: own, run: run, site: site)
+            guard let runFile = run.manifest["model_file_sha256"] as? String else {
+                throw FolderError.manifest("\(own.path): the run records no model file hash to check it against")
+            }
+            return try decodeStatistics(at: own, modelFileSHA256: runFile, site: site)
         }
         guard let product = try analysisProduct(named: .stats, schema: StatsPayload.schema, payload: StatsPayload.self,
                                                 runFolder: runFolder, run: run),
               let entry = product.payload.sites.first(where: { $0.site == site }) else { return nil }
         let url = analysisFolderURL(runFolder, product: .stats).appendingPathComponent(entry.file)
-        return try decodeStatistics(at: url, run: run, site: site)
+        return try decodeStatistics(at: url, modelFileSHA256: product.modelFileSHA256, site: site)
     }
 
     /// Site `site`'s quiet matches (A5), from the `stats` product; nil when
@@ -182,18 +225,18 @@ extension AblationRunFolder {
         let url = analysisFolderURL(runFolder, product: .stats).appendingPathComponent(entry.file)
         let file = try JSONDecoder().decode(ActivationQuietMatches.File.self, from: Data(contentsOf: url))
         guard file.site == site, file.schema == ActivationQuietMatches.schema,
-              run.manifest["model_file_sha256"] as? String == file.modelFileSHA256 else {
+              file.modelFileSHA256 == product.modelFileSHA256 else {
             throw FolderError.mismatch("\(url.path) is not this run's quiet matches of \(site)")
         }
         return file
     }
 
-    private static func decodeStatistics(at url: URL, run: StoredRun, site: String) throws -> AblationSiteStatistics {
+    static func decodeStatistics(at url: URL, modelFileSHA256: String, site: String) throws -> AblationSiteStatistics {
         let statistics = try JSONDecoder().decode(AblationSiteStatistics.self, from: Data(contentsOf: url))
         guard statistics.site == site, statistics.schema == AblationSiteStatistics.schema else {
             throw FolderError.mismatch("\(url.path) holds \(statistics.site) schema \(statistics.schema)")
         }
-        guard run.manifest["model_file_sha256"] as? String == statistics.modelFileSHA256 else {
+        guard statistics.modelFileSHA256 == modelFileSHA256 else {
             throw FolderError.mismatch("\(url.path) was made from another model file than the run's")
         }
         return statistics

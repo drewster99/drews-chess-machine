@@ -562,6 +562,19 @@ enum AblationMapCLI {
                         "the run \(storedTopMoves ? "records" : "does not record") top moves; "
                         + "\(recordTopMovesFlag) must \(storedTopMoves ? "" : "not ")be given")
                 }
+                // Statistics are part of the run: a resume asks for them
+                // exactly when the run did (absent: a run made before them).
+                let storedStats: Bool
+                switch stored.manifest["stats"] {
+                case nil: storedStats = false
+                case let recorded as Bool: storedStats = recorded
+                case let other?: throw AblationRunFolder.FolderError.mismatch("stats is \(other), not a Bool")
+                }
+                if storedStats != options.stats {
+                    throw AblationRunFolder.FolderError.mismatch(
+                        "the run \(storedStats ? "takes" : "does not take") statistics; "
+                        + "\(statsFlag) must \(storedStats ? "" : "not ")be given")
+                }
                 (units, widened) = try stored.resumedSelection(requested: requested, all: all)
             } catch {
                 fail("error: \(resumeFlag) \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
@@ -847,8 +860,8 @@ enum AblationMapCLI {
         Darwin.exit(0)
     }
 
-    /// R7 for a new map (`--ablation-stats`): one readback network over the
-    /// run's sites (a whole-SE bypass has no unit tensor and is left out),
+    /// R7 for a new map (`--ablation-stats`): a readback network per site of
+    /// the run (a whole-SE bypass has no unit tensor and is left out), each
     /// checked against production on the run's set under the intact rule,
     /// then `stats/<site>.json` for each site that has none yet (a resume
     /// keeps what an earlier invocation wrote: same model, set and sample).
@@ -858,33 +871,52 @@ enum AblationMapCLI {
                                         sample: EngramAnalysisPositions,
                                         reference: (object: [String: Any], positionsSHA256: String), outURL: URL) throws {
         let folder = AblationRunFolder.statsFolderURL(outURL)
-        if try FileSafety.existingItem(at: folder) == nil { _ = try FileSafety.createNewDirectory(at: folder) }
+        if let existing = try FileSafety.existingItem(at: folder) {
+            guard existing.kind == .directory else {
+                throw AblationRunFolder.FolderError.mismatch("\(folder.path) is a \(existing.kind), not a folder")
+            }
+        } else {
+            _ = try FileSafety.createNewDirectory(at: folder)
+        }
+        // A site whose file exists is done only when the file is this run's
+        // statistics of that site over this sample; anything else stops the run.
         var missing: [AblationSiteID] = []
         for site in sites where site.hasUnitTensor {
             let url = folder.appendingPathComponent(AblationSiteStatistics.fileName(site: site.description))
-            if try FileSafety.existingItem(at: url) == nil { missing.append(site) }
+            guard let item = try FileSafety.existingItem(at: url) else {
+                missing.append(site)
+                continue
+            }
+            guard item.kind == .regularFile else {
+                throw AblationRunFolder.FolderError.mismatch("\(url.path) is a \(item.kind), not a statistics file")
+            }
+            let stored = try AblationRunFolder.decodeStatistics(at: url, modelFileSHA256: fileSHA256, site: site.description)
+            guard stored.sample.positionsSHA256 == reference.positionsSHA256 else {
+                throw AblationRunFolder.FolderError.mismatch("\(url.path) was taken over another reference sample")
+            }
         }
         guard !missing.isEmpty else { return }
         let chunk = ActivationStatsRun.defaultChunkPositions
-        let network = try ActivationStatsRun.readbackNetwork(file: file, sites: Set(missing.map(\.description)),
-                                                             label: "AblationMapCLI.readback")
-        let agreement = try ActivationStatsRun.agreement(network: network, file: file, battery: battery,
-                                                         production: production, chunk: chunk)
-        say("statistics readback network: \(agreement.solveDifferences) of \(agreement.puzzles) puzzles change solved "
-            + "against production")
-        guard agreement.withinTolerance else {
-            throw AblationError.passFailed("the readback network differs from production on \(agreement.solveDifferences) "
-                + "puzzles (more than one in a thousand)")
+        let networks = try ActivationReadbackNetworks(file: file, sites: missing.map(\.description),
+                                                      label: "AblationMapCLI.readback")
+        let agreements = try networks.agreements(battery: battery, production: production, chunk: chunk) { agreement in
+            say("statistics readback network \(agreement.sites.joined(separator: ",")): \(agreement.solveDifferences) of "
+                + "\(agreement.puzzles) puzzles change solved against production")
+        }
+        let refused = agreements.filter { !$0.withinTolerance }.flatMap(\.sites)
+        guard refused.isEmpty else {
+            throw AblationError.passFailed("the readback networks of \(refused.joined(separator: ", ")) differ from "
+                + "production on more than one puzzle in a thousand")
         }
         guard case .corpus(let corpusID, _) = sample.source else {
             throw AblationError.passFailed("the reference sample is not a corpus sample")
         }
         let files = try AblationSiteStatistics.make(
-            network: network, file: file, modelFileSHA256: fileSHA256,
+            networks: networks, modelFileSHA256: fileSHA256,
             positions: sample.positions.map { ($0.state, $0.history) },
             sample: AblationSiteStatistics.Sample(corpusID: corpusID, positions: sample.count,
                                                   positionsSHA256: reference.positionsSHA256),
-            readback: agreement, chunk: chunk)
+            agreements: agreements, chunk: chunk)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         for statistics in files {

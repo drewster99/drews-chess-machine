@@ -139,6 +139,9 @@ struct ActivationSample: Codable, Equatable, Sendable {
     /// or that repeats a game or a position.
     func positions() throws -> [Position] {
         guard schema == Self.schema else { throw SampleError.invalid("schema \(schema), not \(Self.schema)") }
+        guard requested > 0, entries.count == requested else {
+            throw SampleError.invalid("\(entries.count) entries for \(requested) requested positions")
+        }
         var games = Set<String>()
         var keys = Set<PositionKey>()
         return try entries.enumerated().map { offset, entry in
@@ -190,11 +193,14 @@ struct ActivationSample: Codable, Equatable, Sendable {
 enum ActivationConceptLabels {
     /// Square labels, 0 or 1 each: the 13 square states (empty, the mover's
     /// six pieces, the opponent's six), then attack, pin, hanging, king-ring
-    /// and pawn-structure facts for both sides, and the checkers.
+    /// (the ring, its attacked squares, the other side's pieces attacking it)
+    /// and pawn-structure facts for both sides, and the checkers. Every
+    /// square set `BoardConceptLabels` computes is here.
     static let squareNames: [String] = {
         let pieces = ["pawn", "knight", "bishop", "rook", "queen", "king"]
         var names = ["empty"] + pieces.map { "mover_\($0)" } + pieces.map { "opponent_\($0)" }
-        for fact in ["attacked_by", "pinned", "hanging", "king_ring", "passed_pawn", "isolated_pawn", "doubled_pawn"] {
+        for fact in ["attacked_by", "pinned", "hanging", "king_ring", "king_ring_attacked", "king_ring_attacker",
+                     "passed_pawn", "isolated_pawn", "doubled_pawn"] {
             names += ["mover_\(fact)", "opponent_\(fact)"]
         }
         return names + ["checker"]
@@ -218,9 +224,11 @@ enum ActivationConceptLabels {
         let mover = labels.moverSide, opponent = labels.opponentSide
         let sets: [UInt64] = [
             mover.attacks, opponent.attacks, mover.pinned, opponent.pinned, mover.hanging, opponent.hanging,
-            mover.kingRing, opponent.kingRing, mover.passedPawns, opponent.passedPawns,
+            mover.kingRing, opponent.kingRing, mover.kingRingAttacked, opponent.kingRingAttacked,
+            mover.kingRingAttackers, opponent.kingRingAttackers, mover.passedPawns, opponent.passedPawns,
             mover.isolatedPawns, opponent.isolatedPawns, mover.doubledPawns, opponent.doubledPawns, labels.checkers,
         ]
+        precondition(13 + sets.count == count, "one square set per label after the 13 states")
         for (offset, set) in sets.enumerated() {
             for square in BoardConceptLabels.squares(in: labels.encoderFrame(set)) {
                 out[square * count + 13 + offset] = 1

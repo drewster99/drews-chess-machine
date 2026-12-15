@@ -17,7 +17,7 @@ struct AblationUnitDetailView: View {
                     .help(pass.map { model.glossary?.help(forUnit: $0.unit, site: $0.site, index: $0.index) ?? "Reading the glossary…" } ?? "")
                 AblationOverallStatsView(pass: pass)
                 AblationUnitStatisticsView(statistics: model.unitStatistics, pass: pass)
-                AblationFeatureCardView(statistics: model.unitStatistics, pass: pass)
+                AblationFeatureCardView(statistics: model.unitStatistics)
                 AblationExemplarBoardView(exemplar: model.selectedExemplar)
                 AblationExemplarsView(model: model)
                 AblationThemeProfileView(model: model, run: run, pass: pass, breakdown: breakdown)

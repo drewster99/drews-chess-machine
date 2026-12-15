@@ -4,12 +4,11 @@ import Foundation
 
 /// What F3's statistics, R7's statistics per unit and A5's quiet matches
 /// share (`documentation/plans-active/NETWORK_INSIGHT_PLAN.md`, F3, R7, A5):
-/// the readback network, its agreement with production, the chunked
+/// the readback networks, their agreement with production, the chunked
 /// readback over a sample, and the accumulators.
 enum ActivationStatsRun {
-    /// Positions per readback submission: every site's fp32 readback at 512
-    /// positions is 512 × 191,680 × 4 B = 374 MB on R-mxrv (the plan's
-    /// ≤ 512 MB per chunk; the pilot ladder's only rung within it).
+    /// Positions per readback submission (the pilot ladder's rung within the
+    /// plan's 512 MB per chunk: one 128-channel site is 16 MB at 512).
     static let defaultChunkPositions = 512
     /// Top activations kept per unit (A5's top boards).
     static let heapCapacity = 32
@@ -17,27 +16,13 @@ enum ActivationStatsRun {
     /// rows, ≈ 95 MB feature-major at R-mxrv's ≈ 3,050 columns.
     static let gramPositionsPerBatch = 64
 
-    // MARK: - Network
-
-    /// A readback network (`ChessNetwork.ablationReadback`) holding `file`'s
-    /// weights, reading `sites` (nil: every site with a unit tensor).
-    static func readbackNetwork(file: ModelCheckpointFile, sites: Set<String>?, label: String) throws -> ChessNetwork {
-        let network = try ChessNetwork(arch: file.architecture, bnMode: .inference, initialization: .overwrittenByLoad,
-                                       ablationSiteFilter: sites, ablationReadback: true)
-        network.commandQueue.label = label
-        let baseCount = network.trainableVariables.count + network.bnRunningStatsVariables.count
-        guard file.weights.count >= baseCount else {
-            throw AblationError.passFailed("the model holds \(file.weights.count) tensors, fewer than the network's \(baseCount)")
-        }
-        try runBlocking { try await network.loadWeights(Array(file.weights.prefix(baseCount))) }
-        return network
-    }
-
-    /// The readback network's agreement with production inference on a
+    /// The readback networks' agreement with production inference on a
     /// puzzle set, under the map's intact rule (at most one puzzle in a
-    /// thousand changes solved): the graph that produced the statistics is
+    /// thousand changes solved): the graph that produced a site's values is
     /// the one whose outputs are compared.
     struct Agreement: Codable, Equatable, Sendable {
+        /// The sites the checked network reads.
+        let sites: [String]
         let set: String
         let setFingerprintSHA256: String
         let puzzles: Int
@@ -47,7 +32,7 @@ enum ActivationStatsRun {
         let chunkPositions: Int
 
         enum CodingKeys: String, CodingKey {
-            case set, puzzles
+            case sites, set, puzzles
             case setFingerprintSHA256 = "set_fingerprint_sha256"
             case solveDifferences = "solve_differences"
             case maxNLLDifference = "max_nll_difference"
@@ -55,45 +40,117 @@ enum ActivationStatsRun {
             case chunkPositions = "chunk_positions"
         }
     }
+}
 
-    static func agreement(network: ChessNetwork, file: ModelCheckpointFile, battery: ProbeModelCLI.ProbeBattery,
-                          production: AblationPassRecord? = nil, chunk: Int) throws -> Agreement {
+/// One readback network per site (`ChessNetwork.ablationReadback`), each
+/// holding the model's weights and reading only its own site, run on the
+/// same boards one after another.
+///
+/// One network per site, as the ablation map builds one per site: a single
+/// network reading all 26 of R-mxrv's sites moved 806 of 90,378 large-set
+/// puzzles against production (max |ΔNLL| 0.30; pilot on DCM-3033), because
+/// reading every intermediate in fp32 makes MPSGraph materialize tensors it
+/// otherwise fuses in bf16; a one- or two-site network leaves production
+/// bit-identical (phase 4's intact records). Every site's values for a chunk
+/// come from the same positions, so cross-site products are unaffected.
+///
+/// `@unchecked Sendable`: every property is set in `init` and never changes;
+/// each network serializes its own passes on its queue.
+final class ActivationReadbackNetworks: @unchecked Sendable {
+    /// The sites read, in build order, each with its network.
+    let sites: [AblationReadbackSite]
+    private let networks: [ChessNetwork]
+    let file: ModelCheckpointFile
+
+    /// Networks for `names` (nil: every site of the model with a unit
+    /// tensor), each loaded with `file`'s weights.
+    init(file: ModelCheckpointFile, sites names: [String]?, label: String) throws {
+        self.file = file
+        // The site list without weights (never run).
+        let catalog = try ChessNetwork(arch: file.architecture, bnMode: .inference, initialization: .overwrittenByLoad,
+                                       ablationSiteFilter: names.map(Set.init), ablationReadback: true)
+        var sites: [AblationReadbackSite] = []
+        var networks: [ChessNetwork] = []
+        for site in catalog.ablationReadbackSites {
+            let network = try ChessNetwork(arch: file.architecture, bnMode: .inference, initialization: .overwrittenByLoad,
+                                           ablationSiteFilter: [site.id.description], ablationReadback: true)
+            network.commandQueue.label = "\(label).\(site.id)"
+            let baseCount = network.trainableVariables.count + network.bnRunningStatsVariables.count
+            guard file.weights.count >= baseCount else {
+                throw AblationError.passFailed("the model holds \(file.weights.count) tensors, fewer than the network's \(baseCount)")
+            }
+            try runBlocking { try await network.loadWeights(Array(file.weights.prefix(baseCount))) }
+            guard let read = network.ablationReadbackSites.first, network.ablationReadbackSites.count == 1 else {
+                throw AblationError.passFailed("the readback network of \(site.id) reads \(network.ablationReadbackSites.count) sites")
+            }
+            sites.append(read)
+            networks.append(network)
+        }
+        self.sites = sites
+        self.networks = networks
+    }
+
+    /// Every site's values for `count` boards (`count × elementsPerPosition`
+    /// each, position-major), one submission per site.
+    func read(boards: [Float], count: Int) throws -> [AblationSiteID: [Float]] {
+        var out: [AblationSiteID: [Float]] = [:]
+        for (site, network) in zip(sites, networks) {
+            let values: [Float] = try autoreleasepool {
+                let result = try runBlocking { try await network.evaluateReadbackPass(boards: boards, count: count) }
+                guard let values = result.sites[site.id] else { throw AblationError.passFailed("no readback of \(site.id)") }
+                return values
+            }
+            out[site.id] = values
+        }
+        return out
+    }
+
+    /// Each network's agreement with production on `battery` (production
+    /// run once, or `production` when the caller has it), site by site.
+    /// `progress` hears each site's result.
+    func agreements(battery: ProbeModelCLI.ProbeBattery, production: AblationPassRecord? = nil, chunk: Int,
+                    progress: (ActivationStatsRun.Agreement) -> Void) throws -> [ActivationStatsRun.Agreement] {
         let probes = battery.testSet.probes
         let encoding = file.architecture.inputEncoding
         let classes = file.architecture.valueHeadClasses
         let boards = probes.map { BoardEncoder.encode($0.state, encoding: encoding) }
         let reference = try production
             ?? AblationMapCLI.productionRecord(file: file, probes: probes, boards: boards, classes: classes)
-        var record = AblationPassRecord(classes: classes)
-        var start = 0
-        while start < probes.count {
-            let end = min(start + chunk, probes.count)
-            let planes = AblationMapCLI.concatenated(boards[start..<end])
-            let count = end - start
-            let result = try autoreleasepool {
-                try runBlocking { try await network.evaluateReadbackPass(boards: planes, count: count) }
+        var out: [ActivationStatsRun.Agreement] = []
+        for (site, network) in zip(sites, networks) {
+            var record = AblationPassRecord(classes: classes)
+            var start = 0
+            while start < probes.count {
+                let end = min(start + chunk, probes.count)
+                let planes = AblationMapCLI.concatenated(boards[start..<end])
+                let count = end - start
+                let result = try autoreleasepool {
+                    try runBlocking { try await network.evaluateReadbackPass(boards: planes, count: count) }
+                }
+                _ = try record.append(probes: probes[start..<end], policy: result.policy, valueProbs: result.valueProbs,
+                                      frozenRivals: nil)
+                start = end
             }
-            _ = try record.append(probes: probes[start..<end], policy: result.policy, valueProbs: result.valueProbs,
-                                  frozenRivals: nil)
-            start = end
+            let differences = zip(record.solved, reference.solved).filter { $0 != $1 }.count
+            let maxNLL = zip(record.nll, reference.nll).map { abs(Double($0) - Double($1)) }.max() ?? 0
+            let agreement = ActivationStatsRun.Agreement(
+                sites: [site.id.description], set: battery.label, setFingerprintSHA256: battery.testSet.fingerprintSHA256,
+                puzzles: probes.count, solveDifferences: differences, maxNLLDifference: maxNLL,
+                withinTolerance: !AblationRunFolder.intactOutsideTolerance(solveDifferences: differences, puzzles: probes.count),
+                chunkPositions: chunk)
+            progress(agreement)
+            out.append(agreement)
         }
-        let differences = zip(record.solved, reference.solved).filter { $0 != $1 }.count
-        let maxNLL = zip(record.nll, reference.nll).map { abs(Double($0) - Double($1)) }.max() ?? 0
-        return Agreement(set: battery.label, setFingerprintSHA256: battery.testSet.fingerprintSHA256, puzzles: probes.count,
-                         solveDifferences: differences, maxNLLDifference: maxNLL,
-                         withinTolerance: !AblationRunFolder.intactOutsideTolerance(solveDifferences: differences,
-                                                                                   puzzles: probes.count),
-                         chunkPositions: chunk)
+        return out
     }
 
-    // MARK: - Moments over a sample (R7)
-
-    /// Each readback site's moments over `positions` (encoded with
-    /// `encoding`), in chunks of `chunk`: R7's statistics per unit.
-    static func siteMoments(network: ChessNetwork, positions: [(state: GameState, history: [GameState])],
-                            encoding: InputEncoding, chunk: Int) throws -> [AblationSiteID: ActivationStatistics] {
+    /// Each site's moments over `positions`, in chunks of `chunk`: R7's
+    /// statistics per unit.
+    func siteMoments(positions: [(state: GameState, history: [GameState])], chunk: Int) throws
+        -> [AblationSiteID: ActivationStatistics] {
+        let encoding = file.architecture.inputEncoding
         var moments: [AblationSiteID: ActivationStatistics] = [:]
-        for site in network.ablationReadbackSites {
+        for site in sites {
             moments[site.id] = ActivationStatistics(units: site.unitCount, squares: site.squaresPerUnit)
         }
         var start = 0
@@ -104,17 +161,13 @@ enum ActivationStatsRun {
             for position in positions[start..<end] {
                 planes += BoardEncoder.encode(position.state, history: position.history, encoding: encoding)
             }
-            let count = end - start
-            let batch = planes
-            try autoreleasepool {
-                let result = try runBlocking { try await network.evaluateReadbackPass(boards: batch, count: count) }
-                for site in network.ablationReadbackSites {
-                    guard let values = result.sites[site.id], var statistics = moments[site.id] else {
-                        throw AblationError.passFailed("no readback of site \(site.id)")
-                    }
-                    try values.withUnsafeBufferPointer { try statistics.accumulate($0, positions: count) }
-                    moments[site.id] = statistics
+            let values = try read(boards: planes, count: end - start)
+            for site in sites {
+                guard let siteValues = values[site.id], var statistics = moments[site.id] else {
+                    throw AblationError.passFailed("no readback of site \(site.id)")
                 }
+                try siteValues.withUnsafeBufferPointer { try statistics.accumulate($0, positions: end - start) }
+                moments[site.id] = statistics
             }
             start = end
         }
@@ -190,11 +243,18 @@ final class ActivationStatsAccumulator {
                     + "of \(count) positions")
             }
         }
+        // Every site checked before any accumulator changes: a refused chunk
+        // leaves nothing half-added (the paired pass keeps no moments, so
+        // this is its only finiteness check).
         for site in sites {
             guard let data = values[site.name], data.count == count * site.units * site.squares else {
                 throw ActivationStatistics.StatisticsError.shape("site \(site.name): \(values[site.name]?.count ?? 0) values, "
                     + "expected \(count * site.units * site.squares)")
             }
+            try data.withUnsafeBufferPointer { try ActivationStatistics.requireFinite($0, what: "site \(site.name)") }
+        }
+        for site in sites {
+            guard let data = values[site.name] else { continue }
             if withMoments {
                 guard var statistics = moments[fold]?[site.name], var heap = heaps[site.name] else {
                     throw ActivationStatistics.StatisticsError.shape("no accumulator for \(site.name)")
@@ -288,19 +348,20 @@ final class ActivationStatsAccumulator {
                       let data = values[site.name] else {
                     throw ActivationStatistics.StatisticsError.shape("site \(site.name) missing from the layout or readback")
                 }
+                // Widened to Float64 before the board mean is summed.
+                let perPosition = site.units * site.squares
+                var wide = [Double](repeating: 0, count: perPosition)
                 data.withUnsafeBufferPointer { source in
                     guard let from = source.baseAddress else { return }
                     for p in 0..<n {
-                        for unit in 0..<site.units {
-                            var mean = 0.0
-                            if site.squares == 1 {
-                                mean = Double(from[p * site.units + unit])
-                            } else {
-                                var total: Float = 0
-                                vDSP_sve(from + (p * site.units + unit) * site.squares, 1, &total, vDSP_Length(site.squares))
-                                mean = Double(total) / Double(site.squares)
+                        vDSP_vspdp(from + p * perPosition, 1, &wide, 1, vDSP_Length(perPosition))
+                        wide.withUnsafeBufferPointer { widened in
+                            guard let start = widened.baseAddress else { return }
+                            for unit in 0..<site.units {
+                                var total = 0.0
+                                vDSP_sveD(start + unit * site.squares, 1, &total, vDSP_Length(site.squares))
+                                base[(block.offset + unit) * n + p] = total / Double(site.squares)
                             }
-                            base[(block.offset + unit) * n + p] = mean
                         }
                     }
                 }
@@ -417,6 +478,8 @@ enum ActivationStatsFile {
         let heapCapacity: Int?
         let blocks: [Block]
         let dataSHA256: String
+        /// SHA-256 of `heaps.json` (nil when there is none: a paired pass).
+        let heapsSHA256: String?
         let seconds: Double
 
         enum CodingKeys: String, CodingKey {
@@ -428,6 +491,7 @@ enum ActivationStatsFile {
             case positionLayout = "position_layout"
             case heapCapacity = "heap_capacity"
             case dataSHA256 = "data_sha256"
+            case heapsSHA256 = "heaps_sha256"
         }
     }
 
@@ -473,7 +537,8 @@ enum ActivationStatsFile {
 
     /// Writes a new statistics folder at `folder` (refused if anything is
     /// there): data, heaps, then the manifest naming the data's hash.
-    static func write(folder: URL, manifest: (_ blocks: [Block], _ dataSHA256: String) -> Manifest,
+    static func write(folder: URL,
+                      manifest: (_ blocks: [Block], _ dataSHA256: String, _ heapsSHA256: String?) -> Manifest,
                       accumulator: ActivationStatsAccumulator) throws {
         let (blocks, data) = try encodeBlocks(accumulator)
         let digest = AblationRunFolder.hex(SHA256.hash(data: data))
@@ -481,16 +546,19 @@ enum ActivationStatsFile {
         _ = try FileSafety.writeNewFile(data, at: folder.appendingPathComponent(dataName))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
+        var heapsDigest: String?
         if accumulator.withMoments {
             var heaps: [String: [HeapUnit]] = [:]
             for site in accumulator.sites {
                 guard let heap = accumulator.heaps[site.name] else { continue }
                 heaps[site.name] = (0..<heap.units).map { HeapUnit(unit: $0, entries: heap.sorted(unit: $0)) }
             }
-            _ = try FileSafety.writeNewFile(try encoder.encode(heaps), at: folder.appendingPathComponent(heapsName))
+            let heapsData = try encoder.encode(heaps)
+            heapsDigest = AblationRunFolder.hex(SHA256.hash(data: heapsData))
+            _ = try FileSafety.writeNewFile(heapsData, at: folder.appendingPathComponent(heapsName))
         }
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        _ = try FileSafety.writeNewFile(try encoder.encode(manifest(blocks, digest)),
+        _ = try FileSafety.writeNewFile(try encoder.encode(manifest(blocks, digest, heapsDigest)),
                                         at: folder.appendingPathComponent(manifestName))
     }
 
@@ -506,8 +574,11 @@ enum ActivationStatsFile {
             guard let block = manifest.blocks.first(where: { $0.name == name && $0.fold == fold.rawValue && $0.site == site }) else {
                 throw ActivationStatistics.StatisticsError.shape("no block \(name) of fold \(fold.rawValue) site \(site ?? "-")")
             }
+            let values = data.count / 8
+            guard block.offset >= 0, block.count >= 0, block.offset <= values, block.count <= values - block.offset else {
+                throw ActivationStatistics.StatisticsError.shape("block \(name) lies outside the data")
+            }
             let start = block.offset * 8, end = (block.offset + block.count) * 8
-            guard end <= data.count else { throw ActivationStatistics.StatisticsError.shape("block \(name) past the data's end") }
             // Little-endian file, little-endian host (see `encodeBlocks`).
             return [Double](unsafeUninitializedCapacity: block.count) { target, initialized in
                 data[(data.startIndex + start)..<(data.startIndex + end)].withUnsafeBytes { raw in
@@ -531,10 +602,37 @@ enum ActivationStatsFile {
                                             blocks: named)
         }
 
-        /// Each site's units' top activations.
+        /// Each site's units' top activations, checked against the
+        /// manifest's hash and against the sites and sample they describe
+        /// (every unit once, at most the capacity, squares and positions in
+        /// range, finite values), so a swapped or edited file is refused
+        /// before any index is used.
         func heaps() throws -> [String: [HeapUnit]] {
-            try JSONDecoder().decode([String: [HeapUnit]].self,
-                                     from: Data(contentsOf: folder.appendingPathComponent(heapsName)))
+            guard let expected = manifest.heapsSHA256, let capacity = manifest.heapCapacity else {
+                throw ActivationStatistics.StatisticsError.shape("these statistics hold no top activations")
+            }
+            let data = try Data(contentsOf: folder.appendingPathComponent(heapsName))
+            guard AblationRunFolder.hex(SHA256.hash(data: data)) == expected else {
+                throw ActivationStatistics.StatisticsError.shape("\(heapsName) does not match its manifest's SHA-256")
+            }
+            let heaps = try JSONDecoder().decode([String: [HeapUnit]].self, from: data)
+            for (name, units) in heaps {
+                guard let site = manifest.sites.first(where: { $0.name == name }) else {
+                    throw ActivationStatistics.StatisticsError.shape("top activations of an unknown site \(name)")
+                }
+                guard units.map(\.unit) == Array(0..<site.units) else {
+                    throw ActivationStatistics.StatisticsError.shape("\(name): top activations not one list per unit")
+                }
+                for unit in units {
+                    guard unit.entries.count <= capacity, unit.entries.allSatisfy({ entry in
+                        entry.value.isFinite && (0..<site.squares).contains(entry.square)
+                            && (0..<manifest.sample.positions).contains(entry.position)
+                    }) else {
+                        throw ActivationStatistics.StatisticsError.shape("\(name) unit \(unit.unit): a top activation out of range")
+                    }
+                }
+            }
+            return heaps
         }
     }
 

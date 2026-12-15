@@ -122,4 +122,52 @@ final class QuietMatchTests: XCTestCase {
         XCTAssertEqual(ActivationQuietMatches.boardSquare(encoderSquare: square, mover: .black).algebraic, "e8")
         XCTAssertEqual(ActivationQuietMatches.boardSquare(encoderSquare: square, mover: .black).index, 4)
     }
+
+    /// Protects: the neighbourhood code is the encoder frame's 3×3 window,
+    /// written out by hand (an oracle independent of the matcher): e2 in
+    /// the start position, White to move, is encoder row 6, column 4, with
+    /// the third rank empty above it, the d2-e2-f2 pawns beside it and
+    /// d1-e1-f1 (queen, king, bishop) below; a corner square reads off-board
+    /// states. Black to move flips the rows: e7 is then the mover's pawn at
+    /// encoder row 6. Fails with a wrong slot order, colour or flip.
+    func testTheNeighbourhoodCodeIsTheEncoderFramesWindow() throws {
+        func code(_ slots: [UInt8]) -> UInt64 {
+            slots.enumerated().reduce(UInt64(0)) { $0 | (UInt64($1.element) << (4 * $1.offset)) }
+        }
+        let white = ActivationNeighbourhood.encoderFrameStates(.starting)
+        // Row-major from the upper left: rank 3 (empty), rank 2 (P P P), rank 1 (Q K B).
+        XCTAssertEqual(ActivationNeighbourhood.code(states: white, square: 6 * 8 + 4), code([0, 0, 0, 1, 1, 1, 5, 6, 3]))
+        // a1 (encoder row 7, column 0): off the board left and below.
+        XCTAssertEqual(ActivationNeighbourhood.code(states: white, square: 7 * 8 + 0), code([13, 1, 1, 13, 4, 2, 13, 13, 13]))
+        let black = try FENParser.parse("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1")
+        let states = ActivationNeighbourhood.encoderFrameStates(black)
+        // Black's e7 pawn sits at encoder row 6, column 4, with Black's own
+        // d8 queen, e8 king and f8 bishop below it, all the mover's pieces.
+        XCTAssertEqual(ActivationNeighbourhood.code(states: states, square: 6 * 8 + 4), code([0, 0, 0, 1, 1, 1, 5, 6, 3]))
+        // White's e4 pawn: encoder row 3 (absolute rank 4 seen from Black), an opponent pawn.
+        XCTAssertEqual(states[3 * 8 + 4], 7)
+        XCTAssertEqual(ActivationNeighbourhood.hammingDistance(code([0, 0, 0, 1, 1, 1, 5, 6, 3]),
+                                                               code([0, 7, 0, 1, 1, 1, 5, 6, 4])), 2)
+    }
+
+    /// Protects: the collector files each value under its unit, square and
+    /// sample index (the square stride is 64 per unit, positions in the
+    /// order given). Fails with a unit-major / square-major mix-up or an
+    /// ignored index.
+    func testTheCollectorFilesEachValueUnderItsUnitSquareAndPosition() throws {
+        let collector = ActivationQuietMatches.Collector(units: 2, squares: [0: [3, 60], 1: [7]], positions: 4)
+        // Two positions read in the order 2, 0: value = 1000·position + 100·unit + square.
+        var data: [Float] = []
+        for position in [2, 0] {
+            for unit in 0..<2 {
+                for square in 0..<64 { data.append(Float(1000 * position + 100 * unit + square)) }
+            }
+        }
+        try collector.add(data, sampleIndices: [2, 0])
+        XCTAssertEqual(collector.values[0][0][2], 2003)
+        XCTAssertEqual(collector.values[0][1][2], 2060)
+        XCTAssertEqual(collector.values[1][0][0], 107)
+        XCTAssertTrue(collector.values[0][0][1].isNaN, "an unread position stays unread")
+        XCTAssertThrowsError(try collector.add(Array(data.prefix(64)), sampleIndices: [1]))
+    }
 }

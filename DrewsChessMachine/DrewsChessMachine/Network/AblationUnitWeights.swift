@@ -76,7 +76,12 @@ enum AblationUnitWeights {
     private static func plan(_ id: AblationSiteID, arch: NetworkArchitecture)
         -> (incoming: Incoming?, outgoing: [Outgoing], norm: String?, note: String?) {
         let blocks = arch.expandedBlocks
+        // A feature skip widens or replaces what the last block's conv1 and
+        // the heads read (a concatenated or compressed stem copy), so their
+        // weights are not this site's readers by channel index.
+        let skipNote = arch.featureSkipEnabled ? "a feature skip feeds the tensors that read this site; readers not mapped" : nil
         func nextBlockReaders(after block: Int) -> [Outgoing] {
+            guard skipNote == nil else { return [] }
             let next = block + 1
             guard next < blocks.count else {
                 return towerReaders()
@@ -95,6 +100,7 @@ enum AblationUnitWeights {
             return headReaders()
         }
         func headReaders() -> [Outgoing] {
+            guard skipNote == nil else { return [] }
             var readers: [Outgoing] = []
             if arch.policyHeadInputChannels == arch.towerOutputChannels {
                 switch arch.policyHeadStyle {
@@ -111,13 +117,12 @@ enum AblationUnitWeights {
         case .inputPlanes:
             return (nil, [.convInput("stem.conv.weight")], nil, nil)
         case .stem:
-            let readers = blocks.isEmpty ? towerReaders() : (blocks[0].activationStyle == .post
-                ? [Outgoing.convInput("blocks.0.conv1.weight")]
-                    + (arch.weightTensorPlan().contains { $0.name == "blocks.0.skip_proj.weight" }
-                       ? [.convInput("blocks.0.skip_proj.weight")] : [])
-                : [])
-            return (.convOutput("stem.conv.weight"), readers, "stem.bn", nil)
+            let readers = blocks.isEmpty ? towerReaders() : nextBlockReaders(after: -1)
+            return (.convOutput("stem.conv.weight"), readers, "stem.bn", skipNote)
         case .blockPreactivation(let block):
+            guard arch.blockSkipExtraInputChannels(blockIndex: block) == 0 else {
+                return (nil, [], nil, skipNote)
+            }
             var readers = [Outgoing.convInput("blocks.\(block).conv1.weight")]
             if arch.weightTensorPlan().contains(where: { $0.name == "blocks.\(block).skip_proj.weight" }) {
                 readers.append(.convInput("blocks.\(block).skip_proj.weight"))
@@ -135,9 +140,9 @@ enum AblationUnitWeights {
                     spec.activationStyle == .post ? "blocks.\(block).bn2" : nil, nil)
         case .blockState(let block):
             let norm = blocks[block].resolvedOutputNorm == .layerNorm ? "blocks.\(block).res_ln" : nil
-            return (nil, nextBlockReaders(after: block), norm, nil)
+            return (nil, nextBlockReaders(after: block), norm, skipNote)
         case .tower:
-            return (nil, headReaders(), arch.hasTowerEndBN ? "tower_final_bn" : nil, nil)
+            return (nil, headReaders(), arch.hasTowerEndBN ? "tower_final_bn" : nil, skipNote)
         case .policyIntermediate:
             switch arch.policyHeadStyle {
             case .simpleConv:
@@ -186,12 +191,11 @@ enum AblationUnitWeights {
         }
     }
 
-    /// Site `id`'s weight statistics for `units` units, from `weights` (plan
-    /// name → values).
-    static func site(_ id: AblationSiteID, units: Int, arch: NetworkArchitecture,
-                     weights: [String: [Float]]) throws -> Site {
-        let shapes = Dictionary(uniqueKeysWithValues: arch.weightTensorPlan().map { ($0.name, $0.shape) })
-        let plan = plan(id, arch: arch)
+    /// A tensor by plan name with its plan shape, checked to match.
+    private struct Tensors {
+        let shapes: [String: [Int]]
+        let weights: [String: [Float]]
+
         func tensor(_ name: String) throws -> (values: [Float], shape: [Int]) {
             guard let values = weights[name], let shape = shapes[name] else { throw WeightError.missing(name) }
             guard values.count == shape.reduce(1, *) else {
@@ -199,58 +203,28 @@ enum AblationUnitWeights {
             }
             return (values, shape)
         }
+    }
+
+    /// Site `id`'s weight statistics for `units` units, from `weights` (plan
+    /// name → values).
+    static func site(_ id: AblationSiteID, units: Int, arch: NetworkArchitecture,
+                     weights: [String: [Float]]) throws -> Site {
+        let tensors = Tensors(shapes: Dictionary(uniqueKeysWithValues: arch.weightTensorPlan().map { ($0.name, $0.shape) }),
+                              weights: weights)
+        let plan = plan(id, arch: arch)
         if let note = plan.note, plan.incoming == nil, plan.outgoing.isEmpty, plan.norm == nil {
             return Site(incoming: nil, outgoing: [], norm: nil, units: [], note: note)
         }
-        var incoming: [Double]?
-        if let source = plan.incoming {
-            let (values, shape) = try tensor(source.name)
-            switch source {
-            case .convOutput:
-                guard shape.count == 4, shape[0] == units else { throw WeightError.shape("\(source.name) \(shape) for \(units) units") }
-                let per = shape[1] * shape[2] * shape[3]
-                incoming = (0..<units).map { u in squareRootOfSumOfSquares(values, (u * per)..<((u + 1) * per), stride: 1) }
-            case .linearColumn:
-                guard shape.count == 2, shape[1] == units else { throw WeightError.shape("\(source.name) \(shape) for \(units) units") }
-                incoming = (0..<units).map { u in columnNorm(values, rows: shape[0], columns: shape[1], column: u) }
-            }
-        }
+        let incoming = try plan.incoming.map { try incomingNorms($0, units: units, tensors: tensors) }
         var outgoingSquares = [Double](repeating: 0, count: units)
         for reader in plan.outgoing {
-            let (values, shape) = try tensor(reader.name)
-            switch reader {
-            case .convInput:
-                guard shape.count == 4, shape[1] == units else { throw WeightError.shape("\(reader.name) \(shape) reads \(units) units") }
-                let kernel = shape[2] * shape[3]
-                for o in 0..<shape[0] {
-                    for u in 0..<units {
-                        let start = (o * shape[1] + u) * kernel
-                        for k in 0..<kernel { outgoingSquares[u] += Double(values[start + k]) * Double(values[start + k]) }
-                    }
-                }
-            case .flattenedRows:
-                let squares = ChessNetwork.boardSize * ChessNetwork.boardSize
-                guard shape.count == 2, shape[0] == units * squares else {
-                    throw WeightError.shape("\(reader.name) \(shape) reads \(units) flattened channels")
-                }
-                for u in 0..<units {
-                    let start = u * squares * shape[1], end = (u + 1) * squares * shape[1]
-                    let norm = squareRootOfSumOfSquares(values, start..<end, stride: 1)
-                    outgoingSquares[u] += norm * norm
-                }
-            case .linearRow:
-                guard shape.count == 2, shape[0] == units else { throw WeightError.shape("\(reader.name) \(shape) reads \(units) units") }
-                for u in 0..<units {
-                    let norm = squareRootOfSumOfSquares(values, (u * shape[1])..<((u + 1) * shape[1]), stride: 1)
-                    outgoingSquares[u] += norm * norm
-                }
-            }
+            try addOutgoingSquares(reader, units: units, tensors: tensors, into: &outgoingSquares)
         }
         var gamma: [Float]?
         var beta: [Float]?
         if let norm = plan.norm {
-            let g = try tensor("\(norm).weight").values
-            let b = try tensor("\(norm).bias").values
+            let g = try tensors.tensor("\(norm).weight").values
+            let b = try tensors.tensor("\(norm).bias").values
             guard g.count == units, b.count == units else { throw WeightError.shape("\(norm) holds \(g.count) γ for \(units) units") }
             gamma = g
             beta = b
@@ -262,6 +236,50 @@ enum AblationUnitWeights {
         }
         return Site(incoming: plan.incoming?.name, outgoing: plan.outgoing.map(\.name),
                     norm: plan.norm.map { "\($0).weight" }, units: unitStats, note: plan.note)
+    }
+
+    private static func incomingNorms(_ source: Incoming, units: Int, tensors: Tensors) throws -> [Double] {
+        let (values, shape) = try tensors.tensor(source.name)
+        switch source {
+        case .convOutput:
+            guard shape.count == 4, shape[0] == units else { throw WeightError.shape("\(source.name) \(shape) for \(units) units") }
+            let per = shape[1] * shape[2] * shape[3]
+            return (0..<units).map { u in squareRootOfSumOfSquares(values, (u * per)..<((u + 1) * per)) }
+        case .linearColumn:
+            guard shape.count == 2, shape[1] == units else { throw WeightError.shape("\(source.name) \(shape) for \(units) units") }
+            return (0..<units).map { u in columnNorm(values, rows: shape[0], columns: shape[1], column: u) }
+        }
+    }
+
+    private static func addOutgoingSquares(_ reader: Outgoing, units: Int, tensors: Tensors,
+                                           into squares: inout [Double]) throws {
+        let (values, shape) = try tensors.tensor(reader.name)
+        switch reader {
+        case .convInput:
+            guard shape.count == 4, shape[1] == units else { throw WeightError.shape("\(reader.name) \(shape) reads \(units) units") }
+            let kernel = shape[2] * shape[3]
+            for o in 0..<shape[0] {
+                for u in 0..<units {
+                    let start = (o * shape[1] + u) * kernel
+                    for k in 0..<kernel { squares[u] += Double(values[start + k]) * Double(values[start + k]) }
+                }
+            }
+        case .flattenedRows:
+            let board = ChessNetwork.boardSize * ChessNetwork.boardSize
+            guard shape.count == 2, shape[0] == units * board else {
+                throw WeightError.shape("\(reader.name) \(shape) reads \(units) flattened channels")
+            }
+            for u in 0..<units {
+                let norm = squareRootOfSumOfSquares(values, (u * board * shape[1])..<((u + 1) * board * shape[1]))
+                squares[u] += norm * norm
+            }
+        case .linearRow:
+            guard shape.count == 2, shape[0] == units else { throw WeightError.shape("\(reader.name) \(shape) reads \(units) units") }
+            for u in 0..<units {
+                let norm = squareRootOfSumOfSquares(values, (u * shape[1])..<((u + 1) * shape[1]))
+                squares[u] += norm * norm
+            }
+        }
     }
 
     private static func unit(_ u: Int, incoming: [Double]?, outgoingSquares: [Double]?, gamma: [Float]?,
@@ -278,11 +296,9 @@ enum AblationUnitWeights {
                     betaOverAbsGamma: ratio)
     }
 
-    private static func squareRootOfSumOfSquares(_ values: [Float], _ range: Range<Int>, stride: Int) -> Double {
+    private static func squareRootOfSumOfSquares(_ values: [Float], _ range: Range<Int>) -> Double {
         var total = 0.0
-        for i in Swift.stride(from: range.lowerBound, to: range.upperBound, by: stride) {
-            total += Double(values[i]) * Double(values[i])
-        }
+        for i in range { total += Double(values[i]) * Double(values[i]) }
         return total.squareRoot()
     }
 

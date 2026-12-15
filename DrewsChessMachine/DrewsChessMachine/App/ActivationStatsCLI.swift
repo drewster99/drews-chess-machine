@@ -17,9 +17,9 @@ import Foundation
 /// ```
 ///
 /// `--activation-sample` draws the fixed sample (`ActivationSample`).
-/// `--activation-stats` streams the sample through a readback network of
-/// every site (no mask; `ChessNetwork.ablationReadback`) whose outputs must
-/// first agree with production on the puzzle set under the map's intact rule,
+/// `--activation-stats` streams the sample through a readback network per
+/// site (no mask; `ActivationReadbackNetworks`) whose outputs must first
+/// agree with production on the puzzle set under the map's intact rule,
 /// and writes a statistics folder (`ActivationStatsFile`): per fold every
 /// site's moments, the (position, square) and position Gram matrices with the
 /// board labels, and each unit's top 32 activations. With `--quiet-matches`
@@ -213,24 +213,29 @@ enum ActivationStatsCLI {
         }
     }
 
-    /// The readback network of `sites` for `model`, checked against
-    /// production on `battery`; exits when it disagrees.
-    private static func checkedNetwork(_ model: OpenedModel, sites: Set<String>?, battery: ProbeModelCLI.ProbeBattery,
-                                       chunk: Int, label: String) -> (ChessNetwork, ActivationStatsRun.Agreement) {
+    /// The readback networks of `sites` (nil: every site) for `model`, one
+    /// per site, each checked against production on `battery`; exits when
+    /// any disagrees.
+    private static func checkedNetworks(_ model: OpenedModel, sites: [String]?, battery: ProbeModelCLI.ProbeBattery,
+                                        chunk: Int, label: String)
+        -> (ActivationReadbackNetworks, [ActivationStatsRun.Agreement]) {
         do {
-            let network = try ActivationStatsRun.readbackNetwork(file: model.file, sites: sites, label: label)
+            let networks = try ActivationReadbackNetworks(file: model.file, sites: sites, label: label)
             let start = Date()
-            let agreement = try ActivationStatsRun.agreement(network: network, file: model.file, battery: battery, chunk: chunk)
-            say(String(format: "%@ readback network (%d sites, chunk %d): %d of %d puzzles change solved against production, "
-                       + "max |ΔNLL| %.3g (%.1f s)", model.identity.modelID, network.ablationReadbackSites.count, chunk,
-                       agreement.solveDifferences, agreement.puzzles, agreement.maxNLLDifference, Date().timeIntervalSince(start)))
-            guard agreement.withinTolerance else {
-                fail("error: the readback network differs from production on \(agreement.solveDifferences) puzzles "
-                     + "(more than one in a thousand); nothing was written", code: .readbackDisagrees)
+            let agreements = try networks.agreements(battery: battery, chunk: chunk) { agreement in
+                say(String(format: "%@ readback network %@ (chunk %d): %d of %d puzzles change solved against production, "
+                           + "max |ΔNLL| %.3g (%.0f s so far)", model.identity.modelID, agreement.sites.joined(separator: ","),
+                           chunk, agreement.solveDifferences, agreement.puzzles, agreement.maxNLLDifference,
+                           Date().timeIntervalSince(start)))
             }
-            return (network, agreement)
+            let refused = agreements.filter { !$0.withinTolerance }.flatMap(\.sites)
+            guard refused.isEmpty else {
+                fail("error: the readback networks of \(refused.joined(separator: ", ")) differ from production on more "
+                     + "than one puzzle in a thousand; nothing was written", code: .readbackDisagrees)
+            }
+            return (networks, agreements)
         } catch {
-            fail("error: \(model.url.path): readback network: \(error.localizedDescription)", code: .passFailed)
+            fail("error: \(model.url.path): readback networks: \(error.localizedDescription)", code: .passFailed)
         }
     }
 
@@ -261,7 +266,7 @@ enum ActivationStatsCLI {
         return out
     }
 
-    private static func planes(_ positions: [ActivationSample.Position], _ indices: [Int], encoding: InputEncoding) -> [Float] {
+    static func planes(_ positions: [ActivationSample.Position], _ indices: [Int], encoding: InputEncoding) -> [Float] {
         var planes: [Float] = []
         planes.reserveCapacity(indices.count * BoardEncoder.tensorLength(for: encoding))
         for index in indices {
@@ -298,9 +303,9 @@ enum ActivationStatsCLI {
         let opened = openSample(sampleURL)
         let model = openModel(modelURL)
         let battery = openBattery(arguments)
-        let (network, agreement) = checkedNetwork(model, sites: nil, battery: battery, chunk: chunk,
-                                                  label: "ActivationStatsCLI.readback")
-        let sites = network.ablationReadbackSites
+        let (networks, agreements) = checkedNetworks(model, sites: nil, battery: battery, chunk: chunk,
+                                                     label: "ActivationStatsCLI.readback")
+        let sites = networks.sites
         let accumulator = ActivationStatsAccumulator(
             sites: sites.map { .init(name: $0.id.description, units: $0.unitCount, squares: $0.squaresPerUnit) },
             withLabels: true, withMoments: true)
@@ -311,10 +316,8 @@ enum ActivationStatsCLI {
         do {
             for (fold, indices) in foldChunks(opened.positions, chunk: chunk) {
                 try autoreleasepool {
-                    let boards = planes(opened.positions, indices, encoding: encoding)
-                    let result = try runBlocking {
-                        try await network.evaluateReadbackPass(boards: boards, count: indices.count)
-                    }
+                    let result = try networks.read(boards: planes(opened.positions, indices, encoding: encoding),
+                                                   count: indices.count)
                     var squareLabels: [[Double]] = []
                     var globalLabels: [[Double]] = []
                     for index in indices {
@@ -323,7 +326,7 @@ enum ActivationStatsCLI {
                         globalLabels.append(ActivationConceptLabels.globalValues(labels))
                     }
                     var values: [String: [Float]] = [:]
-                    for site in sites { values[site.id.description] = result.sites[site.id] }
+                    for site in sites { values[site.id.description] = result[site.id] }
                     try accumulator.add(fold: fold, count: indices.count, values: values, sampleIndices: indices,
                                         squareLabels: squareLabels, globalLabels: globalLabels)
                 }
@@ -334,7 +337,7 @@ enum ActivationStatsCLI {
             fail("error: statistics pass: \(error.localizedDescription)", code: .passFailed)
         }
         do {
-            try ActivationStatsFile.write(folder: outURL, manifest: { blocks, digest in
+            try ActivationStatsFile.write(folder: outURL, manifest: { blocks, digest, heapsDigest in
                 ActivationStatsFile.Manifest(
                     schema: ActivationStatsFile.schema, kind: "single", build: BuildInfo.buildNumber, git: BuildInfo.gitHash,
                     models: [model.reference(role: "model")], sample: opened.reference, chunkPositions: chunk,
@@ -342,8 +345,8 @@ enum ActivationStatsCLI {
                                              units: $0.unitCount, squares: $0.squaresPerUnit) },
                     squareLabels: ActivationConceptLabels.squareNames, globalLabels: ActivationConceptLabels.globalNames,
                     squareLayout: accumulator.squareLayout, positionLayout: accumulator.positionLayout,
-                    agreements: [agreement], heapCapacity: ActivationStatsRun.heapCapacity, blocks: blocks,
-                    dataSHA256: digest, seconds: Date().timeIntervalSince(started))
+                    agreements: agreements, heapCapacity: ActivationStatsRun.heapCapacity, blocks: blocks,
+                    dataSHA256: digest, heapsSHA256: heapsDigest, seconds: Date().timeIntervalSince(started))
             }, accumulator: accumulator)
         } catch {
             fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
@@ -368,6 +371,21 @@ enum ActivationStatsCLI {
             return items
         }
         return (try list(halves[0]), try list(halves[1]))
+    }
+
+    /// One chunk of the paired pass: the same positions (`indices`, in
+    /// order) through both models, each encoding them with its own
+    /// encoding, filed as `A:<site>` / `B:<site>`.
+    static func pairedValues(_ networksA: ActivationReadbackNetworks, _ networksB: ActivationReadbackNetworks,
+                             positions: [ActivationSample.Position], indices: [Int]) throws -> [String: [Float]] {
+        let resultA = try networksA.read(boards: planes(positions, indices, encoding: networksA.file.architecture.inputEncoding),
+                                         count: indices.count)
+        let resultB = try networksB.read(boards: planes(positions, indices, encoding: networksB.file.architecture.inputEncoding),
+                                         count: indices.count)
+        var values: [String: [Float]] = [:]
+        for site in networksA.sites { values["A:\(site.id)"] = resultA[site.id] }
+        for site in networksB.sites { values["B:\(site.id)"] = resultB[site.id] }
+        return values
     }
 
     @MainActor
@@ -400,11 +418,11 @@ enum ActivationStatsCLI {
         let opened = openSample(sampleURL)
         let modelA = openModel(urlA), modelB = openModel(urlB)
         let battery = openBattery(arguments)
-        let (networkA, agreementA) = checkedNetwork(modelA, sites: Set(sitesA), battery: battery, chunk: chunk,
-                                                    label: "ActivationStatsCLI.readbackA")
-        let (networkB, agreementB) = checkedNetwork(modelB, sites: Set(sitesB), battery: battery, chunk: chunk,
-                                                    label: "ActivationStatsCLI.readbackB")
-        let readA = networkA.ablationReadbackSites, readB = networkB.ablationReadbackSites
+        let (networksA, agreementsA) = checkedNetworks(modelA, sites: sitesA, battery: battery, chunk: chunk,
+                                                       label: "ActivationStatsCLI.readbackA")
+        let (networksB, agreementsB) = checkedNetworks(modelB, sites: sitesB, battery: battery, chunk: chunk,
+                                                       label: "ActivationStatsCLI.readbackB")
+        let readA = networksA.sites, readB = networksB.sites
         let specs = readA.map { ActivationStatsAccumulator.SiteSpec(name: "A:\($0.id)", units: $0.unitCount, squares: $0.squaresPerUnit) }
             + readB.map { ActivationStatsAccumulator.SiteSpec(name: "B:\($0.id)", units: $0.unitCount, squares: $0.squaresPerUnit) }
         let accumulator = ActivationStatsAccumulator(sites: specs, withLabels: false, withMoments: false)
@@ -412,13 +430,7 @@ enum ActivationStatsCLI {
         do {
             for (fold, indices) in foldChunks(opened.positions, chunk: chunk) {
                 try autoreleasepool {
-                    let boardsA = planes(opened.positions, indices, encoding: modelA.file.architecture.inputEncoding)
-                    let boardsB = planes(opened.positions, indices, encoding: modelB.file.architecture.inputEncoding)
-                    let resultA = try runBlocking { try await networkA.evaluateReadbackPass(boards: boardsA, count: indices.count) }
-                    let resultB = try runBlocking { try await networkB.evaluateReadbackPass(boards: boardsB, count: indices.count) }
-                    var values: [String: [Float]] = [:]
-                    for site in readA { values["A:\(site.id)"] = resultA.sites[site.id] }
-                    for site in readB { values["B:\(site.id)"] = resultB.sites[site.id] }
+                    let values = try pairedValues(networksA, networksB, positions: opened.positions, indices: indices)
                     try accumulator.add(fold: fold, count: indices.count, values: values, sampleIndices: indices,
                                         squareLabels: [], globalLabels: [])
                 }
@@ -429,7 +441,7 @@ enum ActivationStatsCLI {
             fail("error: paired pass: \(error.localizedDescription)", code: .passFailed)
         }
         do {
-            try ActivationStatsFile.write(folder: outURL, manifest: { blocks, digest in
+            try ActivationStatsFile.write(folder: outURL, manifest: { blocks, digest, heapsDigest in
                 ActivationStatsFile.Manifest(
                     schema: ActivationStatsFile.schema, kind: "pair", build: BuildInfo.buildNumber, git: BuildInfo.gitHash,
                     models: [modelA.reference(role: "A"), modelB.reference(role: "B")], sample: opened.reference,
@@ -439,8 +451,8 @@ enum ActivationStatsCLI {
                         + readB.map { .init(name: "B:\($0.id)", site: $0.id.description, role: "B", units: $0.unitCount,
                                             squares: $0.squaresPerUnit) },
                     squareLabels: [], globalLabels: [], squareLayout: accumulator.squareLayout,
-                    positionLayout: accumulator.positionLayout, agreements: [agreementA, agreementB], heapCapacity: nil,
-                    blocks: blocks, dataSHA256: digest, seconds: Date().timeIntervalSince(started))
+                    positionLayout: accumulator.positionLayout, agreements: agreementsA + agreementsB, heapCapacity: nil,
+                    blocks: blocks, dataSHA256: digest, heapsSHA256: heapsDigest, seconds: Date().timeIntervalSince(started))
             }, accumulator: accumulator)
         } catch {
             fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
@@ -454,15 +466,14 @@ enum ActivationStatsCLI {
     @MainActor
     private static func quietMatches(_ rawArgs: [String]) -> Never {
         let arguments: InsightCLIArguments
-        let chunk: Int
         let modelURL: URL, sampleURL: URL, statsURL: URL
         let siteName: String
         let runURL: URL?
         do {
+            // No chunk flag: the pass replays the statistics' own chunking.
             arguments = try InsightCLIArguments(rawArgs, command: "\(statsFlag) \(quietFlag)", valueFlags: [
-                statsFlag, quietFlag, sampleFileFlag, statsFolderFlag, runFlag, chunkFlag, AblationMapCLI.setFlag,
+                statsFlag, quietFlag, sampleFileFlag, statsFolderFlag, runFlag, AblationMapCLI.setFlag,
                 ProbeModelCLI.setFileFlag])
-            chunk = try chunkPositions(arguments)
             modelURL = try arguments.url(statsFlag)
             sampleURL = try arguments.url(sampleFileFlag)
             statsURL = try arguments.url(statsFolderFlag)
@@ -491,6 +502,9 @@ enum ActivationStatsCLI {
         } catch {
             fail("error: \(statsURL.path): \(error.localizedDescription)", code: .inputUnusable)
         }
+        // The same positions in the same submissions as the statistics, so
+        // each top board's activation is read again exactly.
+        let chunk = stored.manifest.chunkPositions
         // The map the matches go into: same model file, and the site's
         // replay accepted on this build (F0b: a new GPU product only from a
         // build that reproduces the map).
@@ -515,27 +529,39 @@ enum ActivationStatsCLI {
             }
         }
         let battery = openBattery(arguments)
-        let (network, agreement) = checkedNetwork(model, sites: nil, battery: battery, chunk: chunk,
-                                                  label: "ActivationStatsCLI.quiet")
-        guard let site = network.ablationReadbackSites.first(where: { $0.id.description == siteName }),
-              site.layout == .channels else {
-            fail("error: \(quietFlag): '\(siteName)' is not a channel site of this model", code: .usage)
+        if let run {
+            guard (run.manifest["set"] as? [String: Any])?["fingerprint_sha256"] as? String
+                    == battery.testSet.fingerprintSHA256 else {
+                fail("error: the readback check's puzzle set is not the map's; give the map's set", code: .setUnusable)
+            }
+        }
+        do {
+            // The site must be one of the model's channel sites before its network is built and checked.
+            let catalog = try ChessNetwork(arch: model.file.architecture, bnMode: .inference,
+                                           initialization: .overwrittenByLoad, ablationReadback: true)
+            guard catalog.ablationReadbackSites.contains(where: { $0.id.description == siteName && $0.layout == .channels }) else {
+                fail("error: \(quietFlag): '\(siteName)' is not a channel site of this model", code: .usage)
+            }
+        } catch {
+            fail("error: \(model.url.path): \(error.localizedDescription)", code: .inputUnusable)
+        }
+        let (networks, agreements) = checkedNetworks(model, sites: [siteName], battery: battery, chunk: chunk,
+                                                     label: "ActivationStatsCLI.quiet")
+        guard let site = networks.sites.first, let agreement = agreements.first else {
+            fail("error: no readback network of \(siteName)", code: .passFailed)
         }
         let squares = ActivationQuietMatches.squares(of: heaps)
         let collector = ActivationQuietMatches.Collector(units: site.unitCount, squares: squares,
                                                           positions: opened.positions.count)
         let encoding = model.file.architecture.inputEncoding
         do {
-            var start = 0
-            while start < opened.positions.count {
-                let indices = Array(start..<min(start + chunk, opened.positions.count))
+            for (_, indices) in foldChunks(opened.positions, chunk: chunk) {
                 try autoreleasepool {
-                    let boards = planes(opened.positions, indices, encoding: encoding)
-                    let result = try runBlocking { try await network.evaluateReadbackPass(boards: boards, count: indices.count) }
-                    guard let values = result.sites[site.id] else { throw AblationError.passFailed("no readback of \(siteName)") }
+                    let result = try networks.read(boards: planes(opened.positions, indices, encoding: encoding),
+                                                   count: indices.count)
+                    guard let values = result[site.id] else { throw AblationError.passFailed("no readback of \(siteName)") }
                     try collector.add(values, sampleIndices: indices)
                 }
-                start = indices.count + start
             }
         } catch {
             fail("error: quiet-match pass: \(error.localizedDescription)", code: .passFailed)
@@ -590,6 +616,12 @@ enum ActivationStatsCLI {
                 board(opened: opened, position: position, square: square, activation: activation)
             })
         }
+        // The heaps chose the top boards from these very values: a difference
+        // means another build or graph, whose "top" boards may not be top.
+        guard maxDifference == 0 else {
+            throw AblationError.passFailed("the top boards' activations differ from the statistics' by up to \(maxDifference); "
+                + "take the statistics again on this build")
+        }
         let cards = channels.flatMap(\.cards)
         let exact = cards.filter { $0.hammingDistance == 0 }.count
         let unmatched = cards.filter { $0.match == nil }.count
@@ -616,7 +648,9 @@ enum ActivationStatsCLI {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(file)
-        let name = "\(site).quiet.json"
+        // Unique to the build and the statistics: an earlier generation's
+        // file stays until the manifest stops naming it.
+        let name = "\(site).quiet.b\(file.build).\(file.statsDataSHA256.prefix(12)).json"
         guard let run else {
             let url = statsURL.appendingPathComponent(name)
             _ = try FileSafety.writeNewFile(data, at: url)
@@ -630,7 +664,15 @@ enum ActivationStatsCLI {
             runFolder: run.url, run: run.stored)
         try AblationRunFolder.publishAnalysisFolder(run.url, product: .stats)
         let url = AblationRunFolder.analysisFolderURL(run.url, product: .stats).appendingPathComponent(name)
-        try FileSafety.publishOrReplace(data, at: url, inspectedIdentity: try FileSafety.existingItem(at: url)?.identity)
+        // Only this command's own earlier file of the same name is replaced.
+        let existing = try FileSafety.existingItem(at: url)
+        if existing != nil {
+            let earlier = try JSONDecoder().decode(ActivationQuietMatches.File.self, from: Data(contentsOf: url))
+            guard earlier.site == site, earlier.modelFileSHA256 == file.modelFileSHA256 else {
+                throw AblationRunFolder.FolderError.mismatch("\(url.path) holds something other than \(site)'s quiet matches")
+            }
+        }
+        try FileSafety.publishOrReplace(data, at: url, inspectedIdentity: existing?.identity)
         let base = previous?.payload ?? AblationRunFolder.StatsPayload(sample: nil, sites: [], quietMatches: [])
         let payload = base.merging(quiet: .init(site: site, file: name, build: BuildInfo.buildNumber))
         guard let setFingerprint = (run.stored.manifest["set"] as? [String: Any])?["fingerprint_sha256"] as? String else {
@@ -641,7 +683,7 @@ enum ActivationStatsCLI {
                 product: AblationRunFolder.AnalysisProductName.stats.rawValue, schema: AblationRunFolder.StatsPayload.schema,
                 build: BuildInfo.buildNumber, git: BuildInfo.gitHash, modelID: model.identity.modelID,
                 modelFileSHA256: model.identity.fileSHA256, modelContentSHA256: model.identity.contentSHA256,
-                setFingerprintSHA256: setFingerprint, sites: payload.sites.map(\.site), payload: payload),
+                setFingerprintSHA256: setFingerprint, sites: payload.allSites, payload: payload),
             name: .stats, runFolder: run.url, previousIdentity: previousIdentity)
         say("wrote \(url.path)")
     }
