@@ -583,10 +583,17 @@ enum ActivationStatsCLI {
         }
         // The heaps came from a network checked on this set; this pass's
         // network is checked again on the same set.
-        guard let source = stored.manifest.agreements.first(where: { $0.sites == [siteName] }), source.accepted,
-              source.setFingerprintSHA256 == agreement.setFingerprintSHA256 else {
-            fail("error: \(statsURL.path) records no accepted readback check of \(siteName) on this puzzle set",
-                 code: .inputUnusable)
+        let sources = stored.manifest.agreements.filter { $0.sites == [siteName] }
+        do {
+            guard sources.count == 1, let source = sources.first, source.chunkPositions == chunk,
+                  source.solveDifferences == agreement.solveDifferences else {
+                throw AblationRunFolder.FolderError.mismatch("\(statsURL.path): \(siteName)'s recorded readback check is "
+                    + "missing, repeated or differs from this pass's")
+            }
+            try source.validate(site: siteName, puzzles: agreement.puzzles, setFingerprintSHA256: agreement.setFingerprintSHA256,
+                                allowsNamedDifference: true, source: statsURL.path)
+        } catch {
+            fail("error: \(error.localizedDescription)", code: .inputUnusable)
         }
         let squares = ActivationQuietMatches.squares(of: heaps)
         let collector = ActivationQuietMatches.Collector(units: site.unitCount, squares: squares,

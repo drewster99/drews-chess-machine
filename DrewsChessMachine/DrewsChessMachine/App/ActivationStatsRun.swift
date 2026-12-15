@@ -42,6 +42,26 @@ enum ActivationStatsRun {
         /// Whether statistics taken through this network may be used.
         var accepted: Bool { withinTolerance || differenceAllowed }
 
+        /// Refuses a stored agreement that is not `site`'s own, was measured
+        /// on another set (fingerprint and size, when known), whose flags
+        /// contradict its counts, or that is neither within tolerance nor
+        /// allowed where an allowance may be read. Counts are range-checked
+        /// before any arithmetic.
+        func validate(site: String, puzzles expectedPuzzles: Int?, setFingerprintSHA256: String?,
+                      allowsNamedDifference: Bool, source: String) throws {
+            guard sites == [site], puzzles > 0, puzzles == expectedPuzzles ?? puzzles,
+                  (0...puzzles).contains(solveDifferences), (1...8_192).contains(chunkPositions),
+                  setFingerprintSHA256 == nil || self.setFingerprintSHA256 == setFingerprintSHA256 else {
+                throw AblationRunFolder.FolderError.mismatch("\(source): the readback check is not \(site)'s on the run's set")
+            }
+            let within = !AblationRunFolder.intactOutsideTolerance(solveDifferences: solveDifferences, puzzles: puzzles)
+            guard withinTolerance == within, !(within && differenceAllowed),
+                  within || (differenceAllowed && allowsNamedDifference) else {
+                throw AblationRunFolder.FolderError.mismatch("\(source): \(site)'s readback network does not agree with "
+                    + "production" + (allowsNamedDifference ? " and was not allowed to differ by name" : ""))
+            }
+        }
+
         enum CodingKeys: String, CodingKey {
             case sites, set, puzzles
             case differenceAllowed = "difference_allowed"
@@ -608,7 +628,7 @@ enum ActivationStatsFile {
 
         /// The stored moments of `site` in `fold`.
         func moments(site: String, fold: ActivationSample.Fold) throws -> ActivationStatistics {
-            guard let spec = manifest.sites.first(where: { $0.name == site }), spec.units > 0,
+            guard let spec = manifest.sites.first(where: { $0.name == site }), (1...1_000_000).contains(spec.units),
                   spec.squares == 1 || spec.squares == 64,
                   let first = manifest.blocks.first(where: { $0.fold == fold.rawValue && $0.site == site }) else {
                 throw ActivationStatistics.StatisticsError.shape("no moments of \(site) in fold \(fold.rawValue)")
@@ -636,12 +656,13 @@ enum ActivationStatsFile {
             }
             let heaps = try JSONDecoder().decode([String: [HeapUnit]].self, from: data)
             let positions = manifest.sample.positions
-            guard capacity > 0, positions > 0 else {
+            guard (1...4_096).contains(capacity), (1...100_000_000).contains(positions) else {
                 throw ActivationStatistics.StatisticsError.shape("top activations with capacity \(capacity) over \(positions) positions")
             }
             for (name, units) in heaps {
                 guard let site = manifest.sites.first(where: { $0.name == name }),
-                      site.units > 0, site.units == units.count, site.squares == 1 || site.squares == 64 else {
+                      (1...1_000_000).contains(site.units), site.units == units.count,
+                      site.squares == 1 || site.squares == 64 else {
                     throw ActivationStatistics.StatisticsError.shape("top activations of an unknown or malformed site \(name)")
                 }
                 // Every unit once, in order, each with the full ranked list
@@ -649,10 +670,11 @@ enum ActivationStatsFile {
                 let expected = min(capacity, positions * site.squares)
                 for (index, unit) in units.enumerated() {
                     let entries = unit.entries
+                    // Ranges first; then distinct squares of distinct positions.
                     guard unit.unit == index, entries.count == expected,
-                          Set(entries.map { $0.position * 64 + $0.square }).count == entries.count,
                           entries.allSatisfy({ $0.value.isFinite && (0..<site.squares).contains($0.square)
                               && (0..<positions).contains($0.position) }),
+                          Set(entries.map { $0.position * 64 + $0.square }).count == entries.count,
                           zip(entries, entries.dropFirst()).allSatisfy({ ActivationTopActivations.ranksBelow($1, $0) }) else {
                         throw ActivationStatistics.StatisticsError.shape("\(name) unit \(index): top activations malformed")
                     }

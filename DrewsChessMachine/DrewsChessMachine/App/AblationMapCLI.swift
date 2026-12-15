@@ -892,7 +892,8 @@ enum AblationMapCLI {
             }
             let stored = try AblationRunFolder.decodeStatistics(at: url, expected: AblationRunFolder.StatisticsExpectation(
                 modelFileSHA256: fileSHA256, site: site.description, units: nil,
-                setFingerprintSHA256: battery.testSet.fingerprintSHA256, allowsNamedDifference: false))
+                setFingerprintSHA256: battery.testSet.fingerprintSHA256, puzzles: battery.testSet.probes.count,
+                samplePositions: sample.count, allowsNamedDifference: false))
             guard stored.sample.positionsSHA256 == reference.positionsSHA256 else {
                 throw AblationRunFolder.FolderError.mismatch("\(url.path) was taken over another reference sample")
             }

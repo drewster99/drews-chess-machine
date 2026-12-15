@@ -567,6 +567,15 @@ the source statistics' agreement of the site must be accepted on the same set; h
 before any range is built; child names use their bytes' digest; the browser says "allowed by name". Declined:
 `difference_allowed` decoding as false when absent (no file without it exists).
 
+Fourth review (`08223ced`): valid and fixed in the next commit — one validator for a stored agreement
+(`Agreement.validate`: the site's own, the run's set fingerprint and size, ranges checked before any arithmetic,
+flags consistent with the counts, an allowance never on an agreeing network, accepted only where an allowance may be
+read), used by the statistics files, the quiet files and the quiet pass's source check (which must also match the
+fresh check's count and chunk); a resume checks the sample's size; heap and moment dimensions are bounded before any
+product is formed; the allowance test writes every fixture first and isolates the flag-consistency check. Declined
+again: re-running the replay inside the quiet command (two schema-1 files sharing a model ID and data-region hash
+hold the same weights, so the replay holds for both).
+
 ### Left for the owner
 
 - Screenshots and on-screen checks of the unit detail's statistics rows and the feature card (GUI not launched

@@ -631,18 +631,25 @@ final class ActivationStatisticsTests: XCTestCase {
         func read(_ url: URL, product: Bool) throws -> AblationSiteStatistics {
             try AblationRunFolder.decodeStatistics(at: url, expected: .init(
                 modelFileSHA256: "model", site: "block0.branch", units: 2, setFingerprintSHA256: "set-hash",
-                allowsNamedDifference: product))
+                puzzles: 90_378, samplePositions: 2, allowsNamedDifference: product))
         }
+        // Every fixture is written before any assertion, so a failed write
+        // can never pass for a refusal.
         let allowed = try file(differences: 591, within: false, allowed: true)
+        let ordinary = try file(differences: 12, within: true, allowed: false)
+        let claimsWithin = try file(differences: 591, within: true, allowed: false)
+        let claimsOutside = try file(differences: 0, within: false, allowed: false)
+        let allowedWithin = try file(differences: 0, within: true, allowed: true)
+        let otherSite = try file(differences: 0, within: true, allowed: false, sites: ["block0.state"])
+        let otherSet = try file(differences: 0, within: true, allowed: false, set: "other")
         XCTAssertNoThrow(try read(allowed, product: true))
         XCTAssertThrowsError(try read(allowed, product: false), "a map's own statistics allow no difference")
-        XCTAssertNoThrow(try read(try file(differences: 12, within: true, allowed: false), product: false))
-        XCTAssertThrowsError(try read(try file(differences: 591, within: true, allowed: false), product: true),
-                             "a recorded within-tolerance flag that its own counts contradict")
-        XCTAssertThrowsError(try read(try file(differences: 0, within: true, allowed: false, sites: ["block0.state"]),
-                                      product: true), "another site's agreement")
-        XCTAssertThrowsError(try read(try file(differences: 0, within: true, allowed: false, set: "other"), product: true),
-                             "an agreement on another set")
+        XCTAssertNoThrow(try read(ordinary, product: false))
+        XCTAssertThrowsError(try read(claimsWithin, product: true), "a within-tolerance flag its own counts contradict")
+        XCTAssertThrowsError(try read(claimsOutside, product: true), "an outside-tolerance flag its own counts contradict")
+        XCTAssertThrowsError(try read(allowedWithin, product: true), "an allowance on a network that agreed")
+        XCTAssertThrowsError(try read(otherSite, product: true), "another site's agreement")
+        XCTAssertThrowsError(try read(otherSet, product: true), "an agreement on another set")
     }
 
     /// Protects: the browser's readers accept the products the phase-5 data

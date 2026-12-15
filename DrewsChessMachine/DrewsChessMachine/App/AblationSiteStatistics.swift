@@ -212,7 +212,7 @@ extension AblationRunFolder {
             let manifest = manifestExpectation(run: run, site: site)
             return try decodeStatistics(at: own, expected: StatisticsExpectation(
                 modelFileSHA256: runFile, site: site, units: manifest.units, setFingerprintSHA256: manifest.set,
-                allowsNamedDifference: false))
+                puzzles: manifest.puzzles, samplePositions: nil, allowsNamedDifference: false))
         }
         guard let product = try analysisProduct(named: .stats, schema: StatsPayload.schema, payload: StatsPayload.self,
                                                 runFolder: runFolder, run: run),
@@ -221,7 +221,8 @@ extension AblationRunFolder {
         let manifest = manifestExpectation(run: run, site: site)
         return try decodeStatistics(at: url, expected: StatisticsExpectation(
             modelFileSHA256: product.modelFileSHA256, site: site, units: manifest.units,
-            setFingerprintSHA256: product.setFingerprintSHA256, allowsNamedDifference: true))
+            setFingerprintSHA256: product.setFingerprintSHA256, puzzles: manifest.puzzles,
+            samplePositions: product.payload.sample?.positions, allowsNamedDifference: true))
     }
 
     /// Site `site`'s quiet matches (A5), from the `stats` product; nil when
@@ -233,9 +234,12 @@ extension AblationRunFolder {
         let url = analysisFolderURL(runFolder, product: .stats).appendingPathComponent(entry.file)
         let file = try JSONDecoder().decode(ActivationQuietMatches.File.self, from: Data(contentsOf: url))
         guard file.site == site, file.schema == ActivationQuietMatches.schema,
-              file.modelFileSHA256 == product.modelFileSHA256, file.agreement.sites == [site], file.agreement.accepted else {
+              file.modelFileSHA256 == product.modelFileSHA256 else {
             throw FolderError.mismatch("\(url.path) is not this run's quiet matches of \(site)")
         }
+        try file.agreement.validate(site: site, puzzles: manifestExpectation(run: run, site: site).puzzles,
+                                    setFingerprintSHA256: product.setFingerprintSHA256, allowsNamedDifference: true,
+                                    source: url.path)
         return file
     }
 
@@ -245,8 +249,12 @@ extension AblationRunFolder {
         let site: String
         /// The site's unit count in the run's manifest.
         let units: Int?
-        /// The run's puzzle set, which the readback check must have used.
+        /// The run's puzzle set and its size, which the readback check must
+        /// have used.
         let setFingerprintSHA256: String?
+        let puzzles: Int?
+        /// The sample's position count, when the caller knows it.
+        let samplePositions: Int?
         /// A product may hold a site whose network was allowed to differ by
         /// name; a map's own files never do (`--ablation-stats` allows none).
         let allowsNamedDifference: Bool
@@ -277,23 +285,20 @@ extension AblationRunFolder {
               statistics.weights.units.isEmpty || statistics.weights.units.count == units else {
             throw FolderError.mismatch("\(url.path) is not a whole statistics file of \(site)")
         }
-        let readback = statistics.readback
-        let within = !intactOutsideTolerance(solveDifferences: readback.solveDifferences, puzzles: readback.puzzles)
-        guard readback.sites == [site], readback.puzzles > 0, (0...readback.puzzles).contains(readback.solveDifferences),
-              readback.withinTolerance == within,
-              readback.setFingerprintSHA256 == expected.setFingerprintSHA256 ?? readback.setFingerprintSHA256,
-              within || (readback.differenceAllowed && expected.allowsNamedDifference) else {
-            throw FolderError.mismatch("\(url.path) was not taken through \(site)'s own readback network agreeing with "
-                + "production on the run's set" + (expected.allowsNamedDifference ? " (or allowed to differ by name)" : ""))
+        guard statistics.sample.positions == expected.samplePositions ?? statistics.sample.positions else {
+            throw FolderError.mismatch("\(url.path) was taken over \(statistics.sample.positions) positions, not the run's sample")
         }
+        try statistics.readback.validate(site: site, puzzles: expected.puzzles, setFingerprintSHA256: expected.setFingerprintSHA256,
+                                         allowsNamedDifference: expected.allowsNamedDifference, source: url.path)
         return statistics
     }
 
-    /// Site `site`'s unit count and set fingerprint in `run`'s manifest.
-    static func manifestExpectation(run: StoredRun, site: String) -> (units: Int?, set: String?) {
+    /// Site `site`'s unit count, and the set's fingerprint and size, in
+    /// `run`'s manifest.
+    static func manifestExpectation(run: StoredRun, site: String) -> (units: Int?, set: String?, puzzles: Int?) {
         let units = (run.manifest["sites"] as? [[String: Any]])?.first { $0["id"] as? String == site }?["units"] as? Int
-        let set = (run.manifest["set"] as? [String: Any])?["fingerprint_sha256"] as? String
-        return (units, set)
+        let set = run.manifest["set"] as? [String: Any]
+        return (units, set?["fingerprint_sha256"] as? String, set?["puzzles"] as? Int)
     }
 
     /// Publishes `data` at `url`, a file of a product generation (its name
