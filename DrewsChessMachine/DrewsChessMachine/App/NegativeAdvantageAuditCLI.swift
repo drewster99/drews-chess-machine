@@ -97,6 +97,14 @@ enum NegativeAdvantageAuditCLI {
         let phase: String
     }
 
+    /// The parameters the audit's batches and loss read: each must be in the
+    /// snapshot's lineage record.
+    static let auditParameterIDs: [String] = [
+        NegativeAdvantagePolicyLossParameter.id, PolicyLabelSmoothingEpsilon.id, PolicyLabelSmoothingModeParameter.id,
+        DrawPenalty.id, DropoutRate.id, TrainingBatchSize.id, MaxPliesFromAnyOneGame.id, TargetSampledGameLengthPlies.id,
+        MaxDrawPercentPerBatch.id, ReplayBufferStratifyByMaterial.id,
+    ]
+
     /// The command line, parsed.
     struct Options {
         let arguments: InsightCLIArguments
@@ -153,6 +161,13 @@ enum NegativeAdvantageAuditCLI {
         static func load(modelURL: URL, seed: UInt64) throws -> Restored {
             let (file, identity) = try AblationRunFolder.loadModel(at: modelURL)
             let (parameters, absentFromRecord) = try SharpnessCLI.recordedParameters(of: file, path: modelURL.path)
+            // A key the record lacks would take today's declared default (the
+            // negative branch's is the unlikelihood), not what the run used.
+            let unrecorded = auditParameterIDs.filter(absentFromRecord.contains)
+            guard unrecorded.isEmpty else {
+                throw AblationError.passFailed("the snapshot's lineage record lacks \(unrecorded.joined(separator: ", ")); "
+                    + "the audit would use today's defaults for them")
+            }
             let replayParams = try ReplayParams(parameters)
             let snapshot = try TrainerResumeSnapshot(checkpoint: file, fileName: modelURL.lastPathComponent)
             let trainerStep = snapshot.schedule.completedTrainSteps
@@ -181,12 +196,17 @@ enum NegativeAdvantageAuditCLI {
         }
     }
 
-    /// The trainer's state digest: weights and velocity, step clock, dropout.
+    /// The trainer's state digest: masters, velocity, the working network,
+    /// step clock, dropout.
     static func trainerDigest(_ trainer: ChessTrainer) throws -> String {
+        // The trainer's tensors (fp32 masters and velocity on a mixed-precision
+        // model) and the working network's (the compute-dtype weights and
+        // BatchNorm running statistics the forward passes read).
         let weights = try runBlocking { try await trainer.exportTrainerWeights() }
+        let working = try runBlocking { try await trainer.network.exportWeights() }
         let dropout = try runBlocking { try await trainer.captureDropoutState() }
         var hasher = SHA256()
-        for tensor in weights {
+        for tensor in weights + working {
             tensor.withUnsafeBytes { hasher.update(bufferPointer: $0) }
         }
         hasher.update(data: Data("\(trainer.completedTrainSteps)|\(dropout.words.map(String.init).joined(separator: ","))".utf8))
@@ -205,7 +225,7 @@ enum NegativeAdvantageAuditCLI {
             fail("error: \(error.localizedDescription)", code: .usage)
         }
         let arguments = options.arguments, modelURL = options.modelURL, outURL = options.outURL, seed = options.seed
-        let batches = options.batches, bufferPositions = options.bufferPositions, startGame = options.startGame
+        let batches = options.batches
         let laterURLs = options.laterURLs, corpusArgument = options.corpusArgument
         guard let corpusDirectory = DrewsChessMachineApp.resolveCorpusDirectory(corpusArgument) else {
             fail("error: no corpus.json at '\(corpusArgument)' or under \(CorpusPaths.corporaDir.path)", code: .inputUnusable)
@@ -227,7 +247,7 @@ enum NegativeAdvantageAuditCLI {
             fail("error: \(modelURL.path): \(error.localizedDescription)", code: .inputUnusable)
         }
         let file = restored.file, identity = restored.identity, fileSHA256Before = restored.identity.fileSHA256
-        let absentFromRecord = restored.absentFromRecord, replayParams = restored.replayParams
+        let replayParams = restored.replayParams
         let trainer = restored.trainer, trainerStep = restored.trainerStep
         let digestBefore: String
         do {
@@ -240,49 +260,29 @@ enum NegativeAdvantageAuditCLI {
         // The buffer and the batches.
         let batchSize = replayParams.trainingBatchSize
         let streamName = DCMStream.probe(name: "negadv_audit", trainerStep: trainerStep).name
-        let buffer: ReplayBuffer
-        let feedTally: CorpusReplayFeedTally
-        let corpusID: String
+        let filled: FilledBuffer
         do {
-            let corpus = try GameCorpus.openReadOnly(directory: corpusDirectory)
-            corpusID = corpus.corpusID
-            let games = try SharpnessCLI.loadGames(of: corpus, startGame: startGame, positionBudget: bufferPositions)
-            (buffer, feedTally) = try SharpnessCLI.fillBuffer(
-                architecture: file.architecture, games: games, bufferPositions: bufferPositions,
-                constraints: replayParams.samplingConstraints,
-                sampler: DCMRandomStreams(masterSeed: seed).generator(.probe(name: "negadv_audit", trainerStep: trainerStep)))
-            guard buffer.count >= batchSize else {
-                throw AblationError.passFailed("the buffer holds \(buffer.count) positions, fewer than one \(batchSize)-position batch")
-            }
+            filled = try FilledBuffer.fill(corpusDirectory: corpusDirectory, options: options, restored: restored)
         } catch {
             fail("error: \(corpusDirectory.path): \(error.localizedDescription)", code: .inputUnusable)
         }
+        let buffer = filled.buffer
         let epsilon = Double(replayParams.trainer.policyLabelSmoothingEpsilon)
         let floatsPerBoard = file.architecture.inputPlanes * 64
         guard buffer.reconstructedStride == floatsPerBoard else {
             fail("error: the buffer draws \(buffer.reconstructedStride) floats per board, the network reads \(floatsPerBoard)",
                  code: .passFailed)
         }
-        var pushed: [Pushed] = []
-        var batchRows: [[String: Any]] = []
-        var positiveNormTotal = 0.0, negativeNormTotal = 0.0, samples = 0, skipped = 0
-        for batch in 0..<batches {
-            do {
-                let audited = try auditBatch(batch, buffer: buffer, network: trainer.network, count: batchSize,
-                                             floatsPerBoard: floatsPerBoard, drawPenalty: replayParams.trainer.drawPenalty,
-                                             epsilon: epsilon)
-                pushed += audited.pushed
-                positiveNormTotal += audited.positiveNorm
-                negativeNormTotal += audited.negativeNorm
-                samples += audited.samples
-                skipped += audited.skipped
-                batchRows.append(audited.row)
-                say("batch \(batch): \(audited.pushed.count) of \(batchSize) pushed down "
-                    + String(format: "(%.0f s)", Date().timeIntervalSince(started)))
-            } catch {
-                fail("error: batch \(batch): \(error.localizedDescription)", code: .passFailed)
-            }
+        let audited: AuditedBatches
+        do {
+            audited = try auditBatches(batches, buffer: buffer, network: trainer.network, count: batchSize,
+                                       floatsPerBoard: floatsPerBoard, drawPenalty: replayParams.trainer.drawPenalty,
+                                       epsilon: epsilon, started: started)
+        } catch {
+            fail("error: \(error.localizedDescription)", code: .passFailed)
         }
+        let pushed = audited.pushed, batchRows = audited.rows, samples = audited.samples
+        let positiveNormTotal = audited.positiveNorm, negativeNormTotal = audited.negativeNorm
 
         // Probe isolation: the snapshot is unchanged, on disk and in the trainer.
         do {
@@ -299,28 +299,18 @@ enum NegativeAdvantageAuditCLI {
         // Later checkpoints: does one rank the pushed-down move first?
         let plays: [[Bool]], laterRows: [[String: Any]]
         do {
-            (plays, laterRows) = try laterPlays(laterURLs, encoding: file.architecture.inputEncoding, pushed: pushed)
+            (plays, laterRows) = try laterPlays(laterURLs, snapshot: file, snapshotStep: trainerStep, pushed: pushed)
         } catch {
             fail("error: later checkpoints: \(error.localizedDescription)", code: .inputUnusable)
         }
         let playedLater = pushed.indices.map { i in plays.contains { $0[i] } }
 
         // Soundness of the moves a later checkpoint plays (B1's rules).
-        var soundLoss: [Int: Int] = [:]
-        var engineReport: Any = NSNull()
-        if let engine = arguments.optionalURL(StockfishLossCLI.engineFlag), let cache = arguments.optionalURL(StockfishLossCLI.cacheFlag) {
-            do {
-                let depth = try arguments.positiveInt(StockfishLossCLI.depthFlag, defaultValue: StockfishLossCLI.defaultDepth)
-                let count = min(try arguments.positiveInt(StockfishLossCLI.enginesFlag, defaultValue: StockfishLossCLI.maximumEngines),
-                                StockfishLossCLI.maximumEngines)
-                let targets = pushed.indices.filter { playedLater[$0] }
-                let losses = try soundness(of: targets.map { pushed[$0] }, engineURL: engine.resolvingSymlinksInPath(),
-                                           cacheFolder: cache, depth: depth, engines: count)
-                for (k, target) in targets.enumerated() { soundLoss[target] = losses.losses[k] }
-                engineReport = losses.engine
-            } catch {
-                fail("error: Stockfish: \(error.localizedDescription)", code: .engineFailed)
-            }
+        let soundLoss: [Int: Int], engineReport: Any
+        do {
+            (soundLoss, engineReport) = try soundLosses(arguments: arguments, pushed: pushed, playedLater: playedLater)
+        } catch {
+            fail("error: Stockfish: \(error.localizedDescription)", code: .engineFailed)
         }
 
         // The report.
@@ -330,22 +320,10 @@ enum NegativeAdvantageAuditCLI {
         } catch {
             fail("error: encoding the rows: \(error.localizedDescription)", code: .outputUnusable)
         }
-        var report: [String: Any] = ["schema": schema, "kind": "negative_advantage_audit", "build": BuildInfo.buildNumber,
-                                     "git": BuildInfo.gitHash]
-        report["snapshot"] = ["path": modelURL.path, "model_id": identity.modelID, "file_sha256": fileSHA256Before,
-                              "trainer_step": trainerStep, "trainer_state_sha256": digestBefore, "unchanged_after": true] as [String: Any]
-        report["parameters_absent_from_record"] = absentFromRecord
-        report["corpus"] = ["id": corpusID, "path": corpusDirectory.path, "start_game": startGame, "buffer_positions": buffer.count,
-                            "games_fed": feedTally.games, "games_rejected": feedTally.rejected,
-                            "games_skipped": feedTally.skipped] as [String: Any]
-        report["sampler"] = ["seed": String(seed), "stream": streamName, "stream_derivation": DCMRandomStreams.derivationVersion,
-                             "batch_size": batchSize, "batches": batches] as [String: Any]
-        report["loss"] = ["negative_branch": "unlikelihood", "positive_target": "fixed_total", "label_smoothing_epsilon": epsilon,
-                          "draw_penalty": Double(replayParams.trainer.drawPenalty),
-                          "advantage_power_floor": ChessTrainer.advantagePowerFloor,
-                          "advantage_norm_epsilon": ChessTrainer.advantageNormEpsilon] as [String: Any]
+        var report = reportHeader(restored: restored, modelURL: modelURL, digestBefore: digestBefore, options: options,
+                                  corpusID: filled.corpusID, corpusDirectory: corpusDirectory, buffer: buffer, feedTally: filled.feedTally,
+                                  streamName: streamName, batchSize: batchSize, epsilon: epsilon)
         report["samples"] = samples
-        report["samples_skipped_played_not_legal"] = skipped
         let normTotal = positiveNormTotal + negativeNormTotal
         report["gradient_share_at_logits"] = ["negative": normTotal > 0 ? negativeNormTotal / normTotal : 0,
                                               "positive_norm_sum": positiveNormTotal,
@@ -370,13 +348,25 @@ enum NegativeAdvantageAuditCLI {
     }
 
     /// For each later checkpoint, which pushed-down moves it ranks first, and
-    /// its report row.
-    static func laterPlays(_ urls: [URL], encoding: InputEncoding, pushed: [Pushed]) throws
+    /// its report row. A later checkpoint is one of the snapshot's own run
+    /// (the same lineage run ID) at a recorded trainer step strictly above
+    /// the snapshot's; anything else is refused, named.
+    static func laterPlays(_ urls: [URL], snapshot: ModelCheckpointFile, snapshotStep: Int, pushed: [Pushed]) throws
         -> (plays: [[Bool]], rows: [[String: Any]]) {
         var plays: [[Bool]] = []
         var rows: [[String: Any]] = []
+        guard let run = snapshot.safetensorsProvenance?.lineage.record?.run.lineageRunID else {
+            throw AblationError.passFailed("the snapshot records no lineage run, so no checkpoint can be shown to be a later one of it")
+        }
+        let encoding = snapshot.architecture.inputEncoding
         for url in urls {
             let (laterFile, laterIdentity) = try AblationRunFolder.loadModel(at: url)
+            guard laterFile.safetensorsProvenance?.lineage.record?.run.lineageRunID == run else {
+                throw AblationError.passFailed("\(url.path) is not of the snapshot's run (lineage run \(run))")
+            }
+            guard let laterStep = laterFile.metadata.trainerSchedule?.completedTrainSteps, laterStep > snapshotStep else {
+                throw AblationError.passFailed("\(url.path) records no trainer step above the snapshot's \(snapshotStep)")
+            }
             guard laterFile.architecture.inputEncoding == encoding else {
                 throw AblationError.passFailed("\(url.path) encodes \(laterFile.architecture.inputEncoding.rawValue), "
                     + "the buffer \(encoding.rawValue)")
@@ -384,13 +374,99 @@ enum NegativeAdvantageAuditCLI {
             let top = try topMoves(laterFile, pushed: pushed)
             let column = zip(top, pushed).map { $0.0 == $0.1.move }
             plays.append(column)
-            var row: [String: Any] = ["path": url.path, "model_id": laterIdentity.modelID, "file_sha256": laterIdentity.fileSHA256,
-                                      "plays_pushed_down": column.filter { $0 }.count]
-            row["training_step"] = laterFile.metadata.trainerSchedule.map { $0.completedTrainSteps as Any } ?? NSNull()
-            rows.append(row)
+            rows.append(["path": url.path, "model_id": laterIdentity.modelID, "file_sha256": laterIdentity.fileSHA256,
+                         "training_step": laterStep, "plays_pushed_down": column.filter { $0 }.count])
             say("\(url.lastPathComponent): plays \(column.filter { $0 }.count) of \(pushed.count) pushed-down moves")
         }
         return (plays, rows)
+    }
+
+    /// The replay buffer filled from the corpus the way corpus replay fills
+    /// it, its sampler on the audit's own stream.
+    struct FilledBuffer {
+        let buffer: ReplayBuffer
+        let feedTally: CorpusReplayFeedTally
+        let corpusID: String
+
+        static func fill(corpusDirectory: URL, options: Options, restored: Restored) throws -> FilledBuffer {
+            let corpus = try GameCorpus.openReadOnly(directory: corpusDirectory)
+            let games = try SharpnessCLI.loadGames(of: corpus, startGame: options.startGame, positionBudget: options.bufferPositions)
+            let sampler = DCMRandomStreams(masterSeed: options.seed).generator(.probe(name: "negadv_audit", trainerStep: restored.trainerStep))
+            let (buffer, feedTally) = try SharpnessCLI.fillBuffer(
+                architecture: restored.file.architecture, games: games, bufferPositions: options.bufferPositions,
+                constraints: restored.replayParams.samplingConstraints, sampler: sampler)
+            let batchSize = restored.replayParams.trainingBatchSize
+            guard buffer.count >= batchSize else {
+                throw AblationError.passFailed("the buffer holds \(buffer.count) positions, fewer than one \(batchSize)-position batch")
+            }
+            return FilledBuffer(buffer: buffer, feedTally: feedTally, corpusID: corpus.corpusID)
+        }
+    }
+
+    /// With `--stockfish`, B1's loss of each pushed-down move a later
+    /// checkpoint plays (by index into `pushed`), and the engine's record.
+    static func soundLosses(arguments: InsightCLIArguments, pushed: [Pushed], playedLater: [Bool]) throws
+        -> (losses: [Int: Int], engine: Any) {
+        guard let engine = arguments.optionalURL(StockfishLossCLI.engineFlag),
+              let cache = arguments.optionalURL(StockfishLossCLI.cacheFlag) else { return ([:], NSNull()) }
+        let depth = try arguments.positiveInt(StockfishLossCLI.depthFlag, defaultValue: StockfishLossCLI.defaultDepth)
+        let count = min(try arguments.positiveInt(StockfishLossCLI.enginesFlag, defaultValue: StockfishLossCLI.maximumEngines),
+                        StockfishLossCLI.maximumEngines)
+        let targets = pushed.indices.filter { playedLater[$0] }
+        let evaluated = try soundness(of: targets.map { pushed[$0] }, engineURL: engine.resolvingSymlinksInPath(),
+                                      cacheFolder: cache, depth: depth, engines: count)
+        var losses: [Int: Int] = [:]
+        for (k, target) in targets.enumerated() { losses[target] = evaluated.losses[k] }
+        return (losses, evaluated.engine)
+    }
+
+    /// The report's provenance: snapshot, corpus, sampler and loss settings.
+    static func reportHeader(restored: Restored, modelURL: URL, digestBefore: String, options: Options, corpusID: String,
+                             corpusDirectory: URL, buffer: ReplayBuffer, feedTally: CorpusReplayFeedTally, streamName: String,
+                             batchSize: Int, epsilon: Double) -> [String: Any] {
+        var report: [String: Any] = ["schema": schema, "kind": "negative_advantage_audit", "build": BuildInfo.buildNumber,
+                                     "git": BuildInfo.gitHash]
+        report["snapshot"] = ["path": modelURL.path, "model_id": restored.identity.modelID,
+                              "file_sha256": restored.identity.fileSHA256, "trainer_step": restored.trainerStep,
+                              "trainer_state_sha256": digestBefore, "unchanged_after": true] as [String: Any]
+        report["parameters_absent_from_record"] = restored.absentFromRecord
+        report["corpus"] = ["id": corpusID, "path": corpusDirectory.path, "start_game": options.startGame,
+                            "buffer_positions": buffer.count, "games_fed": feedTally.games, "games_rejected": feedTally.rejected,
+                            "games_skipped": feedTally.skipped] as [String: Any]
+        report["sampler"] = ["seed": String(options.seed), "stream": streamName,
+                             "stream_derivation": DCMRandomStreams.derivationVersion, "batch_size": batchSize,
+                             "batches": options.batches] as [String: Any]
+        report["loss"] = ["negative_branch": "unlikelihood", "positive_target": "fixed_total", "label_smoothing_epsilon": epsilon,
+                          "draw_penalty": Double(restored.replayParams.trainer.drawPenalty),
+                          "advantage_power_floor": ChessTrainer.advantagePowerFloor,
+                          "advantage_norm_epsilon": ChessTrainer.advantageNormEpsilon] as [String: Any]
+        return report
+    }
+
+    /// Every batch's audit, summed.
+    struct AuditedBatches {
+        var pushed: [Pushed] = []
+        var rows: [[String: Any]] = []
+        var positiveNorm = 0.0
+        var negativeNorm = 0.0
+        var samples = 0
+    }
+
+    static func auditBatches(_ batches: Int, buffer: ReplayBuffer, network: ChessNetwork, count: Int, floatsPerBoard: Int,
+                             drawPenalty: Float, epsilon: Double, started: Date) throws -> AuditedBatches {
+        var total = AuditedBatches()
+        for batch in 0..<batches {
+            let audited = try auditBatch(batch, buffer: buffer, network: network, count: count, floatsPerBoard: floatsPerBoard,
+                                         drawPenalty: drawPenalty, epsilon: epsilon)
+            total.pushed += audited.pushed
+            total.positiveNorm += audited.positiveNorm
+            total.negativeNorm += audited.negativeNorm
+            total.samples += audited.samples
+            total.rows.append(audited.row)
+            say("batch \(batch): \(audited.pushed.count) of \(count) pushed down "
+                + String(format: "(%.0f s)", Date().timeIntervalSince(started)))
+        }
+        return total
     }
 
     /// One audited batch: its pushed-down samples, both branches' summed
@@ -400,7 +476,6 @@ enum NegativeAdvantageAuditCLI {
         let positiveNorm: Double
         let negativeNorm: Double
         let samples: Int
-        let skipped: Int
         let row: [String: Any]
     }
 
@@ -411,7 +486,7 @@ enum NegativeAdvantageAuditCLI {
         let logits = try policyLogits(network, boards: drawn.boards, count: count)
         let advantage = NegativeAdvantageAudit.advantages(outcomes: drawn.zs, baseline: baseline)
         var pushed: [Pushed] = []
-        var positiveNorm = 0.0, negativeNorm = 0.0, samples = 0, skipped = 0
+        var positiveNorm = 0.0, negativeNorm = 0.0, samples = 0
         for index in 0..<count {
             let planes = Array(drawn.boards[(index * floatsPerBoard)..<((index + 1) * floatsPerBoard)])
             let state = try planes.withUnsafeBufferPointer { buffer -> GameState in
@@ -422,8 +497,11 @@ enum NegativeAdvantageAuditCLI {
             let legalIndices = legal.map { PolicyEncoding.policyIndex($0, currentPlayer: .white) }
             let played = Int(drawn.moves[index])
             guard let move = legal.first(where: { PolicyEncoding.policyIndex($0, currentPlayer: .white) == played }) else {
-                skipped += 1
-                continue
+                // The trainer would still train on this row (its played cell
+                // outside the legal mask); the audit cannot mirror that, so a
+                // share over the other rows would describe another population.
+                throw AblationError.passFailed("batch \(batch) row \(index): played policy index \(played) is not a legal move "
+                    + "of the decoded board \(FENParser.fen(from: state))")
             }
             let rowLogits = Array(logits[(index * ChessNetwork.policySize)..<((index + 1) * ChessNetwork.policySize)])
             let normalized = advantage.normalized[index]
@@ -445,8 +523,7 @@ enum NegativeAdvantageAuditCLI {
         let row: [String: Any] = ["batch": batch, "positions": count, "pushed_down": pushed.count,
                                   "advantage_mean_square": advantage.meanSquare, "gradient_norm_positive": positiveNorm,
                                   "gradient_norm_negative": negativeNorm, "negative_share": total > 0 ? negativeNorm / total : 0]
-        return AuditedBatch(pushed: pushed, positiveNorm: positiveNorm, negativeNorm: negativeNorm, samples: samples,
-                            skipped: skipped, row: row)
+        return AuditedBatch(pushed: pushed, positiveNorm: positiveNorm, negativeNorm: negativeNorm, samples: samples, row: row)
     }
 
     /// The pushed-down rows (JSON lines) and their groups ("all", by phase,
@@ -600,14 +677,29 @@ enum NegativeAdvantageAuditCLI {
     /// position (the mover's view; terminal children by the rule).
     static func soundness(of samples: [Pushed], engineURL: URL, cacheFolder: URL, depth: Int,
                           engines count: Int) throws -> (losses: [Int], engine: [String: Any]) {
-        if try FileSafety.existingItem(at: cacheFolder) == nil { _ = try FileSafety.createNewDirectory(at: cacheFolder) }
+        if let existing = try FileSafety.existingItem(at: cacheFolder) {
+            guard existing.kind == .directory else {
+                throw AblationError.passFailed("\(cacheFolder.path) is a \(existing.kind), not a folder")
+            }
+        } else {
+            _ = try FileSafety.createNewDirectory(at: cacheFolder)
+        }
         let binarySHA256 = try AblationRunFolder.fileSHA256(at: engineURL)
         let fens = samples.map { FENParser.fen(from: $0.state) }
+        let (engines, identity) = try runBlocking {
+            try await StockfishLossCLI.launchEngines(engineURL: engineURL, binarySHA256: binarySHA256, depth: depth, count: count,
+                                                     label: "negadv")
+        }
+        // Read here, on the calling thread: the cache scan is synchronous work.
+        let cache: [String: UCIScore]
+        do {
+            cache = try StockfishLoss.loadCache(folder: cacheFolder, engine: identity)
+        } catch {
+            try runBlocking { for engine in engines { await engine.shutdown() } }
+            throw error
+        }
         return try runBlocking {
-            let (engines, identity) = try await StockfishLossCLI.launchEngines(
-                engineURL: engineURL, binarySHA256: binarySHA256, depth: depth, count: count, label: "negadv")
             do {
-                let cache = try StockfishLoss.loadCache(folder: cacheFolder, engine: identity)
                 var jobs: [StockfishLossCLI.Job] = []
                 for (k, sample) in samples.enumerated() {
                     jobs.append(StockfishLossCLI.Job(fen: fens[k], move: StockfishLossCLI.bestMoveKey, searchFEN: fens[k]))

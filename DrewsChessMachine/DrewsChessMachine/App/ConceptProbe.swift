@@ -146,12 +146,16 @@ enum ConceptProbe {
 
     /// Exact AUROC (Mann-Whitney, tied scores sharing their average rank)
     /// and average precision (tied scores one threshold, as scikit-learn's
-    /// `average_precision_score`); nil with one class.
+    /// `average_precision_score`). AUROC is nil with one class; average
+    /// precision is nil without a positive and 1 with positives only.
     static func rankingMetrics(scores: [Float], positive: [Bool]) -> (auroc: Double?, averagePrecision: Double?) {
         let n = scores.count
         let positives = positive.filter { $0 }.count
         let negatives = n - positives
-        guard positives > 0, negatives > 0 else { return (nil, nil) }
+        // Average precision needs a positive; AUROC needs both classes. With
+        // positives only, every threshold's precision is 1.
+        guard positives > 0 else { return (nil, nil) }
+        guard negatives > 0 else { return (nil, 1) }
         // Ascending order of scores (vDSP's index sort: hundreds of thousands
         // of test rows per label, so no closure per comparison). Its order
         // among equal scores is unspecified; ties are handled as groups below.

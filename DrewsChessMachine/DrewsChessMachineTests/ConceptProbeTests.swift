@@ -41,9 +41,20 @@ final class ConceptProbeTests: XCTestCase {
                 return x + [y]
             }
         }
-        let train = try gram(rows: rows(2_000)), validation = try gram(rows: rows(500))
+        let validationRows = rows(500)
+        let train = try gram(rows: rows(2_000)), validation = try gram(rows: validationRows)
         let fits = try RidgeFit.select(train: train, validation: validation, features: [1, 2, 3, 4], targets: [5])
         let fit = fits[0].fit
+        // The validation error of the chosen λ, from sums, equals the
+        // residuals summed over the validation rows themselves.
+        let direct = validationRows.reduce(0.0) { total, row in
+            let residual = row[4] - row.prefix(4).withUnsafeBufferPointer { fit.score($0) }
+            return total + residual * residual
+        }
+        let chosen = try XCTUnwrap(RidgeFit.relativeLambdaGrid.firstIndex {
+            abs($0 * RidgeFit.penaltyScale(train, features: [1, 2, 3, 4]) - fit.lambda) <= 1e-12 * fit.lambda
+        })
+        XCTAssertEqual(fits[0].validationErrors[chosen], direct, accuracy: 1e-9 * direct)
         for (f, weight) in weights.enumerated() { XCTAssertEqual(fit.weights[f], weight, accuracy: 2e-3) }
         XCTAssertEqual(fit.intercepts[0], intercept, accuracy: 2e-3)
         let test = rows(1_000)
@@ -91,7 +102,11 @@ final class ConceptProbeTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(tied.auroc), 0.875, accuracy: 1e-12)
         // Thresholds 0.9 (1/1), 0.5 (2/3): AP = 1/2·1 + 1/2·2/3.
         XCTAssertEqual(try XCTUnwrap(tied.averagePrecision), 0.5 + 1.0 / 3.0, accuracy: 1e-12)
-        XCTAssertNil(ConceptProbe.rankingMetrics(scores: [1, 2], positive: [true, true]).auroc)
+        // Positives only: no AUROC; every threshold's precision is 1.
+        let positivesOnly = ConceptProbe.rankingMetrics(scores: [1, 2, 2], positive: [true, true, true])
+        XCTAssertNil(positivesOnly.auroc)
+        XCTAssertEqual(positivesOnly.averagePrecision, 1)
+        XCTAssertNil(ConceptProbe.rankingMetrics(scores: [1, 2], positive: [false, false]).averagePrecision)
     }
 
     /// Protects: the control task permutes each square label only among rows

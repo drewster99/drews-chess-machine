@@ -56,6 +56,34 @@ enum LogitLensCLI {
         SessionLogger.shared.log("[LENS] " + message)
     }
 
+    /// The command line, parsed.
+    struct Options {
+        let modelURL: URL
+        let outURL: URL
+        let statsURL: URL?
+        let set: AblationMapCLI.PuzzleSet
+        let chunk: Int
+
+        static func parse(_ rawArgs: [String]) throws -> Options {
+            let arguments = try InsightCLIArguments(rawArgs, command: flag, valueFlags: [
+                flag, outFlag, ActivationStatsCLI.statsFolderFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag, chunkFlag])
+            let chunk = try arguments.positiveInt(chunkFlag, defaultValue: AblationMapCLI.chunkPositions)
+            guard chunk <= AblationMapCLI.chunkPositions else {
+                throw InsightCLIArguments.UsageError(message: "\(chunkFlag) is at most \(AblationMapCLI.chunkPositions), got \(chunk)")
+            }
+            let set: AblationMapCLI.PuzzleSet
+            switch (arguments.values[AblationMapCLI.setFlag], arguments.values[ProbeModelCLI.setFileFlag]) {
+            case (nil, nil): set = .large
+            case (let name?, nil): set = try AblationIndexCLI.bundledOrLarge(name)
+            case (nil, let path?): set = .file(path)
+            case (.some, .some):
+                throw InsightCLIArguments.UsageError(message: "\(AblationMapCLI.setFlag) and \(ProbeModelCLI.setFileFlag) are exclusive")
+            }
+            return Options(modelURL: try arguments.url(flag), outURL: try arguments.url(outFlag),
+                           statsURL: arguments.optionalURL(ActivationStatsCLI.statsFolderFlag), set: set, chunk: chunk)
+        }
+    }
+
     /// A tuned lens's fit: the map, the λ chosen and the validation fit.
     struct TunedFit: Sendable {
         let map: LogitLensReadout.Map
@@ -99,30 +127,14 @@ enum LogitLensCLI {
     static func handleIfRequested(rawArgs: [String]) {
         guard rawArgs.contains(flag) else { return }
         SessionLogger.shared.start()
-        let modelURL: URL, outURL: URL
-        let statsURL: URL?
-        let set: AblationMapCLI.PuzzleSet
-        let chunk: Int
+        let options: Options
         do {
-            let arguments = try InsightCLIArguments(rawArgs, command: flag, valueFlags: [
-                flag, outFlag, ActivationStatsCLI.statsFolderFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag, chunkFlag])
-            chunk = try arguments.positiveInt(chunkFlag, defaultValue: AblationMapCLI.chunkPositions)
-            guard chunk <= AblationMapCLI.chunkPositions else {
-                throw InsightCLIArguments.UsageError(message: "\(chunkFlag) is at most \(AblationMapCLI.chunkPositions), got \(chunk)")
-            }
-            modelURL = try arguments.url(flag)
-            outURL = try arguments.url(outFlag)
-            statsURL = arguments.optionalURL(ActivationStatsCLI.statsFolderFlag)
-            switch (arguments.values[AblationMapCLI.setFlag], arguments.values[ProbeModelCLI.setFileFlag]) {
-            case (nil, nil): set = .large
-            case (let name?, nil): set = try AblationIndexCLI.bundledOrLarge(name)
-            case (nil, let path?): set = .file(path)
-            case (.some, .some):
-                throw InsightCLIArguments.UsageError(message: "\(AblationMapCLI.setFlag) and \(ProbeModelCLI.setFileFlag) are exclusive")
-            }
+            options = try Options.parse(rawArgs)
         } catch {
             fail("error: \(error.localizedDescription)", code: .usage)
         }
+        let modelURL = options.modelURL, outURL = options.outURL, statsURL = options.statsURL
+        let set = options.set, chunk = options.chunk
         do {
             guard try FileSafety.existingItem(at: outURL) == nil else {
                 fail("error: \(outURL.path) exists; the lens is written to a new folder", code: .outputUnusable)
@@ -179,17 +191,15 @@ enum LogitLensCLI {
             fail("error: no raw lens at the last block", code: .passFailed)
         }
         let lastDifferences = zip(last.record.solved, production.solved).filter { $0 != $1 }.count
+        // The map's intact rule (at most one puzzle in a thousand changes
+        // solved); the summary is published only when it holds.
+        let lastWithinTolerance = !AblationRunFolder.intactOutsideTolerance(solveDifferences: lastDifferences,
+                                                                            puzzles: probes.count)
         let lastMaxNLL = zip(last.record.nll, production.nll).map { abs(Double($0) - Double($1)) }.max() ?? 0
         let themes = puzzleThemes(battery)
-        var summary: [String: Any] = ["schema": schema, "kind": "logit_lens", "build": BuildInfo.buildNumber,
-                                      "git": BuildInfo.gitHash, "blocks": blocks]
-        summary["model"] = ["path": modelURL.path, "model_id": identity.modelID, "file_sha256": identity.fileSHA256]
-        summary["set"] = ["label": battery.label, "fingerprint_sha256": battery.testSet.fingerprintSHA256,
-                          "puzzles": probes.count] as [String: Any]
-        summary["tail"] = tailDescription(arch)
-        summary["production"] = recordSummary(production)
-        summary["last_block_raw_vs_production"] = ["solve_differences": lastDifferences,
-                                                   "max_abs_nll_difference": lastMaxNLL] as [String: Any]
+        var summary = summaryHeader(modelURL: modelURL, identity: identity, battery: battery, arch: arch,
+                                    production: production, lastDifferences: lastDifferences, lastMaxNLL: lastMaxNLL,
+                                    lastWithinTolerance: lastWithinTolerance)
         summary["chunk_positions"] = chunk
         summary["seconds"] = Date().timeIntervalSince(started)
         if !statsReference.isEmpty { summary["statistics"] = statsReference }
@@ -200,15 +210,16 @@ enum LogitLensCLI {
             guard !ordered.isEmpty else { continue }
             summary["themes_\(kind)"] = firstRankOneDepth(themes: themes, lenses: ordered.map { ($0.block, $0.record) })
         }
+        guard lastWithinTolerance else {
+            fail("error: the raw lens at the last block changes \(lastDifferences) of \(probes.count) puzzles against "
+                 + "production, outside the intact rule; the lens network is not production's graph (no summary written; "
+                 + "the records are in \(outURL.path))", code: .lastBlockDiffers)
+        }
         do {
             let data = try JSONSerialization.data(withJSONObject: summary, options: [.sortedKeys, .prettyPrinted])
             _ = try FileSafety.writeNewFile(data, at: outURL.appendingPathComponent("summary.json"))
         } catch {
             fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
-        }
-        guard lastDifferences == 0 else {
-            fail("error: the raw lens at the last block changes \(lastDifferences) puzzles against production; the lens "
-                 + "network is not production's graph (results kept in \(outURL.path))", code: .lastBlockDiffers)
         }
         say(String(format: "done in %.0f s: %@", Date().timeIntervalSince(started), outURL.path))
         SessionLogger.shared.shutdown()
@@ -299,6 +310,22 @@ enum LogitLensCLI {
         return (fits, reference)
     }
 
+    /// The summary's provenance and the production / last-block check.
+    static func summaryHeader(modelURL: URL, identity: AblationRunFolder.ModelIdentity, battery: ProbeModelCLI.ProbeBattery,
+                              arch: NetworkArchitecture, production: AblationPassRecord, lastDifferences: Int,
+                              lastMaxNLL: Double, lastWithinTolerance: Bool) -> [String: Any] {
+        var summary: [String: Any] = ["schema": schema, "kind": "logit_lens", "build": BuildInfo.buildNumber,
+                                      "git": BuildInfo.gitHash, "blocks": arch.expandedBlocks.count]
+        summary["model"] = ["path": modelURL.path, "model_id": identity.modelID, "file_sha256": identity.fileSHA256]
+        summary["set"] = ["label": battery.label, "fingerprint_sha256": battery.testSet.fingerprintSHA256,
+                          "puzzles": battery.testSet.probes.count] as [String: Any]
+        summary["tail"] = tailDescription(arch)
+        summary["production"] = recordSummary(production)
+        summary["last_block_raw_vs_production"] = ["solve_differences": lastDifferences, "max_abs_nll_difference": lastMaxNLL,
+                                                   "within_tolerance": lastWithinTolerance] as [String: Any]
+        return summary
+    }
+
     /// One lens's summary: its record's, plus the tuned fit's.
     static func lensSummary(_ name: String, kind: String, block: Int, record: AblationPassRecord, fit: TunedFit?,
                             lastBlock: Int) -> [String: Any] {
@@ -351,12 +378,14 @@ enum LogitLensCLI {
     }
 
     /// Per theme: puzzles, the median rank at each depth, and the first
-    /// depth (block) whose median rank is 1 (nil when none is).
+    /// depth (block) whose median rank is 1 (nil when none is). A theme under
+    /// `AblationSummary.minimumCellPuzzles` shows its count only (ST4).
     static func firstRankOneDepth(themes: [[String]], lenses: [(block: Int, record: AblationPassRecord)]) -> [[String: Any]] {
         var members: [String: [Int]] = [:]
         for (index, tags) in themes.enumerated() { for tag in Set(tags) { members[tag, default: []].append(index) } }
-        return members.keys.sorted().map { tag -> [String: Any] in
-            let indices = members[tag] ?? []
+        return members.keys.sorted().compactMap { tag -> [String: Any]? in
+            guard let indices = members[tag] else { return nil }
+            guard indices.count >= AblationSummary.minimumCellPuzzles else { return ["theme": tag, "puzzles": indices.count] }
             let medians = lenses.map { lens -> Double in
                 let ranks = indices.map { Int(lens.record.rank[$0]) }.sorted()
                 let n = ranks.count

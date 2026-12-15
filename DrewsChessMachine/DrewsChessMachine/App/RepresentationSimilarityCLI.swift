@@ -126,8 +126,7 @@ enum RepresentationSimilarityCLI {
         let testPosition = try gram(stored, "gram_position", fold: .test)
         var matchings: [[String: Any]] = []
         for siteA in manifest.sites where siteA.role == "A" {
-            guard let siteB = manifest.sites.first(where: { $0.role == "B" && $0.site == siteA.site }),
-                  siteB.units == siteA.units else { continue }
+            guard let siteB = manifest.sites.first(where: { $0.role == "B" && $0.site == siteA.site }) else { continue }
             let kind = RepresentationSimilarity.rowKind(siteA, siteB)
             let layout = kind == .positionSquare ? manifest.squareLayout : manifest.positionLayout
             guard let a = RepresentationSimilarity.columns(of: siteA.name, in: layout),

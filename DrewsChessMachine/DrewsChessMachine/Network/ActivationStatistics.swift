@@ -272,6 +272,32 @@ struct ActivationFeatureLayout: Codable, Equatable, Sendable {
     func block(_ kind: BlockKind, _ name: String) -> Block? {
         blocks.first { $0.kind == kind && $0.name == name }
     }
+
+    /// Refuses a layout (read from a manifest a person can edit) whose
+    /// blocks are not the contiguous tiling `init` builds: the constant
+    /// column first, positive widths, each block starting where the last
+    /// ended, no (kind, name) twice, and `dimension` columns in all (at most
+    /// `maximumDimension`, so `dimension²` cannot overflow).
+    static let maximumDimension = 65_536
+
+    func validate(dimension expected: Int) throws {
+        guard let first = blocks.first, first.kind == .one, first.offset == 0, first.width == 1,
+              (1...Self.maximumDimension).contains(expected) else {
+            throw ActivationStatistics.StatisticsError.shape("a feature layout without its constant column first")
+        }
+        var end = 0
+        var seen = Set<String>()
+        for block in blocks {
+            guard block.width > 0, block.offset == end, seen.insert("\(block.kind.rawValue)/\(block.name)").inserted else {
+                throw ActivationStatistics.StatisticsError.shape("feature layout block \(block.kind.rawValue) \(block.name) "
+                    + "does not continue the tiling at column \(end)")
+            }
+            end += block.width
+        }
+        guard end == expected else {
+            throw ActivationStatistics.StatisticsError.shape("a feature layout of \(end) columns for a \(expected)-column Gram matrix")
+        }
+    }
 }
 
 /// Σ xᵀx over rows x of one feature layout, in Float64 (F3's ridge, lens

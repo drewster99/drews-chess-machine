@@ -175,6 +175,16 @@ enum ConceptProbeCLI {
             guard manifest.sample.sha256 == sampleSHA256, manifest.sample.positions == positions.count else {
                 throw ActivationStatistics.StatisticsError.shape("\(statsURL.path) was taken over another sample")
             }
+            // Every fold present, and split as the statistics split it: a
+            // probe needs train to fit, validation to choose λ, test to score.
+            for fold in ActivationSample.Fold.allCases {
+                let count = positions.filter { $0.fold == fold }.count
+                guard count > 0, manifest.sample.folds[fold.rawValue]?.positions == count,
+                      manifest.sample.folds[fold.rawValue]?.digest == sample.foldDigest(fold) else {
+                    throw ActivationStatistics.StatisticsError.shape("fold \(fold.rawValue) is empty or split otherwise than "
+                        + "in \(statsURL.path)")
+                }
+            }
             guard manifest.squareLabels == ActivationConceptLabels.squareNames,
                   manifest.globalLabels == ActivationConceptLabels.globalNames else {
                 throw ActivationStatistics.StatisticsError.shape("\(statsURL.path) holds other board labels than this build's")
@@ -422,7 +432,7 @@ enum ConceptProbeCLI {
                               fit: (real: [(fit: RidgeFit, validationErrors: [Double])],
                                     control: [(fit: RidgeFit, validationErrors: [Double])]),
                               scores: inout TestScores?) throws {
-        guard var collected = scores else { throw ActivationStatistics.StatisticsError.shape("no test scores for \(site)") }
+        guard scores != nil else { throw ActivationStatistics.StatisticsError.shape("no test scores for \(site)") }
         let features = try space.featureColumns(site: site)
         let labelColumns = try space.labelColumns()
         let p = features.count
@@ -448,16 +458,17 @@ enum ConceptProbeCLI {
                     predicted[r] = Float(product[t * n + r] + intercept)
                     truth[r] = Float(rows[column * n + r])
                 }
+                // Appended in place (optional chaining mutates the stored
+                // arrays; a copy would duplicate the growing test fold).
                 if kind == 0 {
-                    collected.real[t] += predicted
-                    collected.truth[t] += truth
+                    scores?.real[t] += predicted
+                    scores?.truth[t] += truth
                 } else {
-                    collected.control[t] += predicted
-                    collected.controlTruth[t] += truth
+                    scores?.control[t] += predicted
+                    scores?.controlTruth[t] += truth
                 }
             }
         }
-        scores = collected
     }
 
     /// Each fold's Gram matrix of the site against the statistics' (every

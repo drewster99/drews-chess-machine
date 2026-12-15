@@ -1,3 +1,4 @@
+import MetalPerformanceShadersGraph
 import XCTest
 @testable import DrewsChessMachine
 
@@ -40,6 +41,78 @@ final class NegativeAdvantageAuditTests: XCTestCase {
         XCTAssertEqual(NegativeAdvantageAudit.norm(forced.negative), 0)
     }
 
+    /// Protects: the audit's branch gradients are the trainer's loss terms'
+    /// gradients, checked against MPSGraph's own autodiff of
+    /// `HeadLossGraph`'s positive CE (fixed-total smoothed target, centered
+    /// logits over every policy cell) and unlikelihood on a real-size policy
+    /// row, independent of the audit's CPU target and loss helpers. Fails if
+    /// the audit's target were the one-hot, its softmax the legal-masked one,
+    /// or its unlikelihood set included the played move.
+    func testBranchGradientsEqualTheTrainingGraphsAutodiff() throws {
+        try AblationInterventionFixtures.requireMetal()
+        let cells = ChessNetwork.policySize
+        var random = DCMRandom(seed: 31)
+        let logits = (0..<cells).map { _ in Float(Double(random.nextBounded(4_000)) / 1_000 - 2) }
+        let legal = [17, 230, 901, 1_500, 2_048, 3_333, 4_800], played = 901, epsilon: Float = 0.1
+        var mask = [Float](repeating: 0, count: cells)
+        for index in legal { mask[index] = 1 }
+        let graph = MPSGraph()
+        let input = graph.placeholder(shape: [1, NSNumber(value: cells)], dataType: .float32, name: "logits")
+        let legalMask = graph.constant(mask.withUnsafeBufferPointer { Data(buffer: $0) }, shape: [1, NSNumber(value: cells)],
+                                       dataType: .float32)
+        let movePlayed = graph.constant([Int32(played)].withUnsafeBufferPointer { Data(buffer: $0) }, shape: [1], dataType: .int32)
+        let eps = graph.constant([epsilon].withUnsafeBufferPointer { Data(buffer: $0) }, shape: [1], dataType: .float32)
+        let targets = HeadLossGraph.policyTargets(graph: graph, movePlayed: movePlayed, legalMask: legalMask, epsilon: eps,
+                                                  policySize: cells)
+        let centered = HeadLossGraph.centerLogits(input, graph: graph, name: "test").centered
+        let positive = graph.reductionSum(
+            with: graph.softMaxCrossEntropy(centered, labels: targets.smoothed, axis: 1, reuctionType: .none, name: nil),
+            axes: [0], name: nil)
+        let unlikelihood = graph.reductionSum(
+            with: HeadLossGraph.policyUnlikelihoodPerPosition(graph: graph, centeredLogits: centered, targets: targets),
+            axes: [0, 1], name: nil)
+        let positiveGradient = try XCTUnwrap(graph.gradients(of: positive, with: [input], name: nil)[input])
+        let negativeGradient = try XCTUnwrap(graph.gradients(of: unlikelihood, with: [input], name: nil)[input])
+        let feed = MPSGraphTensorData(device: MPSGraphDevice(mtlDevice: try XCTUnwrap(MTLCreateSystemDefaultDevice())),
+                                      data: logits.withUnsafeBufferPointer { Data(buffer: $0) },
+                                      shape: [1, NSNumber(value: cells)], dataType: .float32)
+        let results = graph.run(feeds: [input: feed], targetTensors: [positiveGradient, negativeGradient, positive, unlikelihood],
+                                targetOperations: nil)
+        let graphPositive = ChessNetwork.readFloatsFP32(from: try XCTUnwrap(results[positiveGradient]), count: cells)
+        let graphNegative = ChessNetwork.readFloatsFP32(from: try XCTUnwrap(results[negativeGradient]), count: cells)
+        let positiveAudit = NegativeAdvantageAudit.branchGradients(logits: logits, legal: legal, played: played,
+                                                                   normalizedAdvantage: 1, epsilon: Double(epsilon)).positive
+        let negativeAudit = NegativeAdvantageAudit.branchGradients(logits: logits, legal: legal, played: played,
+                                                                   normalizedAdvantage: -1, epsilon: Double(epsilon)).negative
+        for cell in 0..<cells {
+            XCTAssertEqual(positiveAudit[cell], Double(graphPositive[cell]), accuracy: 1e-5, "positive, cell \(cell)")
+            XCTAssertEqual(negativeAudit[cell], Double(graphNegative[cell]), accuracy: 1e-5, "negative, cell \(cell)")
+        }
+        let graphLosses = try [positive, unlikelihood].map { ChessNetwork.readFloatsFP32(from: try XCTUnwrap(results[$0]), count: 1)[0] }
+        XCTAssertEqual(NegativeAdvantageAudit.positiveLoss(logits: logits, legal: legal, played: played, epsilon: Double(epsilon)),
+                       Double(graphLosses[0]), accuracy: 1e-4)
+        XCTAssertEqual(NegativeAdvantageAudit.unlikelihoodLoss(logits: logits, legal: legal, played: played),
+                       Double(graphLosses[1]), accuracy: 1e-4)
+    }
+
+    /// Protects: the unlikelihood gradient stays finite (and right) when the
+    /// other legal moves' probabilities underflow in the full softmax, where
+    /// the trainer's two log-sum-exps still give a finite loss. Fails on a
+    /// 0/0 renormalization.
+    func testTheUnlikelihoodGradientSurvivesUnderflow() {
+        let logits: [Float] = [0, -1_000, -1_001]
+        let gradients = NegativeAdvantageAudit.branchGradients(logits: logits, legal: [0, 1, 2], played: 0,
+                                                               normalizedAdvantage: -1, epsilon: 0.1)
+        XCTAssertTrue(gradients.negative.allSatisfy(\.isFinite))
+        // p ≈ (1, 0, 0); q over {1, 2} = softmax(−1000, −1001).
+        let q1 = 1 / (1 + exp(-1.0)), q2 = 1 - q1
+        XCTAssertEqual(gradients.negative[0], 1, accuracy: 1e-12)
+        XCTAssertEqual(gradients.negative[1], -q1, accuracy: 1e-12)
+        XCTAssertEqual(gradients.negative[2], -q2, accuracy: 1e-12)
+        XCTAssertEqual(NegativeAdvantageAudit.unlikelihoodLoss(logits: logits, legal: [0, 1, 2], played: 0),
+                       1_000 - log(1 + exp(-1.0)), accuracy: 1e-9)
+    }
+
     private func trainer() throws -> ChessTrainer {
         let trainer = try ChessTrainer(
             dropoutStream: DCMRandom(seed: 1), learningRate: 0.05, weightDecayC: 0, gradClipMaxNorm: 1.0e9,
@@ -62,17 +135,27 @@ final class NegativeAdvantageAuditTests: XCTestCase {
         let stepped = try await runOffTheCooperativePool { try self.trainer() }
         let audited = try await runOffTheCooperativePool { try self.trainer() }
         let batch = 32
+        // Every step a diagnostics step, so the step reads back its per-row
+        // advantages.
+        stepped.batchStatsInterval = 1
         let timing = try await stepped.trainStep(replayBuffer: RelativeGradientCapFixture.makeReplayBuffer(arch: arch), batchSize: batch)
         let stepMeanSquare = Double(try XCTUnwrap(timing).advantageMeanSquare)
+        let stepRows = try XCTUnwrap(try XCTUnwrap(timing).advantageRaw)
         let buffer = RelativeGradientCapFixture.makeReplayBuffer(arch: arch)
-        let audit = try await runOffTheCooperativePool { () -> (Double, [Float]) in
+        let audit = try await runOffTheCooperativePool { () -> (Double, [Float], [Double]) in
             let drawn = try NegativeAdvantageAuditCLI.drawBatch(buffer: buffer, count: batch, floatsPerBoard: buffer.reconstructedStride,
                                                                drawPenalty: audited.drawPenalty)
             let baseline = try NegativeAdvantageAuditCLI.valueBaseline(audited.network, boards: drawn.boards, count: batch)
-            return (NegativeAdvantageAudit.advantages(outcomes: drawn.zs, baseline: baseline).meanSquare, drawn.zs)
+            let advantages = NegativeAdvantageAudit.advantages(outcomes: drawn.zs, baseline: baseline)
+            return (advantages.meanSquare, drawn.zs, advantages.raw)
         }
         XCTAssertTrue(audit.1.contains(-0.1), "the fixture batch must hold a draw the penalty rewrote")
         XCTAssertEqual(audit.0, stepMeanSquare, accuracy: 1e-5 * max(stepMeanSquare, 1))
+        // Row by row, in the batch's order.
+        XCTAssertEqual(stepRows.count, batch)
+        for (row, value) in stepRows.enumerated() {
+            XCTAssertEqual(audit.2[row], Double(value), accuracy: 1e-5, "row \(row)")
+        }
         // The normalization's constants are the graph's.
         let normalized = NegativeAdvantageAudit.advantages(outcomes: [1, -1], baseline: [0, 0])
         XCTAssertEqual(normalized.normalized[0], 1 / (1 + ChessTrainer.advantageNormEpsilon).squareRoot(), accuracy: 1e-12)

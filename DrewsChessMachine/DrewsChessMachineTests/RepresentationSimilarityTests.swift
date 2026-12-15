@@ -92,6 +92,99 @@ final class RepresentationSimilarityTests: XCTestCase {
         XCTAssertLessThan(abs(try cka(independent)), 0.05)
     }
 
+    /// Protects: the estimator is debiased (V-A8: the random-network
+    /// baseline uses debiased CKA). With fewer rows than features, two
+    /// independent random sites have a large biased linear CKA (checked
+    /// directly here, so the fixture discriminates) and a debiased CKA near
+    /// 0. Fails if the biased estimator were used.
+    func testDebiasedCKADiffersFromTheBiasedEstimator() throws {
+        var random = DCMRandom(seed: 37)
+        let x = randomRows(60, 50, &random), y = randomRows(60, 50, &random)
+        let built = try pairedGram(x: x, y: y)
+        let a = try XCTUnwrap(RepresentationSimilarity.columns(of: "A:s", in: built.layout))
+        let b = try XCTUnwrap(RepresentationSimilarity.columns(of: "B:s", in: built.layout))
+        // Biased linear CKA: ‖YcᵀXc‖² / (‖XcᵀXc‖·‖YcᵀYc‖) on centered columns.
+        func centered(_ rows: [[Float]]) -> [[Double]] {
+            let n = Double(rows.count)
+            let means = (0..<rows[0].count).map { c in rows.reduce(0.0) { $0 + Double($1[c]) } / n }
+            return rows.map { row in row.enumerated().map { Double($1) - means[$0] } }
+        }
+        func cross(_ p: [[Double]], _ q: [[Double]]) -> Double {
+            var total = 0.0
+            for i in 0..<p[0].count {
+                for j in 0..<q[0].count {
+                    let value = zip(p, q).reduce(0.0) { $0 + $1.0[i] * $1.1[j] }
+                    total += value * value
+                }
+            }
+            return total
+        }
+        let cx = centered(x), cy = centered(y)
+        let biased = cross(cx, cy) / (cross(cx, cx) * cross(cy, cy)).squareRoot()
+        XCTAssertGreaterThan(biased, 0.3, "the fixture must have a large biased CKA")
+        XCTAssertLessThan(abs(try XCTUnwrap(try DebiasedCKA.cka(built.gram, a, b))), 0.1)
+    }
+
+    /// Protects: a channel constant on the test fold leaves its match
+    /// unaccepted with no test r (JSON null), without losing the other
+    /// matches or the report's encoding; sites of different widths are
+    /// matched (rectangular), with the extra channels unmatched. Fails if a
+    /// NaN reached the encoder or unequal widths were skipped.
+    func testMatchingEncodesAConstantTestChannelAndUnequalWidths() throws {
+        var random = DCMRandom(seed: 43)
+        func rows(_ n: Int, constantOnTest: Bool) -> (x: [[Float]], y: [[Float]]) {
+            let x = randomRows(n, 4, &random)
+            let y = x.map { row in [row[0], row[1], row[2], constantOnTest ? 0 : row[3]] + [Float(gaussian(&random)), Float(gaussian(&random))] }
+            return (x, y)
+        }
+        let train = rows(300, constantOnTest: false), test = rows(300, constantOnTest: true)
+        let trainGram = try pairedGram(x: train.x, y: train.y), testGram = try pairedGram(x: test.x, y: test.y)
+        let a = try XCTUnwrap(RepresentationSimilarity.columns(of: "A:s", in: trainGram.layout))
+        let b = try XCTUnwrap(RepresentationSimilarity.columns(of: "B:s", in: trainGram.layout))
+        let matching = try RepresentationSimilarity.match(site: "s", a: a, b: b, rows: .position, train: trainGram.gram,
+                                                          test: testGram.gram)
+        XCTAssertEqual(matching.channelsA, 4)
+        XCTAssertEqual(matching.channelsB, 6)
+        XCTAssertEqual(matching.matches.count, 4)
+        let constant = try XCTUnwrap(matching.matches.first { $0.a == 3 })
+        XCTAssertNil(constant.testCorrelation)
+        XCTAssertFalse(constant.accepted)
+        XCTAssertEqual(matching.matches.filter(\.accepted).map(\.a).sorted(), [0, 1, 2])
+        XCTAssertEqual(matching.unmatchedB.count, 3)
+        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(matching)) as? [String: Any]
+        XCTAssertNotNil(encoded)
+    }
+
+    /// Protects: the margin is the A channel's best minus second-best train r,
+    /// whatever the assignment chose (A8's definition). Fails if it were read
+    /// from the assigned partner.
+    func testTheMarginIsBestMinusSecondBest() throws {
+        // A0 leans to B0 (r ≈ 0.75) over B1 (≈ 0.66); A1 is almost B0 (≈ 0.99):
+        // the optimal assignment gives A0 its second choice, B1.
+        var random = DCMRandom(seed: 47)
+        func rows(_ n: Int) -> (x: [[Float]], y: [[Float]]) {
+            var x: [[Float]] = [], y: [[Float]] = []
+            for _ in 0..<n {
+                let u = gaussian(&random), v = gaussian(&random)
+                x.append([Float(0.9 * u + 0.8 * v + 0.1 * gaussian(&random)), Float(0.85 * u + 0.1 * v + 0.1 * gaussian(&random))])
+                y.append([Float(u), Float(v)])
+            }
+            return (x, y)
+        }
+        let data = rows(2_000)
+        let built = try pairedGram(x: data.x, y: data.y)
+        let a = try XCTUnwrap(RepresentationSimilarity.columns(of: "A:s", in: built.layout))
+        let b = try XCTUnwrap(RepresentationSimilarity.columns(of: "B:s", in: built.layout))
+        let matching = try RepresentationSimilarity.match(site: "s", a: a, b: b, rows: .position, train: built.gram, test: built.gram)
+        let correlations = ChannelCorrelation.matrix(built.gram, a.features, b.features)
+        XCTAssertEqual(matching.matches.first { $0.a == 0 }?.b, 1, "the fixture must give A0 its second choice")
+        for match in matching.matches {
+            let row = [correlations[match.a * 2], correlations[match.a * 2 + 1]].sorted(by: >)
+            XCTAssertEqual(try XCTUnwrap(match.margin), row[0] - row[1], accuracy: 1e-12)
+            XCTAssertGreaterThanOrEqual(try XCTUnwrap(match.margin), 0)
+        }
+    }
+
     /// Protects: matching fits on train and judges on test. A known channel
     /// permutation (plus noise) is recovered exactly and accepted; pure-noise
     /// channels whose train correlations clear 0.5 by chance (few train

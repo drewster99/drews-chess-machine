@@ -73,9 +73,12 @@ enum RepresentationSimilarity {
         let a: Int
         let b: Int
         let trainCorrelation: Double
-        let testCorrelation: Double
-        /// Matched train r minus the A channel's second-best train r over
-        /// the kept B channels (nil with a single kept B channel).
+        /// Nil when either channel is constant on the test fold (no
+        /// correlation there; the match is not accepted).
+        let testCorrelation: Double?
+        /// The A channel's best minus its second-best train r over the kept
+        /// B channels, whatever the assignment chose (nil with one kept B
+        /// channel): how clearly its best partner stands out.
         let margin: Double?
         let accepted: Bool
 
@@ -89,36 +92,40 @@ enum RepresentationSimilarity {
     struct Matching: Codable, Equatable, Sendable {
         let site: String
         let rows: RowKind
-        let channels: Int
+        let channelsA: Int
+        let channelsB: Int
         /// Channels left out for low variance (σ < 1e-3 × median σ, or 0),
         /// on the train fold.
         let lowVarianceA: [Int]
         let lowVarianceB: [Int]
-        /// r(c, c) on the test fold for every channel both kept.
+        /// r(c, c) on the test fold for every index both sites have and both
+        /// kept (nil otherwise, or when constant on the test fold).
         let diagonalTestCorrelation: [Double?]
         let matches: [Match]
         /// A channels with no accepted match ("unmatched").
         let unmatchedA: [Int]
+        /// B channels no accepted match uses.
+        let unmatchedB: [Int]
         let identityMatches: Int
 
         enum CodingKeys: String, CodingKey {
-            case site, rows, channels, matches
+            case site, rows, matches
+            case channelsA = "channels_a"
+            case channelsB = "channels_b"
             case lowVarianceA = "low_variance_a"
             case lowVarianceB = "low_variance_b"
             case diagonalTestCorrelation = "diagonal_test_r"
             case unmatchedA = "unmatched_a"
+            case unmatchedB = "unmatched_b"
             case identityMatches = "identity_matches"
         }
     }
 
-    /// Matches `a`'s channels to `b`'s (same unit count) on `train`, scored
-    /// on `test` (both over the same layout).
+    /// Matches `a`'s channels to `b`'s (any widths) on `train`, scored on
+    /// `test` (both over the same layout).
     static func match(site: String, a: DebiasedCKA.SiteColumns, b: DebiasedCKA.SiteColumns, rows: RowKind,
                       train: GramSums, test: GramSums) throws -> Matching {
-        guard a.features.count == b.features.count else {
-            throw ActivationStatistics.StatisticsError.shape("\(site): \(a.features.count) and \(b.features.count) channels")
-        }
-        let channels = a.features.count
+        let channelsA = a.features.count, channelsB = b.features.count
         let keptA = ChannelCorrelation.keptChannels(
             standardDeviations: ChannelCorrelation.standardDeviations(train, a.features), relativeFloor: lowVarianceRelativeFloor)
         let keptB = ChannelCorrelation.keptChannels(
@@ -128,39 +135,47 @@ enum RepresentationSimilarity {
         var matches: [Match] = []
         if !keptA.isEmpty, !keptB.isEmpty {
             // Every kept channel is non-constant on train, so every train r is finite.
-            let rowsAreA = keptA.count <= keptB.count
-            let assignment: [Int]
-            if rowsAreA {
-                assignment = try HungarianAssignment.maximize(trainR, rows: keptA.count, columns: keptB.count)
-            } else {
-                var transposed = [Double](repeating: 0, count: trainR.count)
-                for i in keptA.indices { for j in keptB.indices { transposed[j * keptA.count + i] = trainR[i * keptB.count + j] } }
-                let byB = try HungarianAssignment.maximize(transposed, rows: keptB.count, columns: keptA.count)
-                var inverse = [Int](repeating: -1, count: keptA.count)
-                for (j, i) in byB.enumerated() { inverse[i] = j }
-                assignment = inverse
-            }
-            for (i, j) in assignment.enumerated() where j >= 0 {
+            let assignment = try assign(trainR, rows: keptA.count, columns: keptB.count)
+            for (i, j) in assignment.enumerated() {
+                guard let j else { continue }
                 let train = trainR[i * keptB.count + j]
                 let test = testR[i * keptB.count + j]
-                let others = keptB.indices.filter { $0 != j }.map { trainR[i * keptB.count + $0] }
-                let margin = others.max().map { train - $0 }
-                matches.append(Match(a: keptA[i], b: keptB[j], trainCorrelation: train, testCorrelation: test, margin: margin,
+                let row = (0..<keptB.count).map { trainR[i * keptB.count + $0] }.sorted(by: >)
+                matches.append(Match(a: keptA[i], b: keptB[j], trainCorrelation: train,
+                                     testCorrelation: test.isFinite ? test : nil,
+                                     margin: row.count > 1 ? row[0] - row[1] : nil,
                                      accepted: test.isFinite && test >= acceptedTestCorrelation))
             }
         }
-        let accepted = Set(matches.filter(\.accepted).map(\.a))
+        let acceptedA = Set(matches.filter(\.accepted).map(\.a)), acceptedB = Set(matches.filter(\.accepted).map(\.b))
+        let shared = min(channelsA, channelsB)
         let bothKept = Set(keptA).intersection(keptB)
-        let diagonal = ChannelCorrelation.matrix(test, a.features, b.features)
+        let diagonal = ChannelCorrelation.matrix(test, Array(a.features.prefix(shared)), Array(b.features.prefix(shared)))
         return Matching(
-            site: site, rows: rows, channels: channels,
-            lowVarianceA: (0..<channels).filter { !keptA.contains($0) },
-            lowVarianceB: (0..<channels).filter { !keptB.contains($0) },
-            diagonalTestCorrelation: (0..<channels).map { c in
-                let value = diagonal[c * channels + c]
+            site: site, rows: rows, channelsA: channelsA, channelsB: channelsB,
+            lowVarianceA: (0..<channelsA).filter { !keptA.contains($0) },
+            lowVarianceB: (0..<channelsB).filter { !keptB.contains($0) },
+            diagonalTestCorrelation: (0..<shared).map { c in
+                let value = diagonal[c * shared + c]
                 return bothKept.contains(c) && value.isFinite ? value : nil
             },
-            matches: matches, unmatchedA: (0..<channels).filter { !accepted.contains($0) },
+            matches: matches, unmatchedA: (0..<channelsA).filter { !acceptedA.contains($0) },
+            unmatchedB: (0..<channelsB).filter { !acceptedB.contains($0) },
             identityMatches: matches.filter { $0.accepted && $0.a == $0.b }.count)
+    }
+
+    /// For each row of `scores` (`rows × columns`), its column in the
+    /// assignment maximizing the summed score, or nil when there are more
+    /// rows than columns and the row is left out.
+    static func assign(_ scores: [Double], rows: Int, columns: Int) throws -> [Int?] {
+        if rows <= columns {
+            return try HungarianAssignment.maximize(scores, rows: rows, columns: columns).map { Optional($0) }
+        }
+        var transposed = [Double](repeating: 0, count: scores.count)
+        for i in 0..<rows { for j in 0..<columns { transposed[j * rows + i] = scores[i * columns + j] } }
+        let byColumn = try HungarianAssignment.maximize(transposed, rows: columns, columns: rows)
+        var out = [Int?](repeating: nil, count: rows)
+        for (j, i) in byColumn.enumerated() { out[i] = j }
+        return out
     }
 }

@@ -143,6 +143,66 @@ final class LogitLensTests: XCTestCase {
         XCTAssertLessThan(LogitLensCLI.maxIdentityDeviation(selfFit.map), 1e-3)
     }
 
+    /// A statistics folder of `kind` (`single`, or `pair` with the fixture
+    /// model as B) holding the fixture's two block states over its boards,
+    /// written by the statistics writer; the same rows in every fold.
+    private func writeStatistics(kind: String, values: [String: [Float]], count: Int, modelSHA256: String) throws -> URL {
+        let prefix = kind == "pair" ? "B:" : ""
+        let specs = ["block0.state", "block1.state"].map {
+            ActivationStatsAccumulator.SiteSpec(name: prefix + $0, units: 16, squares: 64)
+        }
+        let accumulator = ActivationStatsAccumulator(sites: specs, withLabels: false, withMoments: false)
+        var named: [String: [Float]] = [:]
+        for (site, data) in values { named[prefix + site] = data }
+        for fold in ActivationSample.Fold.allCases {
+            try accumulator.add(fold: fold, count: count, values: named, sampleIndices: Array(0..<count),
+                                squareLabels: [], globalLabels: [])
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LogitLensTests-\(UUID().uuidString)")
+        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
+        let models = kind == "pair"
+            ? [ActivationStatsFile.ModelRef(role: "A", path: "a", modelID: "a", fileSHA256: "other", encoding: "basic30"),
+               ActivationStatsFile.ModelRef(role: "B", path: "b", modelID: "b", fileSHA256: modelSHA256, encoding: "basic30")]
+            : [ActivationStatsFile.ModelRef(role: "model", path: "m", modelID: "m", fileSHA256: modelSHA256, encoding: "basic30")]
+        let sample = ActivationStatsFile.SampleRef(path: "s", sha256: "s", corpusID: "c", positions: count, folds: [:])
+        try ActivationStatsFile.write(folder: folder, manifest: { blocks, digest, heaps in
+            ActivationStatsFile.Manifest(
+                schema: ActivationStatsFile.schema, kind: kind, build: 0, git: "test", models: models, sample: sample,
+                chunkPositions: count, sites: specs.map { .init(name: $0.name, site: $0.name, role: kind == "pair" ? "B" : "model",
+                                                                 units: 16, squares: 64) },
+                squareLabels: [], globalLabels: [], squareLayout: accumulator.squareLayout,
+                positionLayout: accumulator.positionLayout, agreements: [], heapCapacity: nil, blocks: blocks,
+                dataSHA256: digest, heapsSHA256: heaps, seconds: 0)
+        }, accumulator: accumulator)
+        return folder
+    }
+
+    /// Protects: the CLI's tuned-lens fitting (`tunedLenses`) reads the right
+    /// columns from a statistics folder, single-model or paired (the model's
+    /// own role): the last block's map onto itself is the identity, an earlier
+    /// block's is not, and a folder of another model is refused. Fails if the
+    /// column lookup picked another site, the other model's role, or `.tower`.
+    func testTunedLensesReadTheModelsOwnColumns() async throws {
+        try Fixtures.requireMetal()
+        let arch = Fixtures.architecture
+        let (weights, _) = try await Fixtures.seededWeights(arch)
+        let network = try ChessNetwork(arch: arch, bnMode: .inference, initialization: .overwrittenByLoad,
+                                       ablationSiteFilter: ["block0.state", "block1.state"], ablationReadback: true)
+        try await network.loadWeights(weights)
+        let boards = try Fixtures.boards(arch)
+        let read = try await network.evaluateReadbackPass(boards: boards.planes, count: boards.count)
+        let values = ["block0.state": try XCTUnwrap(read.sites[.blockState(block: 0)]),
+                      "block1.state": try XCTUnwrap(read.sites[.blockState(block: 1)])]
+        for kind in ["single", "pair"] {
+            let folder = try writeStatistics(kind: kind, values: values, count: boards.count, modelSHA256: "fixture")
+            let (fits, reference) = try LogitLensCLI.tunedLenses(statsURL: folder, fileSHA256: "fixture", arch: arch)
+            XCTAssertLessThan(LogitLensCLI.maxIdentityDeviation(try XCTUnwrap(fits[1]).map), 1e-3, kind)
+            XCTAssertGreaterThan(LogitLensCLI.maxIdentityDeviation(try XCTUnwrap(fits[0]).map), 1e-2, kind)
+            XCTAssertEqual(reference["target_site"] as? String, "block1.state")
+            XCTAssertThrowsError(try LogitLensCLI.tunedLenses(statsURL: folder, fileSHA256: "another", arch: arch))
+        }
+    }
+
     /// Protects: the tuned lens's target is the last block's state, which on
     /// a SiLU tower end is not `.tower`: fitted onto itself the last block's
     /// state gives the identity, while a fit onto `.tower` (read from the

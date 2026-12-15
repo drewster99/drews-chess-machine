@@ -57,18 +57,34 @@ enum NegativeAdvantageAudit {
 
     /// The positive branch's loss term (unweighted): CE(t, softmax(z)).
     static func positiveLoss(logits: [Float], legal: [Int], played: Int, epsilon: Double) -> Double {
-        let p = softmax(logits)
+        // log p from the log-sum-exp, finite where p itself underflows.
+        let normalizer = logSumExp(logits.map(Double.init))
         let t = positiveTarget(cells: logits.count, legal: legal, played: played, epsilon: epsilon)
-        return zip(t, p).reduce(0.0) { $1.0 > 0 ? $0 - $1.0 * log($1.1) : $0 }
+        return zip(t, logits).reduce(0.0) { $1.0 > 0 ? $0 - $1.0 * (Double($1.1) - normalizer) : $0 }
     }
 
-    /// The unlikelihood term (unweighted): −log Σ_{legal j ≠ played} p_j, 0
-    /// with a single legal move.
+    /// The unlikelihood term (unweighted): −log Σ_{legal j ≠ played} p_j =
+    /// logsumexp(z) − logsumexp(z over the other legal moves), as the graph
+    /// computes it (two log-sum-exps, finite even when the other moves'
+    /// probabilities underflow); 0 with a single legal move.
     static func unlikelihoodLoss(logits: [Float], legal: [Int], played: Int) -> Double {
         let others = legal.filter { $0 != played }
         guard !others.isEmpty else { return 0 }
-        let p = softmax(logits)
-        return -log(others.reduce(0.0) { $0 + p[$1] })
+        return logSumExp(logits.map(Double.init)) - logSumExp(others.map { Double(logits[$0]) })
+    }
+
+    static func logSumExp(_ values: [Double]) -> Double {
+        guard let top = values.max() else { return -.infinity }
+        return top + log(values.reduce(0.0) { $0 + exp($1 - top) })
+    }
+
+    /// The softmax restricted to `cells` (its own maximum subtracted), as a
+    /// map from cell to probability.
+    static func restrictedSoftmax(_ logits: [Float], cells: [Int]) -> [Int: Double] {
+        guard let top = cells.map({ Double(logits[$0]) }).max() else { return [:] }
+        let weights = cells.map { exp(Double(logits[$0]) - top) }
+        let total = weights.reduce(0, +)
+        return Dictionary(uniqueKeysWithValues: zip(cells, weights.map { $0 / total }))
     }
 
     /// Both branches' gradients at the logits, weighted by their advantage
@@ -86,9 +102,11 @@ enum NegativeAdvantageAudit {
         }
         var negative = [Double](repeating: 0, count: logits.count)
         if negativeWeight > 0 {
-            let mass = others.reduce(0.0) { $0 + p[$1] }
+            // q = p restricted to the other legal moves, from their own
+            // log-sum-exp: never 0/0 when their full-softmax mass underflows.
+            let q = restrictedSoftmax(logits, cells: others)
             for i in negative.indices { negative[i] = negativeWeight * p[i] }
-            for j in others { negative[j] -= negativeWeight * p[j] / mass }
+            for (j, value) in q { negative[j] -= negativeWeight * value }
         }
         return (positive, negative)
     }

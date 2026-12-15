@@ -711,6 +711,22 @@ enum ActivationStatsFile {
         guard AblationRunFolder.hex(SHA256.hash(data: data)) == manifest.dataSHA256 else {
             throw ActivationStatistics.StatisticsError.shape("\(dataName) does not match its manifest's SHA-256")
         }
+        // The manifest (unhashed) says where every Gram column lies: each
+        // Gram block's dimension must be its layout's, and the layouts the
+        // tiling the accumulator writes, before any consumer indexes by them.
+        for (name, layout) in [("gram_square", manifest.squareLayout), ("gram_position", manifest.positionLayout)] {
+            let grams = manifest.blocks.filter { $0.name == name && $0.site == nil }
+            guard grams.count == ActivationSample.Fold.allCases.count else {
+                throw ActivationStatistics.StatisticsError.shape("\(grams.count) \(name) blocks, not one per fold")
+            }
+            for gram in grams {
+                guard let dimension = gram.dimension, (1...ActivationFeatureLayout.maximumDimension).contains(dimension),
+                      gram.count == dimension * dimension else {
+                    throw ActivationStatistics.StatisticsError.shape("\(name) of fold \(gram.fold) is not a square matrix")
+                }
+                try layout.validate(dimension: dimension)
+            }
+        }
         return Stored(folder: folder, manifest: manifest, data: data)
     }
 }
