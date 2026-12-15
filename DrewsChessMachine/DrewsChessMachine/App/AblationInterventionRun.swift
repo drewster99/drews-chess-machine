@@ -274,7 +274,9 @@ enum AblationInterventionRun {
             return try AblationMapCLI.jsonEqual(stored, described)
         }
         if FileManager.default.fileExists(atPath: recordFile.path) {
-            let record = try AblationPassRecord.read(at: recordFile, rows: inputs.probes.count, classes: inputs.classes)
+            let record = try autoreleasepool {
+                try AblationPassRecord.read(at: recordFile, rows: inputs.probes.count, classes: inputs.classes)
+            }
             guard FileManager.default.fileExists(atPath: companionFile.path) else {
                 throw AblationError.recordUnreadable("\(companionFile.path) is missing beside its record")
             }

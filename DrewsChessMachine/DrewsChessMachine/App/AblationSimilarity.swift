@@ -254,12 +254,18 @@ enum AblationSimilarity {
             func readBlock(_ range: Range<Int>) throws -> [Float] {
                 var out = [Float](repeating: 0, count: range.count * length)
                 for (k, position) in range.enumerated() {
-                    try handle.seek(toOffset: UInt64(members[position]) * UInt64(rowBytes))
-                    guard let data = try handle.read(upToCount: rowBytes), data.count == rowBytes else {
-                        throw SimilarityError.invalid("the scratch file is short")
-                    }
-                    out.withUnsafeMutableBytes { buffer in
-                        _ = data.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: buffer[(k * rowBytes)..<((k + 1) * rowBytes)]))
+                    // Each row's read is released at once: `FileHandle.read`
+                    // returns autoreleased storage, and a command-line run's
+                    // main thread never drains its pool, so map 4's 46,592 row
+                    // reads (16 GB) were all held until exit.
+                    try autoreleasepool {
+                        try handle.seek(toOffset: UInt64(members[position]) * UInt64(rowBytes))
+                        guard let data = try handle.read(upToCount: rowBytes), data.count == rowBytes else {
+                            throw SimilarityError.invalid("the scratch file is short")
+                        }
+                        out.withUnsafeMutableBytes { buffer in
+                            _ = data.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: buffer[(k * rowBytes)..<((k + 1) * rowBytes)]))
+                        }
                     }
                 }
                 return out

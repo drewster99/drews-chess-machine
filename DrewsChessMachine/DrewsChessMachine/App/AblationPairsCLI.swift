@@ -331,8 +331,12 @@ enum AblationPairsCLI {
                 let products = try AblationPairResults.make(
                     plan: plan.restricted(toSiteSet: name), intacts: [name: network.intact], evaluationRows: evaluation,
                     categories: categories) { _, arm, method in
-                    try AblationPassRecord.read(at: AblationInterventionRun.recordURL(folder, arm: arm, label: method),
-                                                rows: rows, classes: classes)
+                    // Released per read (see `AblationSimilarity.compute`'s
+                    // row reads: the main thread's pool never drains).
+                    try autoreleasepool {
+                        try AblationPassRecord.read(at: AblationInterventionRun.recordURL(folder, arm: arm, label: method),
+                                                    rows: rows, classes: classes)
+                    }
                 }
                 armsMeasured += measured
                 interactions += products.interactions

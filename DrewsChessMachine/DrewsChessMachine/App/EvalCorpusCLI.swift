@@ -829,10 +829,17 @@ enum EvalCorpusCLI {
         legalLogits.reserveCapacity(MoveSampler.scratchCapacity)
         for position in 0..<targets.count {
             let logitsStart = position * policySize
+            // A `while` loop: the range loop's generic iterator was most of a
+            // batch's scoring in an unoptimized build (each affine arm scores
+            // every batch again).
             var finite = true
-            for index in logitsStart..<(logitsStart + policySize) where !policy[index].isFinite {
-                finite = false
-                break
+            var index = logitsStart
+            while index < logitsStart + policySize {
+                if !policy[index].isFinite {
+                    finite = false
+                    break
+                }
+                index += 1
             }
             let win = wdl[position * 3], draw = wdl[position * 3 + 1], loss = wdl[position * 3 + 2]
             guard finite, win.isFinite, draw.isFinite, loss.isFinite else {
