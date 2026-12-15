@@ -1,0 +1,3717 @@
+{
+ "map": "/Users/andrew/Library/Application Support/DrewsChessMachine/Ablation/map5-782k-spatial-block2-wide",
+ "model_id": "20261210-1628-iEMZ",
+ "build": 3057,
+ "git": "699af67a",
+ "set": "wide",
+ "puzzles": 4435,
+ "chunk_positions": 8192,
+ "intact": {
+  "block2.state": {
+   "solved": 2399,
+   "solve_differences": 0
+  }
+ },
+ "sites": {
+  "block2.state": {
+   "zero": {
+    "ranks": [
+     {
+      "unit": "block2.state.rank1",
+      "cut": "rank1",
+      "channel": null,
+      "delta_solved": -653,
+      "lost": 1015,
+      "gained": 362,
+      "mcnemar_p": 7.206569112269187e-72,
+      "delta_pelo": -335.44040483023446,
+      "mean_delta_nll": 2.08911241707234,
+      "white": {
+       "puzzles": 2329,
+       "lost": 510,
+       "gained": 196,
+       "delta_solve_rate": -0.1348218119364534
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 505,
+       "gained": 166,
+       "delta_solve_rate": -0.16096866096866097
+      }
+     },
+     {
+      "unit": "block2.state.rank2",
+      "cut": "rank2",
+      "channel": null,
+      "delta_solved": -1252,
+      "lost": 1473,
+      "gained": 221,
+      "mcnemar_p": 6.188239865705191e-227,
+      "delta_pelo": -645.8887637819771,
+      "mean_delta_nll": 3.0278198303638253,
+      "white": {
+       "puzzles": 2329,
+       "lost": 749,
+       "gained": 124,
+       "delta_solve_rate": -0.2683555173894375
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 724,
+       "gained": 97,
+       "delta_solve_rate": -0.29772079772079774
+      }
+     },
+     {
+      "unit": "block2.state.rank3",
+      "cut": "rank3",
+      "channel": null,
+      "delta_solved": -1660,
+      "lost": 1804,
+      "gained": 144,
+      "mcnemar_p": 0,
+      "delta_pelo": -867.97006168755,
+      "mean_delta_nll": 4.1484673444271385,
+      "white": {
+       "puzzles": 2329,
+       "lost": 907,
+       "gained": 81,
+       "delta_solve_rate": -0.35465865178188066
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 897,
+       "gained": 63,
+       "delta_solve_rate": -0.396011396011396
+      }
+     },
+     {
+      "unit": "block2.state.rank4",
+      "cut": "rank4",
+      "channel": null,
+      "delta_solved": -1834,
+      "lost": 1956,
+      "gained": 122,
+      "mcnemar_p": 0,
+      "delta_pelo": -972.0160349848527,
+      "mean_delta_nll": 4.430670914736047,
+      "white": {
+       "puzzles": 2329,
+       "lost": 993,
+       "gained": 59,
+       "delta_solve_rate": -0.4010304851867754
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 963,
+       "gained": 63,
+       "delta_solve_rate": -0.42735042735042733
+      }
+     },
+     {
+      "unit": "block2.state.rank5",
+      "cut": "rank5",
+      "channel": null,
+      "delta_solved": -1700,
+      "lost": 1875,
+      "gained": 175,
+      "mcnemar_p": 0,
+      "delta_pelo": -891.0930266460807,
+      "mean_delta_nll": 4.2129884717459145,
+      "white": {
+       "puzzles": 2329,
+       "lost": 967,
+       "gained": 91,
+       "delta_solve_rate": -0.37612709317303566
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 908,
+       "gained": 84,
+       "delta_solve_rate": -0.3912630579297246
+      }
+     },
+     {
+      "unit": "block2.state.rank6",
+      "cut": "rank6",
+      "channel": null,
+      "delta_solved": -1298,
+      "lost": 1547,
+      "gained": 249,
+      "mcnemar_p": 1.2628023547992756e-228,
+      "delta_pelo": -670.1643766052875,
+      "mean_delta_nll": 3.0565982045959283,
+      "white": {
+       "puzzles": 2329,
+       "lost": 801,
+       "gained": 136,
+       "delta_solve_rate": -0.2855302705023615
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 746,
+       "gained": 113,
+       "delta_solve_rate": -0.3005698005698006
+      }
+     },
+     {
+      "unit": "block2.state.rank7",
+      "cut": "rank7",
+      "channel": null,
+      "delta_solved": -991,
+      "lost": 1236,
+      "gained": 245,
+      "mcnemar_p": 3.375198900686485e-159,
+      "delta_pelo": -509.7318608149194,
+      "mean_delta_nll": 2.114687085932667,
+      "white": {
+       "puzzles": 2329,
+       "lost": 637,
+       "gained": 138,
+       "delta_solve_rate": -0.21425504508372692
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 599,
+       "gained": 107,
+       "delta_solve_rate": -0.2336182336182336
+      }
+     },
+     {
+      "unit": "block2.state.rank8",
+      "cut": "rank8",
+      "channel": null,
+      "delta_solved": -651,
+      "lost": 910,
+      "gained": 259,
+      "mcnemar_p": 3.113540325665346e-85,
+      "delta_pelo": -334.41254952302825,
+      "mean_delta_nll": 0.9523941148530267,
+      "white": {
+       "puzzles": 2329,
+       "lost": 473,
+       "gained": 139,
+       "delta_solve_rate": -0.14340918849291542
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 437,
+       "gained": 120,
+       "delta_solve_rate": -0.15052231718898385
+      }
+     }
+    ],
+    "files": [
+     {
+      "unit": "block2.state.filea",
+      "cut": "filea",
+      "channel": null,
+      "delta_solved": -714,
+      "lost": 953,
+      "gained": 239,
+      "mcnemar_p": 2.931384856592433e-101,
+      "delta_pelo": -366.8038036323542,
+      "mean_delta_nll": 1.6593882483463167,
+      "white": {
+       "puzzles": 2329,
+       "lost": 456,
+       "gained": 120,
+       "delta_solve_rate": -0.14426792614856163
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 497,
+       "gained": 119,
+       "delta_solve_rate": -0.1794871794871795
+      }
+     },
+     {
+      "unit": "block2.state.fileb",
+      "cut": "fileb",
+      "channel": null,
+      "delta_solved": -1008,
+      "lost": 1286,
+      "gained": 278,
+      "mcnemar_p": 7.496302346485156e-155,
+      "delta_pelo": -518.5424829015451,
+      "mean_delta_nll": 2.4464192654735024,
+      "white": {
+       "puzzles": 2329,
+       "lost": 638,
+       "gained": 150,
+       "delta_solve_rate": -0.20953198797767283
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 648,
+       "gained": 128,
+       "delta_solve_rate": -0.24691358024691357
+      }
+     },
+     {
+      "unit": "block2.state.filec",
+      "cut": "filec",
+      "channel": null,
+      "delta_solved": -1417,
+      "lost": 1649,
+      "gained": 232,
+      "mcnemar_p": 5.142817151487256e-263,
+      "delta_pelo": -733.6003533339249,
+      "mean_delta_nll": 3.467076201051297,
+      "white": {
+       "puzzles": 2329,
+       "lost": 821,
+       "gained": 132,
+       "delta_solve_rate": -0.29583512237011594
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 828,
+       "gained": 100,
+       "delta_solve_rate": -0.345679012345679
+      }
+     },
+     {
+      "unit": "block2.state.filed",
+      "cut": "filed",
+      "channel": null,
+      "delta_solved": -1795,
+      "lost": 1936,
+      "gained": 141,
+      "mcnemar_p": 0,
+      "delta_pelo": -947.8086005653404,
+      "mean_delta_nll": 4.2914549572968275,
+      "white": {
+       "puzzles": 2329,
+       "lost": 981,
+       "gained": 75,
+       "delta_solve_rate": -0.38900815800772864
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 955,
+       "gained": 66,
+       "delta_solve_rate": -0.42212725546058877
+      }
+     },
+     {
+      "unit": "block2.state.filee",
+      "cut": "filee",
+      "channel": null,
+      "delta_solved": -1896,
+      "lost": 2027,
+      "gained": 131,
+      "mcnemar_p": 0,
+      "delta_pelo": -1011.9533695059577,
+      "mean_delta_nll": 4.697338438132949,
+      "white": {
+       "puzzles": 2329,
+       "lost": 1043,
+       "gained": 59,
+       "delta_solve_rate": -0.4224989265779304
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 984,
+       "gained": 72,
+       "delta_solve_rate": -0.43304843304843305
+      }
+     },
+     {
+      "unit": "block2.state.filef",
+      "cut": "filef",
+      "channel": null,
+      "delta_solved": -1726,
+      "lost": 1896,
+      "gained": 170,
+      "mcnemar_p": 0,
+      "delta_pelo": -906.3417820637576,
+      "mean_delta_nll": 4.443117641445939,
+      "white": {
+       "puzzles": 2329,
+       "lost": 987,
+       "gained": 94,
+       "delta_solve_rate": -0.38342636324602836
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 909,
+       "gained": 76,
+       "delta_solve_rate": -0.39553656220322886
+      }
+     },
+     {
+      "unit": "block2.state.fileg",
+      "cut": "fileg",
+      "channel": null,
+      "delta_solved": -1470,
+      "lost": 1662,
+      "gained": 192,
+      "mcnemar_p": 5.25184163247131e-292,
+      "delta_pelo": -762.2386860304157,
+      "mean_delta_nll": 3.6428370715650504,
+      "white": {
+       "puzzles": 2329,
+       "lost": 855,
+       "gained": 98,
+       "delta_solve_rate": -0.3250322026620867
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 807,
+       "gained": 94,
+       "delta_solve_rate": -0.3385565052231719
+      }
+     },
+     {
+      "unit": "block2.state.fileh",
+      "cut": "fileh",
+      "channel": null,
+      "delta_solved": -1129,
+      "lost": 1363,
+      "gained": 234,
+      "mcnemar_p": 1.1269560891679212e-193,
+      "delta_pelo": -581.451973693247,
+      "mean_delta_nll": 2.5047736614388407,
+      "white": {
+       "puzzles": 2329,
+       "lost": 740,
+       "gained": 113,
+       "delta_solve_rate": -0.26921425504508373
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 623,
+       "gained": 121,
+       "delta_solve_rate": -0.23836657169990502
+      }
+     }
+    ],
+    "squares": [
+     {
+      "unit": "block2.state.sqf3",
+      "cut": "squaref3",
+      "channel": null,
+      "delta_solved": -233,
+      "lost": 488,
+      "gained": 255,
+      "mcnemar_p": 9.325952101573437e-18,
+      "delta_pelo": -119.83417411364326,
+      "mean_delta_nll": 0.7238648587053816,
+      "white": {
+       "puzzles": 2329,
+       "lost": 245,
+       "gained": 141,
+       "delta_solve_rate": -0.0446543580936024
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 243,
+       "gained": 114,
+       "delta_solve_rate": -0.06125356125356125
+      }
+     },
+     {
+      "unit": "block2.state.sqd5",
+      "cut": "squared5",
+      "channel": null,
+      "delta_solved": -233,
+      "lost": 513,
+      "gained": 280,
+      "mcnemar_p": 1.0558988935451871e-16,
+      "delta_pelo": -119.83417411364326,
+      "mean_delta_nll": 0.5252978390760997,
+      "white": {
+       "puzzles": 2329,
+       "lost": 259,
+       "gained": 144,
+       "delta_solve_rate": -0.04937741519965651
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 254,
+       "gained": 136,
+       "delta_solve_rate": -0.0560303893637227
+      }
+     },
+     {
+      "unit": "block2.state.sqe5",
+      "cut": "squaree5",
+      "channel": null,
+      "delta_solved": -228,
+      "lost": 523,
+      "gained": 295,
+      "mcnemar_p": 1.3665435684347478e-15,
+      "delta_pelo": -117.26636525134563,
+      "mean_delta_nll": 0.5234273498111406,
+      "white": {
+       "puzzles": 2329,
+       "lost": 279,
+       "gained": 165,
+       "delta_solve_rate": -0.048948046371833406
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 244,
+       "gained": 130,
+       "delta_solve_rate": -0.05413105413105413
+      }
+     },
+     {
+      "unit": "block2.state.sqf5",
+      "cut": "squaref5",
+      "channel": null,
+      "delta_solved": -215,
+      "lost": 493,
+      "gained": 278,
+      "mcnemar_p": 8.691145025655826e-15,
+      "delta_pelo": -110.5894997210521,
+      "mean_delta_nll": 0.44228226417652516,
+      "white": {
+       "puzzles": 2329,
+       "lost": 257,
+       "gained": 158,
+       "delta_solve_rate": -0.0425075139544869
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 236,
+       "gained": 120,
+       "delta_solve_rate": -0.055080721747388414
+      }
+     },
+     {
+      "unit": "block2.state.sqf6",
+      "cut": "squaref6",
+      "channel": null,
+      "delta_solved": -212,
+      "lost": 447,
+      "gained": 235,
+      "mcnemar_p": 3.7812855417219674e-16,
+      "delta_pelo": -109.04856500899632,
+      "mean_delta_nll": 0.32904923597378016,
+      "white": {
+       "puzzles": 2329,
+       "lost": 244,
+       "gained": 122,
+       "delta_solve_rate": -0.05238299699441821
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 203,
+       "gained": 113,
+       "delta_solve_rate": -0.042735042735042736
+      }
+     },
+     {
+      "unit": "block2.state.sqd4",
+      "cut": "squared4",
+      "channel": null,
+      "delta_solved": -210,
+      "lost": 484,
+      "gained": 274,
+      "mcnemar_p": 2.175130357452216e-14,
+      "delta_pelo": -108.02124953702514,
+      "mean_delta_nll": 0.473414901218124,
+      "white": {
+       "puzzles": 2329,
+       "lost": 243,
+       "gained": 145,
+       "delta_solve_rate": -0.0420781451266638
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 241,
+       "gained": 129,
+       "delta_solve_rate": -0.05318138651471985
+      }
+     },
+     {
+      "unit": "block2.state.sqd3",
+      "cut": "squared3",
+      "channel": null,
+      "delta_solved": -195,
+      "lost": 454,
+      "gained": 259,
+      "mcnemar_p": 2.6605040497157297e-13,
+      "delta_pelo": -100.3157079117741,
+      "mean_delta_nll": 0.4460494106786909,
+      "white": {
+       "puzzles": 2329,
+       "lost": 245,
+       "gained": 140,
+       "delta_solve_rate": -0.0450837269214255
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 209,
+       "gained": 119,
+       "delta_solve_rate": -0.042735042735042736
+      }
+     },
+     {
+      "unit": "block2.state.sqe4",
+      "cut": "squaree4",
+      "channel": null,
+      "delta_solved": -191,
+      "lost": 499,
+      "gained": 308,
+      "mcnemar_p": 1.827964752624276e-11,
+      "delta_pelo": -98.26068885837049,
+      "mean_delta_nll": 0.7096200004329928,
+      "white": {
+       "puzzles": 2329,
+       "lost": 265,
+       "gained": 168,
+       "delta_solve_rate": -0.04164877629884071
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 234,
+       "gained": 140,
+       "delta_solve_rate": -0.0446343779677113
+      }
+     },
+     {
+      "unit": "block2.state.sqe3",
+      "cut": "squaree3",
+      "channel": null,
+      "delta_solved": -189,
+      "lost": 455,
+      "gained": 266,
+      "mcnemar_p": 1.9040978157714136e-12,
+      "delta_pelo": -97.23314545717449,
+      "mean_delta_nll": 0.3787087795990304,
+      "white": {
+       "puzzles": 2329,
+       "lost": 233,
+       "gained": 147,
+       "delta_solve_rate": -0.0369257191927866
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 222,
+       "gained": 119,
+       "delta_solve_rate": -0.048907882241215575
+      }
+     },
+     {
+      "unit": "block2.state.sqc4",
+      "cut": "squarec4",
+      "channel": null,
+      "delta_solved": -184,
+      "lost": 428,
+      "gained": 244,
+      "mcnemar_p": 1.2179746785340655e-12,
+      "delta_pelo": -94.66418656972792,
+      "mean_delta_nll": 0.3760531226393537,
+      "white": {
+       "puzzles": 2329,
+       "lost": 206,
+       "gained": 131,
+       "delta_solve_rate": -0.0322026620867325
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 222,
+       "gained": 113,
+       "delta_solve_rate": -0.051756885090218425
+      }
+     },
+     {
+      "unit": "block2.state.sqe2",
+      "cut": "squaree2",
+      "channel": null,
+      "delta_solved": -183,
+      "lost": 415,
+      "gained": 232,
+      "mcnemar_p": 5.899129423422291e-13,
+      "delta_pelo": -94.15037738628871,
+      "mean_delta_nll": 0.37660998205066537,
+      "white": {
+       "puzzles": 2329,
+       "lost": 198,
+       "gained": 127,
+       "delta_solve_rate": -0.030485186775440102
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 217,
+       "gained": 105,
+       "delta_solve_rate": -0.05318138651471985
+      }
+     },
+     {
+      "unit": "block2.state.sqf4",
+      "cut": "squaref4",
+      "channel": null,
+      "delta_solved": -183,
+      "lost": 493,
+      "gained": 310,
+      "mcnemar_p": 1.1186574486040481e-10,
+      "delta_pelo": -94.15037738628871,
+      "mean_delta_nll": 0.45488478517155684,
+      "white": {
+       "puzzles": 2329,
+       "lost": 268,
+       "gained": 164,
+       "delta_solve_rate": -0.0446543580936024
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 225,
+       "gained": 146,
+       "delta_solve_rate": -0.03751187084520418
+      }
+     },
+     {
+      "unit": "block2.state.sqe6",
+      "cut": "squaree6",
+      "channel": null,
+      "delta_solved": -171,
+      "lost": 433,
+      "gained": 262,
+      "mcnemar_p": 9.139214791078659e-11,
+      "delta_pelo": -87.9842031207595,
+      "mean_delta_nll": 0.3747269116018677,
+      "white": {
+       "puzzles": 2329,
+       "lost": 231,
+       "gained": 136,
+       "delta_solve_rate": -0.040790038643194505
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 202,
+       "gained": 126,
+       "delta_solve_rate": -0.03608736942070275
+      }
+     },
+     {
+      "unit": "block2.state.sqf7",
+      "cut": "squaref7",
+      "channel": null,
+      "delta_solved": -170,
+      "lost": 379,
+      "gained": 209,
+      "mcnemar_p": 2.252382509612145e-12,
+      "delta_pelo": -87.47031584891783,
+      "mean_delta_nll": 0.23656321286046383,
+      "white": {
+       "puzzles": 2329,
+       "lost": 203,
+       "gained": 116,
+       "delta_solve_rate": -0.0373550880206097
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 176,
+       "gained": 93,
+       "delta_solve_rate": -0.03941120607787275
+      }
+     },
+     {
+      "unit": "block2.state.sqg4",
+      "cut": "squareg4",
+      "channel": null,
+      "delta_solved": -166,
+      "lost": 393,
+      "gained": 227,
+      "mcnemar_p": 2.6324173192116362e-11,
+      "delta_pelo": -85.41470473328764,
+      "mean_delta_nll": 0.3686256800191704,
+      "white": {
+       "puzzles": 2329,
+       "lost": 209,
+       "gained": 134,
+       "delta_solve_rate": -0.0322026620867325
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 184,
+       "gained": 93,
+       "delta_solve_rate": -0.043209876543209874
+      }
+     },
+     {
+      "unit": "block2.state.sqf2",
+      "cut": "squaref2",
+      "channel": null,
+      "delta_solved": -165,
+      "lost": 384,
+      "gained": 219,
+      "mcnemar_p": 1.8177833859142136e-11,
+      "delta_pelo": -84.90078632511904,
+      "mean_delta_nll": 0.2680348720865612,
+      "white": {
+       "puzzles": 2329,
+       "lost": 191,
+       "gained": 124,
+       "delta_solve_rate": -0.028767711464147704
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 193,
+       "gained": 95,
+       "delta_solve_rate": -0.04653371320037987
+      }
+     },
+     {
+      "unit": "block2.state.sqg6",
+      "cut": "squareg6",
+      "channel": null,
+      "delta_solved": -163,
+      "lost": 372,
+      "gained": 209,
+      "mcnemar_p": 1.3357155906039114e-11,
+      "delta_pelo": -83.87293058274963,
+      "mean_delta_nll": 0.3413590580829773,
+      "white": {
+       "puzzles": 2329,
+       "lost": 181,
+       "gained": 116,
+       "delta_solve_rate": -0.027908973808501502
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 191,
+       "gained": 93,
+       "delta_solve_rate": -0.04653371320037987
+      }
+     },
+     {
+      "unit": "block2.state.sqg2",
+      "cut": "squareg2",
+      "channel": null,
+      "delta_solved": -159,
+      "lost": 354,
+      "gained": 195,
+      "mcnemar_p": 1.1196613318766388e-11,
+      "delta_pelo": -81.81714271109968,
+      "mean_delta_nll": 0.21347932425973815,
+      "white": {
+       "puzzles": 2329,
+       "lost": 178,
+       "gained": 100,
+       "delta_solve_rate": -0.03349076857020181
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 176,
+       "gained": 95,
+       "delta_solve_rate": -0.038461538461538464
+      }
+     },
+     {
+      "unit": "block2.state.sqd7",
+      "cut": "squared7",
+      "channel": null,
+      "delta_solved": -152,
+      "lost": 352,
+      "gained": 200,
+      "mcnemar_p": 9.98408231965574e-11,
+      "delta_pelo": -78.21926479915783,
+      "mean_delta_nll": 0.2375952265157103,
+      "white": {
+       "puzzles": 2329,
+       "lost": 178,
+       "gained": 107,
+       "delta_solve_rate": -0.030485186775440102
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 174,
+       "gained": 93,
+       "delta_solve_rate": -0.038461538461538464
+      }
+     },
+     {
+      "unit": "block2.state.sqc5",
+      "cut": "squarec5",
+      "channel": null,
+      "delta_solved": -151,
+      "lost": 388,
+      "gained": 237,
+      "mcnemar_p": 1.653863574246286e-09,
+      "delta_pelo": -77.70525596705738,
+      "mean_delta_nll": 0.2835216696142075,
+      "white": {
+       "puzzles": 2329,
+       "lost": 178,
+       "gained": 138,
+       "delta_solve_rate": -0.017174753112924
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 210,
+       "gained": 99,
+       "delta_solve_rate": -0.05270655270655271
+      }
+     },
+     {
+      "unit": "block2.state.sqe7",
+      "cut": "squaree7",
+      "channel": null,
+      "delta_solved": -151,
+      "lost": 376,
+      "gained": 225,
+      "mcnemar_p": 7.735658778769474e-10,
+      "delta_pelo": -77.70525596705738,
+      "mean_delta_nll": 0.249228375919978,
+      "white": {
+       "puzzles": 2329,
+       "lost": 203,
+       "gained": 117,
+       "delta_solve_rate": -0.0369257191927866
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 173,
+       "gained": 108,
+       "delta_solve_rate": -0.030864197530864196
+      }
+     },
+     {
+      "unit": "block2.state.sqd6",
+      "cut": "squared6",
+      "channel": null,
+      "delta_solved": -141,
+      "lost": 373,
+      "gained": 232,
+      "mcnemar_p": 1.0847629483779498e-08,
+      "delta_pelo": -72.56479838686664,
+      "mean_delta_nll": 0.23022286479643272,
+      "white": {
+       "puzzles": 2329,
+       "lost": 182,
+       "gained": 136,
+       "delta_solve_rate": -0.0197509660798626
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 191,
+       "gained": 96,
+       "delta_solve_rate": -0.04510921177587844
+      }
+     },
+     {
+      "unit": "block2.state.sqc6",
+      "cut": "squarec6",
+      "channel": null,
+      "delta_solved": -140,
+      "lost": 355,
+      "gained": 215,
+      "mcnemar_p": 4.8953768392899015e-09,
+      "delta_pelo": -72.05071517059378,
+      "mean_delta_nll": 0.2898408734408683,
+      "white": {
+       "puzzles": 2329,
+       "lost": 175,
+       "gained": 121,
+       "delta_solve_rate": -0.023185916702447403
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 180,
+       "gained": 94,
+       "delta_solve_rate": -0.04083570750237417
+      }
+     },
+     {
+      "unit": "block2.state.sqd2",
+      "cut": "squared2",
+      "channel": null,
+      "delta_solved": -139,
+      "lost": 391,
+      "gained": 252,
+      "mcnemar_p": 4.689024254795483e-08,
+      "delta_pelo": -71.53662504708154,
+      "mean_delta_nll": 0.2834745672178259,
+      "white": {
+       "puzzles": 2329,
+       "lost": 201,
+       "gained": 135,
+       "delta_solve_rate": -0.028338342636324603
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 190,
+       "gained": 117,
+       "delta_solve_rate": -0.03466286799620133
+      }
+     },
+     {
+      "unit": "block2.state.sqg5",
+      "cut": "squareg5",
+      "channel": null,
+      "delta_solved": -137,
+      "lost": 407,
+      "gained": 270,
+      "mcnemar_p": 1.5705468147908748e-07,
+      "delta_pelo": -70.5084239818375,
+      "mean_delta_nll": 0.38939044326281314,
+      "white": {
+       "puzzles": 2329,
+       "lost": 218,
+       "gained": 145,
+       "delta_solve_rate": -0.0313439244310863
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 189,
+       "gained": 125,
+       "delta_solve_rate": -0.030389363722697058
+      }
+     },
+     {
+      "unit": "block2.state.sqg3",
+      "cut": "squareg3",
+      "channel": null,
+      "delta_solved": -129,
+      "lost": 361,
+      "gained": 232,
+      "mcnemar_p": 1.317902390045663e-07,
+      "delta_pelo": -66.3953386108019,
+      "mean_delta_nll": 0.30396158801488316,
+      "white": {
+       "puzzles": 2329,
+       "lost": 183,
+       "gained": 125,
+       "delta_solve_rate": -0.0249033920137398
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 178,
+       "gained": 107,
+       "delta_solve_rate": -0.033713200379867046
+      }
+     },
+     {
+      "unit": "block2.state.sqh4",
+      "cut": "squareh4",
+      "channel": null,
+      "delta_solved": -128,
+      "lost": 318,
+      "gained": 190,
+      "mcnemar_p": 1.4805735466035098e-08,
+      "delta_pelo": -65.88117091751565,
+      "mean_delta_nll": 0.25838987648387524,
+      "white": {
+       "puzzles": 2329,
+       "lost": 162,
+       "gained": 104,
+       "delta_solve_rate": -0.0249033920137398
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 156,
+       "gained": 86,
+       "delta_solve_rate": -0.03323836657169991
+      }
+     },
+     {
+      "unit": "block2.state.sqc3",
+      "cut": "squarec3",
+      "channel": null,
+      "delta_solved": -124,
+      "lost": 370,
+      "gained": 246,
+      "mcnemar_p": 6.632084248394674e-07,
+      "delta_pelo": -63.824427943523006,
+      "mean_delta_nll": 0.35113801987093096,
+      "white": {
+       "puzzles": 2329,
+       "lost": 178,
+       "gained": 127,
+       "delta_solve_rate": -0.021897810218978103
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 192,
+       "gained": 119,
+       "delta_solve_rate": -0.03466286799620133
+      }
+     },
+     {
+      "unit": "block2.state.sqg7",
+      "cut": "squareg7",
+      "channel": null,
+      "delta_solved": -117,
+      "lost": 275,
+      "gained": 158,
+      "mcnemar_p": 2.0498555127794128e-08,
+      "delta_pelo": -60.2248460739238,
+      "mean_delta_nll": 0.20239975388920967,
+      "white": {
+       "puzzles": 2329,
+       "lost": 141,
+       "gained": 84,
+       "delta_solve_rate": -0.024474023185916703
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 134,
+       "gained": 74,
+       "delta_solve_rate": -0.02849002849002849
+      }
+     },
+     {
+      "unit": "block2.state.sqc7",
+      "cut": "squarec7",
+      "channel": null,
+      "delta_solved": -115,
+      "lost": 271,
+      "gained": 156,
+      "mcnemar_p": 2.8667513284132192e-08,
+      "delta_pelo": -59.19632733378057,
+      "mean_delta_nll": 0.200228750995937,
+      "white": {
+       "puzzles": 2329,
+       "lost": 129,
+       "gained": 84,
+       "delta_solve_rate": -0.019321597252039503
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 142,
+       "gained": 72,
+       "delta_solve_rate": -0.03323836657169991
+      }
+     },
+     {
+      "unit": "block2.state.sqb6",
+      "cut": "squareb6",
+      "channel": null,
+      "delta_solved": -111,
+      "lost": 275,
+      "gained": 164,
+      "mcnemar_p": 1.3124015912261863e-07,
+      "delta_pelo": -57.13919957428425,
+      "mean_delta_nll": 0.19175190915183293,
+      "white": {
+       "puzzles": 2329,
+       "lost": 143,
+       "gained": 81,
+       "delta_solve_rate": -0.026620867325032202
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 132,
+       "gained": 83,
+       "delta_solve_rate": -0.023266856600189935
+      }
+     },
+     {
+      "unit": "block2.state.sqh7",
+      "cut": "squareh7",
+      "channel": null,
+      "delta_solved": -111,
+      "lost": 227,
+      "gained": 116,
+      "mcnemar_p": 2.0875641363822404e-09,
+      "delta_pelo": -57.13919957428425,
+      "mean_delta_nll": 0.18342581783182996,
+      "white": {
+       "puzzles": 2329,
+       "lost": 120,
+       "gained": 56,
+       "delta_solve_rate": -0.027479604980678404
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 107,
+       "gained": 60,
+       "delta_solve_rate": -0.02231718898385565
+      }
+     },
+     {
+      "unit": "block2.state.sqc2",
+      "cut": "squarec2",
+      "channel": null,
+      "delta_solved": -110,
+      "lost": 328,
+      "gained": 218,
+      "mcnemar_p": 2.8720120321567983e-06,
+      "delta_pelo": -56.62489868704142,
+      "mean_delta_nll": 0.21257276045666335,
+      "white": {
+       "puzzles": 2329,
+       "lost": 159,
+       "gained": 117,
+       "delta_solve_rate": -0.018033490768570203
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 169,
+       "gained": 101,
+       "delta_solve_rate": -0.032288698955365625
+      }
+     },
+     {
+      "unit": "block2.state.sqd1",
+      "cut": "squared1",
+      "channel": null,
+      "delta_solved": -102,
+      "lost": 320,
+      "gained": 218,
+      "mcnemar_p": 1.2614330220099178e-05,
+      "delta_pelo": -52.51021502963067,
+      "mean_delta_nll": 0.24843674582574649,
+      "white": {
+       "puzzles": 2329,
+       "lost": 159,
+       "gained": 113,
+       "delta_solve_rate": -0.0197509660798626
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 161,
+       "gained": 105,
+       "delta_solve_rate": -0.026590693257359924
+      }
+     },
+     {
+      "unit": "block2.state.sqh6",
+      "cut": "squareh6",
+      "channel": null,
+      "delta_solved": -100,
+      "lost": 284,
+      "gained": 184,
+      "mcnemar_p": 4.373471530122434e-06,
+      "delta_pelo": -51.48146642074107,
+      "mean_delta_nll": 0.2024225679072469,
+      "white": {
+       "puzzles": 2329,
+       "lost": 150,
+       "gained": 109,
+       "delta_solve_rate": -0.017604121940747102
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 134,
+       "gained": 75,
+       "delta_solve_rate": -0.02801519468186135
+      }
+     },
+     {
+      "unit": "block2.state.sqh2",
+      "cut": "squareh2",
+      "channel": null,
+      "delta_solved": -99,
+      "lost": 242,
+      "gained": 143,
+      "mcnemar_p": 5.138820215473432e-07,
+      "delta_pelo": -50.96708033138657,
+      "mean_delta_nll": 0.11236667603967986,
+      "white": {
+       "puzzles": 2329,
+       "lost": 125,
+       "gained": 76,
+       "delta_solve_rate": -0.0210390725633319
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 117,
+       "gained": 67,
+       "delta_solve_rate": -0.023741690408357077
+      }
+     },
+     {
+      "unit": "block2.state.sqb7",
+      "cut": "squareb7",
+      "channel": null,
+      "delta_solved": -94,
+      "lost": 216,
+      "gained": 122,
+      "mcnemar_p": 3.5792736516310694e-07,
+      "delta_pelo": -48.39503108627741,
+      "mean_delta_nll": 0.18935780576966074,
+      "white": {
+       "puzzles": 2329,
+       "lost": 107,
+       "gained": 64,
+       "delta_solve_rate": -0.0184628595963933
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 109,
+       "gained": 58,
+       "delta_solve_rate": -0.024216524216524215
+      }
+     },
+     {
+      "unit": "block2.state.sqe1",
+      "cut": "squaree1",
+      "channel": null,
+      "delta_solved": -89,
+      "lost": 292,
+      "gained": 203,
+      "mcnemar_p": 7.334359092481607e-05,
+      "delta_pelo": -45.822781670892255,
+      "mean_delta_nll": 0.15440503492100588,
+      "white": {
+       "puzzles": 2329,
+       "lost": 149,
+       "gained": 106,
+       "delta_solve_rate": -0.0184628595963933
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 143,
+       "gained": 97,
+       "delta_solve_rate": -0.02184235517568851
+      }
+     },
+     {
+      "unit": "block2.state.sqd8",
+      "cut": "squared8",
+      "channel": null,
+      "delta_solved": -88,
+      "lost": 240,
+      "gained": 152,
+      "mcnemar_p": 1.0261977701264367e-05,
+      "delta_pelo": -45.3083075068912,
+      "mean_delta_nll": 0.09142286080988848,
+      "white": {
+       "puzzles": 2329,
+       "lost": 117,
+       "gained": 78,
+       "delta_solve_rate": -0.016745384285100903
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 123,
+       "gained": 74,
+       "delta_solve_rate": -0.023266856600189935
+      }
+     },
+     {
+      "unit": "block2.state.sqb5",
+      "cut": "squareb5",
+      "channel": null,
+      "delta_solved": -84,
+      "lost": 310,
+      "gained": 226,
+      "mcnemar_p": 0.00032850521712111437,
+      "delta_pelo": -43.250329126110046,
+      "mean_delta_nll": 0.26697358570724156,
+      "white": {
+       "puzzles": 2329,
+       "lost": 148,
+       "gained": 132,
+       "delta_solve_rate": -0.006869901245169601
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 162,
+       "gained": 94,
+       "delta_solve_rate": -0.032288698955365625
+      }
+     },
+     {
+      "unit": "block2.state.sqb2",
+      "cut": "squareb2",
+      "channel": null,
+      "delta_solved": -83,
+      "lost": 261,
+      "gained": 178,
+      "mcnemar_p": 8.693943315666534e-05,
+      "delta_pelo": -42.735813981572846,
+      "mean_delta_nll": 0.15576461458925459,
+      "white": {
+       "puzzles": 2329,
+       "lost": 128,
+       "gained": 93,
+       "delta_solve_rate": -0.015027908973808502
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 133,
+       "gained": 85,
+       "delta_solve_rate": -0.022792022792022793
+      }
+     },
+     {
+      "unit": "block2.state.sqb4",
+      "cut": "squareb4",
+      "channel": null,
+      "delta_solved": -83,
+      "lost": 315,
+      "gained": 232,
+      "mcnemar_p": 0.00044450074372007334,
+      "delta_pelo": -42.735813981572846,
+      "mean_delta_nll": 0.16564166940320305,
+      "white": {
+       "puzzles": 2329,
+       "lost": 153,
+       "gained": 112,
+       "delta_solve_rate": -0.017604121940747102
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 162,
+       "gained": 120,
+       "delta_solve_rate": -0.019943019943019943
+      }
+     },
+     {
+      "unit": "block2.state.sqh5",
+      "cut": "squareh5",
+      "channel": null,
+      "delta_solved": -80,
+      "lost": 278,
+      "gained": 198,
+      "mcnemar_p": 0.00028483675808927057,
+      "delta_pelo": -41.19221885172965,
+      "mean_delta_nll": 0.2282203266723659,
+      "white": {
+       "puzzles": 2329,
+       "lost": 153,
+       "gained": 101,
+       "delta_solve_rate": -0.0223271790468012
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 125,
+       "gained": 97,
+       "delta_solve_rate": -0.013295346628679962
+      }
+     },
+     {
+      "unit": "block2.state.sqc8",
+      "cut": "squarec8",
+      "channel": null,
+      "delta_solved": -80,
+      "lost": 205,
+      "gained": 125,
+      "mcnemar_p": 1.2487560329387287e-05,
+      "delta_pelo": -41.19221885172965,
+      "mean_delta_nll": 0.0958353631475598,
+      "white": {
+       "puzzles": 2329,
+       "lost": 93,
+       "gained": 63,
+       "delta_solve_rate": -0.012881064834693002
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 112,
+       "gained": 62,
+       "delta_solve_rate": -0.023741690408357077
+      }
+     },
+     {
+      "unit": "block2.state.sqb3",
+      "cut": "squareb3",
+      "channel": null,
+      "delta_solved": -78,
+      "lost": 302,
+      "gained": 224,
+      "mcnemar_p": 0.0007713792219639346,
+      "delta_pelo": -40.16311378236014,
+      "mean_delta_nll": 0.24749518024159223,
+      "white": {
+       "puzzles": 2329,
+       "lost": 150,
+       "gained": 113,
+       "delta_solve_rate": -0.0158866466294547
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 152,
+       "gained": 111,
+       "delta_solve_rate": -0.0194681861348528
+      }
+     },
+     {
+      "unit": "block2.state.sqa3",
+      "cut": "squarea3",
+      "channel": null,
+      "delta_solved": -75,
+      "lost": 212,
+      "gained": 137,
+      "mcnemar_p": 7.030403569586897e-05,
+      "delta_pelo": -38.619393232524544,
+      "mean_delta_nll": 0.09208388014926482,
+      "white": {
+       "puzzles": 2329,
+       "lost": 95,
+       "gained": 68,
+       "delta_solve_rate": -0.011592958351223702
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 117,
+       "gained": 69,
+       "delta_solve_rate": -0.022792022792022793
+      }
+     },
+     {
+      "unit": "block2.state.sqf1",
+      "cut": "squaref1",
+      "channel": null,
+      "delta_solved": -74,
+      "lost": 274,
+      "gained": 200,
+      "mcnemar_p": 0.000781993563982691,
+      "delta_pelo": -38.10480283611696,
+      "mean_delta_nll": 0.15305120301219594,
+      "white": {
+       "puzzles": 2329,
+       "lost": 140,
+       "gained": 104,
+       "delta_solve_rate": -0.015457277801631602
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 134,
+       "gained": 96,
+       "delta_solve_rate": -0.018043684710351376
+      }
+     },
+     {
+      "unit": "block2.state.sqa5",
+      "cut": "squarea5",
+      "channel": null,
+      "delta_solved": -67,
+      "lost": 228,
+      "gained": 161,
+      "mcnemar_p": 0.0007973304160035251,
+      "delta_pelo": -34.50243132718015,
+      "mean_delta_nll": 0.12038299767675194,
+      "white": {
+       "puzzles": 2329,
+       "lost": 117,
+       "gained": 83,
+       "delta_solve_rate": -0.014598540145985401
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 111,
+       "gained": 78,
+       "delta_solve_rate": -0.01566951566951567
+      }
+     },
+     {
+      "unit": "block2.state.sqf8",
+      "cut": "squaref8",
+      "channel": null,
+      "delta_solved": -64,
+      "lost": 199,
+      "gained": 135,
+      "mcnemar_p": 0.0005468560641570691,
+      "delta_pelo": -32.95842863648477,
+      "mean_delta_nll": 0.06794843603988107,
+      "white": {
+       "puzzles": 2329,
+       "lost": 103,
+       "gained": 72,
+       "delta_solve_rate": -0.013310433662516101
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 96,
+       "gained": 63,
+       "delta_solve_rate": -0.01566951566951567
+      }
+     },
+     {
+      "unit": "block2.state.sqa7",
+      "cut": "squarea7",
+      "channel": null,
+      "delta_solved": -59,
+      "lost": 154,
+      "gained": 95,
+      "mcnemar_p": 0.0002231121169604954,
+      "delta_pelo": -30.384916219882143,
+      "mean_delta_nll": 0.09676158974008066,
+      "white": {
+       "puzzles": 2329,
+       "lost": 74,
+       "gained": 48,
+       "delta_solve_rate": -0.0111635895234006
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 80,
+       "gained": 47,
+       "delta_solve_rate": -0.01566951566951567
+      }
+     },
+     {
+      "unit": "block2.state.sqe8",
+      "cut": "squaree8",
+      "channel": null,
+      "delta_solved": -57,
+      "lost": 211,
+      "gained": 154,
+      "mcnemar_p": 0.0033215590461465176,
+      "delta_pelo": -29.355449595956543,
+      "mean_delta_nll": 0.0798630292211337,
+      "white": {
+       "puzzles": 2329,
+       "lost": 101,
+       "gained": 80,
+       "delta_solve_rate": -0.009016745384285102
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 110,
+       "gained": 74,
+       "delta_solve_rate": -0.017094017094017096
+      }
+     },
+     {
+      "unit": "block2.state.sqa6",
+      "cut": "squarea6",
+      "channel": null,
+      "delta_solved": -56,
+      "lost": 179,
+      "gained": 123,
+      "mcnemar_p": 0.001509435816399184,
+      "delta_pelo": -28.840702977882756,
+      "mean_delta_nll": 0.1065954233892472,
+      "white": {
+       "puzzles": 2329,
+       "lost": 89,
+       "gained": 64,
+       "delta_solve_rate": -0.010734220695577501
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 90,
+       "gained": 59,
+       "delta_solve_rate": -0.014719848053181387
+      }
+     },
+     {
+      "unit": "block2.state.sqh1",
+      "cut": "squareh1",
+      "channel": null,
+      "delta_solved": -54,
+      "lost": 172,
+      "gained": 118,
+      "mcnemar_p": 0.00180771636087114,
+      "delta_pelo": -27.81118301227434,
+      "mean_delta_nll": 0.06907457638912248,
+      "white": {
+       "puzzles": 2329,
+       "lost": 80,
+       "gained": 61,
+       "delta_solve_rate": -0.008158007728638901
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 92,
+       "gained": 57,
+       "delta_solve_rate": -0.016619183285849954
+      }
+     },
+     {
+      "unit": "block2.state.sqb8",
+      "cut": "squareb8",
+      "channel": null,
+      "delta_solved": -54,
+      "lost": 161,
+      "gained": 107,
+      "mcnemar_p": 0.0011655835720370724,
+      "delta_pelo": -27.81118301227434,
+      "mean_delta_nll": 0.06639082021003309,
+      "white": {
+       "puzzles": 2329,
+       "lost": 87,
+       "gained": 48,
+       "delta_solve_rate": -0.016745384285100903
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 74,
+       "gained": 59,
+       "delta_solve_rate": -0.007122507122507123
+      }
+     },
+     {
+      "unit": "block2.state.sqa4",
+      "cut": "squarea4",
+      "channel": null,
+      "delta_solved": -52,
+      "lost": 226,
+      "gained": 174,
+      "mcnemar_p": 0.010681803662634513,
+      "delta_pelo": -26.781627251127247,
+      "mean_delta_nll": 0.14167615839667627,
+      "white": {
+       "puzzles": 2329,
+       "lost": 103,
+       "gained": 77,
+       "delta_solve_rate": -0.0111635895234006
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 123,
+       "gained": 97,
+       "delta_solve_rate": -0.012345679012345678
+      }
+     },
+     {
+      "unit": "block2.state.sqg8",
+      "cut": "squareg8",
+      "channel": null,
+      "delta_solved": -50,
+      "lost": 161,
+      "gained": 111,
+      "mcnemar_p": 0.00289881234319029,
+      "delta_pelo": -25.75203550698643,
+      "mean_delta_nll": 0.04617471114019396,
+      "white": {
+       "puzzles": 2329,
+       "lost": 81,
+       "gained": 58,
+       "delta_solve_rate": -0.0098754830399313
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 80,
+       "gained": 53,
+       "delta_solve_rate": -0.01282051282051282
+      }
+     },
+     {
+      "unit": "block2.state.sqc1",
+      "cut": "squarec1",
+      "channel": null,
+      "delta_solved": -39,
+      "lost": 244,
+      "gained": 205,
+      "mcnemar_p": 0.07280206157690668,
+      "delta_pelo": -20.088629346965718,
+      "mean_delta_nll": 0.1352094291859509,
+      "white": {
+       "puzzles": 2329,
+       "lost": 122,
+       "gained": 114,
+       "delta_solve_rate": -0.0034349506225848005
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 122,
+       "gained": 91,
+       "delta_solve_rate": -0.014719848053181387
+      }
+     },
+     {
+      "unit": "block2.state.sqh8",
+      "cut": "squareh8",
+      "channel": null,
+      "delta_solved": -39,
+      "lost": 122,
+      "gained": 83,
+      "mcnemar_p": 0.007799358592168097,
+      "delta_pelo": -20.088629346965718,
+      "mean_delta_nll": 0.03810142740489665,
+      "white": {
+       "puzzles": 2329,
+       "lost": 60,
+       "gained": 53,
+       "delta_solve_rate": -0.0030055817947617003
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 62,
+       "gained": 30,
+       "delta_solve_rate": -0.015194681861348529
+      }
+     },
+     {
+      "unit": "block2.state.sqh3",
+      "cut": "squareh3",
+      "channel": null,
+      "delta_solved": -34,
+      "lost": 222,
+      "gained": 188,
+      "mcnemar_p": 0.10303751468129399,
+      "delta_pelo": -17.513983690610075,
+      "mean_delta_nll": 0.14251124446097607,
+      "white": {
+       "puzzles": 2329,
+       "lost": 115,
+       "gained": 94,
+       "delta_solve_rate": -0.009016745384285102
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 107,
+       "gained": 94,
+       "delta_solve_rate": -0.006172839506172839
+      }
+     },
+     {
+      "unit": "block2.state.sqa2",
+      "cut": "squarea2",
+      "channel": null,
+      "delta_solved": -29,
+      "lost": 167,
+      "gained": 138,
+      "mcnemar_p": 0.10872203600061303,
+      "delta_pelo": -14.939102611115686,
+      "mean_delta_nll": 0.05089243642267642,
+      "white": {
+       "puzzles": 2329,
+       "lost": 72,
+       "gained": 67,
+       "delta_solve_rate": -0.0021468441391155
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 95,
+       "gained": 71,
+       "delta_solve_rate": -0.011396011396011397
+      }
+     },
+     {
+      "unit": "block2.state.sqa8",
+      "cut": "squarea8",
+      "channel": null,
+      "delta_solved": -29,
+      "lost": 102,
+      "gained": 73,
+      "mcnemar_p": 0.033994576597940786,
+      "delta_pelo": -14.939102611115686,
+      "mean_delta_nll": 0.04830331198761939,
+      "white": {
+       "puzzles": 2329,
+       "lost": 54,
+       "gained": 34,
+       "delta_solve_rate": -0.008587376556462
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 48,
+       "gained": 39,
+       "delta_solve_rate": -0.004273504273504274
+      }
+     },
+     {
+      "unit": "block2.state.sqg1",
+      "cut": "squareg1",
+      "channel": null,
+      "delta_solved": -19,
+      "lost": 180,
+      "gained": 161,
+      "mcnemar_p": 0.32968832892495276,
+      "delta_pelo": -9.788622495903837,
+      "mean_delta_nll": 0.06422575931247422,
+      "white": {
+       "puzzles": 2329,
+       "lost": 85,
+       "gained": 80,
+       "delta_solve_rate": -0.0021468441391155
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 95,
+       "gained": 81,
+       "delta_solve_rate": -0.006647673314339981
+      }
+     },
+     {
+      "unit": "block2.state.sqa1",
+      "cut": "squarea1",
+      "channel": null,
+      "delta_solved": 8,
+      "lost": 110,
+      "gained": 118,
+      "mcnemar_p": 0.6430402573269816,
+      "delta_pelo": 4.1226188901223395,
+      "mean_delta_nll": 0.035775239999262194,
+      "white": {
+       "puzzles": 2329,
+       "lost": 45,
+       "gained": 58,
+       "delta_solve_rate": 0.0055817947617003
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 65,
+       "gained": 60,
+       "delta_solve_rate": -0.0023741690408357074
+      }
+     },
+     {
+      "unit": "block2.state.sqb1",
+      "cut": "squareb1",
+      "channel": null,
+      "delta_solved": 20,
+      "lost": 158,
+      "gained": 178,
+      "mcnemar_p": 0.29994416234132776,
+      "delta_pelo": 10.307798937987627,
+      "mean_delta_nll": 0.060078812581264865,
+      "white": {
+       "puzzles": 2329,
+       "lost": 79,
+       "gained": 93,
+       "delta_solve_rate": 0.0060111635895234005
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 79,
+       "gained": 85,
+       "delta_solve_rate": 0.002849002849002849
+      }
+     }
+    ],
+    "square_total_delta_solved": -7289
+   },
+   "mean": {
+    "ranks": [
+     {
+      "unit": "block2.state.rank1",
+      "cut": "rank1",
+      "channel": null,
+      "delta_solved": -179,
+      "lost": 385,
+      "gained": 206,
+      "mcnemar_p": 1.6053936461222316e-13,
+      "delta_pelo": -92.09508181215733,
+      "mean_delta_nll": 1.0128830113098042,
+      "white": {
+       "puzzles": 2329,
+       "lost": 185,
+       "gained": 109,
+       "delta_solve_rate": -0.032632030914555604
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 200,
+       "gained": 97,
+       "delta_solve_rate": -0.048907882241215575
+      }
+     },
+     {
+      "unit": "block2.state.rank2",
+      "cut": "rank2",
+      "channel": null,
+      "delta_solved": -178,
+      "lost": 440,
+      "gained": 262,
+      "mcnemar_p": 1.8696980644685996e-11,
+      "delta_pelo": -91.58124308561173,
+      "mean_delta_nll": 0.9938222605589122,
+      "white": {
+       "puzzles": 2329,
+       "lost": 215,
+       "gained": 118,
+       "delta_solve_rate": -0.04164877629884071
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 225,
+       "gained": 144,
+       "delta_solve_rate": -0.038461538461538464
+      }
+     },
+     {
+      "unit": "block2.state.rank3",
+      "cut": "rank3",
+      "channel": null,
+      "delta_solved": -382,
+      "lost": 641,
+      "gained": 259,
+      "mcnemar_p": 4.3926953352995126e-38,
+      "delta_pelo": -196.31600021776694,
+      "mean_delta_nll": 2.220296144801197,
+      "white": {
+       "puzzles": 2329,
+       "lost": 318,
+       "gained": 140,
+       "delta_solve_rate": -0.07642765135251181
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 323,
+       "gained": 119,
+       "delta_solve_rate": -0.09686609686609686
+      }
+     },
+     {
+      "unit": "block2.state.rank4",
+      "cut": "rank4",
+      "channel": null,
+      "delta_solved": -586,
+      "lost": 841,
+      "gained": 255,
+      "mcnemar_p": 1.565301231961485e-73,
+      "delta_pelo": -301.0202824029502,
+      "mean_delta_nll": 2.499079689178554,
+      "white": {
+       "puzzles": 2329,
+       "lost": 415,
+       "gained": 137,
+       "delta_solve_rate": -0.11936453413482181
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 426,
+       "gained": 118,
+       "delta_solve_rate": -0.1462488129154796
+      }
+     },
+     {
+      "unit": "block2.state.rank5",
+      "cut": "rank5",
+      "channel": null,
+      "delta_solved": -824,
+      "lost": 1022,
+      "gained": 198,
+      "mcnemar_p": 3.8816878555243763e-134,
+      "delta_pelo": -423.4444530023052,
+      "mean_delta_nll": 2.8752956354456187,
+      "white": {
+       "puzzles": 2329,
+       "lost": 504,
+       "gained": 105,
+       "delta_solve_rate": -0.17131816230141692
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 518,
+       "gained": 93,
+       "delta_solve_rate": -0.20180436847103514
+      }
+     },
+     {
+      "unit": "block2.state.rank6",
+      "cut": "rank6",
+      "channel": null,
+      "delta_solved": -703,
+      "lost": 890,
+      "gained": 187,
+      "mcnemar_p": 4.025875337960306e-110,
+      "delta_pelo": -361.1459951070415,
+      "mean_delta_nll": 2.124728514364552,
+      "white": {
+       "puzzles": 2329,
+       "lost": 466,
+       "gained": 97,
+       "delta_solve_rate": -0.1584370974667239
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 424,
+       "gained": 90,
+       "delta_solve_rate": -0.15859449192782527
+      }
+     },
+     {
+      "unit": "block2.state.rank7",
+      "cut": "rank7",
+      "channel": null,
+      "delta_solved": -616,
+      "lost": 754,
+      "gained": 138,
+      "mcnemar_p": 2.0945449782537888e-103,
+      "delta_pelo": -316.42913687486134,
+      "mean_delta_nll": 1.7515146553784908,
+      "white": {
+       "puzzles": 2329,
+       "lost": 375,
+       "gained": 69,
+       "delta_solve_rate": -0.13138686131386862
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 379,
+       "gained": 69,
+       "delta_solve_rate": -0.14719848053181386
+      }
+     },
+     {
+      "unit": "block2.state.rank8",
+      "cut": "rank8",
+      "channel": null,
+      "delta_solved": -241,
+      "lost": 323,
+      "gained": 82,
+      "mcnemar_p": 6.55636699548129e-35,
+      "delta_pelo": -123.9424296212319,
+      "mean_delta_nll": 0.6496672231312096,
+      "white": {
+       "puzzles": 2329,
+       "lost": 164,
+       "gained": 49,
+       "delta_solve_rate": -0.04937741519965651
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 159,
+       "gained": 33,
+       "delta_solve_rate": -0.05982905982905983
+      }
+     }
+    ],
+    "files": [
+     {
+      "unit": "block2.state.filea",
+      "cut": "filea",
+      "channel": null,
+      "delta_solved": -149,
+      "lost": 261,
+      "gained": 112,
+      "mcnemar_p": 7.968416712325645e-15,
+      "delta_pelo": -76.67721835521616,
+      "mean_delta_nll": 0.8597108189357456,
+      "white": {
+       "puzzles": 2329,
+       "lost": 121,
+       "gained": 49,
+       "delta_solve_rate": -0.030914555603263203
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 140,
+       "gained": 63,
+       "delta_solve_rate": -0.0365622032288699
+      }
+     },
+     {
+      "unit": "block2.state.fileb",
+      "cut": "fileb",
+      "channel": null,
+      "delta_solved": -229,
+      "lost": 390,
+      "gained": 161,
+      "mcnemar_p": 6.234390998447894e-23,
+      "delta_pelo": -117.77993640480099,
+      "mean_delta_nll": 1.2431731384368128,
+      "white": {
+       "puzzles": 2329,
+       "lost": 193,
+       "gained": 69,
+       "delta_solve_rate": -0.053241734650064404
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 197,
+       "gained": 92,
+       "delta_solve_rate": -0.04985754985754986
+      }
+     },
+     {
+      "unit": "block2.state.filec",
+      "cut": "filec",
+      "channel": null,
+      "delta_solved": -409,
+      "lost": 619,
+      "gained": 210,
+      "mcnemar_p": 1.5425612942984918e-47,
+      "delta_pelo": -210.1707920292929,
+      "mean_delta_nll": 1.8143055967272166,
+      "white": {
+       "puzzles": 2329,
+       "lost": 289,
+       "gained": 112,
+       "delta_solve_rate": -0.07599828252468871
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 330,
+       "gained": 98,
+       "delta_solve_rate": -0.11016144349477683
+      }
+     },
+     {
+      "unit": "block2.state.filed",
+      "cut": "filed",
+      "channel": null,
+      "delta_solved": -498,
+      "lost": 763,
+      "gained": 265,
+      "mcnemar_p": 1.9186127093898381e-56,
+      "delta_pelo": -255.84295930434428,
+      "mean_delta_nll": 2.306592868082922,
+      "white": {
+       "puzzles": 2329,
+       "lost": 388,
+       "gained": 143,
+       "delta_solve_rate": -0.1051953628166595
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 375,
+       "gained": 122,
+       "delta_solve_rate": -0.1201329534662868
+      }
+     },
+     {
+      "unit": "block2.state.filee",
+      "cut": "filee",
+      "channel": null,
+      "delta_solved": -580,
+      "lost": 817,
+      "gained": 237,
+      "mcnemar_p": 4.031903339983034e-75,
+      "delta_pelo": -297.93904983488255,
+      "mean_delta_nll": 2.678962885067511,
+      "white": {
+       "puzzles": 2329,
+       "lost": 413,
+       "gained": 128,
+       "delta_solve_rate": -0.12237011592958351
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 404,
+       "gained": 109,
+       "delta_solve_rate": -0.14007597340930675
+      }
+     },
+     {
+      "unit": "block2.state.filef",
+      "cut": "filef",
+      "channel": null,
+      "delta_solved": -583,
+      "lost": 807,
+      "gained": 224,
+      "mcnemar_p": 8.428190956721812e-78,
+      "delta_pelo": -299.479645053505,
+      "mean_delta_nll": 2.3886445107602996,
+      "white": {
+       "puzzles": 2329,
+       "lost": 420,
+       "gained": 122,
+       "delta_solve_rate": -0.1279519106912838
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 387,
+       "gained": 102,
+       "delta_solve_rate": -0.13532763532763534
+      }
+     },
+     {
+      "unit": "block2.state.fileg",
+      "cut": "fileg",
+      "channel": null,
+      "delta_solved": -405,
+      "lost": 610,
+      "gained": 205,
+      "mcnemar_p": 1.9004351867768723e-47,
+      "delta_pelo": -208.1182446922826,
+      "mean_delta_nll": 1.6958113834725028,
+      "white": {
+       "puzzles": 2329,
+       "lost": 322,
+       "gained": 101,
+       "delta_solve_rate": -0.0948905109489051
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 288,
+       "gained": 104,
+       "delta_solve_rate": -0.08736942070275404
+      }
+     },
+     {
+      "unit": "block2.state.fileh",
+      "cut": "fileh",
+      "channel": null,
+      "delta_solved": -306,
+      "lost": 458,
+      "gained": 152,
+      "mcnemar_p": 1.4224563434024336e-36,
+      "delta_pelo": -157.31268103285447,
+      "mean_delta_nll": 1.618494956855675,
+      "white": {
+       "puzzles": 2329,
+       "lost": 251,
+       "gained": 79,
+       "delta_solve_rate": -0.0738514383855732
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 207,
+       "gained": 73,
+       "delta_solve_rate": -0.06362773029439696
+      }
+     }
+    ],
+    "squares": [
+     {
+      "unit": "block2.state.sqd5",
+      "cut": "squared5",
+      "channel": null,
+      "delta_solved": -163,
+      "lost": 259,
+      "gained": 96,
+      "mcnemar_p": 1.9937700056787837e-18,
+      "delta_pelo": -83.87293058274963,
+      "mean_delta_nll": 0.5192327984120999,
+      "white": {
+       "puzzles": 2329,
+       "lost": 129,
+       "gained": 44,
+       "delta_solve_rate": -0.0364963503649635
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 130,
+       "gained": 52,
+       "delta_solve_rate": -0.037037037037037035
+      }
+     },
+     {
+      "unit": "block2.state.sqf6",
+      "cut": "squaref6",
+      "channel": null,
+      "delta_solved": -157,
+      "lost": 245,
+      "gained": 88,
+      "mcnemar_p": 2.8637570460172637e-18,
+      "delta_pelo": -80.78921019204881,
+      "mean_delta_nll": 0.3332770228738715,
+      "white": {
+       "puzzles": 2329,
+       "lost": 130,
+       "gained": 49,
+       "delta_solve_rate": -0.0347788750536711
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 115,
+       "gained": 39,
+       "delta_solve_rate": -0.03608736942070275
+      }
+     },
+     {
+      "unit": "block2.state.sqf5",
+      "cut": "squaref5",
+      "channel": null,
+      "delta_solved": -140,
+      "lost": 222,
+      "gained": 82,
+      "mcnemar_p": 4.644053449854844e-16,
+      "delta_pelo": -72.05071517059378,
+      "mean_delta_nll": 0.40874370466225,
+      "white": {
+       "puzzles": 2329,
+       "lost": 119,
+       "gained": 46,
+       "delta_solve_rate": -0.0313439244310863
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 103,
+       "gained": 36,
+       "delta_solve_rate": -0.03181386514719848
+      }
+     },
+     {
+      "unit": "block2.state.sqe5",
+      "cut": "squaree5",
+      "channel": null,
+      "delta_solved": -131,
+      "lost": 224,
+      "gained": 93,
+      "mcnemar_p": 1.2763247082168454e-13,
+      "delta_pelo": -67.42365250518787,
+      "mean_delta_nll": 0.5335852884823467,
+      "white": {
+       "puzzles": 2329,
+       "lost": 115,
+       "gained": 46,
+       "delta_solve_rate": -0.029626449119793903
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 109,
+       "gained": 47,
+       "delta_solve_rate": -0.029439696106362774
+      }
+     },
+     {
+      "unit": "block2.state.sqf7",
+      "cut": "squaref7",
+      "channel": null,
+      "delta_solved": -124,
+      "lost": 192,
+      "gained": 68,
+      "mcnemar_p": 7.210625957503875e-15,
+      "delta_pelo": -63.824427943523006,
+      "mean_delta_nll": 0.24293649687842292,
+      "white": {
+       "puzzles": 2329,
+       "lost": 98,
+       "gained": 40,
+       "delta_solve_rate": -0.0249033920137398
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 94,
+       "gained": 28,
+       "delta_solve_rate": -0.03133903133903134
+      }
+     },
+     {
+      "unit": "block2.state.sqh6",
+      "cut": "squareh6",
+      "channel": null,
+      "delta_solved": -120,
+      "lost": 165,
+      "gained": 45,
+      "mcnemar_p": 2.7094481351969344e-17,
+      "delta_pelo": -61.76756829711667,
+      "mean_delta_nll": 0.30819236194628824,
+      "white": {
+       "puzzles": 2329,
+       "lost": 91,
+       "gained": 29,
+       "delta_solve_rate": -0.026620867325032202
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 74,
+       "gained": 16,
+       "delta_solve_rate": -0.027540360873694207
+      }
+     },
+     {
+      "unit": "block2.state.sqe4",
+      "cut": "squaree4",
+      "channel": null,
+      "delta_solved": -111,
+      "lost": 224,
+      "gained": 113,
+      "mcnemar_p": 1.4857288584784322e-09,
+      "delta_pelo": -57.13919957428425,
+      "mean_delta_nll": 0.5528784196718844,
+      "white": {
+       "puzzles": 2329,
+       "lost": 111,
+       "gained": 58,
+       "delta_solve_rate": -0.022756547874624302
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 113,
+       "gained": 55,
+       "delta_solve_rate": -0.027540360873694207
+      }
+     },
+     {
+      "unit": "block2.state.sqe7",
+      "cut": "squaree7",
+      "channel": null,
+      "delta_solved": -108,
+      "lost": 172,
+      "gained": 64,
+      "mcnemar_p": 1.3250774906694225e-12,
+      "delta_pelo": -55.59627400881027,
+      "mean_delta_nll": 0.24741351952891286,
+      "white": {
+       "puzzles": 2329,
+       "lost": 91,
+       "gained": 42,
+       "delta_solve_rate": -0.0210390725633319
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 81,
+       "gained": 22,
+       "delta_solve_rate": -0.02801519468186135
+      }
+     },
+     {
+      "unit": "block2.state.sqe6",
+      "cut": "squaree6",
+      "channel": null,
+      "delta_solved": -107,
+      "lost": 192,
+      "gained": 85,
+      "mcnemar_p": 1.1254486502890438e-10,
+      "delta_pelo": -55.08195017017533,
+      "mean_delta_nll": 0.3755847443894745,
+      "white": {
+       "puzzles": 2329,
+       "lost": 108,
+       "gained": 45,
+       "delta_solve_rate": -0.027050236152855303
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 84,
+       "gained": 40,
+       "delta_solve_rate": -0.020892687559354226
+      }
+     },
+     {
+      "unit": "block2.state.sqh5",
+      "cut": "squareh5",
+      "channel": null,
+      "delta_solved": -106,
+      "lost": 159,
+      "gained": 53,
+      "mcnemar_p": 1.697465965818773e-13,
+      "delta_pelo": -54.56761863343036,
+      "mean_delta_nll": 0.3944439609078302,
+      "white": {
+       "puzzles": 2329,
+       "lost": 86,
+       "gained": 31,
+       "delta_solve_rate": -0.0236152855302705
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 73,
+       "gained": 22,
+       "delta_solve_rate": -0.024216524216524215
+      }
+     },
+     {
+      "unit": "block2.state.sqf3",
+      "cut": "squaref3",
+      "channel": null,
+      "delta_solved": -104,
+      "lost": 204,
+      "gained": 100,
+      "mcnemar_p": 2.449841912325201e-09,
+      "delta_pelo": -53.53893237047441,
+      "mean_delta_nll": 0.5416522506763062,
+      "white": {
+       "puzzles": 2329,
+       "lost": 102,
+       "gained": 56,
+       "delta_solve_rate": -0.0197509660798626
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 102,
+       "gained": 44,
+       "delta_solve_rate": -0.027540360873694207
+      }
+     },
+     {
+      "unit": "block2.state.sqd4",
+      "cut": "squared4",
+      "channel": null,
+      "delta_solved": -101,
+      "lost": 193,
+      "gained": 92,
+      "mcnemar_p": 2.159499429120643e-09,
+      "delta_pelo": -51.99584464556801,
+      "mean_delta_nll": 0.3843960331251331,
+      "white": {
+       "puzzles": 2329,
+       "lost": 92,
+       "gained": 48,
+       "delta_solve_rate": -0.018892228424216402
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 101,
+       "gained": 44,
+       "delta_solve_rate": -0.027065527065527065
+      }
+     },
+     {
+      "unit": "block2.state.sqc5",
+      "cut": "squarec5",
+      "channel": null,
+      "delta_solved": -99,
+      "lost": 165,
+      "gained": 66,
+      "mcnemar_p": 5.789567703381783e-11,
+      "delta_pelo": -50.96708033138657,
+      "mean_delta_nll": 0.2447979788047086,
+      "white": {
+       "puzzles": 2329,
+       "lost": 67,
+       "gained": 31,
+       "delta_solve_rate": -0.015457277801631602
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 98,
+       "gained": 35,
+       "delta_solve_rate": -0.029914529914529916
+      }
+     },
+     {
+      "unit": "block2.state.sqg6",
+      "cut": "squareg6",
+      "channel": null,
+      "delta_solved": -98,
+      "lost": 169,
+      "gained": 71,
+      "mcnemar_p": 2.1569089418796045e-10,
+      "delta_pelo": -50.45268635377852,
+      "mean_delta_nll": 0.31460048444779604,
+      "white": {
+       "puzzles": 2329,
+       "lost": 83,
+       "gained": 28,
+       "delta_solve_rate": -0.0236152855302705
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 86,
+       "gained": 43,
+       "delta_solve_rate": -0.020417853751187084
+      }
+     },
+     {
+      "unit": "block2.state.sqc6",
+      "cut": "squarec6",
+      "channel": null,
+      "delta_solved": -95,
+      "lost": 152,
+      "gained": 57,
+      "mcnemar_p": 3.644298983770192e-11,
+      "delta_pelo": -48.909456854139535,
+      "mean_delta_nll": 0.28364331910581986,
+      "white": {
+       "puzzles": 2329,
+       "lost": 67,
+       "gained": 23,
+       "delta_solve_rate": -0.018892228424216402
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 85,
+       "gained": 34,
+       "delta_solve_rate": -0.024216524216524215
+      }
+     },
+     {
+      "unit": "block2.state.sqd7",
+      "cut": "squared7",
+      "channel": null,
+      "delta_solved": -95,
+      "lost": 158,
+      "gained": 63,
+      "mcnemar_p": 1.3381944781480486e-10,
+      "delta_pelo": -48.909456854139535,
+      "mean_delta_nll": 0.19199272055334277,
+      "white": {
+       "puzzles": 2329,
+       "lost": 83,
+       "gained": 34,
+       "delta_solve_rate": -0.0210390725633319
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 75,
+       "gained": 29,
+       "delta_solve_rate": -0.02184235517568851
+      }
+     },
+     {
+      "unit": "block2.state.sqg5",
+      "cut": "squareg5",
+      "channel": null,
+      "delta_solved": -89,
+      "lost": 185,
+      "gained": 96,
+      "mcnemar_p": 1.206357066663462e-07,
+      "delta_pelo": -45.822781670892255,
+      "mean_delta_nll": 0.38135003095247166,
+      "white": {
+       "puzzles": 2329,
+       "lost": 94,
+       "gained": 52,
+       "delta_solve_rate": -0.018033490768570203
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 91,
+       "gained": 44,
+       "delta_solve_rate": -0.02231718898385565
+      }
+     },
+     {
+      "unit": "block2.state.sqh7",
+      "cut": "squareh7",
+      "channel": null,
+      "delta_solved": -85,
+      "lost": 122,
+      "gained": 37,
+      "mcnemar_p": 8.434512390659794e-12,
+      "delta_pelo": -43.76483602728831,
+      "mean_delta_nll": 0.2442536282935839,
+      "white": {
+       "puzzles": 2329,
+       "lost": 63,
+       "gained": 17,
+       "delta_solve_rate": -0.0197509660798626
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 59,
+       "gained": 20,
+       "delta_solve_rate": -0.018518518518518517
+      }
+     },
+     {
+      "unit": "block2.state.sqg7",
+      "cut": "squareg7",
+      "channel": null,
+      "delta_solved": -83,
+      "lost": 136,
+      "gained": 53,
+      "mcnemar_p": 1.3409935847820494e-09,
+      "delta_pelo": -42.735813981572846,
+      "mean_delta_nll": 0.18866717644380207,
+      "white": {
+       "puzzles": 2329,
+       "lost": 72,
+       "gained": 21,
+       "delta_solve_rate": -0.021897810218978103
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 64,
+       "gained": 32,
+       "delta_solve_rate": -0.015194681861348529
+      }
+     },
+     {
+      "unit": "block2.state.sqf4",
+      "cut": "squaref4",
+      "channel": null,
+      "delta_solved": -80,
+      "lost": 187,
+      "gained": 107,
+      "mcnemar_p": 3.5779158012601807e-06,
+      "delta_pelo": -41.19221885172965,
+      "mean_delta_nll": 0.4044123558795845,
+      "white": {
+       "puzzles": 2329,
+       "lost": 96,
+       "gained": 64,
+       "delta_solve_rate": -0.013739802490339202
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 91,
+       "gained": 43,
+       "delta_solve_rate": -0.022792022792022793
+      }
+     },
+     {
+      "unit": "block2.state.sqb5",
+      "cut": "squareb5",
+      "channel": null,
+      "delta_solved": -69,
+      "lost": 122,
+      "gained": 53,
+      "mcnemar_p": 1.9271726067256622e-07,
+      "delta_pelo": -35.53172319609985,
+      "mean_delta_nll": 0.2548167204709108,
+      "white": {
+       "puzzles": 2329,
+       "lost": 54,
+       "gained": 25,
+       "delta_solve_rate": -0.0124516960068699
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 68,
+       "gained": 28,
+       "delta_solve_rate": -0.01899335232668566
+      }
+     },
+     {
+      "unit": "block2.state.sqd1",
+      "cut": "squared1",
+      "channel": null,
+      "delta_solved": -68,
+      "lost": 145,
+      "gained": 77,
+      "mcnemar_p": 5.889738337201741e-06,
+      "delta_pelo": -35.01708157178973,
+      "mean_delta_nll": 0.20308585234465162,
+      "white": {
+       "puzzles": 2329,
+       "lost": 72,
+       "gained": 39,
+       "delta_solve_rate": -0.014169171318162302
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 73,
+       "gained": 38,
+       "delta_solve_rate": -0.016619183285849954
+      }
+     },
+     {
+      "unit": "block2.state.sqg4",
+      "cut": "squareg4",
+      "channel": null,
+      "delta_solved": -67,
+      "lost": 146,
+      "gained": 79,
+      "mcnemar_p": 9.384375713518713e-06,
+      "delta_pelo": -34.50243132718015,
+      "mean_delta_nll": 0.3301051378972501,
+      "white": {
+       "puzzles": 2329,
+       "lost": 78,
+       "gained": 38,
+       "delta_solve_rate": -0.017174753112924
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 68,
+       "gained": 41,
+       "delta_solve_rate": -0.01282051282051282
+      }
+     },
+     {
+      "unit": "block2.state.sqc7",
+      "cut": "squarec7",
+      "channel": null,
+      "delta_solved": -63,
+      "lost": 118,
+      "gained": 55,
+      "mcnemar_p": 1.894647209513829e-06,
+      "delta_pelo": -32.44374367565615,
+      "mean_delta_nll": 0.21810842015799342,
+      "white": {
+       "puzzles": 2329,
+       "lost": 59,
+       "gained": 26,
+       "delta_solve_rate": -0.014169171318162302
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 59,
+       "gained": 29,
+       "delta_solve_rate": -0.014245014245014245
+      }
+     },
+     {
+      "unit": "block2.state.sqc4",
+      "cut": "squarec4",
+      "channel": null,
+      "delta_solved": -62,
+      "lost": 147,
+      "gained": 85,
+      "mcnemar_p": 5.648364306052176e-05,
+      "delta_pelo": -31.92904997706046,
+      "mean_delta_nll": 0.3136812964397595,
+      "white": {
+       "puzzles": 2329,
+       "lost": 61,
+       "gained": 44,
+       "delta_solve_rate": -0.0072992700729927005
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 86,
+       "gained": 41,
+       "delta_solve_rate": -0.021367521367521368
+      }
+     },
+     {
+      "unit": "block2.state.sqd6",
+      "cut": "squared6",
+      "channel": null,
+      "delta_solved": -62,
+      "lost": 146,
+      "gained": 84,
+      "mcnemar_p": 5.2340368085834094e-05,
+      "delta_pelo": -31.92904997706046,
+      "mean_delta_nll": 0.2046125336355934,
+      "white": {
+       "puzzles": 2329,
+       "lost": 65,
+       "gained": 43,
+       "delta_solve_rate": -0.009446114212108201
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 81,
+       "gained": 41,
+       "delta_solve_rate": -0.01899335232668566
+      }
+     },
+     {
+      "unit": "block2.state.sqd3",
+      "cut": "squared3",
+      "channel": null,
+      "delta_solved": -60,
+      "lost": 145,
+      "gained": 85,
+      "mcnemar_p": 9.200713177789971e-05,
+      "delta_pelo": -30.899636272632506,
+      "mean_delta_nll": 0.42758971880596425,
+      "white": {
+       "puzzles": 2329,
+       "lost": 76,
+       "gained": 46,
+       "delta_solve_rate": -0.012881064834693002
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 69,
+       "gained": 39,
+       "delta_solve_rate": -0.014245014245014245
+      }
+     },
+     {
+      "unit": "block2.state.sqa5",
+      "cut": "squarea5",
+      "channel": null,
+      "delta_solved": -52,
+      "lost": 82,
+      "gained": 30,
+      "mcnemar_p": 9.322584031887767e-07,
+      "delta_pelo": -26.781627251127247,
+      "mean_delta_nll": 0.14867630275638338,
+      "white": {
+       "puzzles": 2329,
+       "lost": 31,
+       "gained": 15,
+       "delta_solve_rate": -0.006869901245169601
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 51,
+       "gained": 15,
+       "delta_solve_rate": -0.017094017094017096
+      }
+     },
+     {
+      "unit": "block2.state.sqb7",
+      "cut": "squareb7",
+      "channel": null,
+      "delta_solved": -51,
+      "lost": 103,
+      "gained": 52,
+      "mcnemar_p": 5.120483494373339e-05,
+      "delta_pelo": -26.26683588864671,
+      "mean_delta_nll": 0.19798990866349542,
+      "white": {
+       "puzzles": 2329,
+       "lost": 49,
+       "gained": 25,
+       "delta_solve_rate": -0.010304851867754402
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 54,
+       "gained": 27,
+       "delta_solve_rate": -0.01282051282051282
+      }
+     },
+     {
+      "unit": "block2.state.sqc3",
+      "cut": "squarec3",
+      "channel": null,
+      "delta_solved": -48,
+      "lost": 115,
+      "gained": 67,
+      "mcnemar_p": 0.0004616444049647101,
+      "delta_pelo": -24.722407592460513,
+      "mean_delta_nll": 0.2651392801781316,
+      "white": {
+       "puzzles": 2329,
+       "lost": 48,
+       "gained": 34,
+       "delta_solve_rate": -0.0060111635895234005
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 67,
+       "gained": 33,
+       "delta_solve_rate": -0.016144349477682812
+      }
+     },
+     {
+      "unit": "block2.state.sqb6",
+      "cut": "squareb6",
+      "channel": null,
+      "delta_solved": -46,
+      "lost": 85,
+      "gained": 39,
+      "mcnemar_p": 4.410029455395188e-05,
+      "delta_pelo": -23.692743320204954,
+      "mean_delta_nll": 0.15803853018207326,
+      "white": {
+       "puzzles": 2329,
+       "lost": 44,
+       "gained": 16,
+       "delta_solve_rate": -0.012022327179046801
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 41,
+       "gained": 23,
+       "delta_solve_rate": -0.008547008547008548
+      }
+     },
+     {
+      "unit": "block2.state.sqe1",
+      "cut": "squaree1",
+      "channel": null,
+      "delta_solved": -44,
+      "lost": 104,
+      "gained": 60,
+      "mcnemar_p": 0.0007362473784033002,
+      "delta_pelo": -22.663042502959343,
+      "mean_delta_nll": 0.18042725045650215,
+      "white": {
+       "puzzles": 2329,
+       "lost": 51,
+       "gained": 36,
+       "delta_solve_rate": -0.006440532417346501
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 53,
+       "gained": 24,
+       "delta_solve_rate": -0.013770180436847104
+      }
+     },
+     {
+      "unit": "block2.state.sqe2",
+      "cut": "squaree2",
+      "channel": null,
+      "delta_solved": -44,
+      "lost": 131,
+      "gained": 87,
+      "mcnemar_p": 0.0034916404946935594,
+      "delta_pelo": -22.663042502959343,
+      "mean_delta_nll": 0.3328598123879552,
+      "white": {
+       "puzzles": 2329,
+       "lost": 59,
+       "gained": 41,
+       "delta_solve_rate": -0.007728638900815801
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 72,
+       "gained": 46,
+       "delta_solve_rate": -0.012345679012345678
+      }
+     },
+     {
+      "unit": "block2.state.sqe8",
+      "cut": "squaree8",
+      "channel": null,
+      "delta_solved": -43,
+      "lost": 77,
+      "gained": 34,
+      "mcnemar_p": 5.494816250272135e-05,
+      "delta_pelo": -22.148178331452527,
+      "mean_delta_nll": 0.10034798220757567,
+      "white": {
+       "puzzles": 2329,
+       "lost": 37,
+       "gained": 21,
+       "delta_solve_rate": -0.006869901245169601
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 40,
+       "gained": 13,
+       "delta_solve_rate": -0.01282051282051282
+      }
+     },
+     {
+      "unit": "block2.state.sqa4",
+      "cut": "squarea4",
+      "channel": null,
+      "delta_solved": -42,
+      "lost": 71,
+      "gained": 29,
+      "mcnemar_p": 3.2160015295669445e-05,
+      "delta_pelo": -21.63330495350374,
+      "mean_delta_nll": 0.15198618817188292,
+      "white": {
+       "puzzles": 2329,
+       "lost": 31,
+       "gained": 13,
+       "delta_solve_rate": -0.007728638900815801
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 40,
+       "gained": 16,
+       "delta_solve_rate": -0.011396011396011397
+      }
+     },
+     {
+      "unit": "block2.state.sqe3",
+      "cut": "squaree3",
+      "channel": null,
+      "delta_solved": -38,
+      "lost": 139,
+      "gained": 101,
+      "mcnemar_p": 0.016744432109160042,
+      "delta_pelo": -19.573718909276977,
+      "mean_delta_nll": 0.31332457173172895,
+      "white": {
+       "puzzles": 2329,
+       "lost": 72,
+       "gained": 51,
+       "delta_solve_rate": -0.009016745384285102
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 67,
+       "gained": 50,
+       "delta_solve_rate": -0.008072174738841406
+      }
+     },
+     {
+      "unit": "block2.state.sqh4",
+      "cut": "squareh4",
+      "channel": null,
+      "delta_solved": -38,
+      "lost": 103,
+      "gained": 65,
+      "mcnemar_p": 0.004171262245533588,
+      "delta_pelo": -19.573718909276977,
+      "mean_delta_nll": 0.2908016372459448,
+      "white": {
+       "puzzles": 2329,
+       "lost": 51,
+       "gained": 35,
+       "delta_solve_rate": -0.006869901245169601
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 52,
+       "gained": 30,
+       "delta_solve_rate": -0.010446343779677113
+      }
+     },
+     {
+      "unit": "block2.state.sqb4",
+      "cut": "squareb4",
+      "channel": null,
+      "delta_solved": -34,
+      "lost": 87,
+      "gained": 53,
+      "mcnemar_p": 0.005102556809829981,
+      "delta_pelo": -17.513983690610075,
+      "mean_delta_nll": 0.10588824710018067,
+      "white": {
+       "puzzles": 2329,
+       "lost": 43,
+       "gained": 22,
+       "delta_solve_rate": -0.009016745384285102
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 44,
+       "gained": 31,
+       "delta_solve_rate": -0.006172839506172839
+      }
+     },
+     {
+      "unit": "block2.state.sqa6",
+      "cut": "squarea6",
+      "channel": null,
+      "delta_solved": -34,
+      "lost": 68,
+      "gained": 34,
+      "mcnemar_p": 0.0009865368081846948,
+      "delta_pelo": -17.513983690610075,
+      "mean_delta_nll": 0.13320123337066428,
+      "white": {
+       "puzzles": 2329,
+       "lost": 38,
+       "gained": 20,
+       "delta_solve_rate": -0.007728638900815801
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 30,
+       "gained": 14,
+       "delta_solve_rate": -0.007597340930674264
+      }
+     },
+     {
+      "unit": "block2.state.sqa7",
+      "cut": "squarea7",
+      "channel": null,
+      "delta_solved": -33,
+      "lost": 63,
+      "gained": 30,
+      "mcnemar_p": 0.0008100087738624151,
+      "delta_pelo": -16.999026402066193,
+      "mean_delta_nll": 0.15187139003259353,
+      "white": {
+       "puzzles": 2329,
+       "lost": 25,
+       "gained": 15,
+       "delta_solve_rate": -0.004293688278231
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 38,
+       "gained": 15,
+       "delta_solve_rate": -0.010921177587844255
+      }
+     },
+     {
+      "unit": "block2.state.sqf8",
+      "cut": "squaref8",
+      "channel": null,
+      "delta_solved": -33,
+      "lost": 65,
+      "gained": 32,
+      "mcnemar_p": 0.0010496073324913042,
+      "delta_pelo": -16.999026402066193,
+      "mean_delta_nll": 0.07075375585639355,
+      "white": {
+       "puzzles": 2329,
+       "lost": 29,
+       "gained": 18,
+       "delta_solve_rate": -0.0047230571060541005
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 36,
+       "gained": 14,
+       "delta_solve_rate": -0.010446343779677113
+      }
+     },
+     {
+      "unit": "block2.state.sqc8",
+      "cut": "squarec8",
+      "channel": null,
+      "delta_solved": -32,
+      "lost": 64,
+      "gained": 32,
+      "mcnemar_p": 0.0014244960946492172,
+      "delta_pelo": -16.484059673224692,
+      "mean_delta_nll": 0.09946990610848958,
+      "white": {
+       "puzzles": 2329,
+       "lost": 34,
+       "gained": 17,
+       "delta_solve_rate": -0.0072992700729927005
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 30,
+       "gained": 15,
+       "delta_solve_rate": -0.007122507122507123
+      }
+     },
+     {
+      "unit": "block2.state.sqb3",
+      "cut": "squareb3",
+      "channel": null,
+      "delta_solved": -28,
+      "lost": 81,
+      "gained": 53,
+      "mcnemar_p": 0.01933684821376736,
+      "delta_pelo": -14.424097887319022,
+      "mean_delta_nll": 0.2358315594385146,
+      "white": {
+       "puzzles": 2329,
+       "lost": 45,
+       "gained": 24,
+       "delta_solve_rate": -0.009016745384285102
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 36,
+       "gained": 29,
+       "delta_solve_rate": -0.0033238366571699905
+      }
+     },
+     {
+      "unit": "block2.state.sqf1",
+      "cut": "squaref1",
+      "channel": null,
+      "delta_solved": -25,
+      "lost": 87,
+      "gained": 62,
+      "mcnemar_p": 0.04891515703542312,
+      "delta_pelo": -12.87902627939593,
+      "mean_delta_nll": 0.1568791864807335,
+      "white": {
+       "puzzles": 2329,
+       "lost": 38,
+       "gained": 35,
+       "delta_solve_rate": -0.0012881064834693002
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 49,
+       "gained": 27,
+       "delta_solve_rate": -0.010446343779677113
+      }
+     },
+     {
+      "unit": "block2.state.sqh1",
+      "cut": "squareh1",
+      "channel": null,
+      "delta_solved": -25,
+      "lost": 49,
+      "gained": 24,
+      "mcnemar_p": 0.0046262939218954195,
+      "delta_pelo": -12.87902627939593,
+      "mean_delta_nll": 0.0790072284850998,
+      "white": {
+       "puzzles": 2329,
+       "lost": 23,
+       "gained": 10,
+       "delta_solve_rate": -0.0055817947617003
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 26,
+       "gained": 14,
+       "delta_solve_rate": -0.005698005698005698
+      }
+     },
+     {
+      "unit": "block2.state.sqf2",
+      "cut": "squaref2",
+      "channel": null,
+      "delta_solved": -25,
+      "lost": 117,
+      "gained": 92,
+      "mcnemar_p": 0.09665740462813716,
+      "delta_pelo": -12.87902627939593,
+      "mean_delta_nll": 0.12107131993307887,
+      "white": {
+       "puzzles": 2329,
+       "lost": 60,
+       "gained": 50,
+       "delta_solve_rate": -0.004293688278231
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 57,
+       "gained": 42,
+       "delta_solve_rate": -0.007122507122507123
+      }
+     },
+     {
+      "unit": "block2.state.sqg8",
+      "cut": "squareg8",
+      "channel": null,
+      "delta_solved": -25,
+      "lost": 56,
+      "gained": 31,
+      "mcnemar_p": 0.009673218547269788,
+      "delta_pelo": -12.87902627939593,
+      "mean_delta_nll": 0.052071732606869,
+      "white": {
+       "puzzles": 2329,
+       "lost": 28,
+       "gained": 15,
+       "delta_solve_rate": -0.0055817947617003
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 28,
+       "gained": 16,
+       "delta_solve_rate": -0.005698005698005698
+      }
+     },
+     {
+      "unit": "block2.state.sqa3",
+      "cut": "squarea3",
+      "channel": null,
+      "delta_solved": -23,
+      "lost": 49,
+      "gained": 26,
+      "mcnemar_p": 0.010582117051705128,
+      "delta_pelo": -11.848930443316021,
+      "mean_delta_nll": 0.08938815580447874,
+      "white": {
+       "puzzles": 2329,
+       "lost": 15,
+       "gained": 10,
+       "delta_solve_rate": -0.0021468441391155
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 34,
+       "gained": 16,
+       "delta_solve_rate": -0.008547008547008548
+      }
+     },
+     {
+      "unit": "block2.state.sqa8",
+      "cut": "squarea8",
+      "channel": null,
+      "delta_solved": -23,
+      "lost": 36,
+      "gained": 13,
+      "mcnemar_p": 0.0014026885036955007,
+      "delta_pelo": -11.848930443316021,
+      "mean_delta_nll": 0.07800335783465201,
+      "white": {
+       "puzzles": 2329,
+       "lost": 18,
+       "gained": 7,
+       "delta_solve_rate": -0.0047230571060541005
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 18,
+       "gained": 6,
+       "delta_solve_rate": -0.005698005698005698
+      }
+     },
+     {
+      "unit": "block2.state.sqb8",
+      "cut": "squareb8",
+      "channel": null,
+      "delta_solved": -23,
+      "lost": 47,
+      "gained": 24,
+      "mcnemar_p": 0.008554538502693273,
+      "delta_pelo": -11.848930443316021,
+      "mean_delta_nll": 0.06748219802041182,
+      "white": {
+       "puzzles": 2329,
+       "lost": 24,
+       "gained": 14,
+       "delta_solve_rate": -0.004293688278231
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 23,
+       "gained": 10,
+       "delta_solve_rate": -0.006172839506172839
+      }
+     },
+     {
+      "unit": "block2.state.sqd8",
+      "cut": "squared8",
+      "channel": null,
+      "delta_solved": -23,
+      "lost": 64,
+      "gained": 41,
+      "mcnemar_p": 0.03130178457554527,
+      "delta_pelo": -11.848930443316021,
+      "mean_delta_nll": 0.0752337952107695,
+      "white": {
+       "puzzles": 2329,
+       "lost": 31,
+       "gained": 20,
+       "delta_solve_rate": -0.0047230571060541005
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 33,
+       "gained": 21,
+       "delta_solve_rate": -0.005698005698005698
+      }
+     },
+     {
+      "unit": "block2.state.sqg3",
+      "cut": "squareg3",
+      "channel": null,
+      "delta_solved": -22,
+      "lost": 110,
+      "gained": 88,
+      "mcnemar_p": 0.13539129748728915,
+      "delta_pelo": -11.33386802592986,
+      "mean_delta_nll": 0.24293995880084915,
+      "white": {
+       "puzzles": 2329,
+       "lost": 62,
+       "gained": 48,
+       "delta_solve_rate": -0.0060111635895234005
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 48,
+       "gained": 40,
+       "delta_solve_rate": -0.003798670465337132
+      }
+     },
+     {
+      "unit": "block2.state.sqb1",
+      "cut": "squareb1",
+      "channel": null,
+      "delta_solved": -21,
+      "lost": 47,
+      "gained": 26,
+      "mcnemar_p": 0.018617751433194156,
+      "delta_pelo": -10.81879591113784,
+      "mean_delta_nll": 0.11609397281587057,
+      "white": {
+       "puzzles": 2329,
+       "lost": 25,
+       "gained": 10,
+       "delta_solve_rate": -0.006440532417346501
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 22,
+       "gained": 16,
+       "delta_solve_rate": -0.002849002849002849
+      }
+     },
+     {
+      "unit": "block2.state.sqh8",
+      "cut": "squareh8",
+      "channel": null,
+      "delta_solved": -21,
+      "lost": 50,
+      "gained": 29,
+      "mcnemar_p": 0.023819792858001995,
+      "delta_pelo": -10.81879591113784,
+      "mean_delta_nll": 0.07118374569238643,
+      "white": {
+       "puzzles": 2329,
+       "lost": 29,
+       "gained": 15,
+       "delta_solve_rate": -0.0060111635895234005
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 21,
+       "gained": 14,
+       "delta_solve_rate": -0.0033238366571699905
+      }
+     },
+     {
+      "unit": "block2.state.sqb2",
+      "cut": "squareb2",
+      "channel": null,
+      "delta_solved": -19,
+      "lost": 61,
+      "gained": 42,
+      "mcnemar_p": 0.07561910758626735,
+      "delta_pelo": -9.788622495903837,
+      "mean_delta_nll": 0.05665044319199602,
+      "white": {
+       "puzzles": 2329,
+       "lost": 27,
+       "gained": 15,
+       "delta_solve_rate": -0.005152425933877201
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 34,
+       "gained": 27,
+       "delta_solve_rate": -0.0033238366571699905
+      }
+     },
+     {
+      "unit": "block2.state.sqd2",
+      "cut": "squared2",
+      "channel": null,
+      "delta_solved": -19,
+      "lost": 108,
+      "gained": 89,
+      "mcnemar_p": 0.19956415336685634,
+      "delta_pelo": -9.788622495903837,
+      "mean_delta_nll": 0.20598821047275603,
+      "white": {
+       "puzzles": 2329,
+       "lost": 60,
+       "gained": 42,
+       "delta_solve_rate": -0.007728638900815801
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 48,
+       "gained": 47,
+       "delta_solve_rate": -0.0004748338081671415
+      }
+     },
+     {
+      "unit": "block2.state.sqh3",
+      "cut": "squareh3",
+      "channel": null,
+      "delta_solved": -17,
+      "lost": 64,
+      "gained": 47,
+      "mcnemar_p": 0.12847543208578066,
+      "delta_pelo": -8.758410010617354,
+      "mean_delta_nll": 0.1423370283899206,
+      "white": {
+       "puzzles": 2329,
+       "lost": 31,
+       "gained": 29,
+       "delta_solve_rate": -0.0008587376556462001
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 33,
+       "gained": 18,
+       "delta_solve_rate": -0.007122507122507123
+      }
+     },
+     {
+      "unit": "block2.state.sqc1",
+      "cut": "squarec1",
+      "channel": null,
+      "delta_solved": -14,
+      "lost": 81,
+      "gained": 67,
+      "mcnemar_p": 0.2852166871813196,
+      "delta_pelo": -7.213017617302285,
+      "mean_delta_nll": 0.17865410214867897,
+      "white": {
+       "puzzles": 2329,
+       "lost": 37,
+       "gained": 37,
+       "delta_solve_rate": 0
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 44,
+       "gained": 30,
+       "delta_solve_rate": -0.006647673314339981
+      }
+     },
+     {
+      "unit": "block2.state.sqc2",
+      "cut": "squarec2",
+      "channel": null,
+      "delta_solved": -13,
+      "lost": 84,
+      "gained": 71,
+      "mcnemar_p": 0.33513520108330774,
+      "delta_pelo": -6.697867081912591,
+      "mean_delta_nll": 0.16952506572419526,
+      "white": {
+       "puzzles": 2329,
+       "lost": 38,
+       "gained": 31,
+       "delta_solve_rate": -0.0030055817947617003
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 46,
+       "gained": 40,
+       "delta_solve_rate": -0.002849002849002849
+      }
+     },
+     {
+      "unit": "block2.state.sqa1",
+      "cut": "squarea1",
+      "channel": null,
+      "delta_solved": -9,
+      "lost": 35,
+      "gained": 26,
+      "mcnemar_p": 0.3056774198631129,
+      "delta_pelo": -4.637165628767434,
+      "mean_delta_nll": 0.03919053242500937,
+      "white": {
+       "puzzles": 2329,
+       "lost": 14,
+       "gained": 11,
+       "delta_solve_rate": -0.0012881064834693002
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 21,
+       "gained": 15,
+       "delta_solve_rate": -0.002849002849002849
+      }
+     },
+     {
+      "unit": "block2.state.sqg2",
+      "cut": "squareg2",
+      "channel": null,
+      "delta_solved": -7,
+      "lost": 77,
+      "gained": 70,
+      "mcnemar_p": 0.6208422313417579,
+      "delta_pelo": -3.6067549878034697,
+      "mean_delta_nll": 0.0708764995046014,
+      "white": {
+       "puzzles": 2329,
+       "lost": 37,
+       "gained": 38,
+       "delta_solve_rate": 0.00042936882782310007
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 40,
+       "gained": 32,
+       "delta_solve_rate": -0.003798670465337132
+      }
+     },
+     {
+      "unit": "block2.state.sqa2",
+      "cut": "squarea2",
+      "channel": null,
+      "delta_solved": -5,
+      "lost": 32,
+      "gained": 27,
+      "mcnemar_p": 0.6029232012571546,
+      "delta_pelo": -2.5763041543764302,
+      "mean_delta_nll": 0.03238308878264812,
+      "white": {
+       "puzzles": 2329,
+       "lost": 14,
+       "gained": 15,
+       "delta_solve_rate": 0.00042936882782310007
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 18,
+       "gained": 12,
+       "delta_solve_rate": -0.002849002849002849
+      }
+     },
+     {
+      "unit": "block2.state.sqh2",
+      "cut": "squareh2",
+      "channel": null,
+      "delta_solved": -4,
+      "lost": 45,
+      "gained": 41,
+      "mcnemar_p": 0.7465343822890579,
+      "delta_pelo": -2.0610636069832253,
+      "mean_delta_nll": 0.04047580495741766,
+      "white": {
+       "puzzles": 2329,
+       "lost": 22,
+       "gained": 22,
+       "delta_solve_rate": 0
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 23,
+       "gained": 19,
+       "delta_solve_rate": -0.001899335232668566
+      }
+     },
+     {
+      "unit": "block2.state.sqg1",
+      "cut": "squareg1",
+      "channel": null,
+      "delta_solved": 22,
+      "lost": 44,
+      "gained": 66,
+      "mcnemar_p": 0.04476209415697988,
+      "delta_pelo": 11.338810725567782,
+      "mean_delta_nll": 0.04775512070961205,
+      "white": {
+       "puzzles": 2329,
+       "lost": 23,
+       "gained": 38,
+       "delta_solve_rate": 0.006440532417346501
+      },
+      "black": {
+       "puzzles": 2106,
+       "lost": 21,
+       "gained": 28,
+       "delta_solve_rate": 0.0033238366571699905
+      }
+     }
+    ],
+    "square_total_delta_solved": -3628
+   }
+  }
+ }
+}

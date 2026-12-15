@@ -585,3 +585,109 @@ hold the same weights, so the replay holds for both).
 - F3's second pass (phase 7), the optional raw dump, R7 on the puzzle set.
 - The full test suite (not run unattended). Run this phase: `ActivationStatisticsTests`, `ActivationSampleFoldTests`,
   `QuietMatchTests`, every `Ablation*` class.
+
+
+## Phase 6 — Spatial units (R6)
+
+### Decisions
+
+1. **Files.** As planned (`App/AblationMapCLI.swift` unit kinds and grammar, `App/AblationSummary.swift` `side_to_move`,
+   the browser's `AblationBoardHeatView`), plus `App/AblationSpatialUnits.swift` (`AblationSpatialCut`, the units, the
+   grammar's spatial half, the keep), the Board tab (`AblationBoardHeat`, `AblationBoardHeatModel` and eight one-View
+   files), `AblationRunFolder.StoredRun` (`intervention`, `chunkPositions`, `meansChunkPositions`), the puzzle filter's
+   side-to-move groups, the unit tooltip, and `scripts/dcm_ablation_report.py` (spatial passes as strip columns).
+2. **One kind of network per map.** A map holds channel units or spatial units, never both: a spatial map builds every
+   site as a spatial select (`[1, C, 8, 8]` keep), whose intact pass is that network's. The manifest records
+   `intervention` (`channel_select` / `spatial_select`; absent = an earlier channel map) and `chunk_positions`; a resume
+   refuses another kind or chunk, and every reader of a run's records (`recordedPasses`) refuses a unit of the other
+   kind. A mixed selection is a usage error.
+3. **Units.** Per spatial-select channel site: `rank1-8`, `filea-h`, `sqa1-h8` of every channel (80; the `spatial`
+   keyword selects exactly these), and on `ch` sites each channel's ranks and files (`<site>.ch042.rank3`, 16 per
+   channel; by explicit names or patterns only). The input site offers no per-plane cut: its every-channel units cut the
+   `.perSquare` planes together and leave broadcast and constant planes whole (F1). Rank m is mapped through
+   `BoardEncoder.encoderSquare(row: 8 − m, col:, perspective: .white)` (the mover's board as White sees it), so there is
+   no second formula.
+4. **Grammar.** An item is spatial when its last component is a rank, file or square cut (`rank1`, `rank*`, `filee`,
+   `sqe*`) or the keyword `spatial`, unless it is the exact name of a channel unit, group or whole site (an Engram branch
+   may be named `rank1`). `*` matches within one name component (fnmatch per component). A selection starting with a
+   removal starts from every unit of that item's kind.
+5. **`side_to_move` cells in every summary** (channel maps too, on their next rebuild): one cell per side, a contrast
+   family of its own, and part of the unit's cell family (so other cells' q can move slightly on a rebuild). The side
+   comes from the puzzle's position, which the set fingerprint already covers, so the breakdown fingerprint is unchanged
+   and maps 1-4 stay resumable. A puzzle without a position (the three-argument `Puzzle`) joins no side cell.
+6. **`--ablation-chunk-positions` on the map** (1-8,192, the pilot ladder's), with production at the same chunk; the
+   means' site-sum chunk is capped at it (`means_chunk_positions`, 2,048 for earlier maps), and means regeneration uses
+   the run's.
+7. **Readback agreements compare production at the readback chunk** (`ActivationReadbackNetworks.agreements`): phase 5's
+   products compared production at 8,192 with readbacks at 512. 21 of 26 sites were bit-identical there, so batch shape
+   did not move production's outputs on R-mxrv; the five branch allowances stand. Not re-run.
+8. **Board tab.** Three boards per site (each rank's, each file's, each square's pass), one group per channel for channel
+   cuts; frames: mover's (ranks mover-relative), White to move and Black to move (absolute ranks, from the stored
+   `side_to_move` cells; Black's rows through `BoardEncoder.encoderSquare`). Full color at the largest change shown; a
+   side cell under 30 puzzles shows its counts only and sets no scale (ST4). CSV carries frame, counts and rate; PNG
+   from a scroll-free export view. A spatial map opens on mean, as R6 asks. The Map strips and theme grids list spatial
+   units in run order.
+9. **Data.** Mean is the reading (R6): zero at a state site is far out of distribution. value.conv is in the map as
+   planned even though puzzle solving cannot see it (all 160 passes 0).
+10. **Run scripts** (`phase6/`): `run_gpu.sh` never runs a command unwatched (interrupts it when no session log is found
+    or the watcher ends), hands the watcher its pre-launch trainer offsets, and writes a persistent `gpu-fault-active`
+    marker on a fault; one classifier (`gpu_faults.sh`) for the watcher and the runner; `run_pilot.sh` approves a chunk
+    only after a clean ladder or a slow-buffer-only stop (exit 95). These script fixes were made after the data run (a
+    running zsh script is never edited); the run itself used the earlier versions and hit no stop rule.
+
+### Data run
+
+11. **Pilot ladder** (DCM-3057-699af67a, large set, input.rank1 zero + block2.state.rank1 zero and mean): 512, 1,024,
+    2,048, 4,096, 8,192 all clean; intact = production (0 puzzles) on both sites at every rung; identical results at
+    every rung; peak RSS 2.4-2.9 GB; trainers R-mxrv 0.95 → 0.86-0.93, file-every-block 0.57 → 0.53-0.58 steps/s. Per-chunk
+    GPU time was not recorded (the map logs per pass: 10-12 s per 12 submissions of 8,192 on the large set).
+12. **Maps:** map5 (wide, block2.state, 160 passes, 197 s) and map6 (large, `spatial`, 3,920 passes, 12.7 h, 9.9 GB),
+    every site's intact pass equal to production, no fault or slow buffer. Results:
+    `experiments/20261214-network-insight/README.md` "Phase 6".
+13. **Process.** (a) Three GPU test classes (`AblationSpatialUnitTests`, `AblationRunTests`, … in one batch, about a
+    minute) ran while map6 was running, against the rule "a GPU test class runs only when no analysis GPU command is
+    running"; no fault, slow buffer or stop followed. (b) Commit messages carry no attribution lines (owner rule).
+
+### Independent review (Codex, `codex exec -s read-only`; every finding checked against the code)
+
+First review (working tree before `699af67a`):
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | A summary rebuild could read a spatial record as a channel map's | valid; test shown failing first | `recordedPasses` refuses a unit of the other kind |
+| 2 | `engram.rank1` (a branch named `rank1`) read as a spatial item | valid; test shown failing first | exact channel names win (`namesSpatialUnits`) |
+| 3 | `chunk_positions` unbounded, Bool accepted, silently defaulted | valid; test shown failing first | 1-8,192, not Bool; absent only on a manifest without `intervention` |
+| 4 | `--ablation-stats` compared production at the pass chunk with readbacks at 512 | valid | production at the readback chunk (decision 7) |
+| 5 | Small side cells colored and setting the scale | valid | counts only (decision 8); tested |
+| 6 | Channel-cut runs vanished from the board | valid | one group per channel; tested |
+| 7 | Three boards overflow the column | valid | sideways scroll |
+| 8 | Spatial maps opened on zero | valid | mean first |
+| 9 | CSV lost the frame | valid | frame column and file name |
+| 10 | Report: spatial sites 0 units; Markdown / HTML eligibility differed | valid | distinct spatial units counted; one rule |
+| 11 | Encoder test blind to a missing Black flip; browser flip a second formula | valid | asymmetric position + "My King" plane; `encoderSquare` in the browser |
+| 12 | Toolbar body over 20 lines | valid | export buttons split out, caption in the model |
+| 13 | Runner could run a command unwatched | valid | supervision (decision 10) |
+| 14 | Production ignored the approved chunk; mean readback not piloted | valid | `run_r6.sh` requires the approval; pilot runs both methods |
+
+Second review: watcher loss, approval after unrelated failures, a date-bound fault marker, "poll requested" read as a
+fault, the means chunk not capped, `agreements` ignoring the chunk, the filter lacking side groups (tested against the
+stored cell; written after the fix, not shown failing), board CSV without counts, HTML strips without spatial columns —
+all valid and fixed in `699af67a`. Third review (`699af67a`): watcher classifier and offsets, slow-only exit code,
+fresh pilot attempts — fixed in the scripts after the run; regeneration's means chunk and the Map / grid unit lists —
+fixed in `502a9545` (tested). Declined: per-submission GPU time (per-pass wall time and trainer rates recorded instead).
+Fourth review (`502a9545` + the script fixes): valid and fixed — the watcher's read could report success on a failed or
+short read (now `pipefail`, the file's first `size` bytes then the unread part, so a closed pipe never fails a read; a
+log shorter than read is a stop), exit 95 could follow an unrelated child failure (now only a clean finish with a slow
+line, or a slow-line stop ending by SIGINT / SIGTERM; a child's own 95-97 is reported as 96), a missing classifier file
+was not detected (now an exit at `source`), and `summarize_r6.py`'s Markdown delimiter row had one cell too many
+(reports regenerated). The watcher was checked on scratch logs: monitor status lines pass, a `[GPU-ERR]` line stops.
+
+### Left for the owner
+
+- The Board tab screenshot and on-screen checks (GUI not launched unattended, as in phases 1-5).
+- Why zero ablation at block0.state costs far more per file (34,837-43,928) than per rank (5,119-28,722); mean shows no
+  such asymmetry.
+- `--ablation-index` of maps 5 and 6 (the browser's filter needs it), the HTML report of map 6, channel × rank / file
+  units (on request), re-checking phase 5's readback agreements at the readback chunk (decision 7).
+- The full test suite (not run unattended). Run this phase: `AblationSpatialUnitTests`, every `Ablation*` class,
+  `BoardEncoderTests`, `ActivationStatisticsTests`, `QuietMatchTests`.

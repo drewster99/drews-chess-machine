@@ -1,0 +1,26 @@
+note: some units are zero ablation only (e.g. input.rank1: an input plane is zero ablation only (a fractional plane is no chess position))
+model 20261210-1628-iEMZ (20261201-mxrv-elite-unlik-latest-step782000.safetensors), set lichess-large (90378 puzzles), 2 units in 2 sites × zero+mean
+input: intact = production (0 puzzles differ)
+1/2 input.rank1 zero: solved 42954 (-7159)
+block2.state: intact = production (0 puzzles differ)
+2/2 block2.state.rank1 zero: solved 36083 (-14030)
+2/2 block2.state.rank1 mean: solved 46717 (-3396)
+done: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/pilots-p6/DCM-3057-699af67a/spatial-2048
+      132.37 real       424.46 user         6.19 sys
+          2745810944  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              866214  page reclaims
+                  77  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 106  voluntary context switches
+              563852  involuntary context switches
+       3674030390683  instructions retired
+        983172662770  cycles elapsed
+          2534067176  peak memory footprint

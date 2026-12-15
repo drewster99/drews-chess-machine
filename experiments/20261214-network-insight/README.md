@@ -675,3 +675,85 @@ build (`phase5/gpu-runs.txt`). Trainer PIDs and logs are inside `phase5/run_gpu.
 - Screenshots and on-screen checks of the unit detail's statistics rows and the feature card (GUI not launched).
 - F3's second pass (A3's probe histograms, phase 7), the optional raw dump, R7 on the puzzle set.
 - The full test suite.
+
+## Phase 6 — spatial units (R6) (2026-12-15)
+
+Model: R-mxrv 782,000 (`20261201-mxrv-elite-unlik-latest-step782000.safetensors`, model ID `20261210-1628-iEMZ`, bf16).
+Data: frozen build DCM-3057-699af67a (code `699af67a`; the follow-ups `502a9545` and the script fixes after the run change
+no number below). Decisions and review verdicts: `insight-plan-notes.md` "Phase 6".
+
+### What a spatial unit is
+
+A spatial unit removes one rank, one file or one square of a site, across every channel (at the input, only the
+per-square planes: pieces and en passant; castling, clocks and repetition planes are left whole). Ranks are
+mover-relative: rank 1 is the side to move's back rank, rank 8 the opponent's. The encoder flips the board for Black,
+so one tensor row is one mover-relative rank for both sides. Squares are named as White sees the mover's board
+(`sqe1` = file e of the mover's back rank). Zero fills the cut with 0; mean fills it with the site's per-channel,
+per-square mean over the map's reference sample (corpus `20260704-215145-op24Gp`, 16,384 positions, as map 4).
+Zero is far out of distribution at the state sites (their values sit well away from 0), so **mean is the reading**;
+zero is shown for completeness.
+
+### Pilot ladder (`phase6/run_pilot.sh`, large set, input.rank1 zero + block2.state.rank1 zero and mean)
+
+| Chunk | Wall time | Peak RSS | Intact vs production (both sites) | Results | R-mxrv steps/s before / during | file-every-block |
+|---:|---:|---:|---|---|---|---|
+| 512 | 131 s | 2.5 GB | 0 puzzles differ | −7,159 / −14,030 / −3,396 | 0.953 / 0.932 | 0.571 / 0.579 |
+| 1,024 | 130 s | 2.4 GB | 0 | same | 0.960 / 0.909 | 0.572 / 0.561 |
+| 2,048 | 136 s | 2.6 GB | 0 | same | 0.956 / 0.902 | 0.572 / 0.560 |
+| 4,096 | 126 s | 2.7 GB | 0 | same | 0.955 / 0.924 | 0.573 / 0.566 |
+| 8,192 | 140 s | 2.9 GB | 0 | same | 0.951 / 0.857 | 0.573 / 0.531 |
+
+No `[GPU-SLOW]`, fault or watcher stop on any rung; 8,192 approved. A large-set pass took 10-12 s (12 submissions of
+8,192; session-log timestamps), not the plan's 3.5 s. Each rung's numbers are identical at every chunk.
+
+### Maps (`phase6/run_r6.sh`)
+
+| Map (`~/Library/Application Support/DrewsChessMachine/Ablation/`) | Set | Units | Passes | Time | Peak RSS | On disk |
+|---|---|---|---:|---:|---:|---:|
+| map5-782k-spatial-block2-wide | wide (4,435) | block2.state's 80 | 160 | 197 s | 1.9 GB | 32 MB |
+| map6-782k-spatial-large | large (90,378) | `spatial`: 24 sites × 80 × zero + mean, input 80 zero | 3,920 | 45,711 s (12.7 h) | 2.9 GB | 9.9 GB |
+
+All 25 sites' intact passes equal production exactly (0 puzzles differ). No fault, slow buffer or stop. Trainers during
+the large map: R-mxrv 0.931 → 0.837 steps/s, file-every-block 0.567 → 0.538. Per-site tables of every rank and file and
+the costliest square: `phase6/r6-large-spatial.md` (and `.json`, which also has every square and the side split);
+the wide map: `phase6/r6-wide-block2-state.md`.
+
+### Findings (mean ablation unless stated; intact solves 50,113 of 90,378)
+
+- **White and Black agree.** For every rank the change in solve rate on White-to-move and Black-to-move puzzles agrees to
+  within about half a point (stem rank 6: −23.6 % / −22.8 %; block2.state rank 5: −19.7 % / −19.2 %). A rank named in
+  absolute terms would have mirrored; the mover-relative frame is the network's own.
+- **Where the network looks moves with depth.** Early sites cost most on the opponent's half: stem ranks 5-7 (−18,451 to
+  −20,982), block1's mid / branch rank 7 (−16,514 / −16,037), worst squares f6 / f7. By block4, the tower and the policy
+  input, the costliest ranks are 3-5 (−6,115 to −6,937) and the worst square is f3 (−1,734) — the side to move's own
+  half, where its pieces are.
+- **Centre files dominate everywhere:** the costliest of files d-f costs about two to four times file a at every site
+  (tower: d −6,672, a −2,202, h −3,616; stem: f −18,309, a −5,145).
+- **The mover's back rank is nearly free early.** At block 0-2's preact, mid and branch, removing rank 1 changes solves by
+  −850 to +863 (several gain a few hundred puzzles); at the state sites it costs about 3,400 (the stream carries it on).
+- **block4.state, tower and policy.pre are one picture** (every rank and file within a few puzzles): the tower-end norm
+  and the policy head's input keep the spatial layout of the last state unchanged.
+- **value.conv: 0 everywhere.** Puzzle solving reads the policy head only; the value head's convolution cannot change it.
+  (Its value change is in each pass's summary.)
+- **Zero ablation at the state sites is a different measurement.** block1.state zero costs 29,294-47,488 for any single
+  rank (mean: 3,318-20,156), and block0.state zero costs 34,837-43,928 for any single file but 5,119-28,722 for a rank
+  (mean: files 3,688-15,606, ranks 3,518-19,932). The file / rank asymmetry under zero at block0.state is not explained
+  here (left for the owner); mean shows none.
+
+### Reproduce
+
+```
+DD=<scratch derived data>; xcodebuild build-for-testing … -derivedDataPath "$DD"   # code 699af67a
+ditto "$DD/Build/Products/Debug/DrewsChessMachine.app" ~/Library/Application\ Support/DrewsChessMachine/FrozenBuilds/DCM-3057-699af67a.app
+phase6/run_pilot.sh <DCM-3057 app>          # ladder 512 … 8,192, writes approved-chunk-<build>.txt
+phase6/run_r6.sh <DCM-3057 app> both        # map5 (wide, block2.state), map6 (large, `spatial`)
+phase6/summarize_r6.py <Ablation/map6-782k-spatial-large> phase6/r6-large-spatial.json phase6/r6-large-spatial.md
+phase6/step_rates.py r6                     # trainers' steps/s around each command
+```
+
+### Not done unattended
+
+- The browser's Board tab screenshot and on-screen checks (GUI not launched, as in phases 1-5).
+- Channel × rank / file units (on request only; 2,048 units per 128-channel site).
+- `--ablation-index` of maps 5 and 6 (needed by the browser's puzzle filter), the HTML report of map 6.
+- The full test suite.

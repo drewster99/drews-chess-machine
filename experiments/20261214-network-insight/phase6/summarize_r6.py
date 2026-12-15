@@ -59,7 +59,7 @@ if out_md:
     for method in ["mean", "zero"]:
         lines += [f"### {method}", "", "Δ solved per mover-relative rank (1 = the side to move's back rank) and per file:", "",
                   "| site | intact | " + " | ".join(f"r{i}" for i in range(1, 9)) + " | " + " | ".join(f"f{c}" for c in "abcdefgh") + " | worst square |",
-                  "|---|---:|" + "---:|" * 17 + "---|"]
+                  "|---|---:|" + "---:|" * 16 + "---|"]
         for sid in [s["id"] for s in manifest["sites"]]:
             m = result["sites"].get(sid, {}).get(method)
             if not m:

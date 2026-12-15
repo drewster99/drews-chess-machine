@@ -6,16 +6,16 @@
 # collector's readback on the spatial network runs too), each under run_gpu.sh; a rung runs only after the
 # previous finished clean (exit 0, no [GPU-SLOW], fault, watcher stop or other problem).
 # Approval (approved-chunk-<build>.txt, which run_r6.sh requires): any earlier approval is removed first; a
-# new one is published only after a clean ladder, or when the ladder stopped on a [GPU-SLOW] line alone
-# (no fault, no other failure) above a clean rung, which is then approved. Every other failure approves
-# nothing and fails.
+# new one is published only after a clean ladder, or when a rung above a clean one ended on a [GPU-SLOW]
+# line alone (run_gpu.sh exit 95), which approves the clean rung below. Every other outcome approves
+# nothing and fails. Each ladder writes its maps under a fresh attempt folder, so a repeat runs every rung.
 # usage: run_pilot.sh <frozen app>
 set -u
 app=$1
 out=${0:A:h}
 approved_file=$out/approved-chunk-${app:t:r}.txt
 rm -f "$approved_file"
-pilots="$HOME/Library/Application Support/DrewsChessMachine/Insight/pilots-p6/${app:t:r}"
+pilots="$HOME/Library/Application Support/DrewsChessMachine/Insight/pilots-p6/${app:t:r}/attempt-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$pilots"
 model="$HOME/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step782000.safetensors"
 approved=""
@@ -26,11 +26,10 @@ for chunk in 512 1024 2048 4096 8192; do
     --ablation-units input.rank1,block2.state.rank1 --ablation-method both --ablation-set large \
     --ablation-reference-corpus 20260704-215145-op24Gp --ablation-chunk-positions $chunk
   code=$?
-  end=$(grep "end $name " "$out/gpu-runs.txt" | tail -1)
-  echo "$(date '+%F %T') ${app:t:r} rung spatial $chunk exit=$code | $end" >> "$out/pilot-ladder.txt"
-  if (( code == 0 )) && [[ $end == *"slow=none"* ]]; then approved=$chunk; continue; fi
+  echo "$(date '+%F %T') ${app:t:r} rung spatial $chunk exit=$code" >> "$out/pilot-ladder.txt"
+  if (( code == 0 )); then approved=$chunk; continue; fi
   # Only a slow buffer alone may end the ladder with an approval below it.
-  if [[ $end == *"fault=none"* && $end == *"problem=none"* && $end != *"slow=none"* && -n $approved ]]; then
+  if (( code == 95 )) && [[ -n $approved ]]; then
     reason="stopped at $chunk on a slow buffer"
   else
     echo "${app:t:r} ladder spatial failed at $chunk (exit $code): nothing approved" >> "$out/pilot-ladder.txt"
