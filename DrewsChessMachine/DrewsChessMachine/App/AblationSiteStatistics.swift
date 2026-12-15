@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// R7's statistics per unit of one site of an ablation map
@@ -108,11 +109,12 @@ struct AblationSiteStatistics: Codable, Equatable, Sendable {
     /// A new map's own file (`stats/<site>.json`).
     static func fileName(site: String) -> String { "\(site).json" }
 
-    /// An analysis product's file, unique to the build and the sample
-    /// (`analysis/stats/<site>.b<build>.<sample digest 12>.json`), as the
-    /// regenerated means are named.
-    static func productFileName(site: String, build: Int, sampleSHA256: String) -> String {
-        "\(site).b\(build).\(sampleSHA256.prefix(12)).json"
+    /// An analysis product's file, named by the build and its own bytes'
+    /// digest (`analysis/stats/<site>.b<build>.<digest 12>.json`), so two
+    /// generations never share a name and a file a manifest names is never
+    /// rewritten.
+    static func productFileName(site: String, build: Int, contents: Data) -> String {
+        "\(site).b\(build).\(AblationRunFolder.hex(SHA256.hash(data: contents)).prefix(12)).json"
     }
 
     /// The unit names of `site` as the map names them (`AblationSite.unitName`).
@@ -207,13 +209,19 @@ extension AblationRunFolder {
             guard let runFile = run.manifest["model_file_sha256"] as? String else {
                 throw FolderError.manifest("\(own.path): the run records no model file hash to check it against")
             }
-            return try decodeStatistics(at: own, modelFileSHA256: runFile, site: site)
+            let manifest = manifestExpectation(run: run, site: site)
+            return try decodeStatistics(at: own, expected: StatisticsExpectation(
+                modelFileSHA256: runFile, site: site, units: manifest.units, setFingerprintSHA256: manifest.set,
+                allowsNamedDifference: false))
         }
         guard let product = try analysisProduct(named: .stats, schema: StatsPayload.schema, payload: StatsPayload.self,
                                                 runFolder: runFolder, run: run),
               let entry = product.payload.sites.first(where: { $0.site == site }) else { return nil }
         let url = analysisFolderURL(runFolder, product: .stats).appendingPathComponent(entry.file)
-        return try decodeStatistics(at: url, modelFileSHA256: product.modelFileSHA256, site: site)
+        let manifest = manifestExpectation(run: run, site: site)
+        return try decodeStatistics(at: url, expected: StatisticsExpectation(
+            modelFileSHA256: product.modelFileSHA256, site: site, units: manifest.units,
+            setFingerprintSHA256: product.setFingerprintSHA256, allowsNamedDifference: true))
     }
 
     /// Site `site`'s quiet matches (A5), from the `stats` product; nil when
@@ -225,39 +233,67 @@ extension AblationRunFolder {
         let url = analysisFolderURL(runFolder, product: .stats).appendingPathComponent(entry.file)
         let file = try JSONDecoder().decode(ActivationQuietMatches.File.self, from: Data(contentsOf: url))
         guard file.site == site, file.schema == ActivationQuietMatches.schema,
-              file.modelFileSHA256 == product.modelFileSHA256 else {
+              file.modelFileSHA256 == product.modelFileSHA256, file.agreement.sites == [site], file.agreement.accepted else {
             throw FolderError.mismatch("\(url.path) is not this run's quiet matches of \(site)")
         }
         return file
     }
 
-    /// The statistics file at `url`, refused unless it is `site`'s, from
-    /// the model file `modelFileSHA256`, whole (one name and summary per
-    /// unit, every per-square table units × squares or empty on a hidden
-    /// site) and taken through a readback network of that site alone that
-    /// agreed with production, or whose difference was allowed by name.
-    static func decodeStatistics(at url: URL, modelFileSHA256: String, site: String) throws -> AblationSiteStatistics {
+    /// What a statistics file must match to be read for a run.
+    struct StatisticsExpectation {
+        let modelFileSHA256: String
+        let site: String
+        /// The site's unit count in the run's manifest.
+        let units: Int?
+        /// The run's puzzle set, which the readback check must have used.
+        let setFingerprintSHA256: String?
+        /// A product may hold a site whose network was allowed to differ by
+        /// name; a map's own files never do (`--ablation-stats` allows none).
+        let allowsNamedDifference: Bool
+    }
+
+    /// The statistics file at `url`, refused unless it matches `expected`:
+    /// the site, the model file, the run's unit count and set, whole (one
+    /// name and summary per unit, every per-square table units × squares, or
+    /// empty on a one-square hidden site), and taken through a readback
+    /// network of that site alone whose recorded agreement is consistent
+    /// with its own counts and within tolerance (or, in a product, allowed
+    /// to differ by name).
+    static func decodeStatistics(at url: URL, expected: StatisticsExpectation) throws -> AblationSiteStatistics {
         let statistics = try JSONDecoder().decode(AblationSiteStatistics.self, from: Data(contentsOf: url))
+        let site = expected.site
         guard statistics.site == site, statistics.schema == AblationSiteStatistics.schema else {
             throw FolderError.mismatch("\(url.path) holds \(statistics.site) schema \(statistics.schema)")
         }
-        guard statistics.modelFileSHA256 == modelFileSHA256 else {
+        guard statistics.modelFileSHA256 == expected.modelFileSHA256 else {
             throw FolderError.mismatch("\(url.path) was made from another model file than the run's")
         }
         let units = statistics.units, squares = statistics.squares
         let tables = [statistics.squareMeans, statistics.squareStandardDeviations, statistics.squareMeanAbs,
                       statistics.squareFractionPositive, statistics.squareMaxima, statistics.squareMinima]
-        guard units > 0, squares == 1 || squares == 64, statistics.unitNames.count == units,
-              statistics.summaries.count == units, statistics.sample.positions > 0,
+        guard units > 0, units == expected.units ?? units, squares == 1 || squares == 64,
+              statistics.unitNames.count == units, statistics.summaries.count == units, statistics.sample.positions > 0,
               tables.allSatisfy({ squares == 1 ? $0.isEmpty : ($0.count == units && $0.allSatisfy { $0.count == squares }) }),
               statistics.weights.units.isEmpty || statistics.weights.units.count == units else {
             throw FolderError.mismatch("\(url.path) is not a whole statistics file of \(site)")
         }
-        guard statistics.readback.sites == [site], statistics.readback.accepted else {
-            throw FolderError.mismatch("\(url.path) was not taken through \(site)'s own readback network agreeing with production "
-                + "(or allowed to differ by name)")
+        let readback = statistics.readback
+        let within = !intactOutsideTolerance(solveDifferences: readback.solveDifferences, puzzles: readback.puzzles)
+        guard readback.sites == [site], readback.puzzles > 0, (0...readback.puzzles).contains(readback.solveDifferences),
+              readback.withinTolerance == within,
+              readback.setFingerprintSHA256 == expected.setFingerprintSHA256 ?? readback.setFingerprintSHA256,
+              within || (readback.differenceAllowed && expected.allowsNamedDifference) else {
+            throw FolderError.mismatch("\(url.path) was not taken through \(site)'s own readback network agreeing with "
+                + "production on the run's set" + (expected.allowsNamedDifference ? " (or allowed to differ by name)" : ""))
         }
         return statistics
+    }
+
+    /// Site `site`'s unit count and set fingerprint in `run`'s manifest.
+    static func manifestExpectation(run: StoredRun, site: String) -> (units: Int?, set: String?) {
+        let units = (run.manifest["sites"] as? [[String: Any]])?.first { $0["id"] as? String == site }?["units"] as? Int
+        let set = (run.manifest["set"] as? [String: Any])?["fingerprint_sha256"] as? String
+        return (units, set)
     }
 
     /// Publishes `data` at `url`, a file of a product generation (its name

@@ -581,6 +581,13 @@ enum ActivationStatsCLI {
               recorded.units == site.unitCount, recorded.squares == site.squaresPerUnit else {
             fail("error: \(statsURL.path) describes \(siteName) with other dimensions than the model's", code: .inputUnusable)
         }
+        // The heaps came from a network checked on this set; this pass's
+        // network is checked again on the same set.
+        guard let source = stored.manifest.agreements.first(where: { $0.sites == [siteName] }), source.accepted,
+              source.setFingerprintSHA256 == agreement.setFingerprintSHA256 else {
+            fail("error: \(statsURL.path) records no accepted readback check of \(siteName) on this puzzle set",
+                 code: .inputUnusable)
+        }
         let squares = ActivationQuietMatches.squares(of: heaps)
         let collector = ActivationQuietMatches.Collector(units: site.unitCount, squares: squares,
                                                           positions: opened.positions.count)
@@ -679,9 +686,9 @@ enum ActivationStatsCLI {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(file)
-        // Unique to the build and the statistics: an earlier generation's
-        // file stays until the manifest stops naming it.
-        let name = "\(site).quiet.b\(file.build).\(file.statsDataSHA256.prefix(12)).json"
+        // Named by the build and its own bytes' digest: an earlier
+        // generation's file stays until the manifest stops naming it.
+        let name = "\(site).quiet.b\(file.build).\(AblationRunFolder.hex(SHA256.hash(data: data)).prefix(12)).json"
         guard let run else {
             let url = statsURL.appendingPathComponent(name)
             _ = try FileSafety.publishNewFile(data, to: url)

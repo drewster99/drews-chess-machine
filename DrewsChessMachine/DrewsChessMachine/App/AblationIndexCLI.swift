@@ -113,22 +113,28 @@ enum AblationIndexCLI {
             guard !sites.contains(where: \.isEmpty), Set(sites).count == sites.count else {
                 throw AblationMapCLI.UsageError(message: "\(sitesFlag) holds an empty or repeated site")
             }
-            var allowed: Set<String> = []
-            if let text = values[allowReadbackDifferenceFlag] {
-                guard product == .stats else {
-                    throw AblationMapCLI.UsageError(message: "\(allowReadbackDifferenceFlag) applies to \(productFlag) stats only")
-                }
-                allowed = Set(text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
-                guard !allowed.contains(""), allowed.isSubset(of: Set(sites)) else {
-                    throw AblationMapCLI.UsageError(message: "\(allowReadbackDifferenceFlag) names a site not in \(sitesFlag)")
-                }
-            }
+            let allowed = try allowedReadbackDifference(values[allowReadbackDifferenceFlag], product: product, sites: sites)
             command = .analysis(product, sites: sites, allowReadbackDifference: allowed)
         }
         guard let runPath = values[isIndex ? indexFlag : analysisFlag] else {
             throw AblationMapCLI.UsageError(message: "a run folder is required")
         }
         return Options(command: command, runPath: runPath, set: set)
+    }
+
+    /// `--ablation-allow-readback-difference`'s sites: `stats` only, each one
+    /// of `sites`.
+    static func allowedReadbackDifference(_ text: String?, product: AblationRunFolder.AnalysisProductName,
+                                          sites: [String]) throws -> Set<String> {
+        guard let text else { return [] }
+        guard product == .stats else {
+            throw AblationMapCLI.UsageError(message: "\(allowReadbackDifferenceFlag) applies to \(productFlag) stats only")
+        }
+        let allowed = Set(text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+        guard !allowed.contains(""), allowed.isSubset(of: Set(sites)) else {
+            throw AblationMapCLI.UsageError(message: "\(allowReadbackDifferenceFlag) names a site not in \(sitesFlag)")
+        }
+        return allowed
     }
 
     /// `--ablation-set`'s names, as the map takes them.
@@ -590,13 +596,14 @@ enum AblationIndexCLI {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             var written: [AblationRunFolder.StatsPayload.SiteFile] = []
-            // Names unique to this build and sample: the manifest, written
+            // Names unique to this build and the file's bytes: the manifest, written
             // last, names exactly the files of one generation, and an
             // earlier generation's files stay as they were until it does.
             for file in files {
+                let data = try encoder.encode(file)
                 let name = AblationSiteStatistics.productFileName(site: file.site, build: BuildInfo.buildNumber,
-                                                                  sampleSHA256: digest)
-                try AblationRunFolder.publishImmutableChild(try encoder.encode(file), at: folder.appendingPathComponent(name))
+                                                                  contents: data)
+                try AblationRunFolder.publishImmutableChild(data, at: folder.appendingPathComponent(name))
                 written.append(.init(site: file.site, file: name, build: BuildInfo.buildNumber))
             }
             let sampleRef = AblationSiteStatistics.Sample(corpusID: recipe.corpusID, positions: sample.count,

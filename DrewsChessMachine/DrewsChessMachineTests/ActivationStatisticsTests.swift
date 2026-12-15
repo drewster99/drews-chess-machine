@@ -603,6 +603,73 @@ final class ActivationStatisticsTests: XCTestCase {
         XCTAssertEqual(input.weights.outgoing, ["stem.conv.weight"])
     }
 
+    /// Protects: a readback difference allowed by name is honoured only in
+    /// an analysis product, never in a map's own statistics (a new map's
+    /// `--ablation-stats` allows none), and a file whose recorded agreement
+    /// contradicts its own counts, names another site or another set is
+    /// refused everywhere. Fails if a resume or the browser accepted an
+    /// allowed file as a map's own, or trusted the recorded flag.
+    func testAnAllowedDifferenceIsReadOnlyFromAProduct() throws {
+        var moments = ActivationStatistics(units: 2, squares: 64)
+        let values = (0..<256).map { Float($0 % 7) - 3 }
+        try values.withUnsafeBufferPointer { try moments.accumulate($0, positions: 2) }
+        func file(differences: Int, within: Bool, allowed: Bool, sites: [String] = ["block0.branch"],
+                  set: String = "set-hash") throws -> URL {
+            let agreement = ActivationStatsRun.Agreement(
+                sites: sites, set: "lichess-large", setFingerprintSHA256: set, puzzles: 90_378, solveDifferences: differences,
+                maxNLLDifference: 0.2, withinTolerance: within, differenceAllowed: allowed, chunkPositions: 512)
+            let statistics = try AblationSiteStatistics(
+                site: .blockBranch(block: 0), unitNames: ["block0.branch.ch000", "block0.branch.ch001"], moments: moments,
+                weights: AblationUnitWeights.Site(incoming: nil, outgoing: [], norm: nil, units: [], note: "test"),
+                modelFileSHA256: "model", sample: .init(corpusID: "c", positions: 2, positionsSHA256: "s"),
+                readback: agreement)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("stats-\(UUID().uuidString).json")
+            try JSONEncoder().encode(statistics).write(to: url)
+            addTeardownBlock { try FileManager.default.removeItem(at: url) }
+            return url
+        }
+        func read(_ url: URL, product: Bool) throws -> AblationSiteStatistics {
+            try AblationRunFolder.decodeStatistics(at: url, expected: .init(
+                modelFileSHA256: "model", site: "block0.branch", units: 2, setFingerprintSHA256: "set-hash",
+                allowsNamedDifference: product))
+        }
+        let allowed = try file(differences: 591, within: false, allowed: true)
+        XCTAssertNoThrow(try read(allowed, product: true))
+        XCTAssertThrowsError(try read(allowed, product: false), "a map's own statistics allow no difference")
+        XCTAssertNoThrow(try read(try file(differences: 12, within: true, allowed: false), product: false))
+        XCTAssertThrowsError(try read(try file(differences: 591, within: true, allowed: false), product: true),
+                             "a recorded within-tolerance flag that its own counts contradict")
+        XCTAssertThrowsError(try read(try file(differences: 0, within: true, allowed: false, sites: ["block0.state"]),
+                                      product: true), "another site's agreement")
+        XCTAssertThrowsError(try read(try file(differences: 0, within: true, allowed: false, set: "other"), product: true),
+                             "an agreement on another set")
+    }
+
+    /// Protects: the browser's readers accept the products the phase-5 data
+    /// run wrote into map 4 (schema 1, no file hash of its own): all 26
+    /// sites' statistics, the five branch sites marked allowed and no other,
+    /// and both quiet-match files. Fails if a reader required what a
+    /// schema-1 map lacks or the strict checks rejected real files. Skipped
+    /// where map 4 or its statistics product is not on the Mac.
+    func testMap4ProductsReadThroughTheBrowsersReaders() throws {
+        let folder = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/DrewsChessMachine/Ablation/map4-782k-large")
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("analysis/stats/manifest.json").path) else {
+            throw XCTSkip("map 4's statistics product is not on this Mac")
+        }
+        let run = try AblationRunFolder.readStoredRun(folder)
+        XCTAssertEqual(run.siteNames.count, 26)
+        for site in run.siteNames {
+            let statistics = try XCTUnwrap(try AblationRunFolder.siteStatistics(runFolder: folder, run: run, site: site), site)
+            XCTAssertEqual(statistics.readback.differenceAllowed, site.hasSuffix(".branch"), site)
+        }
+        for site in ["block0.state", "block2.state"] {
+            let quiet = try XCTUnwrap(try AblationRunFolder.quietMatches(runFolder: folder, run: run, site: site), site)
+            XCTAssertEqual(quiet.channels.count, 128)
+            XCTAssertEqual(quiet.maxTopValueDifference, 0)
+        }
+    }
+
     /// The fixture boards' states, in `AblationInterventionFixtures.boards` order.
     private static func fixtureStates() throws -> [GameState] {
         let engine = ChessGameEngine(state: .starting, adjudication: .serverAuthoritative)

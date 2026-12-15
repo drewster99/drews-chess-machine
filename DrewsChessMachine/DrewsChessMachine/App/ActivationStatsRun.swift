@@ -608,7 +608,8 @@ enum ActivationStatsFile {
 
         /// The stored moments of `site` in `fold`.
         func moments(site: String, fold: ActivationSample.Fold) throws -> ActivationStatistics {
-            guard let spec = manifest.sites.first(where: { $0.name == site }),
+            guard let spec = manifest.sites.first(where: { $0.name == site }), spec.units > 0,
+                  spec.squares == 1 || spec.squares == 64,
                   let first = manifest.blocks.first(where: { $0.fold == fold.rawValue && $0.site == site }) else {
                 throw ActivationStatistics.StatisticsError.shape("no moments of \(site) in fold \(fold.rawValue)")
             }
@@ -634,19 +635,26 @@ enum ActivationStatsFile {
                 throw ActivationStatistics.StatisticsError.shape("\(heapsName) does not match its manifest's SHA-256")
             }
             let heaps = try JSONDecoder().decode([String: [HeapUnit]].self, from: data)
+            let positions = manifest.sample.positions
+            guard capacity > 0, positions > 0 else {
+                throw ActivationStatistics.StatisticsError.shape("top activations with capacity \(capacity) over \(positions) positions")
+            }
             for (name, units) in heaps {
-                guard let site = manifest.sites.first(where: { $0.name == name }) else {
-                    throw ActivationStatistics.StatisticsError.shape("top activations of an unknown site \(name)")
+                guard let site = manifest.sites.first(where: { $0.name == name }),
+                      site.units > 0, site.units == units.count, site.squares == 1 || site.squares == 64 else {
+                    throw ActivationStatistics.StatisticsError.shape("top activations of an unknown or malformed site \(name)")
                 }
-                guard units.map(\.unit) == Array(0..<site.units) else {
-                    throw ActivationStatistics.StatisticsError.shape("\(name): top activations not one list per unit")
-                }
-                for unit in units {
-                    guard unit.entries.count <= capacity, unit.entries.allSatisfy({ entry in
-                        entry.value.isFinite && (0..<site.squares).contains(entry.square)
-                            && (0..<manifest.sample.positions).contains(entry.position)
-                    }) else {
-                        throw ActivationStatistics.StatisticsError.shape("\(name) unit \(unit.unit): a top activation out of range")
+                // Every unit once, in order, each with the full ranked list
+                // of distinct (position, square) observations.
+                let expected = min(capacity, positions * site.squares)
+                for (index, unit) in units.enumerated() {
+                    let entries = unit.entries
+                    guard unit.unit == index, entries.count == expected,
+                          Set(entries.map { $0.position * 64 + $0.square }).count == entries.count,
+                          entries.allSatisfy({ $0.value.isFinite && (0..<site.squares).contains($0.square)
+                              && (0..<positions).contains($0.position) }),
+                          zip(entries, entries.dropFirst()).allSatisfy({ ActivationTopActivations.ranksBelow($1, $0) }) else {
+                        throw ActivationStatistics.StatisticsError.shape("\(name) unit \(index): top activations malformed")
                     }
                 }
             }
