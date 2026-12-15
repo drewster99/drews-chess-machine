@@ -1,0 +1,2 @@
+[ACTIVATION] 20000 positions from 20261108-100629-lahw9i (train 12122, validation 4002, test 3876) in 62.8 s: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/activation-stats/heldout-2026-10-sample-20000.json (SHA-256 5ce658a6bfaea0684bd1984ce2e13f92e2a89d391bc12d10a655b190dc7599de)
+LLVM_PROFILE_FILE=/dev/null "$APP" --activation-sample 20261108-100629-lahw9i  62.19s user 0.69s system 98% cpu 1:03.98 total

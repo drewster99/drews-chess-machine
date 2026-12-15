@@ -1,0 +1,50 @@
+[ACTIVATION] 20261210-1628-iEMZ readback network input (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (26 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network stem (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (43 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block0.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (60 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block0.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (76 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block0.branch (chunk 512): 591 of 90378 puzzles change solved against production, max |ΔNLL| 0.274 (93 s so far) (outside tolerance; allowed by name)
+[ACTIVATION] 20261210-1628-iEMZ readback network block0.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (110 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block1.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (126 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block1.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (143 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block1.branch (chunk 512): 563 of 90378 puzzles change solved against production, max |ΔNLL| 0.142 (160 s so far) (outside tolerance; allowed by name)
+[ACTIVATION] 20261210-1628-iEMZ readback network block1.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (177 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block2.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (194 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block2.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (210 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block2.branch (chunk 512): 497 of 90378 puzzles change solved against production, max |ΔNLL| 0.108 (231 s so far) (outside tolerance; allowed by name)
+[ACTIVATION] 20261210-1628-iEMZ readback network block2.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (248 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block3.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (265 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block3.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (282 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block3.branch (chunk 512): 376 of 90378 puzzles change solved against production, max |ΔNLL| 0.107 (300 s so far) (outside tolerance; allowed by name)
+[ACTIVATION] 20261210-1628-iEMZ readback network block3.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (317 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block4.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (333 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block4.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (350 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block4.branch (chunk 512): 309 of 90378 puzzles change solved against production, max |ΔNLL| 0.0775 (366 s so far) (outside tolerance; allowed by name)
+[ACTIVATION] 20261210-1628-iEMZ readback network block4.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (383 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network tower (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (400 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network policy.pre (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (411 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network value.conv (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (422 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network value.fc1 (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (431 s so far)
+[ACTIVATION] 1024 positions, 26 sites; Gram columns 3051 (position, square) and 3156 (position)
+[ACTIVATION] 512 / 1024 positions (458 s)
+[ACTIVATION] 627 / 1024 positions (461 s)
+[ACTIVATION] 822 / 1024 positions (465 s)
+[ACTIVATION] 1024 / 1024 positions (469 s)
+[ACTIVATION] done in 469 s: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/activation-stats/pilot-DCM-3045-782000-512
+      470.85 real      1484.01 user        23.71 sys
+          3456843776  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             5538852  page reclaims
+                 231  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 424  voluntary context switches
+             1227192  involuntary context switches
+      12064434507370  instructions retired
+       3676784412258  cycles elapsed
+          8061981904  peak memory footprint

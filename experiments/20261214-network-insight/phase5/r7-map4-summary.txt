@@ -1,0 +1,28 @@
+sample {'corpus_id': '20260704-215145-op24Gp', 'positions': 16384, 'positions_sha256': '024089fcb21674f08b5431362a199af2551e7c1158ca0ea75913fc4eccbbf4fe'}
+site | units | readback | top |mean|/std unit (ratio, mean, std, net lost) | Spearman(|mean|/std, net lost)
+block0.branch | 128 | 591 off (allowed) | block0.branch.ch015 (5.26, -4.991, 0.949, 7935) | +0.19
+block0.mid | 128 | 0 off | block0.mid.ch051 (0.89, +0.716, 0.806, -1161) | -0.42
+block0.preact | 128 | 0 off | block0.preact.ch027 (0.67, +0.350, 0.522, 23) | +0.08
+block0.state | 128 | 0 off | block0.state.ch021 (8.95, -2.717, 0.304, 8284) | +0.19
+block1.branch | 128 | 563 off (allowed) | block1.branch.ch027 (2.72, +2.217, 0.814, 611) | +0.02
+block1.mid | 128 | 0 off | block1.mid.ch045 (0.64, +0.383, 0.598, -70) | -0.10
+block1.preact | 128 | 0 off | block1.preact.ch062 (0.54, +0.249, 0.462, -1063) | -0.04
+block1.state | 128 | 0 off | block1.state.ch021 (11.36, -2.877, 0.253, 48199) | +0.14
+block2.branch | 128 | 497 off (allowed) | block2.branch.ch045 (2.30, +1.775, 0.770, 73) | -0.17
+block2.mid | 128 | 0 off | block2.mid.ch073 (0.65, +0.354, 0.540, -179) | -0.20
+block2.preact | 128 | 0 off | block2.preact.ch043 (0.71, -0.172, 0.241, -289) | -0.14
+block2.state | 128 | 0 off | block2.state.ch021 (8.12, -2.173, 0.268, 11120) | +0.22
+block3.branch | 128 | 376 off (allowed) | block3.branch.ch037 (1.46, +1.262, 0.863, 129) | -0.04
+block3.mid | 128 | 0 off | block3.mid.ch116 (0.53, +0.289, 0.541, -217) | -0.18
+block3.preact | 128 | 0 off | block3.preact.ch095 (0.55, +0.227, 0.413, 403) | -0.18
+block3.state | 128 | 0 off | block3.state.ch069 (6.23, -1.869, 0.300, 10734) | +0.09
+block4.branch | 128 | 309 off (allowed) | block4.branch.ch002 (1.75, +3.196, 1.824, 106) | -0.11
+block4.mid | 128 | 0 off | block4.mid.ch030 (0.65, +0.515, 0.795, 117) | -0.07
+block4.preact | 128 | 0 off | block4.preact.ch102 (0.71, +0.371, 0.519, 621) | -0.16
+block4.state | 128 | 0 off | block4.state.ch027 (2.79, +2.001, 0.716, -14) | +0.08
+input | 25 | 0 off | input.plane024 (inf, +1.000, 0.000, 40757) | -0.08
+policy.pre | 128 | 0 off | policy.pre.ch052 (0.60, +0.795, 1.328, 9611) | -0.29
+stem | 128 | 0 off | stem.ch111 (1.31, +0.325, 0.248, 789) | +0.13
+tower | 128 | 0 off | tower.ch037 (1.23, +1.193, 0.970, -176) | +0.12
+value.conv | 24 | 0 off | value.conv.ch001 (0.56, +0.489, 0.873, 0) | +0.34
+value.fc1 | 128 | 0 off | value.fc1.u095 (3.71, -0.238, 0.064, 0) | +0.52

@@ -1,0 +1,3 @@
+site | channels | cards | exact neighbourhood | no match | median Hamming | max top-value difference
+block0.state | 128 | 4096 | 1051 | 0 | 1.0 | 0
+block2.state | 128 | 4096 | 1670 | 0 | 1.0 | 0

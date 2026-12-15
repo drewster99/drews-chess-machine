@@ -1,0 +1,151 @@
+note: the run (schema 1) recorded no breakdown fingerprint: categories, ratings and tags are read from the set as it is now
+replay input intact.input.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay input input.plane000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay input input.plane012.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay input input.plane024.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay stem intact.stem.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay stem stem.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay stem stem.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay stem stem.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.preact intact.block0.preact.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.preact block0.preact.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.preact block0.preact.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.preact block0.preact.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.mid intact.block0.mid.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.mid block0.mid.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.mid block0.mid.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.mid block0.mid.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.branch intact.block0.branch.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.branch block0.branch.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.branch block0.branch.ch063.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.branch block0.branch.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.state intact.block0.state.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.state block0.state.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.state block0.state.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.state block0.state.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.preact intact.block1.preact.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.preact block1.preact.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.preact block1.preact.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.preact block1.preact.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.mid intact.block1.mid.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.mid block1.mid.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.mid block1.mid.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.mid block1.mid.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.branch intact.block1.branch.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.branch block1.branch.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.branch block1.branch.ch063.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.branch block1.branch.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.state intact.block1.state.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.state block1.state.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.state block1.state.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.state block1.state.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.preact intact.block2.preact.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.preact block2.preact.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.preact block2.preact.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.preact block2.preact.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.mid intact.block2.mid.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.mid block2.mid.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.mid block2.mid.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.mid block2.mid.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.branch intact.block2.branch.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.branch block2.branch.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.branch block2.branch.ch063.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.branch block2.branch.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.state intact.block2.state.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.state block2.state.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.state block2.state.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.state block2.state.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.preact intact.block3.preact.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.preact block3.preact.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.preact block3.preact.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.preact block3.preact.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.mid intact.block3.mid.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.mid block3.mid.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.mid block3.mid.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.mid block3.mid.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.branch intact.block3.branch.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.branch block3.branch.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.branch block3.branch.ch063.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.branch block3.branch.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.state intact.block3.state.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.state block3.state.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.state block3.state.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.state block3.state.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.preact intact.block4.preact.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.preact block4.preact.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.preact block4.preact.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.preact block4.preact.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.mid intact.block4.mid.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.mid block4.mid.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.mid block4.mid.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.mid block4.mid.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.branch intact.block4.branch.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.branch block4.branch.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.branch block4.branch.ch063.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.branch block4.branch.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.state intact.block4.state.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.state block4.state.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.state block4.state.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.state block4.state.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay tower intact.tower.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay tower tower.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay tower tower.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay tower tower.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay policy.pre intact.policy.pre.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay policy.pre policy.pre.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay policy.pre policy.pre.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay policy.pre policy.pre.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.conv intact.value.conv.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.conv value.conv.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.conv value.conv.ch012.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.conv value.conv.ch023.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.fc1 intact.value.fc1.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.fc1 value.fc1.u000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.fc1 value.fc1.u064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.fc1 value.fc1.u127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+stats readback network input: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network stem: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block0.preact: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block0.mid: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block0.branch: 591 of 90378 puzzles change solved against production, max |ΔNLL| 0.274 (outside tolerance; allowed by name)
+stats readback network block0.state: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block1.preact: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block1.mid: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block1.branch: 563 of 90378 puzzles change solved against production, max |ΔNLL| 0.142 (outside tolerance; allowed by name)
+stats readback network block1.state: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block2.preact: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block2.mid: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block2.branch: 497 of 90378 puzzles change solved against production, max |ΔNLL| 0.108 (outside tolerance; allowed by name)
+stats readback network block2.state: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block3.preact: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block3.mid: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block3.branch: 376 of 90378 puzzles change solved against production, max |ΔNLL| 0.107 (outside tolerance; allowed by name)
+stats readback network block3.state: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block4.preact: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block4.mid: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network block4.branch: 309 of 90378 puzzles change solved against production, max |ΔNLL| 0.0775 (outside tolerance; allowed by name)
+stats readback network block4.state: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network tower: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network policy.pre: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network value.conv: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+stats readback network value.fc1: 0 of 90378 puzzles change solved against production, max |ΔNLL| 0
+statistics of 26 sites over 16384 positions in 64.1 s
+wrote 26 statistics files to /Users/andrew/Library/Application Support/DrewsChessMachine/Ablation/map4-782k-large/analysis/stats
+     1487.98 real      6428.01 user        76.24 sys
+          3557425152  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+            17610048  page reclaims
+                 506  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                3178  voluntary context switches
+             6000643  involuntary context switches
+      48890314678017  instructions retired
+      15265516558666  cycles elapsed
+          4378988408  peak memory footprint

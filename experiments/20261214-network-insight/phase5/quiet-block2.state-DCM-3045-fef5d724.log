@@ -1,0 +1,22 @@
+[ACTIVATION] 20261210-1628-iEMZ readback network block2.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (44 s so far)
+[ACTIVATION] block2.state: 128 channels, 4096 cards (1670 exact neighbourhood matches, 0 without a match), max top-value difference 0.0, matching 21.0 s
+[ACTIVATION] wrote /Users/andrew/Library/Application Support/DrewsChessMachine/Ablation/map4-782k-large/analysis/stats/block2.state.quiet.b3045.d40f428e8d59.json
+[ACTIVATION] done in 141 s
+      140.79 real       254.35 user         4.01 sys
+          2137686016  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              581640  page reclaims
+               30439  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  50  voluntary context switches
+              237532  involuntary context switches
+       2522911556046  instructions retired
+        574702743617  cycles elapsed
+          3014461816  peak memory footprint

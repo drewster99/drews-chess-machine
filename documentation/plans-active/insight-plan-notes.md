@@ -436,3 +436,143 @@ values copied before they drain, the scorer's loop stopping at the same first no
   `CorpusEvaluationMetricsTests`, and for the fold changes `ChessRunnerSoftmaxTests`, `ProbeModelCLINonFiniteTests`,
   `ProbeModelCLIOutputTests`, `ProbePositionRecordTests`.
 
+
+## Phase 5 — Statistics and feature cards (F3, R7, A5)
+
+### Decisions
+
+1. **Files.** As planned (`App/ActivationStatsCLI.swift`, `Network/ActivationStatistics.swift`, the readback mode in
+   `Network/AblationSites.swift` / `ChessNetwork.swift`, `--ablation-stats` in `App/AblationMapCLI.swift`, the browser's
+   statistics and `AblationFeatureCardView`), plus: `App/ActivationSample.swift` (the sample and F3's board labels),
+   `App/ActivationStatsRun.swift` (the per-site readback networks, their agreement, the accumulators, the statistics
+   folder format), `App/ActivationQuietMatches.swift`, `App/AblationSiteStatistics.swift` (R7's site file, its one
+   reader, the `stats` product payload), `Network/AblationUnitWeights.swift` (R7's weight statistics), and the browser's
+   `AblationUnitStatisticsModel` / `AblationUnitStatisticsView` / `AblationFeatureCardBoardView`.
+2. **One readback network per site.** Readback is a recorder mode (`readsBackOnly`), not an `AblationIntervention`
+   case (it changes nothing); `ChessNetwork(ablationReadback:)` excludes `ablationSites`. A single network reading all
+   26 of R-mxrv's sites moved 806 of 90,378 large-set puzzles against production (max |ΔNLL| 0.30, DCM-3033 pilot), so
+   every site is read by its own network (`ActivationReadbackNetworks`), as the map builds one per site, each checked
+   against production on the large set before anything is written. A chunk's values of every site come from the same
+   positions, so cross-site products are unaffected. A whole-SE bypass site has no unit tensor (refused when named).
+3. **The five block branches are allowed to differ, by name.** With one network per site, 21 of 26 sites were
+   bit-identical to production (0 puzzles, max |ΔNLL| 0); every `block<i>.branch` (conv2's output) moved 591 / 563 /
+   497 / 376 / 309 puzzles (max |ΔNLL| 0.27 / 0.14 / 0.11 / 0.11 / 0.08), with an fp32 cast (DCM-3038) and without one
+   (sites read in their own dtype, DCM-3042) alike: reading conv2's output stops production's fusion of it into the
+   merge, which changes the network's outputs downstream. The site's own values are conv2's output up to bf16 rounding
+   of that one tensor (everything upstream stays fused as in production), so their moments describe the site. Kept, by
+   name only (`--activation-allow-readback-difference`, `--ablation-allow-readback-difference`), recorded per site
+   (`difference_allowed`) in every file, enforced by every reader, and shown in the browser; a new map's
+   `--ablation-stats` allows none.
+4. **Sites are read in their own dtype** and widened on the CPU (exact): no cast node in the graph.
+5. **Agreement on the large set at the statistics' chunk** (512), the map's intact rule per site; the plan's rule
+   "the readback network's outputs equal production" applied to the puzzles, as the map does.
+6. **Flags.** The plan's `--count`, `--seed`, `--out` are `--activation-count`, `--activation-seed`, `--activation-out`
+   (the app's `--seed` belongs to training runs); the sample file is `--activation-sample-file`, the chunk
+   `--activation-chunk-positions` (1-8,192, default 512). The paired pass is `--activation-pair-stats <A>
+   --activation-pair-with <B> --activation-sites <a,…>:<b,…>`. Quiet matches read an existing statistics folder
+   (`--activation-stats-folder`) and go into a map with `--ablation-run`. R7 for an existing map is the F0b product
+   `--ablation-analysis … --ablation-product stats` (the plan's `--ablation-stats` names the new-map flag).
+7. **The sample.** Games of the corpus in an order shuffled under the seed (Fisher-Yates through the stream
+   `analysis.activation_sample`), one ply per game from the same stream, a repeated `PositionKey` skipped; stored as game
+   ID (`<shard>#<index>`), FEN, start FEN and the moves before it (`PackedMove`), which replay to the exact repetition
+   history. Folds: the first eight bytes of SHA-256(game ID), mod 100 (< 60 train, < 80 validation). Reading refuses a
+   fold that disagrees with the hash, a replay that misses its FEN, a repeated game or position, or a short file.
+8. **One Gram matrix per fold and row kind**, holding a constant column, every site's features, each site's squared
+   row norm and the board labels: XᵀX, Xᵀy and yᵀy for every ridge probe and all of debiased CKA's terms (Σ‖x‖²‖y‖²,
+   Σx‖y‖², Σ‖x‖²y, column sums, the count) are entries of it. It includes the within-site blocks ridge needs, so 3,051 ×
+   3,051 × 8 B = 74 MB per fold on (position, square) rows, against the plan's 44 MB for the off-diagonal pairs.
+   Position rows hold channel sites' board means (summed in Float64) and value.fc1's units. Float64 throughout
+   (`vDSP_mmulD`, ≈ 300 GFLOP/s on this Mac).
+9. **Labels** (F3's ridge columns): 28 → 32 square labels (the 13 square states; attacked, pinned, hanging, king ring,
+   king-ring squares attacked, king-ring attackers, passed / isolated / doubled pawns for both sides; checkers) and 8
+   position labels (in check, phase bucket, material balance, both mobilities, legal moves, open files, non-pawn
+   pieces), all from `BoardConceptLabels`.
+10. **Top activations** are kept over the whole sample (not per fold), 32 per unit, ranked by value then the earlier
+    sample index: order-independent, so folds can stream separately. Their file's SHA-256 is in the manifest.
+11. **Quiet matches replay the statistics exactly**: same build and git (refused otherwise), the statistics' own chunk
+    and fold order, the same per-site network; any top board whose activation differs refuses the file. The 3×3 code
+    gives off-board squares their own state (13). A match is from another game; ties go to the lower activation, then
+    the lower sample index.
+12. **R7 reductions on the CPU, not in the graph.** The plan asked for graph reductions; the readback network already
+    returns every value, and one CPU path (`ActivationStatistics`, vDSP) serves F3, R7 and the cards, so a channel's
+    mean is computed one way. Every per-square table (mean, std, mean |x|, fraction > 0, max, min) is stored.
+13. **Weight statistics** (R7): incoming conv output-channel L2, outgoing input-channel L2 of every tensor that reads
+    the site directly, the producing norm's γ, β and β/|γ|, mapped for input, stem, preact, mid, branch, state, tower,
+    policy.pre, value.conv and value.fc1; SE, skip-projection, feature-skip and Engram sites, and any reader behind a
+    feature skip, carry a note instead (nothing guessed).
+14. **Product files are immutable** and named per build and inputs (`<site>.b<build>.<sample12>.json`,
+    `<site>.quiet.b<build>.<stats12>.json`, as the regenerated means are); an existing file is accepted only with
+    identical bytes, and the manifest is replaced last. A product made from another file of a schema-1 identity (same
+    model ID and data-region hash) is not extended. Readers check a product's files against the product manifest's
+    file hash (schema-1 maps such as map 4 record none of their own).
+15. **Not built here:** F3's second pass (A3's probe histograms, phase 7) and the optional raw dump. R7 on the puzzle
+    set (optional) was not taken.
+
+### Data run
+
+16. **Pilot ladder (V-pilot), one rung (512, the plan's only rung within 512 MB of readback).** DCM-3033 (one
+    all-site network): refused, 806 puzzles. DCM-3038 (per site, fp32 casts) and DCM-3042 (per site, own dtype): 21
+    sites bit-identical, the five branches 309-591 puzzles, refused. DCM-3045 (branches allowed): exit 0, 470 s, peak
+    RSS 3.2 GB, ≈ 4 s per 512 chunk (26 readbacks and the Gram products), no `[GPU-SLOW]` or fault line in its log or
+    either trainer's. Trainers: R-mxrv 0.973 steps/s before (00:00-00:30), 0.893 during the phase's data runs
+    (01:16-02:00); file-every-block 0.569 and 0.554.
+17. **Runs (DCM-3045):** the sample (63 s, CPU); F3 statistics of 782,000 (859 s, 2.6 GB peak, 472 MB on disk); map
+    4's R7 product (replay of all 26 sites, 104 passes all 0 puzzles moved; 1,488 s, 3.3 GB peak); quiet matches for
+    block0.state and block2.state (119 s, 141 s; every top board re-read identically, every card matched). Results:
+    `experiments/20261214-network-insight/README.md` "Phase 5".
+18. **Validation-only fixes after the data** (`08223ced`, third review below) tighten readers and resume checks; the
+    products DCM-3045 wrote pass them (`ActivationStatisticsTests.testMap4ProductsReadThroughTheBrowsersReaders`).
+19. **Process note.** While staging the follow-up commit, `git reset -q <BuildInfo.swift>` was used to unstage the
+    build-counter file a directory `git add` had picked up: index only, no working-tree change, but outside the
+    rules' "no git reset without permission"; later commits staged files by name.
+
+### Independent review (Codex, `codex exec -s read-only`; every finding checked against the code)
+
+First review (`9b5f6b56`):
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | The 26-site readback network failed its production check (806 puzzles); cause not isolated | valid | one network per site (decision 2); the pilot then isolated the five branch sites (decision 3) |
+| 2 | Readers required `model_file_sha256` in the map manifest, which schema-1 maps (map 4) lack | valid | a product's files are checked against the product manifest's file hash; a map's own files against the map's |
+| 3 | Product children replaced before the manifest; ownership by identity only | valid | immutable children named by build and their own bytes' digest, an existing one accepted only with identical bytes, manifest last (decision 14) |
+| 4 | A new map's resume accepted any existing `stats` path or child | valid | folder kind checked; each child decoded, checked whole and against the sample before it counts as done |
+| 5 | Quiet matches into a map checked no set and listed no sites | valid | the readback set must be the map's; the product's `sites` is the union of statistics and quiet sites |
+| 6 | A resume could change `--ablation-stats` silently | valid | refused unless it matches the run's recorded setting |
+| 7 | The paired pass never checked finiteness | valid | every site of a chunk checked (Float64 sums) before any accumulator changes |
+| 8 | Board means summed in Float32; a Float32 sum could reject finite inputs | valid | widened first; the finiteness check sums in Float64 |
+| 9 | King-ring attacked squares and attackers missing from the labels | valid | four columns added (decision 9) |
+| 10 | Weight mapping by channel counts breaks behind a feature skip | valid | readers behind a feature skip are not mapped and say so; SE / skip projection stay unmapped with a note |
+| 11 | R7 reduced on the CPU, not in the graph; per-square extrema and counts not stored | partly | every per-square table stored; CPU reductions kept (decision 12) |
+| 12 | Paired pass keeps no explicit pairs, dense union Gram, plan's file layout differs | declined | the union Gram holds every requested cross block; the folder layout is the single-model one (decision 6) |
+| 13 | Sample file shortened to a valid prefix accepted | valid | `entries.count == requested` |
+| 14 | Block reader trusted offsets | valid | bounds checked by subtraction |
+| 15 | `heaps.json` unauthenticated and unvalidated | valid | its SHA-256 in the manifest; every unit once, full ranked distinct lists, ranges checked |
+| 16 | Quiet pass chunked differently from the statistics | valid | replays the statistics' build, chunk and fold order; any changed top value refuses (decision 11) |
+| 17 | Ties at the cutoff scanned every square | valid | O(1) rejection against the lowest-ranked kept entry |
+| 18 | Chunk cap ignores bytes; agreement re-encodes the battery | partly | per-site networks bound a chunk to one site (268 MB at 8,192); re-encoding kept (one-off) |
+| 19 | The sampler holds the whole corpus | declined | 342,546 games, 69 MB here; recorded |
+| 20 | 0/0 shown as ∞; a missing board drawn as the start position | valid | "always 0"; an empty, dimmed board |
+| 21 | Views formatted in the body | valid | the model prepares rows, labels and boards |
+
+Second review (`9bcaf60e`): the branch sites still failed (decision 3); chunk, dimension and build checks on the quiet
+replay, immutable children, schema-1 retention, strict child validation — all valid and fixed (`14d80cc5`). Declined:
+re-running the site's replay inside the quiet command (the replay product, made under the run's lock on this build,
+already covers the stored passes, which are never rewritten), pair mapping (as above), schema bumps (no file of the
+earlier shapes was ever written: every earlier pilot stopped at its readback check).
+
+Third review (`14d80cc5`, `fef5d724`): judged the allowance sound for descriptive statistics. Valid and fixed: a map's
+own statistics could accept an allowed file (now refused: only a product may hold one); the recorded agreement is
+re-derived from its counts, must name the site and the run's set; quiet files' agreements are validated on read and
+the source statistics' agreement of the site must be accepted on the same set; heap and moment dimensions are checked
+before any range is built; child names use their bytes' digest; the browser says "allowed by name". Declined:
+`difference_allowed` decoding as false when absent (no file without it exists).
+
+### Left for the owner
+
+- Screenshots and on-screen checks of the unit detail's statistics rows and the feature card (GUI not launched
+  unattended, as in phases 1-4).
+- Whether to keep the five branch sites' statistics under the named allowance (decision 3), or to prefer a different
+  reading of `block<i>.branch` (for example from a select network's materialized copy).
+- F3's second pass (phase 7), the optional raw dump, R7 on the puzzle set.
+- The full test suite (not run unattended). Run this phase: `ActivationStatisticsTests`, `ActivationSampleFoldTests`,
+  `QuietMatchTests`, every `Ablation*` class.

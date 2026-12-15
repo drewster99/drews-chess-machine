@@ -539,3 +539,139 @@ Trainer PIDs and logs are inside `phase4/run_gpu.sh`.
   cluster heat map): the GUI was not launched (phases 1-3 made the same call).
 - A cost-matched null for A10 (notes decision 18).
 - The full test suite.
+
+## Phase 5 — activation statistics, statistics per unit, feature cards (2026-12-15)
+
+Model: R-mxrv 782,000 (`20261201-mxrv-elite-unlik-latest-step782000.safetensors`, model ID `20261210-1628-iEMZ`, bf16).
+Data: frozen build DCM-3045-fef5d724 (code `fef5d724`; the validation-only fixes after it, `insight-plan-notes.md`
+"Phase 5" third review, change no number below). Decisions and review verdicts: `insight-plan-notes.md` "Phase 5".
+
+### The sample (`--activation-sample`, CPU)
+
+20,000 positions of the held-out elite corpus `20261108-100629-lahw9i` (Lichess October 2026, never trained on), one per
+game, games in an order shuffled under seed 20261215, repeats by position skipped; folds by a hash of the game ID:
+train 12,122, validation 4,002, test 3,876. 63 s. File (7.3 MB):
+`~/Library/Application Support/DrewsChessMachine/Insight/activation-stats/heldout-2026-10-sample-20000.json`, SHA-256
+`5ce658a6bfaea0684bd1984ce2e13f92e2a89d391bc12d10a655b190dc7599de`.
+
+### Readback networks against production, and the pilot (`phase5/run_gpu.sh`, the large set, chunk 512)
+
+The plan's one readback rung is 512 positions (one site at 512 is ≤ 16 MB; every site at 512 would be 374 MB).
+
+| Build | Readback | Sites within the intact rule | Puzzles moved | Result |
+|---|---|---|---|---|
+| DCM-3033 | one network reading all 26 sites (fp32 casts) | — | 806 of 90,378 (max \|ΔNLL\| 0.30) | refused, nothing written |
+| DCM-3038 | one network per site (fp32 casts) | 21 of 26, all bit-identical (max \|ΔNLL\| 0) | branch: 591 / 563 / 497 / 376 / 309 | refused |
+| DCM-3042 | one network per site, each site in its own dtype | 21 of 26, bit-identical | the same five, the same counts | refused |
+| DCM-3045 | as 3042, the five branches allowed by name | 21 of 26 + 5 allowed | the same | written (pilot: 1,024 positions) |
+
+Reading `block<i>.branch` (conv2's output) stops production's fusion of conv2 into the merge, cast or no cast; every
+other site, the input planes and value.fc1 included, reads back with production's outputs bit-for-bit. The branch
+statistics are kept as the site's values up to bf16 rounding of that tensor (notes decision 3). Pilot (DCM-3045,
+1,024 positions): exit 0, 470 s (all but ≈ 20 s of it the 26 production checks), peak RSS 3.2 GB, ≈ 4 s per 512-position
+chunk of 26 readbacks plus the Gram products; no `[GPU-SLOW]` or fault line in its log or either trainer's.
+
+### F3 statistics of R-mxrv 782,000 (`phase5/run_phase5.sh`)
+
+859 s (473 s of production checks, then 7.8 s per 512 chunk), peak RSS 2.6 GB, 472 MB on disk
+(`Insight/activation-stats/DCM-3045-fef5d724-782000/`: `stats.bin` 467 MB of Float64 blocks, `heaps.json`,
+`manifest.json`). Gram matrices: 3,051 columns on 775,808 (position, square) train rows (constant, 24 channel sites,
+25 norms, 32 square labels) and 3,156 on position rows. `phase5/stats-782000-summary.txt` holds the tables below in full.
+
+Channels whose sign hardly ever changes (all folds, 20,000 positions × 64 squares):
+
+| Site | Never > 0 | > 0 below 1% | > 0 above 99% |
+|---|---|---|---|
+| block0.state | 5 | 19 | 16 |
+| block1.state | 1 | 30 | 20 |
+| block2.state | 0 | 28 | 20 |
+| block3.state | 0 | 20 | 14 |
+| block4.state | 0 | 0 | 1 |
+| every preact, mid, stem, tower, head site | 0 | 0 | 0 |
+
+Debiased linear CKA between residual-stream states (train fold; 1 is identical up to rotation and scale):
+
+| | stem | block0 | block1 | block2 | block3 | block4 | tower |
+|---|---|---|---|---|---|---|---|
+| block0.state | 0.776 | 1 | 0.904 | 0.820 | 0.583 | 0.632 | 0.649 |
+| block1.state | 0.700 | 0.904 | 1 | 0.906 | 0.690 | 0.692 | 0.685 |
+| block2.state | 0.597 | 0.820 | 0.906 | 1 | 0.740 | 0.748 | 0.727 |
+| block3.state | 0.574 | 0.583 | 0.690 | 0.740 | 1 | 0.787 | 0.716 |
+| block4.state | 0.543 | 0.632 | 0.692 | 0.748 | 0.787 | 1 | 0.944 |
+
+What the numbers say:
+- **Blocks 1 and 2 change the stream little; block 3 changes it most.** Adjacent states 0→1 and 1→2 have CKA 0.90 and
+  0.91; block 3's state is 0.74 to block 2's, the largest step, then block 4 (0.79 to block 3) and block 0 (0.78 to
+  the stem).
+- **The early stream carries many near-constant-sign channels** (14-30 per state at each end), which block 4 removes:
+  its state has none below 1% and one above 99%, and the tower is 0.944 to it.
+- value.conv is far from every trunk site (CKA ≤ 0.35): the value head re-describes the board rather than reading
+  one block's representation.
+
+### R7 on map 4 (`--ablation-analysis … --ablation-product stats`)
+
+Replay check of all 26 sites first (intact + three stored zero passes each, 104 passes: every one 0 puzzles moved,
+max |ΔNLL| 0), then the 26 per-site checks (as above), then statistics over map 4's regenerated reference sample
+(16,384 positions of `20260704-215145-op24Gp`, positions digest `024089fcb216…`): 1,488 s, peak RSS 3.3 GB;
+`analysis/stats/` holds 26 site files and the manifest. `phase5/r7-map4-summary.txt`: per site, the unit with the
+largest |mean| / std.
+
+**The costliest zero ablations are mostly constant offsets, not features.** Of the 32 units whose zero ablation costs
+more than 10,000 puzzles (net lost − gained), 26 have |mean| / std > 2 (311 of the 3,119 units with any spread do). They are residual
+stream channels with a large steady negative value, and mean ablation of the same channels costs almost nothing:
+
+| Unit | Zero: net lost | Mean: net lost | Mean | Std | \|mean\| / std |
+|---|---|---|---|---|---|
+| block1.state.ch015 | 48,407 | −57 | −3.260 | 0.440 | 7.4 |
+| block1.state.ch021 | 48,199 | −225 | −2.877 | 0.253 | 11.4 |
+| block1.state.ch042 | 47,234 | 343 | −2.263 | 0.251 | 9.0 |
+| block1.state.ch072 | 45,766 | 36 | −2.652 | 0.337 | 7.9 |
+| block1.branch.ch021 | 45,652 | −286 | −1.838 | 0.678 | 2.7 |
+| block1.state.ch030 | 44,931 | 4,333 | −1.095 | 0.227 | 4.8 |
+| block0.state.ch103 | 44,732 | −287 | −1.277 | 0.294 | 4.3 |
+| block2.state.ch019 | 43,739 | 93 | −1.710 | 0.268 | 6.4 |
+
+(map 4's intact pass solves 50,113 of 90,378; zero-ablating `block1.state.ch021` loses 48,901 of them, ΔNLL +12.4.)
+Channel 21 is the same kind of channel in blocks 0-3 (|mean| / std 8.1-11.4). Zeroing a channel that sits near −3
+on every square shifts the following LayerNorm's mean and variance for the whole board, so its cost measures that
+shift, not what the channel encodes; the map's mean method is the reading of these units. Across all 3,096 units with
+both methods the rank correlation of |mean| / std with (zero cost − mean cost) is 0.007: the effect sits entirely in
+the tail of large offsets.
+
+### A5 quiet matches (`--activation-stats … --quiet-matches <site> --ablation-run <map 4>`)
+
+| Site | Channels | Cards | Exact 3×3 match | No match | Median Hamming | Top values re-read |
+|---|---|---|---|---|---|---|
+| block0.state | 128 | 4,096 | 1,051 | 0 | 1 of 9 squares | identical (difference 0) |
+| block2.state | 128 | 4,096 | 1,670 | 0 | 1 of 9 squares | identical (difference 0) |
+
+119 s and 141 s (a production check of the site, the replayed pass, 20 s of matching). Every top board has a quiet
+partner from another game below the channel's median at the same square; a third (block 0) to two fifths (block 2)
+share the whole 3×3 neighbourhood, so what lifts those boards to the top lies outside it. Written to map 4's
+`analysis/stats/` and shown in the browser's feature card.
+
+### Trainers beside the runs
+
+R-mxrv (DCM-2701) 0.973 steps/s before (00:00-00:30), 0.893 during the data runs (01:16-02:00); file-every-block
+(DCM-2898) 0.569 and 0.554. No `[GPU-ERR]`, `[GPU-INFLIGHT]` or fault line in either trainer's log; no `[GPU-SLOW]` in
+any analysis command's log; the watcher never stopped a command (`phase5/gpu-runs.txt`).
+
+### Reproduce
+
+```
+DD=…; xcodebuild build-for-testing … -derivedDataPath "$DD"            # at fef5d724
+ditto "$DD/Build/Products/Debug/DrewsChessMachine.app" ~/Library/Application\ Support/DrewsChessMachine/FrozenBuilds/DCM-3045-fef5d724.app
+<app>/Contents/MacOS/DrewsChessMachine --activation-sample 20261108-100629-lahw9i --activation-count 20000 \
+    --activation-seed 20261215 --activation-out <Insight/activation-stats/heldout-2026-10-sample-20000.json>
+phase5/run_phase5.sh <DCM-3045 app>                                    # F3 statistics, map 4's R7 product, quiet matches
+phase5/summarize.py stats <Insight/activation-stats/DCM-3045-fef5d724-782000> | r7 <map 4> | quiet <map 4>
+```
+
+The pilots: `--activation-sample … --activation-count 1024 --activation-seed 1` and one `--activation-stats` run per
+build (`phase5/gpu-runs.txt`). Trainer PIDs and logs are inside `phase5/run_gpu.sh`.
+
+### Not done unattended
+
+- Screenshots and on-screen checks of the unit detail's statistics rows and the feature card (GUI not launched).
+- F3's second pass (A3's probe histograms, phase 7), the optional raw dump, R7 on the puzzle set.
+- The full test suite.

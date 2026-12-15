@@ -1,0 +1,20 @@
+[ACTIVATION] 20261210-1628-iEMZ readback network (26 sites, chunk 512): 806 of 90378 puzzles change solved against production, max |ΔNLL| 0.299 (87.5 s)
+error: the readback network differs from production on 806 puzzles (more than one in a thousand); nothing was written
+       91.59 real       203.71 user         9.33 sys
+          2127134720  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             4624318  page reclaims
+                 799  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  46  voluntary context switches
+              140393  involuntary context switches
+       1861866778801  instructions retired
+        492127772144  cycles elapsed
+          2952267768  peak memory footprint
