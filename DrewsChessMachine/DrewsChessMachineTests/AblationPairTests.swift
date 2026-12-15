@@ -242,6 +242,15 @@ final class AblationPairTests: XCTestCase {
         XCTAssertEqual(changed.interactions.map(\.margin), products.interactions.map(\.margin))
     }
 
+    /// Protects: a pass's boards are concatenated exactly as `joined()` would (order, lengths, empty boards).
+    /// Fails if: the copy skips a board, writes at the wrong offset, or reports the wrong count.
+    func testBoardsConcatenateLikeJoined() {
+        let boards: [[Float]] = [[1, 2, 3], [], [4], [5, 6], [Float](repeating: 7, count: 1_600)]
+        for range in [0..<5, 1..<4, 2..<2, 4..<5] {
+            XCTAssertEqual(AblationMapCLI.concatenated(boards[range]), Array(boards[range].joined()), "\(range)")
+        }
+    }
+
     private func makePlan(pairs: [AblationPairPlan.Pair], curves: [AblationPairPlan.Curve]) -> AblationPairPlan {
         AblationPairPlan(schema: AblationPairPlan.currentSchema, mapRun: "/m", modelPath: "/m.safetensors",
                          modelFileSHA256: "x", setID: "s", setFingerprintSHA256: "f", puzzles: 4, split: AblationPuzzleHalf.rule,

@@ -921,6 +921,25 @@ enum AblationMapCLI {
         return totals.mapValues { total in total.map { Float($0 / Double(sample.count)) } }
     }
 
+    /// `boards` back to back, copied board by board: the generic
+    /// `Array(boards.joined())` it replaces stepped every value through a
+    /// flatten iterator on the calling thread (145 M values a large-set
+    /// pass), the largest serial cost of a pass in an unoptimized build.
+    static func concatenated(_ boards: ArraySlice<[Float]>) -> [Float] {
+        let total = boards.reduce(0) { $0 + $1.count }
+        return [Float](unsafeUninitializedCapacity: total) { target, initialized in
+            var offset = 0
+            for board in boards {
+                board.withUnsafeBufferPointer { source in
+                    guard let from = source.baseAddress, let to = target.baseAddress else { return }
+                    (to + offset).update(from: from, count: source.count)
+                }
+                offset += board.count
+            }
+            initialized = offset
+        }
+    }
+
     /// One pass over every puzzle with `feeds`, scored by the probe's CPU
     /// scorer. A non-finite result or a puzzle whose answer is not legal
     /// fails the pass (never an ordinary loss).
@@ -956,7 +975,7 @@ enum AblationMapCLI {
         var start = 0
         while start < probes.count {
             let end = min(start + chunk, probes.count)
-            let planes = Array(boards[start..<end].joined())
+            let planes = concatenated(boards[start..<end])
             let count = end - start
             let result = try runBlocking {
                 try await network.evaluateAblationPass(boards: planes, count: count, feeds: feeds, readback: .outputs)
@@ -980,7 +999,7 @@ enum AblationMapCLI {
         while start < probes.count {
             let end = min(start + chunk, probes.count)
             let chunkProbes = Array(probes[start..<end])
-            let planes = Array(boards[start..<end].joined())
+            let planes = concatenated(boards[start..<end])
             let batch = try runBlocking { await TacticalProbeRunner.runBatch(chunkProbes, encodedInput: planes, against: production) }
             guard batch.results.count == chunkProbes.count, batch.nonFinitePositions == 0,
                   !batch.results.contains(where: { $0.verdict == .error }) else {
