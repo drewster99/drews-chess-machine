@@ -269,7 +269,7 @@ enum CommandLineHelp {
       --ablation-map <file> --ablation-out <new folder> --ablation-units <u,…> [--ablation-list-units]
           [--ablation-method zero|mean|both] [--ablation-set large|wide|200 | --probe-set-file <set.json>]
           [--ablation-reference-corpus <id or folder>] [--ablation-reference-positions <n>] [--resume]
-          [--ablation-allow-intact-difference] [--ablation-record-top-moves]
+          [--ablation-allow-intact-difference] [--ablation-record-top-moves] [--ablation-stats]
       --ablation-map <file> --ablation-out <run folder> --resume --ablation-summaries-only
                                       Network ablation map: remove a unit (an input plane, a channel, a
                                       hidden unit, a whole block branch, SE module, feature skip or Engram
@@ -297,6 +297,10 @@ enum CommandLineHelp {
                                       move and the margin against the site intact pass's rival;
                                       --ablation-record-top-moves adds each puzzle's top 5 moves (31 B a
                                       row; a resume must give it exactly when the run did).
+                                      --ablation-stats (needs --ablation-reference-corpus, zero-only runs
+                                      too) writes stats/<site>.json: each mapped site's statistics per
+                                      unit over the reference sample through a readback network checked
+                                      against production.
       --ablation-index <run folder> [--ablation-set large|wide|200 | --probe-set-file <set.json>]
                                       Index an ablation run: puzzles.json and index/solved.bits (every
                                       record's solved column as a packed bitset, keyed by the record's
@@ -368,7 +372,7 @@ enum CommandLineHelp {
                                       Where Engram memory makes genuine new solves (memory on solves, off
                                       and R-mxrv do not) vs restored ones, by board geometry: Mantel-
                                       Haenszel odds ratios over the paired records' steps, BY q. Exit 200-203.
-      --ablation-analysis <run folder> --ablation-product replay|means --ablation-sites <s1,…>
+      --ablation-analysis <run folder> --ablation-product replay|means|stats --ablation-sites <s1,…>
           [--ablation-set large|wide|200 | --probe-set-file <set.json>]
                                       Add a product to an existing run in analysis/<product>/ (any build;
                                       never resumes the map). replay: each site's intact pass and three
@@ -376,8 +380,43 @@ enum CommandLineHelp {
                                       stored rows (>1 in 1000 puzzles changing solved refuses the site,
                                       exit 157). means: after the replay check, each site's reference
                                       means regenerated from the run's recorded recipe, written as site
-                                      means and compared with the legacy arrays. Exit 150 usage, 151
-                                      model, 152 folder, 153 set, 154 reference, 155 pass, 157 refused.
+                                      means and compared with the legacy arrays. stats: after the replay
+                                      check, each site's statistics per unit (mean, std, mean |x|,
+                                      fraction > 0, max, min, per square; weight norms, BN γ / β) over
+                                      the regenerated reference sample through one readback network
+                                      checked against production (exit 158 when it disagrees), written
+                                      to analysis/stats/<site>.json. Exit 150 usage, 151 model, 152
+                                      folder, 153 set, 154 reference, 155 pass, 157 refused.
+      --activation-sample <corpus id or folder> --activation-count <n> --activation-seed <n>
+          --activation-out <new file>
+                                      Draw the fixed statistics sample: one position per game in an order
+                                      shuffled under the seed, deduplicated by position, stored as game
+                                      ID, FEN, start and moves (each model encodes it itself), folds train
+                                      60 / validation 20 / test 20 by a hash of the game ID.
+      --activation-stats <model> --activation-sample-file <file> --activation-out <new folder>
+          [--ablation-set large|wide|200 | --probe-set-file <set.json>] [--activation-chunk-positions <n>]
+                                      Streamed activation statistics over the sample through a readback
+                                      network of every site (no mask), which must first agree with
+                                      production on the puzzle set (default large) under the intact rule.
+                                      Per fold: each site's moments per unit and square, a Gram matrix
+                                      over (position, square) rows and one over position rows (site
+                                      features, squared norms, board labels: ridge and CKA terms); each
+                                      unit's top 32 activations. manifest.json + stats.bin (Float64) +
+                                      heaps.json. Chunk 1-8192, default 512.
+      --activation-stats <model> --activation-sample-file <file> --quiet-matches <site>
+          --activation-stats-folder <statistics folder> [--ablation-run <map folder>]
+                                      Quiet matches: for each channel's top boards, the nearest board below
+                                      the channel's exact median at that square (3×3 neighbourhood match,
+                                      another game). Written beside the statistics, or into the map's
+                                      analysis/stats/ (same model; the site's replay accepted on this
+                                      build).
+      --activation-pair-stats <model A> --activation-pair-with <model B> --activation-sample-file <file>
+          --activation-sites <a1,…>:<b1,…> --activation-out <new folder>
+                                      Paired pass: both models' listed sites over the same sample chunks,
+                                      each in its own encoding, into Gram matrices across the two models
+                                      (cross-model CKA and channel matching). Exit 240 usage, 241 input,
+                                      242 output, 243 set, 244 pass, 245 readback disagrees, 246 replay
+                                      missing.
       --describe-model <file> [<file> ...]
                                       Print each model file as this build reads it, one JSON line per
                                       file (header only): the resolved architecture (format-version rules

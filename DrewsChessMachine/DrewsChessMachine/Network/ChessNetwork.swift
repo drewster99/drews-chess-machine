@@ -409,6 +409,10 @@ final class ChessNetwork: @unchecked Sendable {
     /// (`AblationSiteRecorder`). Empty on every network built without
     /// `ablationSites`, which is every production network.
     let ablationSites: [AblationSite]
+    /// The sites a readback network reads (`ablationReadback`), in build
+    /// order; empty on every other network. A readback network has no masks
+    /// and no placeholders: its forward pass is the production one.
+    let ablationReadbackSites: [AblationReadbackSite]
     /// The inference forward pass as recorded while this network was built
     /// (`InferenceGraph`), when `init` was given a recorder; nil otherwise —
     /// every production network.
@@ -733,11 +737,17 @@ final class ChessNetwork: @unchecked Sendable {
          ablationSites: Bool = false,
          ablationSiteFilter: Set<String>? = nil,
          ablationIntervention: AblationIntervention = .channelSelect,
+         ablationReadback: Bool = false,
          graphRecorder: InferenceGraphRecorder? = nil) throws {
         try arch.validate()
-        // An ablation network's masks have no recorded form (export or audit).
-        if ablationSites, graphRecorder != nil {
+        // An ablation network's masks have no recorded form (export or audit);
+        // a readback network's extra outputs have none either.
+        if ablationSites || ablationReadback, graphRecorder != nil {
             throw ChessNetworkError.ablationNetworkRecording
+        }
+        // One network either masks its sites or reads them back (F3), never both.
+        if ablationSites, ablationReadback {
+            throw ChessNetworkError.ablationInterventionRefused(["a network either masks its sites or reads them back, not both"])
         }
         // Activation injection (F4b) has its refusals declared
         // (`AblationSiteID.interventionRefusal`) but no graph in this build.
@@ -830,8 +840,11 @@ final class ChessNetwork: @unchecked Sendable {
         let taps: AnalysisTapRecorder? = analysisTaps ? AnalysisTapRecorder() : nil
         // Ablation sites (`AblationSiteRecorder`): nil (the production default)
         // builds no mask nodes, so every production graph is unchanged.
-        let ablation: AblationSiteRecorder? = ablationSites
-            ? AblationSiteRecorder(only: ablationSiteFilter, intervention: ablationIntervention) : nil
+        // A readback recorder (F3) inserts no mask; it only marks each built
+        // site's tensor for readback.
+        let ablation: AblationSiteRecorder? = ablationSites || ablationReadback
+            ? AblationSiteRecorder(only: ablationSiteFilter, intervention: ablationIntervention,
+                                   readsBackOnly: ablationReadback) : nil
 
         // Hands every conv / FC weight its initial values by plan name and
         // checks the build covers the plan exactly (see `TensorInitializer`).
@@ -1236,6 +1249,13 @@ final class ChessNetwork: @unchecked Sendable {
             throw ChessNetworkError.ablationInterventionRefused(ablation.refusals)
         }
         self.ablationSites = ablation?.sites ?? []
+        self.ablationReadbackSites = ablation?.readbacks ?? []
+        if ablationReadback, let ablationSiteFilter {
+            let unread = ablationSiteFilter.subtracting(ablationReadbackSites.map(\.id.description))
+            guard unread.isEmpty else {
+                throw ChessNetworkError.ablationFeed("no site \(unread.sorted().joined(separator: ", ")) in this network")
+            }
+        }
 
         trainableVariables = trainables
         trainableShouldDecay = shouldDecay
@@ -2741,6 +2761,69 @@ final class ChessNetwork: @unchecked Sendable {
                 }
                 return AblationPassResult(policy: [], valueProbs: [], siteSums: sums)
             }
+        }
+    }
+
+    /// What a readback pass returns: the heads' outputs and every readback
+    /// site's tensor, all from one submission of one graph.
+    struct ReadbackPassResult: Sendable {
+        /// `count × policySize`, position-major.
+        let policy: [Float]
+        /// `count × valueHeadClasses`, position-major.
+        let valueProbs: [Float]
+        /// Each site's fp32 values, position-major: `count ×
+        /// AblationReadbackSite.elementsPerPosition`, NCHW within a position.
+        let sites: [AblationSiteID: [Float]]
+    }
+
+    /// Run `count` boards through a readback network (`ablationReadback`)
+    /// and read the heads and every readback site in the same submission,
+    /// so the outputs compared with production are the ones whose graph
+    /// produced the site values (F3's intact rule). Serialized on the
+    /// network's queue like every pass.
+    func evaluateReadbackPass(boards: [Float], count: Int) async throws -> ReadbackPassResult {
+        try await enqueue {
+            try self.internalEvaluateReadbackPass(boards: boards, count: count)
+        }
+    }
+
+    private func internalEvaluateReadbackPass(boards: [Float], count: Int) throws -> ReadbackPassResult {
+        try requireLoadedWeights("evaluateReadbackPass")
+        guard !ablationReadbackSites.isEmpty else {
+            throw ChessNetworkError.ablationFeed("this network was built without readback sites")
+        }
+        guard count >= 1 else {
+            throw ChessNetworkError.boardSizeMismatch(expected: arch.inputPlanes * Self.boardSize * Self.boardSize, got: 0)
+        }
+        let expected = count * arch.inputPlanes * Self.boardSize * Self.boardSize
+        guard boards.count == expected else {
+            throw ChessNetworkError.boardSizeMismatch(expected: expected, got: boards.count)
+        }
+        let entry = try batchInputEntryAfterPendingBaseline(for: count, site: "evaluateReadbackPass")
+        return try autoreleasepool {
+            Self.writeInferenceInput(boards, into: entry.ndArray)
+            try boards.withUnsafeBufferPointer { buf in
+                try writeEngramIndices(planes: buf, positions: count,
+                                       into: entry.engramIndicesNDArray, site: "evaluateReadbackPass")
+            }
+            let targets = [policyOutput, valueProbs] + ablationReadbackSites.map(\.tensor)
+            let results = try GPUSubmission.runGraph(
+                graph, on: commandQueue, feeds: entry.feeds, targetTensors: targets, targetOperations: nil,
+                stage: .ablationPass, work: .positions(count))
+            guard let policyData = results[policyOutput], let probsData = results[valueProbs] else {
+                throw ChessNetworkError.outputMissing("readback pass policy / value")
+            }
+            var sites: [AblationSiteID: [Float]] = [:]
+            for site in ablationReadbackSites {
+                guard let data = results[site.tensor] else {
+                    throw ChessNetworkError.outputMissing("readback site \(site.id)")
+                }
+                sites[site.id] = Self.readFloatsFP32(from: data, count: count * site.elementsPerPosition)
+            }
+            return ReadbackPassResult(
+                policy: Self.readFloatsFP32(from: policyData, count: count * Self.policySize),
+                valueProbs: Self.readFloatsFP32(from: probsData, count: count * arch.valueHeadClasses),
+                sites: sites)
         }
     }
 

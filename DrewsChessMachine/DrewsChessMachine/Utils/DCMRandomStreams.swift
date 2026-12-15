@@ -35,6 +35,9 @@ enum DCMStream: Sendable, Equatable {
     /// game, under the analyzer's fixed master seed (not a run's), so every
     /// call reads the same positions.
     case engramAnalyzerPositionSample
+    /// `--activation-sample`'s draw (network-insight F3): the order games
+    /// are taken in and the ply drawn from each, under the sample's own seed.
+    case activationSample
 
     /// The stream's name: the string its seed is derived from. These
     /// spellings are part of every recorded seed and never change.
@@ -56,6 +59,8 @@ enum DCMStream: Sendable, Equatable {
             return "corpus.order.\(epoch)"
         case .engramAnalyzerPositionSample:
             return "analyzer.engram.position_sample"
+        case .activationSample:
+            return "analysis.activation_sample"
         }
     }
 }

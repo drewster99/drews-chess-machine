@@ -1,0 +1,648 @@
+import CryptoKit
+import Foundation
+
+/// F3's streamed activation statistics and A5's quiet matches
+/// (`documentation/plans-active/NETWORK_INSIGHT_PLAN.md`, F3, A5):
+///
+/// ```
+/// --activation-sample <corpus id or folder> --activation-count <n> --activation-seed <n> --activation-out <new file>
+/// --activation-stats <model> --activation-sample-file <file> --activation-out <new folder>
+///     [--ablation-set large|wide|200 | --probe-set-file <set.json>] [--activation-chunk-positions <n>]
+/// --activation-stats <model> --activation-sample-file <file> --quiet-matches <site>
+///     --activation-stats-folder <statistics folder> [--ablation-run <map folder>]
+///     [--ablation-set … | --probe-set-file …] [--activation-chunk-positions <n>]
+/// --activation-pair-stats <model A> --activation-pair-with <model B> --activation-sample-file <file>
+///     --activation-sites <a1,a2,…>:<b1,b2,…> --activation-out <new folder>
+///     [--ablation-set … | --probe-set-file …] [--activation-chunk-positions <n>]
+/// ```
+///
+/// `--activation-sample` draws the fixed sample (`ActivationSample`).
+/// `--activation-stats` streams the sample through a readback network of
+/// every site (no mask; `ChessNetwork.ablationReadback`) whose outputs must
+/// first agree with production on the puzzle set under the map's intact rule,
+/// and writes a statistics folder (`ActivationStatsFile`): per fold every
+/// site's moments, the (position, square) and position Gram matrices with the
+/// board labels, and each unit's top 32 activations. With `--quiet-matches`
+/// it reads such a folder's heaps and writes the site's quiet matches
+/// (`ActivationQuietMatches`) beside it, or with `--ablation-run` into the
+/// map's `analysis/stats/` (same model file; the site's replay check accepted
+/// on this build). `--activation-pair-stats` accumulates two models' listed
+/// sites' Gram matrices over the same chunks (A8's cross-model products).
+///
+/// Exit status: 0 done; 240 usage; 241 sample, corpus, model or statistics
+/// unusable; 242 output unusable; 243 puzzle set unusable; 244 a pass
+/// failed; 245 the readback network disagrees with production; 246 the map's
+/// replay check has not accepted the site on this build.
+enum ActivationStatsCLI {
+    static let sampleFlag = "--activation-sample"
+    static let statsFlag = "--activation-stats"
+    static let pairFlag = "--activation-pair-stats"
+    static let pairWithFlag = "--activation-pair-with"
+    static let quietFlag = "--quiet-matches"
+    static let countFlag = "--activation-count"
+    static let seedFlag = "--activation-seed"
+    static let outFlag = "--activation-out"
+    static let sampleFileFlag = "--activation-sample-file"
+    static let chunkFlag = "--activation-chunk-positions"
+    static let statsFolderFlag = "--activation-stats-folder"
+    static let runFlag = "--ablation-run"
+    static let sitesFlag = "--activation-sites"
+
+    private enum ExitCode: Int32 {
+        case usage = 240
+        case inputUnusable = 241
+        case outputUnusable = 242
+        case setUnusable = 243
+        case passFailed = 244
+        case readbackDisagrees = 245
+        case replayMissing = 246
+    }
+
+    private static func fail(_ message: String, code: ExitCode) -> Never {
+        FileHandle.standardError.write(Data((message + "\n").utf8))
+        SessionLogger.shared.shutdown()
+        Darwin.exit(code.rawValue)
+    }
+
+    private static func say(_ message: String) {
+        FileHandle.standardError.write(Data(("[ACTIVATION] " + message + "\n").utf8))
+        SessionLogger.shared.log("[ACTIVATION] " + message)
+    }
+
+    /// Never returns when one of the commands is on the command line.
+    @MainActor
+    static func handleIfRequested(rawArgs: [String]) {
+        let commands = [sampleFlag, statsFlag, pairFlag].filter(rawArgs.contains)
+        guard !commands.isEmpty else { return }
+        SessionLogger.shared.start()
+        guard commands.count == 1 else { fail("error: \(commands.joined(separator: ", ")) are exclusive", code: .usage) }
+        switch commands[0] {
+        case sampleFlag: drawSample(rawArgs)
+        case pairFlag: pairStatistics(rawArgs)
+        default:
+            if rawArgs.contains(quietFlag) { quietMatches(rawArgs) } else { statistics(rawArgs) }
+        }
+    }
+
+    private static func done() -> Never {
+        SessionLogger.shared.shutdown()
+        Darwin.exit(0)
+    }
+
+    // MARK: - Sample
+
+    @MainActor
+    private static func drawSample(_ rawArgs: [String]) -> Never {
+        let corpusArgument: String
+        let count: Int
+        let seed: UInt64
+        let outURL: URL
+        do {
+            let arguments = try InsightCLIArguments(rawArgs, command: sampleFlag,
+                                                    valueFlags: [sampleFlag, countFlag, seedFlag, outFlag])
+            corpusArgument = try arguments.required(sampleFlag)
+            count = try arguments.positiveInt(countFlag, defaultValue: 0)
+            guard count > 0 else { throw InsightCLIArguments.UsageError(message: "\(countFlag) is required") }
+            let seedText = try arguments.required(seedFlag)
+            guard let parsed = UInt64(strictDecimal: seedText) else {
+                throw InsightCLIArguments.UsageError(message: "\(seedFlag) is a decimal UInt64, not '\(seedText)'")
+            }
+            seed = parsed
+            outURL = try arguments.url(outFlag)
+        } catch {
+            fail("error: \(error.localizedDescription)", code: .usage)
+        }
+        guard let directory = DrewsChessMachineApp.resolveCorpusDirectory(corpusArgument) else {
+            fail("error: no corpus.json at '\(corpusArgument)' or under \(CorpusPaths.corporaDir.path)", code: .inputUnusable)
+        }
+        let start = Date()
+        let sample: ActivationSample
+        do {
+            sample = try ActivationSample.draw(corpusDirectory: directory, count: count, seed: seed)
+        } catch {
+            fail("error: drawing the sample: \(error.localizedDescription)", code: .inputUnusable)
+        }
+        do {
+            let data = try sample.encoded()
+            _ = try FileSafety.writeNewFile(data, at: outURL)
+            say("\(sample.entries.count) positions from \(sample.corpusID) (\(foldCounts(sample))) in "
+                + seconds(since: start) + ": \(outURL.path) (SHA-256 \(AblationRunFolder.hex(SHA256.hash(data: data))))")
+        } catch {
+            fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
+        }
+        done()
+    }
+
+    private static func foldCounts(_ sample: ActivationSample) -> String {
+        var parts: [String] = []
+        for fold in ActivationSample.Fold.allCases {
+            let count = sample.entries.filter { $0.fold == fold }.count
+            parts.append("\(fold.rawValue) \(count)")
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    private static func seconds(since start: Date) -> String {
+        String(format: "%.1f s", Date().timeIntervalSince(start))
+    }
+
+    // MARK: - Shared opening
+
+    /// The sample file, read, replayed and checked.
+    private struct OpenedSample {
+        let url: URL
+        let sample: ActivationSample
+        let sha256: String
+        let positions: [ActivationSample.Position]
+
+        var reference: ActivationStatsFile.SampleRef {
+            ActivationStatsFile.SampleRef(
+                path: url.path, sha256: sha256, corpusID: sample.corpusID, positions: positions.count,
+                folds: Dictionary(uniqueKeysWithValues: ActivationSample.Fold.allCases.map { fold in
+                    (fold.rawValue, ActivationStatsFile.FoldRef(positions: positions.filter { $0.fold == fold }.count,
+                                                                digest: sample.foldDigest(fold)))
+                }))
+        }
+    }
+
+    private static func openSample(_ url: URL) -> OpenedSample {
+        do {
+            let (sample, sha256) = try ActivationSample.read(at: url)
+            let positions = try sample.positions()
+            return OpenedSample(url: url, sample: sample, sha256: sha256, positions: positions)
+        } catch {
+            fail("error: \(url.path): \(error.localizedDescription)", code: .inputUnusable)
+        }
+    }
+
+    /// A model file, loaded with its identity.
+    private struct OpenedModel {
+        let url: URL
+        let file: ModelCheckpointFile
+        let identity: AblationRunFolder.ModelIdentity
+
+        func reference(role: String) -> ActivationStatsFile.ModelRef {
+            ActivationStatsFile.ModelRef(role: role, path: url.path, modelID: identity.modelID,
+                                         fileSHA256: identity.fileSHA256, encoding: file.architecture.inputEncoding.rawValue)
+        }
+    }
+
+    private static func openModel(_ url: URL) -> OpenedModel {
+        do {
+            let (file, identity) = try AblationRunFolder.loadModel(at: url)
+            return OpenedModel(url: url, file: file, identity: identity)
+        } catch {
+            fail("error: \(url.path): \(error.localizedDescription)", code: .inputUnusable)
+        }
+    }
+
+    /// The puzzle set the readback check runs on (default: large).
+    private static func openBattery(_ arguments: InsightCLIArguments) -> ProbeModelCLI.ProbeBattery {
+        do {
+            let set: AblationMapCLI.PuzzleSet
+            switch (arguments.values[AblationMapCLI.setFlag], arguments.values[ProbeModelCLI.setFileFlag]) {
+            case (nil, nil): set = .large
+            case (let name?, nil): set = try AblationIndexCLI.bundledOrLarge(name)
+            case (nil, let path?): set = .file(path)
+            case (.some, .some):
+                fail("error: \(AblationMapCLI.setFlag) and \(ProbeModelCLI.setFileFlag) are exclusive", code: .usage)
+            }
+            return try AblationMapCLI.openBattery(for: set)
+        } catch {
+            fail("error: puzzle set: \(error.localizedDescription)", code: .setUnusable)
+        }
+    }
+
+    /// The readback network of `sites` for `model`, checked against
+    /// production on `battery`; exits when it disagrees.
+    private static func checkedNetwork(_ model: OpenedModel, sites: Set<String>?, battery: ProbeModelCLI.ProbeBattery,
+                                       chunk: Int, label: String) -> (ChessNetwork, ActivationStatsRun.Agreement) {
+        do {
+            let network = try ActivationStatsRun.readbackNetwork(file: model.file, sites: sites, label: label)
+            let start = Date()
+            let agreement = try ActivationStatsRun.agreement(network: network, file: model.file, battery: battery, chunk: chunk)
+            say(String(format: "%@ readback network (%d sites, chunk %d): %d of %d puzzles change solved against production, "
+                       + "max |ΔNLL| %.3g (%.1f s)", model.identity.modelID, network.ablationReadbackSites.count, chunk,
+                       agreement.solveDifferences, agreement.puzzles, agreement.maxNLLDifference, Date().timeIntervalSince(start)))
+            guard agreement.withinTolerance else {
+                fail("error: the readback network differs from production on \(agreement.solveDifferences) puzzles "
+                     + "(more than one in a thousand); nothing was written", code: .readbackDisagrees)
+            }
+            return (network, agreement)
+        } catch {
+            fail("error: \(model.url.path): readback network: \(error.localizedDescription)", code: .passFailed)
+        }
+    }
+
+    private static let chunkLimit = 8_192
+
+    private static func chunkPositions(_ arguments: InsightCLIArguments) throws -> Int {
+        let chunk = try arguments.positiveInt(chunkFlag, defaultValue: ActivationStatsRun.defaultChunkPositions)
+        guard chunk <= chunkLimit else {
+            throw InsightCLIArguments.UsageError(message: "\(chunkFlag) is at most \(chunkLimit), got \(chunk)")
+        }
+        return chunk
+    }
+
+    /// Each fold's sample indices in chunks of at most `chunk` (every chunk
+    /// within one fold, so each feeds one fold's accumulators).
+    static func foldChunks(_ positions: [ActivationSample.Position], chunk: Int)
+        -> [(fold: ActivationSample.Fold, indices: [Int])] {
+        var out: [(ActivationSample.Fold, [Int])] = []
+        for fold in ActivationSample.Fold.allCases {
+            let indices = positions.indices.filter { positions[$0].fold == fold }
+            var start = 0
+            while start < indices.count {
+                let end = min(start + chunk, indices.count)
+                out.append((fold, Array(indices[start..<end])))
+                start = end
+            }
+        }
+        return out
+    }
+
+    private static func planes(_ positions: [ActivationSample.Position], _ indices: [Int], encoding: InputEncoding) -> [Float] {
+        var planes: [Float] = []
+        planes.reserveCapacity(indices.count * BoardEncoder.tensorLength(for: encoding))
+        for index in indices {
+            planes += BoardEncoder.encode(positions[index].state, history: positions[index].history, encoding: encoding)
+        }
+        return planes
+    }
+
+    // MARK: - Statistics (F3)
+
+    @MainActor
+    private static func statistics(_ rawArgs: [String]) -> Never {
+        let arguments: InsightCLIArguments
+        let chunk: Int
+        let modelURL: URL, sampleURL: URL, outURL: URL
+        do {
+            arguments = try InsightCLIArguments(rawArgs, command: statsFlag, valueFlags: [
+                statsFlag, sampleFileFlag, outFlag, chunkFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag])
+            chunk = try chunkPositions(arguments)
+            modelURL = try arguments.url(statsFlag)
+            sampleURL = try arguments.url(sampleFileFlag)
+            outURL = try arguments.url(outFlag)
+        } catch {
+            fail("error: \(error.localizedDescription)", code: .usage)
+        }
+        do {
+            guard try FileSafety.existingItem(at: outURL) == nil else {
+                fail("error: \(outURL.path) exists; statistics are written to a new folder", code: .outputUnusable)
+            }
+        } catch {
+            fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
+        }
+        let started = Date()
+        let opened = openSample(sampleURL)
+        let model = openModel(modelURL)
+        let battery = openBattery(arguments)
+        let (network, agreement) = checkedNetwork(model, sites: nil, battery: battery, chunk: chunk,
+                                                  label: "ActivationStatsCLI.readback")
+        let sites = network.ablationReadbackSites
+        let accumulator = ActivationStatsAccumulator(
+            sites: sites.map { .init(name: $0.id.description, units: $0.unitCount, squares: $0.squaresPerUnit) },
+            withLabels: true, withMoments: true)
+        say("\(opened.positions.count) positions, \(sites.count) sites; Gram columns \(accumulator.squareLayout.dimension) "
+            + "(position, square) and \(accumulator.positionLayout.dimension) (position)")
+        let encoding = model.file.architecture.inputEncoding
+        var processed = 0
+        do {
+            for (fold, indices) in foldChunks(opened.positions, chunk: chunk) {
+                try autoreleasepool {
+                    let boards = planes(opened.positions, indices, encoding: encoding)
+                    let result = try runBlocking {
+                        try await network.evaluateReadbackPass(boards: boards, count: indices.count)
+                    }
+                    var squareLabels: [[Double]] = []
+                    var globalLabels: [[Double]] = []
+                    for index in indices {
+                        let labels = try BoardConceptLabels(opened.positions[index].state)
+                        squareLabels.append(ActivationConceptLabels.squareValues(labels))
+                        globalLabels.append(ActivationConceptLabels.globalValues(labels))
+                    }
+                    var values: [String: [Float]] = [:]
+                    for site in sites { values[site.id.description] = result.sites[site.id] }
+                    try accumulator.add(fold: fold, count: indices.count, values: values, sampleIndices: indices,
+                                        squareLabels: squareLabels, globalLabels: globalLabels)
+                }
+                processed += indices.count
+                say(String(format: "%d / %d positions (%.0f s)", processed, opened.positions.count, Date().timeIntervalSince(started)))
+            }
+        } catch {
+            fail("error: statistics pass: \(error.localizedDescription)", code: .passFailed)
+        }
+        do {
+            try ActivationStatsFile.write(folder: outURL, manifest: { blocks, digest in
+                ActivationStatsFile.Manifest(
+                    schema: ActivationStatsFile.schema, kind: "single", build: BuildInfo.buildNumber, git: BuildInfo.gitHash,
+                    models: [model.reference(role: "model")], sample: opened.reference, chunkPositions: chunk,
+                    sites: sites.map { .init(name: $0.id.description, site: $0.id.description, role: "model",
+                                             units: $0.unitCount, squares: $0.squaresPerUnit) },
+                    squareLabels: ActivationConceptLabels.squareNames, globalLabels: ActivationConceptLabels.globalNames,
+                    squareLayout: accumulator.squareLayout, positionLayout: accumulator.positionLayout,
+                    agreements: [agreement], heapCapacity: ActivationStatsRun.heapCapacity, blocks: blocks,
+                    dataSHA256: digest, seconds: Date().timeIntervalSince(started))
+            }, accumulator: accumulator)
+        } catch {
+            fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
+        }
+        say(String(format: "done in %.0f s: %@", Date().timeIntervalSince(started), outURL.path))
+        done()
+    }
+
+    // MARK: - Paired pass (A8)
+
+    /// `<a1,a2>:<b1,b2>` into the two site lists.
+    static func pairedSites(_ text: String) throws -> (a: [String], b: [String]) {
+        let halves = text.split(separator: ":", omittingEmptySubsequences: false)
+        guard halves.count == 2 else {
+            throw InsightCLIArguments.UsageError(message: "\(sitesFlag) is <a-sites>:<b-sites>, got '\(text)'")
+        }
+        func list(_ half: Substring) throws -> [String] {
+            let items = half.split(separator: ",", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard !items.isEmpty, !items.contains(where: \.isEmpty), Set(items).count == items.count else {
+                throw InsightCLIArguments.UsageError(message: "\(sitesFlag) holds an empty or repeated site")
+            }
+            return items
+        }
+        return (try list(halves[0]), try list(halves[1]))
+    }
+
+    @MainActor
+    private static func pairStatistics(_ rawArgs: [String]) -> Never {
+        let arguments: InsightCLIArguments
+        let chunk: Int
+        let urlA: URL, urlB: URL, sampleURL: URL, outURL: URL
+        let sitesA: [String], sitesB: [String]
+        do {
+            arguments = try InsightCLIArguments(rawArgs, command: pairFlag, valueFlags: [
+                pairFlag, pairWithFlag, sampleFileFlag, sitesFlag, outFlag, chunkFlag, AblationMapCLI.setFlag,
+                ProbeModelCLI.setFileFlag])
+            chunk = try chunkPositions(arguments)
+            urlA = try arguments.url(pairFlag)
+            urlB = try arguments.url(pairWithFlag)
+            sampleURL = try arguments.url(sampleFileFlag)
+            outURL = try arguments.url(outFlag)
+            (sitesA, sitesB) = try pairedSites(try arguments.required(sitesFlag))
+        } catch {
+            fail("error: \(error.localizedDescription)", code: .usage)
+        }
+        do {
+            guard try FileSafety.existingItem(at: outURL) == nil else {
+                fail("error: \(outURL.path) exists; statistics are written to a new folder", code: .outputUnusable)
+            }
+        } catch {
+            fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
+        }
+        let started = Date()
+        let opened = openSample(sampleURL)
+        let modelA = openModel(urlA), modelB = openModel(urlB)
+        let battery = openBattery(arguments)
+        let (networkA, agreementA) = checkedNetwork(modelA, sites: Set(sitesA), battery: battery, chunk: chunk,
+                                                    label: "ActivationStatsCLI.readbackA")
+        let (networkB, agreementB) = checkedNetwork(modelB, sites: Set(sitesB), battery: battery, chunk: chunk,
+                                                    label: "ActivationStatsCLI.readbackB")
+        let readA = networkA.ablationReadbackSites, readB = networkB.ablationReadbackSites
+        let specs = readA.map { ActivationStatsAccumulator.SiteSpec(name: "A:\($0.id)", units: $0.unitCount, squares: $0.squaresPerUnit) }
+            + readB.map { ActivationStatsAccumulator.SiteSpec(name: "B:\($0.id)", units: $0.unitCount, squares: $0.squaresPerUnit) }
+        let accumulator = ActivationStatsAccumulator(sites: specs, withLabels: false, withMoments: false)
+        var processed = 0
+        do {
+            for (fold, indices) in foldChunks(opened.positions, chunk: chunk) {
+                try autoreleasepool {
+                    let boardsA = planes(opened.positions, indices, encoding: modelA.file.architecture.inputEncoding)
+                    let boardsB = planes(opened.positions, indices, encoding: modelB.file.architecture.inputEncoding)
+                    let resultA = try runBlocking { try await networkA.evaluateReadbackPass(boards: boardsA, count: indices.count) }
+                    let resultB = try runBlocking { try await networkB.evaluateReadbackPass(boards: boardsB, count: indices.count) }
+                    var values: [String: [Float]] = [:]
+                    for site in readA { values["A:\(site.id)"] = resultA.sites[site.id] }
+                    for site in readB { values["B:\(site.id)"] = resultB.sites[site.id] }
+                    try accumulator.add(fold: fold, count: indices.count, values: values, sampleIndices: indices,
+                                        squareLabels: [], globalLabels: [])
+                }
+                processed += indices.count
+                say(String(format: "%d / %d positions (%.0f s)", processed, opened.positions.count, Date().timeIntervalSince(started)))
+            }
+        } catch {
+            fail("error: paired pass: \(error.localizedDescription)", code: .passFailed)
+        }
+        do {
+            try ActivationStatsFile.write(folder: outURL, manifest: { blocks, digest in
+                ActivationStatsFile.Manifest(
+                    schema: ActivationStatsFile.schema, kind: "pair", build: BuildInfo.buildNumber, git: BuildInfo.gitHash,
+                    models: [modelA.reference(role: "A"), modelB.reference(role: "B")], sample: opened.reference,
+                    chunkPositions: chunk,
+                    sites: readA.map { .init(name: "A:\($0.id)", site: $0.id.description, role: "A", units: $0.unitCount,
+                                             squares: $0.squaresPerUnit) }
+                        + readB.map { .init(name: "B:\($0.id)", site: $0.id.description, role: "B", units: $0.unitCount,
+                                            squares: $0.squaresPerUnit) },
+                    squareLabels: [], globalLabels: [], squareLayout: accumulator.squareLayout,
+                    positionLayout: accumulator.positionLayout, agreements: [agreementA, agreementB], heapCapacity: nil,
+                    blocks: blocks, dataSHA256: digest, seconds: Date().timeIntervalSince(started))
+            }, accumulator: accumulator)
+        } catch {
+            fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
+        }
+        say(String(format: "done in %.0f s: %@", Date().timeIntervalSince(started), outURL.path))
+        done()
+    }
+
+    // MARK: - Quiet matches (A5)
+
+    @MainActor
+    private static func quietMatches(_ rawArgs: [String]) -> Never {
+        let arguments: InsightCLIArguments
+        let chunk: Int
+        let modelURL: URL, sampleURL: URL, statsURL: URL
+        let siteName: String
+        let runURL: URL?
+        do {
+            arguments = try InsightCLIArguments(rawArgs, command: "\(statsFlag) \(quietFlag)", valueFlags: [
+                statsFlag, quietFlag, sampleFileFlag, statsFolderFlag, runFlag, chunkFlag, AblationMapCLI.setFlag,
+                ProbeModelCLI.setFileFlag])
+            chunk = try chunkPositions(arguments)
+            modelURL = try arguments.url(statsFlag)
+            sampleURL = try arguments.url(sampleFileFlag)
+            statsURL = try arguments.url(statsFolderFlag)
+            siteName = try arguments.required(quietFlag)
+            runURL = arguments.optionalURL(runFlag)
+        } catch {
+            fail("error: \(error.localizedDescription)", code: .usage)
+        }
+        let started = Date()
+        let opened = openSample(sampleURL)
+        let model = openModel(modelURL)
+        let stored: ActivationStatsFile.Stored
+        let heaps: [ActivationStatsFile.HeapUnit]
+        do {
+            stored = try ActivationStatsFile.read(folder: statsURL)
+            guard stored.manifest.kind == "single", stored.manifest.models.first?.fileSHA256 == model.identity.fileSHA256 else {
+                fail("error: \(statsURL.path) holds statistics of another model", code: .inputUnusable)
+            }
+            guard stored.manifest.sample.sha256 == opened.sha256 else {
+                fail("error: \(statsURL.path) was taken over another sample", code: .inputUnusable)
+            }
+            guard let siteHeaps = try stored.heaps()[siteName] else {
+                fail("error: \(statsURL.path) holds no top activations of \(siteName)", code: .inputUnusable)
+            }
+            heaps = siteHeaps
+        } catch {
+            fail("error: \(statsURL.path): \(error.localizedDescription)", code: .inputUnusable)
+        }
+        // The map the matches go into: same model file, and the site's
+        // replay accepted on this build (F0b: a new GPU product only from a
+        // build that reproduces the map).
+        var runLock: FileHandle?
+        var run: AblationRunFolder.StoredRun?
+        if let runURL {
+            do {
+                runLock = try AblationRunFolder.lockExistingRun(runURL)
+                let stored = try AblationRunFolder.readStoredRun(runURL)
+                try stored.requireSameModel(model.identity)
+                guard let replay = try AblationRunFolder.analysisProduct(
+                    named: .replay, schema: AblationRunFolder.ReplayPayload.schema,
+                    payload: AblationRunFolder.ReplayPayload.self, runFolder: runURL, run: stored),
+                      replay.payload.accepts(site: siteName, build: BuildInfo.buildNumber) else {
+                    fail("error: \(runURL.path): the replay check has not accepted \(siteName) on build "
+                         + "\(BuildInfo.buildNumber); run --ablation-analysis --ablation-product replay first",
+                         code: .replayMissing)
+                }
+                run = stored
+            } catch {
+                fail("error: \(runURL.path): \(error.localizedDescription)", code: .inputUnusable)
+            }
+        }
+        let battery = openBattery(arguments)
+        let (network, agreement) = checkedNetwork(model, sites: nil, battery: battery, chunk: chunk,
+                                                  label: "ActivationStatsCLI.quiet")
+        guard let site = network.ablationReadbackSites.first(where: { $0.id.description == siteName }),
+              site.layout == .channels else {
+            fail("error: \(quietFlag): '\(siteName)' is not a channel site of this model", code: .usage)
+        }
+        let squares = ActivationQuietMatches.squares(of: heaps)
+        let collector = ActivationQuietMatches.Collector(units: site.unitCount, squares: squares,
+                                                          positions: opened.positions.count)
+        let encoding = model.file.architecture.inputEncoding
+        do {
+            var start = 0
+            while start < opened.positions.count {
+                let indices = Array(start..<min(start + chunk, opened.positions.count))
+                try autoreleasepool {
+                    let boards = planes(opened.positions, indices, encoding: encoding)
+                    let result = try runBlocking { try await network.evaluateReadbackPass(boards: boards, count: indices.count) }
+                    guard let values = result.sites[site.id] else { throw AblationError.passFailed("no readback of \(siteName)") }
+                    try collector.add(values, sampleIndices: indices)
+                }
+                start = indices.count + start
+            }
+        } catch {
+            fail("error: quiet-match pass: \(error.localizedDescription)", code: .passFailed)
+        }
+        let file: ActivationQuietMatches.File
+        do {
+            file = try matchFile(site: site, heaps: heaps, squares: squares, collector: collector, opened: opened,
+                                 model: model, stored: stored, agreement: agreement)
+        } catch {
+            fail("error: matching: \(error.localizedDescription)", code: .passFailed)
+        }
+        do {
+            try publish(file, site: siteName, run: run.flatMap { stored in runURL.map { ($0, stored) } }, model: model,
+                        statsURL: statsURL)
+        } catch {
+            fail("error: writing the quiet matches: \(error.localizedDescription)", code: .outputUnusable)
+        }
+        withExtendedLifetime(runLock) {}
+        say(String(format: "done in %.0f s", Date().timeIntervalSince(started)))
+        done()
+    }
+
+    /// The quiet-match file of `site` from the collected values.
+    private static func matchFile(site: AblationReadbackSite, heaps: [ActivationStatsFile.HeapUnit], squares: [Int: [Int]],
+                                  collector: ActivationQuietMatches.Collector, opened: OpenedSample, model: OpenedModel,
+                                  stored: ActivationStatsFile.Stored,
+                                  agreement: ActivationStatsRun.Agreement) throws -> ActivationQuietMatches.File {
+        let codesStart = Date()
+        let states = opened.positions.map { ActivationNeighbourhood.encoderFrameStates($0.state) }
+        let codesBySquare = (0..<64).map { square in states.map { ActivationNeighbourhood.code(states: $0, square: square) } }
+        // One position per game: a game's index is its first position's.
+        var gameIndex: [String: Int] = [:]
+        var games: [Int] = []
+        for entry in opened.sample.entries {
+            let index = gameIndex[entry.game] ?? gameIndex.count
+            gameIndex[entry.game] = index
+            games.append(index)
+        }
+        var maxDifference = 0.0
+        var channels: [ActivationQuietMatches.Channel] = []
+        for heap in heaps {
+            guard let unitSquares = squares[heap.unit] else { continue }
+            let values = collector.values[heap.unit]
+            for entry in heap.entries {
+                guard let k = unitSquares.firstIndex(of: entry.square) else { continue }
+                maxDifference = max(maxDifference, abs(Double(values[k][entry.position]) - Double(entry.value)))
+            }
+            channels.append(try ActivationQuietMatches.channel(
+                unit: heap.unit, name: site.id.unitName(heap.unit, unitCount: site.unitCount), heap: heap.entries,
+                squares: unitSquares, values: values, codesBySquare: codesBySquare, games: games
+            ) { position, square, activation in
+                board(opened: opened, position: position, square: square, activation: activation)
+            })
+        }
+        let cards = channels.flatMap(\.cards)
+        let exact = cards.filter { $0.hammingDistance == 0 }.count
+        let unmatched = cards.filter { $0.match == nil }.count
+        say("\(site.id): \(channels.count) channels, \(cards.count) cards (\(exact) exact neighbourhood matches, "
+            + "\(unmatched) without a match), max top-value difference \(maxDifference), matching " + seconds(since: codesStart))
+        return ActivationQuietMatches.File(
+            schema: ActivationQuietMatches.schema, site: site.id.description, build: BuildInfo.buildNumber,
+            git: BuildInfo.gitHash, modelFileSHA256: model.identity.fileSHA256, sampleSHA256: opened.sha256,
+            statsDataSHA256: stored.manifest.dataSHA256, agreement: agreement, maxTopValueDifference: maxDifference,
+            channels: channels)
+    }
+
+    private static func board(opened: OpenedSample, position: Int, square: Int, activation: Float) -> ActivationQuietMatches.Board {
+        let entry = opened.sample.entries[position]
+        let displayed = ActivationQuietMatches.boardSquare(encoderSquare: square, mover: opened.positions[position].state.currentPlayer)
+        return ActivationQuietMatches.Board(position: position, game: entry.game, fen: entry.fen, encoderSquare: square,
+                                            boardSquare: displayed.index, algebraic: displayed.algebraic, activation: activation)
+    }
+
+    /// Writes the quiet matches into the map (`run`: its folder and stored
+    /// manifest; listed in the `stats` product), else beside the statistics.
+    private static func publish(_ file: ActivationQuietMatches.File, site: String, run: (url: URL, stored: AblationRunFolder.StoredRun)?,
+                                model: OpenedModel, statsURL: URL) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(file)
+        let name = "\(site).quiet.json"
+        guard let run else {
+            let url = statsURL.appendingPathComponent(name)
+            _ = try FileSafety.writeNewFile(data, at: url)
+            say("wrote \(url.path)")
+            return
+        }
+        let manifestURL = AblationRunFolder.analysisManifestURL(run.url, product: .stats)
+        let previousIdentity = try FileSafety.existingItem(at: manifestURL)?.identity
+        let previous = try AblationRunFolder.analysisProduct(
+            named: .stats, schema: AblationRunFolder.StatsPayload.schema, payload: AblationRunFolder.StatsPayload.self,
+            runFolder: run.url, run: run.stored)
+        try AblationRunFolder.publishAnalysisFolder(run.url, product: .stats)
+        let url = AblationRunFolder.analysisFolderURL(run.url, product: .stats).appendingPathComponent(name)
+        try FileSafety.publishOrReplace(data, at: url, inspectedIdentity: try FileSafety.existingItem(at: url)?.identity)
+        let base = previous?.payload ?? AblationRunFolder.StatsPayload(sample: nil, sites: [], quietMatches: [])
+        let payload = base.merging(quiet: .init(site: site, file: name, build: BuildInfo.buildNumber))
+        guard let setFingerprint = (run.stored.manifest["set"] as? [String: Any])?["fingerprint_sha256"] as? String else {
+            throw AblationRunFolder.FolderError.manifest("the run records no set fingerprint")
+        }
+        try AblationRunFolder.publishAnalysisProduct(
+            AblationRunFolder.AnalysisProduct(
+                product: AblationRunFolder.AnalysisProductName.stats.rawValue, schema: AblationRunFolder.StatsPayload.schema,
+                build: BuildInfo.buildNumber, git: BuildInfo.gitHash, modelID: model.identity.modelID,
+                modelFileSHA256: model.identity.fileSHA256, modelContentSHA256: model.identity.contentSHA256,
+                setFingerprintSHA256: setFingerprint, sites: payload.sites.map(\.site), payload: payload),
+            name: .stats, runFolder: run.url, previousIdentity: previousIdentity)
+        say("wrote \(url.path)")
+    }
+}

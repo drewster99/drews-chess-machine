@@ -67,6 +67,7 @@ enum AblationMapCLI {
     static let summariesOnlyFlag = "--ablation-summaries-only"
     static let allowIntactDifferenceFlag = "--ablation-allow-intact-difference"
     static let recordTopMovesFlag = "--ablation-record-top-moves"
+    static let statsFlag = "--ablation-stats"
     static let defaultReferencePositions = 16_384
     /// Positions per forward pass (the probe's chunk size).
     static let chunkPositions = ProbeModelCLI.forwardChunkPositions
@@ -123,6 +124,16 @@ enum AblationMapCLI {
         /// block, 31 B a row); recorded in the manifest, and a resume must
         /// ask for the same.
         var recordTopMoves = false
+        /// R7: each mapped site's statistics per unit over the reference
+        /// sample (`stats/<site>.json`), whatever the methods; needs
+        /// `--ablation-reference-corpus`.
+        var stats = false
+    }
+
+    /// Whether the run reads the reference sample: for mean ablation's means
+    /// and for R7's statistics (a zero-only run with statistics reads it too).
+    static func needsReferenceSample(_ options: Options) -> Bool {
+        options.methods.contains(.mean) || options.stats
     }
 
     struct UsageError: Error, LocalizedError, Equatable {
@@ -140,13 +151,14 @@ enum AblationMapCLI {
         while index < rawArgs.count {
             let token = rawArgs[index]
             if token == listUnitsFlag || token == resumeFlag || token == summariesOnlyFlag || token == allowIntactDifferenceFlag
-                || token == recordTopMovesFlag {
+                || token == recordTopMovesFlag || token == statsFlag {
                 guard seen.insert(token).inserted else { throw UsageError(message: "\(token) given more than once") }
                 switch token {
                 case listUnitsFlag: options.listUnits = true
                 case resumeFlag: options.resume = true
                 case allowIntactDifferenceFlag: options.allowIntactDifference = true
                 case recordTopMovesFlag: options.recordTopMoves = true
+                case statsFlag: options.stats = true
                 default: options.summariesOnly = true
                 }
                 index += 1
@@ -210,7 +222,7 @@ enum AblationMapCLI {
                 // A rebuild summarizes the run's own selection and methods
                 // with the records it holds: nothing here may change them.
                 for refused in [unitsFlag, methodFlag, referenceCorpusFlag, referencePositionsFlag, allowIntactDifferenceFlag,
-                                recordTopMovesFlag]
+                                recordTopMovesFlag, statsFlag]
                 where seen.contains(refused) {
                     throw UsageError(message: "\(summariesOnlyFlag) rebuilds the run's recorded selection and methods; "
                         + "it takes no \(refused)")
@@ -220,6 +232,10 @@ enum AblationMapCLI {
             guard !options.units.isEmpty else { throw UsageError(message: "\(flag) requires \(unitsFlag)") }
             if options.methods.contains(.mean), options.referenceCorpus == nil {
                 throw UsageError(message: "mean ablation requires \(referenceCorpusFlag) (the reference sample's corpus)")
+            }
+            if options.stats, options.referenceCorpus == nil {
+                throw UsageError(message: "\(statsFlag) requires \(referenceCorpusFlag) (the statistics are taken over the "
+                    + "reference sample)")
             }
         }
         return options
@@ -566,7 +582,7 @@ enum AblationMapCLI {
         // the run's (source, count, positions digest).
         var sample: EngramAnalysisPositions?
         var reference: (object: [String: Any], positionsSHA256: String)?
-        if options.methods.contains(.mean), let corpus = options.referenceCorpus {
+        if needsReferenceSample(options), let corpus = options.referenceCorpus {
             guard let directory = DrewsChessMachineApp.resolveCorpusDirectory(corpus) else {
                 fail("error: \(referenceCorpusFlag): no corpus.json at '\(corpus)' or under \(CorpusPaths.corporaDir.path)",
                      code: .referenceUnusable)
@@ -626,6 +642,7 @@ enum AblationMapCLI {
                     "reference_sample": json(reference?.object),
                     "allow_intact_difference": options.allowIntactDifference,
                     "record_top_moves": options.recordTopMoves,
+                    "stats": options.stats,
                     "record_schema": Int(AblationPassRecord.schema),
                     "intact": "per site: passes/intact.<site>.bin, agreement with production in passes/intact.<site>.json",
                 ]
@@ -658,6 +675,16 @@ enum AblationMapCLI {
             production = try productionRecord(file: file, probes: probes, boards: boards, classes: classes)
         } catch {
             fail("error: production inference: \(error.localizedDescription)", code: .passFailed)
+        }
+
+        // R7: the mapped sites' statistics per unit, before any pass.
+        if options.stats, let sample, let reference {
+            do {
+                try writeStatistics(file: file, fileSHA256: model.fileSHA256, sites: sites, battery: battery,
+                                    production: production, sample: sample, reference: reference, outURL: outURL)
+            } catch {
+                fail("error: statistics: \(error.localizedDescription)", code: .passFailed)
+            }
         }
 
         // Each site in turn: its network, intact pass and check, means, passes.
@@ -818,6 +845,53 @@ enum AblationMapCLI {
         say("done: \(outURL.path)")
         SessionLogger.shared.shutdown()
         Darwin.exit(0)
+    }
+
+    /// R7 for a new map (`--ablation-stats`): one readback network over the
+    /// run's sites (a whole-SE bypass has no unit tensor and is left out),
+    /// checked against production on the run's set under the intact rule,
+    /// then `stats/<site>.json` for each site that has none yet (a resume
+    /// keeps what an earlier invocation wrote: same model, set and sample).
+    @MainActor
+    private static func writeStatistics(file: ModelCheckpointFile, fileSHA256: String, sites: [AblationSiteID],
+                                        battery: ProbeModelCLI.ProbeBattery, production: AblationPassRecord,
+                                        sample: EngramAnalysisPositions,
+                                        reference: (object: [String: Any], positionsSHA256: String), outURL: URL) throws {
+        let folder = AblationRunFolder.statsFolderURL(outURL)
+        if try FileSafety.existingItem(at: folder) == nil { _ = try FileSafety.createNewDirectory(at: folder) }
+        var missing: [AblationSiteID] = []
+        for site in sites where site.hasUnitTensor {
+            let url = folder.appendingPathComponent(AblationSiteStatistics.fileName(site: site.description))
+            if try FileSafety.existingItem(at: url) == nil { missing.append(site) }
+        }
+        guard !missing.isEmpty else { return }
+        let chunk = ActivationStatsRun.defaultChunkPositions
+        let network = try ActivationStatsRun.readbackNetwork(file: file, sites: Set(missing.map(\.description)),
+                                                             label: "AblationMapCLI.readback")
+        let agreement = try ActivationStatsRun.agreement(network: network, file: file, battery: battery,
+                                                         production: production, chunk: chunk)
+        say("statistics readback network: \(agreement.solveDifferences) of \(agreement.puzzles) puzzles change solved "
+            + "against production")
+        guard agreement.withinTolerance else {
+            throw AblationError.passFailed("the readback network differs from production on \(agreement.solveDifferences) "
+                + "puzzles (more than one in a thousand)")
+        }
+        guard case .corpus(let corpusID, _) = sample.source else {
+            throw AblationError.passFailed("the reference sample is not a corpus sample")
+        }
+        let files = try AblationSiteStatistics.make(
+            network: network, file: file, modelFileSHA256: fileSHA256,
+            positions: sample.positions.map { ($0.state, $0.history) },
+            sample: AblationSiteStatistics.Sample(corpusID: corpusID, positions: sample.count,
+                                                  positionsSHA256: reference.positionsSHA256),
+            readback: agreement, chunk: chunk)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        for statistics in files {
+            _ = try FileSafety.publishNewFile(try encoder.encode(statistics),
+                                              to: folder.appendingPathComponent(AblationSiteStatistics.fileName(site: statistics.site)))
+        }
+        say("statistics of \(files.count) sites written to \(folder.path)")
     }
 
     /// `--resume --ablation-summaries-only`: the run's own selection and

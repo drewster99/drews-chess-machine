@@ -147,6 +147,15 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
         }
     }
 
+    /// Unit `index`'s name in a site of `unitCount` units, zero-padded to
+    /// the site's width (`block3.branch.ch042`; `ch0042` at 1,000 units or
+    /// more): the one spelling maps, statistics and cards share.
+    func unitName(_ index: Int, unitCount: Int) -> String {
+        let width = max(3, String(unitCount).count)
+        let digits = String(index)
+        return "\(self).\(unitPrefix)\(String(repeating: "0", count: max(0, width - digits.count)))\(digits)"
+    }
+
     /// Build order: the order sites (and so units) are listed and run.
     private var order: (Int, Int) {
         switch self {
@@ -185,6 +194,13 @@ enum AblationSiteID: Hashable, Sendable, Comparable, CustomStringConvertible {
         case .blockSE: return "a whole SE module is bypassed, not filled (zero ablation only)"
         default: return nil
         }
+    }
+
+    /// Whether the site has a tensor of its units a readback network can
+    /// read (F3): every site but a whole-SE bypass, which replaces a module.
+    var hasUnitTensor: Bool {
+        if case .blockSE = self { return false }
+        return true
     }
 
     /// Whether mean ablation applies to the site's units.
@@ -312,11 +328,7 @@ struct AblationSite: @unchecked Sendable {
 
     /// Unit `index`'s name, zero-padded to the site's width (`ch042`;
     /// `ch0042` at 1,000 units or more).
-    func unitName(_ index: Int) -> String {
-        let width = max(3, String(unitCount).count)
-        let digits = String(index)
-        return "\(id).\(id.unitPrefix)\(String(repeating: "0", count: max(0, width - digits.count)))\(digits)"
-    }
+    func unitName(_ index: Int) -> String { id.unitName(index, unitCount: unitCount) }
 }
 
 /// A named range of a site's units removed together (`engram.mem.rows.head1`).
@@ -326,13 +338,53 @@ struct AblationUnitGroup: Sendable, Equatable {
     let members: Range<Int>
 }
 
+/// One site a readback network reads (`AblationSiteRecorder` in readback
+/// mode; `documentation/plans-active/NETWORK_INSIGHT_PLAN.md`, F3): the site
+/// tensor exactly as the forward pass computes it, with no select, gain or
+/// placeholder in the graph, named by the one site registry
+/// (`AblationSiteID`) so statistics, ablations and cards all name a unit the
+/// same way.
+struct AblationReadbackSite: @unchecked Sendable {
+    let id: AblationSiteID
+    let layout: AblationSite.Layout
+    let unitCount: Int
+    let unitGroups: [AblationUnitGroup]
+    /// The site's dtype in the forward pass (bf16 on a bf16 model; the
+    /// readback itself is fp32).
+    let dataType: MPSDataType
+    /// The site tensor cast to fp32: `[batch, units, 8, 8]` (channels) or
+    /// `[batch, units]` (hidden units).
+    let tensor: MPSGraphTensor
+
+    /// Values one position contributes (units × 64 on a channel site).
+    var elementsPerPosition: Int {
+        switch layout {
+        case .channels: return unitCount * ChessNetwork.boardSize * ChessNetwork.boardSize
+        case .hiddenUnits: return unitCount
+        }
+    }
+
+    /// Squares per unit: 64 on a channel site, 1 on a hidden-unit site.
+    var squaresPerUnit: Int { elementsPerPosition / unitCount }
+}
+
 /// Collects the ablation sites while `ChessNetwork` builds. Passed to the
 /// builders like `AnalysisTapRecorder`; a production network passes nil and
 /// builds no site nodes, so every production graph is unchanged.
 ///
+/// In readback mode (`readsBackOnly`) it inserts no mask at all: each built
+/// site's tensor is only read back (`readbacks`), so the forward pass is the
+/// production one plus fp32 casts the readback targets need. A whole-SE
+/// bypass site has no unit tensor to read: it is never a readback site
+/// (named explicitly in `only`, it is refused).
+///
 /// Not thread-safe: used only on the building thread, inside `ChessNetwork.init`.
 final class AblationSiteRecorder {
     private(set) var sites: [AblationSite] = []
+    /// The sites read back, in build order (readback mode only).
+    private(set) var readbacks: [AblationReadbackSite] = []
+    /// Read the sites back instead of masking them (F3).
+    let readsBackOnly: Bool
     /// The sites to build, by name (`AblationSiteID.description`); nil builds
     /// every site. A run builds only the sites its units use, so its intact
     /// pass carries no other site's mask (a mask can move bf16 results even
@@ -347,13 +399,28 @@ final class AblationSiteRecorder {
     /// a site silently missing.
     private(set) var refusals: [String] = []
 
-    init(only: Set<String>? = nil, intervention: AblationIntervention = .channelSelect) {
+    init(only: Set<String>? = nil, intervention: AblationIntervention = .channelSelect, readsBackOnly: Bool = false) {
         self.only = only
         self.intervention = intervention
+        self.readsBackOnly = readsBackOnly
     }
 
     /// Whether site `id` is built.
     func builds(_ id: AblationSiteID) -> Bool { only?.contains(id.description) ?? true }
+
+    /// In readback mode: records `x` as site `id`'s readback (when the site
+    /// is built) and returns true, so the caller leaves `x` untouched.
+    private func readBack(_ x: MPSGraphTensor, at id: AblationSiteID, layout: AblationSite.Layout, units: Int,
+                          groups: [AblationUnitGroup], ops: ForwardGraphOps) -> Bool {
+        guard readsBackOnly else { return false }
+        guard builds(id) else { return true }
+        precondition(!readbacks.contains { $0.id == id }, "readback site \(id) recorded twice")
+        let name = "readback_\(id.description.replacingOccurrences(of: ".", with: "_"))"
+        let wide = x.dataType == .float32 ? x : ops.graph.cast(x, to: .float32, name: "\(name)_f32")
+        readbacks.append(AblationReadbackSite(id: id, layout: layout, unitCount: units, unitGroups: groups,
+                                              dataType: x.dataType, tensor: wide))
+        return true
+    }
 
     /// Whether site `id` is built with this recorder's intervention; a site
     /// to build that refuses it is recorded in `refusals` and not built.
@@ -374,6 +441,7 @@ final class AblationSiteRecorder {
     /// sum of the intact `x`.
     func mask(_ x: MPSGraphTensor, at id: AblationSiteID, layout: AblationSite.Layout, units: Int,
               groups: [AblationUnitGroup] = [], ops: ForwardGraphOps) -> MPSGraphTensor {
+        if readBack(x, at: id, layout: layout, units: units, groups: groups, ops: ops) { return x }
         guard accepts(id) else { return x }
         let units = NSNumber(value: units)
         let board = NSNumber(value: ChessNetwork.boardSize)
@@ -417,6 +485,13 @@ final class AblationSiteRecorder {
     /// site's and never read.
     func bypass(_ x: MPSGraphTensor, with alternative: MPSGraphTensor, at id: AblationSiteID,
                 ops: ForwardGraphOps) -> MPSGraphTensor {
+        if readsBackOnly {
+            // No unit tensor to read: refused only when named explicitly.
+            if only?.contains(id.description) == true {
+                refusals.append("\(id): a whole-SE bypass site has no unit tensor to read back")
+            }
+            return x
+        }
         guard accepts(id) else { return x }
         let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
         let keep = ops.graph.placeholder(shape: [1, 1, 1, 1], dataType: x.dataType, name: "\(name)_keep_feed")
@@ -438,6 +513,8 @@ final class AblationSiteRecorder {
     /// POC-G). Zero ablation only (`AblationSiteID.allowsMeanAblation`).
     func inputChannelKeep(at id: AblationSiteID, units: Int, groups: [AblationUnitGroup], sumOf input: MPSGraphTensor,
                           dataType: MPSDataType, ops: ForwardGraphOps) -> MPSGraphTensor? {
+        // Readback: the joined rows as gathered; the projections' weights stay unmasked.
+        if readBack(input, at: id, layout: .channels, units: units, groups: groups, ops: ops) { return nil }
         guard accepts(id) else { return nil }
         let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
         let unitNumber = NSNumber(value: units)
@@ -476,6 +553,11 @@ final class AblationSiteRecorder {
         weights: MPSGraphTensor, at id: AblationSiteID, units: Int, wholeSiteMeanRefusal: String?,
         ops: ForwardGraphOps, convolve: (MPSGraphTensor) throws -> MPSGraphTensor
     ) rethrows -> MPSGraphTensor {
+        if readsBackOnly {
+            let output = try convolve(weights)
+            _ = readBack(output, at: id, layout: .channels, units: units, groups: [], ops: ops)
+            return output
+        }
         guard accepts(id) else { return try convolve(weights) }
         let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
         let unitNumber = NSNumber(value: units)

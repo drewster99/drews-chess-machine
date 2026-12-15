@@ -244,6 +244,14 @@ struct DrewsChessMachineApp: App {
         AblationPairsCLI.handleIfRequested(rawArgs: rawArgs)
         AblationAffineCLI.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: network-insight activation statistics
+        // (NETWORK_INSIGHT_PLAN phase 5): the fixed sample
+        // (--activation-sample), streamed statistics (--activation-stats),
+        // quiet matches (--activation-stats … --quiet-matches) and the paired
+        // two-model pass (--activation-pair-stats). Exit before SwiftUI /
+        // Metal GUI init.
+        ActivationStatsCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: network-insight checkpoint history (NETWORK_INSIGHT_PLAN
         // phase 3): the frozen checkpoint list and the lineage's puzzle
         // history / failure atlas / dynamics on the LR cycle

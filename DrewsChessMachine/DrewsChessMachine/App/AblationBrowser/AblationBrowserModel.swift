@@ -74,6 +74,8 @@ final class AblationBrowserModel {
     let checkpoints = AblationCheckpointHistoryModel()
     /// The run's unit similarity (R2), read from `similarity/<method>.bin`.
     let similarity: AblationSimilarityModel
+    /// The selected unit's R7 statistics and A5 feature card.
+    let unitStatistics: AblationUnitStatisticsModel
 
     /// A pass's puzzles under a filter: the puzzles it loses and gains.
     struct PuzzleList: Equatable {
@@ -131,6 +133,7 @@ final class AblationBrowserModel {
         compare = AblationCompareModel(runFolder: folder)
         livePass = AblationLivePass(runFolder: folder)
         similarity = AblationSimilarityModel(runFolder: folder)
+        unitStatistics = AblationUnitStatisticsModel(runFolder: folder)
     }
 
     func open() {

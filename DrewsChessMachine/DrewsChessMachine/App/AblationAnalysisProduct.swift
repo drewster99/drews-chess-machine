@@ -18,6 +18,9 @@ extension AblationRunFolder {
         case replay
         /// Site means regenerated from the run's reference recipe.
         case means
+        /// R7's statistics per unit and A5's quiet matches
+        /// (`AblationRunFolder.StatsPayload`).
+        case stats
     }
 
     static func analysisFolderURL(_ runFolder: URL, product: AnalysisProductName) -> URL {

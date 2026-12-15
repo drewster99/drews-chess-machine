@@ -6,7 +6,7 @@ import Foundation
 ///
 /// ```
 /// DrewsChessMachine --ablation-index <run folder> [--ablation-set large|wide|200 | --probe-set-file <set.json>]
-/// DrewsChessMachine --ablation-analysis <run folder> --ablation-product replay|means --ablation-sites <s1,s2,…>
+/// DrewsChessMachine --ablation-analysis <run folder> --ablation-product replay|means|stats --ablation-sites <s1,s2,…>
 ///     [--ablation-set large|wide|200 | --probe-set-file <set.json>]
 /// ```
 ///
@@ -16,7 +16,11 @@ import Foundation
 /// `replay` re-runs each site's intact pass and three stored zero passes on
 /// this build and compares them with the stored rows; `means` regenerates
 /// each site's reference means from the run's recorded recipe (after the
-/// replay check passes) and compares them with the legacy arrays.
+/// replay check passes) and compares them with the legacy arrays; `stats`
+/// (R7) takes each site's statistics per unit over the regenerated reference
+/// sample through one readback network (after the replay check passes, and
+/// only when that network agrees with production) and writes
+/// `analysis/stats/<site>.json`.
 ///
 /// The set is the one the manifest records (`set.bundled` / `set.path`), or
 /// the flag's; a run that recorded none (maps 1-4) needs the flag. It must
@@ -27,7 +31,7 @@ import Foundation
 /// Exit status: 0 done; 150 usage; 151 model unusable; 152 run folder
 /// unusable (no run, locked, mismatched); 153 puzzle set unusable; 154
 /// reference sample unusable; 155 a pass failed; 157 the replay check refused
-/// a site.
+/// a site; 158 the statistics' readback network disagrees with production.
 enum AblationIndexCLI {
     static let indexFlag = "--ablation-index"
     static let analysisFlag = "--ablation-analysis"
@@ -42,6 +46,7 @@ enum AblationIndexCLI {
         case referenceUnusable = 154
         case passFailed = 155
         case replayRefused = 157
+        case readbackDisagrees = 158
     }
 
     enum Command: Equatable {
@@ -91,10 +96,10 @@ enum AblationIndexCLI {
             command = .index
         } else {
             guard let productName = values[productFlag] else {
-                throw AblationMapCLI.UsageError(message: "\(analysisFlag) requires \(productFlag) replay|means")
+                throw AblationMapCLI.UsageError(message: "\(analysisFlag) requires \(productFlag) replay|means|stats")
             }
             guard let product = AblationRunFolder.AnalysisProductName(rawValue: productName) else {
-                throw AblationMapCLI.UsageError(message: "\(productFlag) is replay or means, got '\(productName)'")
+                throw AblationMapCLI.UsageError(message: "\(productFlag) is replay, means or stats, got '\(productName)'")
             }
             guard let sitesText = values[sitesFlag] else {
                 throw AblationMapCLI.UsageError(message: "\(analysisFlag) requires \(sitesFlag) <s1,s2,…>")
@@ -347,6 +352,9 @@ enum AblationIndexCLI {
         if product == .means, refused.isEmpty {
             regenerateMeans(opened, model: model, sites: sites)
         }
+        if product == .stats, refused.isEmpty {
+            statistics(opened, model: model, sites: sites)
+        }
         guard refused.isEmpty else {
             fail("error: the replay check refused \(refused.joined(separator: ", ")): this build does not reproduce the "
                  + "map there (more than one puzzle in a thousand changes solved); no product was made from it",
@@ -509,6 +517,77 @@ enum AblationIndexCLI {
                 name: .means, runFolder: opened.folder, previousIdentity: previousIdentity)
         } catch {
             fail("error: recording the means: \(error.localizedDescription)", code: .folderUnusable)
+        }
+    }
+
+    /// R7's statistics per unit of `sites` over the run's regenerated
+    /// reference sample, through one readback network of those sites whose
+    /// outputs must agree with production on the run's set; each site's file
+    /// is published, then the manifest naming them.
+    @MainActor
+    private static func statistics(_ opened: OpenedRun, model: LoadedModel, sites: [AblationSiteID]) {
+        let manifestURL = AblationRunFolder.analysisManifestURL(opened.folder, product: .stats)
+        let previousIdentity: FileSafety.FileIdentity?
+        let previous: AblationRunFolder.AnalysisProduct<AblationRunFolder.StatsPayload>?
+        do {
+            previousIdentity = try FileSafety.existingItem(at: manifestURL)?.identity
+            previous = try AblationRunFolder.analysisProduct(
+                named: .stats, schema: AblationRunFolder.StatsPayload.schema, payload: AblationRunFolder.StatsPayload.self,
+                runFolder: opened.folder, run: opened.stored)
+        } catch {
+            fail("error: the existing stats product: \(error.localizedDescription)", code: .folderUnusable)
+        }
+        let encoding = model.file.architecture.inputEncoding
+        let (recipe, sample, digest) = referenceSample(opened, encoding: encoding)
+        let chunk = ActivationStatsRun.defaultChunkPositions
+        let files: [AblationSiteStatistics]
+        do {
+            let network = try ActivationStatsRun.readbackNetwork(file: model.file, sites: Set(sites.map(\.description)),
+                                                                 label: "AblationIndexCLI.readback")
+            let agreement = try ActivationStatsRun.agreement(network: network, file: model.file, battery: opened.battery,
+                                                             chunk: chunk)
+            say("stats readback network (\(sites.count) sites): \(agreement.solveDifferences) of \(agreement.puzzles) puzzles "
+                + "change solved against production, max |ΔNLL| \(String(format: "%.3g", agreement.maxNLLDifference))")
+            guard agreement.withinTolerance else {
+                fail("error: the readback network differs from production on \(agreement.solveDifferences) puzzles "
+                     + "(more than one in a thousand); no statistics were written", code: .readbackDisagrees)
+            }
+            let start = Date()
+            files = try AblationSiteStatistics.make(
+                network: network, file: model.file, modelFileSHA256: model.identity.fileSHA256,
+                positions: sample.positions.map { ($0.state, $0.history) },
+                sample: AblationSiteStatistics.Sample(corpusID: recipe.corpusID, positions: sample.count,
+                                                      positionsSHA256: digest),
+                readback: agreement, chunk: chunk)
+            say(String(format: "statistics of %d sites over %d positions in %.1f s", files.count, sample.count,
+                       Date().timeIntervalSince(start)))
+        } catch {
+            fail("error: statistics: \(error.localizedDescription)", code: .passFailed)
+        }
+        do {
+            try AblationRunFolder.publishAnalysisFolder(opened.folder, product: .stats)
+            let folder = AblationRunFolder.analysisFolderURL(opened.folder, product: .stats)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            var written: [AblationRunFolder.StatsPayload.SiteFile] = []
+            for file in files {
+                let name = AblationSiteStatistics.fileName(site: file.site)
+                let url = folder.appendingPathComponent(name)
+                try FileSafety.publishOrReplace(try encoder.encode(file), at: url,
+                                                inspectedIdentity: try FileSafety.existingItem(at: url)?.identity)
+                written.append(.init(site: file.site, file: name, build: BuildInfo.buildNumber))
+            }
+            let sampleRef = AblationSiteStatistics.Sample(corpusID: recipe.corpusID, positions: sample.count,
+                                                          positionsSHA256: digest)
+            let base = previous?.payload ?? AblationRunFolder.StatsPayload(sample: nil, sites: [], quietMatches: [])
+            let payload = base.merging(sites: written, sample: sampleRef)
+            try AblationRunFolder.publishAnalysisProduct(
+                makeProduct(.stats, schema: AblationRunFolder.StatsPayload.schema, opened: opened, model: model,
+                            sites: payload.sites.map(\.site), payload: payload),
+                name: .stats, runFolder: opened.folder, previousIdentity: previousIdentity)
+            say("wrote \(written.count) statistics files to \(folder.path)")
+        } catch {
+            fail("error: recording the statistics: \(error.localizedDescription)", code: .folderUnusable)
         }
     }
 
