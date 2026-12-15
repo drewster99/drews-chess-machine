@@ -340,3 +340,202 @@ phase3/check_records.py <list> <records> <large_probe snapshot> <history> <posit
 - Screenshots of the Checkpoints tab (the GUI was not launched; phases 1-2 made the same call).
 - The puzzle card a raster row should open (A11, phase 10); the tab names the puzzle under the pointer instead.
 - The full test suite.
+
+## Phase 4 — similarity and interventions (2026-12-14)
+
+**Builds.** Code commit `5a39073b` (phase 4), frozen as `FrozenBuilds/DCM-3017-5a39073b.app`; then three speed and
+memory commits, each frozen anew (decisions 13-15 in `insight-plan-notes.md` "Phase 4"): `5a0bf362` → DCM-3019 (the
+probe fold without generic `max` / `allSatisfy` / slice copies), `d400ac6f` → DCM-3021 (a pass's boards copied board
+by board), `27318c28` → DCM-3023 (similarity's row reads and pair results released per read; the corpus scorer's
+finiteness loop). Every change keeps the arithmetic: pilot records at chunk 512 are byte-identical between DCM-3017
+and DCM-3019, and the 3017 and 3023 selection-half similarity matrices are bit-identical (only `build` and `git` in
+their headers differ). Every command ran beside both live trainers (R-mxrv, DCM-2701; file-every-block, DCM-2898) and
+the Lichess bot, none of them touched. GPU commands ran one at a time under `gpu_watch.sh` (`phase4/run_gpu.sh`).
+
+### R2 — unit similarity of map 4 (`phase4/run_similarity.sh`, CPU and disk only)
+
+`--ablation-similarity map4-782k-large --ablation-method both [--ablation-puzzle-subset selection]` wrote
+`similarity/{zero,mean}.bin` (every puzzle) and `{zero,mean}.selection.bin` (A10's selection half, 45,256 puzzles;
+the evaluation half is the other 45,122) into the map's run folder. The files in place are DCM-3023's; the pairs
+were chosen from DCM-3017's selection files, kept byte for byte in `Insight/pairs-map4-inputs/` (their SHA-256 are the
+ones `pairs.json` names).
+
+| File | Units (defined) | First component: share of variance (policy / value) | Random-pair baseline, policy r p1 / p50 / p99 (raw; residualized) | Wall | Peak footprint |
+|---|---|---|---|---|---|
+| zero.bin | 3,126 (3,120) | 0.040 / 0.193 | −0.180 / 0.027 / 0.227; −0.153 / 0.028 / 0.198 | 576 s | 1,077,102,248 B (both methods, one process) |
+| mean.bin | 3,101 (3,101) | 0.048 / 0.091 | −0.118 / 0.039 / 0.190; −0.134 / −0.002 / 0.162 | 572 s | (same process) |
+| zero.selection.bin | 3,126 (3,120) | 0.040 / 0.193 | −0.180 / 0.027 / 0.227; −0.154 / 0.028 / 0.196 | 310 s | 969,180,720 B (both methods) |
+| mean.selection.bin | 3,101 (3,101) | 0.048 / 0.090 | −0.118 / 0.039 / 0.192; −0.134 / −0.002 / 0.161 | 288 s | (same process) |
+
+Every first component converged (power iteration, 43-254 iterations). Six zero-ablation units have a constant effect
+vector (undefined). Findings (from the files; `phase4/summarize.py similarity`):
+
+- The shared "fragility" direction is weak on the policy: 4.0 % (zero) and 4.8 % (mean) of the rank variance, so raw
+  and residualized correlations rank most neighbours alike. On the value units it is 19.3 % (zero).
+- **The same channel number is similar across the residual stream.** Between two sites of one residual-coordinate
+  group (stem, pre-activations, branches, states, tower), channel c against channel c has mean residualized r 0.142
+  (zero; 17,408 pairs), channel c against c + 1 has 0.024; under mean ablation 0.121 against −0.001. Examples:
+  `stem.ch000`'s nearest neighbour is `block0.preact.ch000` (0.660), then `block1.preact.ch000` (0.442);
+  `block2.state.ch011`'s is `block2.branch.ch011` (0.574).
+- The units B3 starts with have specific neighbours: `block1.branch.ch011` → `block1.state.ch011` 0.341,
+  `block1.branch.ch118` 0.313 (residualized; raw 0.624 / 0.587), all above the baseline's 99th percentile.
+
+The first DCM-3017 run held every scratch-row read until exit (15,220,665,960 B peak footprint for "all"); DCM-3023
+releases them (1,077,102,248 B). The plan's 512 MB bound was for the vectors; the 1.00 GB that remains is the two
+n × n result matrices, the Float64 Gram matrix and the encoded file with its read-back check (decision 16).
+
+### Pilot ladder (`phase4/run_pilot.sh`, DCM-3021, the large set, model R-mxrv 782,000)
+
+| Network | 512 | 1,024 | 2,048 | 4,096 | 8,192 |
+|---|---|---|---|---|---|
+| affine, `block1.branch` (production, intact, means, 2 arms) | 92 s | 87 s | 90 s | 92 s | 80 s |
+| two-site channel select, `block0.branch+block0.state` (production, intact, 3 arms) | 99 s | 102 s | 103 s | 102 s | 88 s |
+
+Every rung exit 0, no `[GPU-SLOW]` or fault line in the command's log or either trainer's, no watcher stop; peak RSS
+2.58-2.90 GB. Both ladders are clean through 8,192, the chunk every run below uses. Every rung gave the same records
+(intact = production, 0 puzzles differ; `block1.branch.ch011` g 0, b 1: 49,967 solved, exactly map 4's mean record).
+A pass costs ~10 s, almost all of it the CPU scoring of 90,378 positions in the unoptimized build (DCM-3017 took 72 s
+before decisions 13-14; the ladder was restarted on each faster build, `phase4/pilot-ladder.txt`).
+
+### A10 — pairwise and cumulative ablations (`phase4/run_pairs.sh`, DCM-3021, GPU)
+
+**Choice** (`--ablation-choose-pairs map4-782k-large`, DCM-3019, CPU; `phase4/pairs.json`, `phase4/choose-pairs.log`).
+Per method, the 64 costliest pairable units on the selection half, then 34 most correlated, 33 most anticorrelated
+and 33 least correlated pairs by residualized r: 200 chosen pairs, 200 nulls (one per chosen pair, random units of the
+same two sites and method), and per method a top-8 curve with 9 random-8 curves from the same sites. 400 pairs across 64
+site sets; the curves add 2 networks (66 in all), 1,274 arms.
+
+**Run** (`--ablation-pairs pairs.json --ablation-out Insight/pairs-map4 --ablation-reference-corpus 20260704-215145-op24Gp
+--ablation-chunk-positions 8192`): 12,073 s (3 h 21 min), exit 0, 1,274 passes, peak RSS 2.90 GB, 1,340 records
+(3,512,164,120 B). Every one of the 66 networks passed its own intact check (0 puzzles differ from production, max
+|ΔNLL| 1.5e-5; intact 50,113 solved on each). No `[GPU-SLOW]` or fault line in its log or either trainer's; no watcher
+stop. Products: `interactions.jsonl`, `curves.jsonl`, `summary.json` in the run folder (copies in `phase4/pairs-results/`).
+
+Interactions on the evaluation half (45,122 puzzles; I = Δ_AB − Δ_A − Δ_B, damage signed so larger is worse, so I < 0
+means the pair does less damage together than its parts):
+
+| Method | Kind | Pairs | Median single damage (Δ NLL) | Mean I (NLL) | Median I (NLL) | Median \|I\| (NLL) | Mean I (margin) | Above / below their nulls' 95th / 5th percentile (NLL) |
+|---|---|---|---|---|---|---|---|---|
+| mean | anticorrelated | 33 | 0.2555 | -0.0013 | -0.0160 | 0.0166 | +0.0073 | 3 / 26 of 33 |
+| mean | correlated | 34 | 0.2663 | -0.2153 | -0.1994 | 0.2037 | -0.1146 | 5 / 29 of 34 |
+| mean | null | 100 | 0.0084 | +0.0002 | +0.0000 | 0.0003 | +0.0002 | — |
+| mean | unrelated | 33 | 0.2003 | +0.0086 | +0.0028 | 0.0073 | +0.0003 | 18 / 12 of 33 |
+| zero | anticorrelated | 33 | 0.5180 | -0.0556 | -0.0610 | 0.0647 | +0.0020 | 6 / 26 of 33 |
+| zero | correlated | 34 | 0.4903 | -1.7401 | -0.3395 | 0.3533 | -0.2559 | 5 / 29 of 34 |
+| zero | null | 100 | 0.0026 | -0.0035 | +0.0003 | 0.0015 | +0.0007 | — |
+| zero | unrelated | 33 | 0.3614 | -0.0683 | +0.0167 | 0.1304 | +0.0011 | 16 / 14 of 33 |
+
+Solve bits against independence per category (pooled over each kind's pairs: puzzles the intact pass solved that A+B
+loses, observed, against 1 − (1 − p_A)(1 − p_B)):
+
+| Method | Kind | Lost under A+B | Expected (independence) | Observed / expected |
+|---|---|---|---|---|
+| mean | anticorrelated | 221,395 | 237,614 | 0.932 |
+| mean | correlated | 163,343 | 248,355 | 0.658 |
+| mean | null | 171,565 | 198,344 | 0.865 |
+| mean | unrelated | 237,076 | 255,818 | 0.927 |
+| zero | anticorrelated | 332,960 | 352,212 | 0.945 |
+| zero | correlated | 406,519 | 474,012 | 0.858 |
+| zero | null | 257,491 | 294,694 | 0.874 |
+| zero | unrelated | 484,094 | 500,350 | 0.968 |
+
+Findings:
+
+- **Selection-half similarity predicts held-out interaction.** Among the costliest units (similar single damage across
+  the three kinds), correlated pairs interact far more than unrelated or anticorrelated ones on the evaluation half:
+  median |I| 0.353 vs 0.130 (unrelated) and 0.065 (anticorrelated) under zero ablation, 0.204 vs
+  0.007 and 0.017 under mean ablation. The interaction is sub-additive (I < 0): two correlated units share
+  their damage, so removing both costs less than the sum. On solve bits correlated pairs lose 0.66 (mean) and 0.86
+  (zero) of what independence predicts.
+- The largest interactions are among block 1's state channels (zero ablation): `block1.state.ch015` + `.ch021`
+  I = −9.02 ± 0.02 nats (frozen-margin I −1.42), each alone costing 9-12 nats.
+- **Cumulative curves.** Zero ablation saturates at once: the costliest unit alone (`block1.state.ch015`) costs 53.2
+  points of solve rate and seven more change nothing (−52.8 at k = 8). Random units from the same sites cost 0.2-6.4
+  points on average (k = 1…8). Mean ablation accumulates: −12.7 points at k = 1, −33.0 at k = 8, against −1.5 … −4.3
+  for random units.
+
+Limits:
+
+- **The nulls are matched by site set and method (the plan's rule), not by effect size.** Random units are mostly weak
+  (median single damage 0.003-0.008 nats against 0.20-0.52 for the chosen units), so nearly any chosen pair sits outside
+  its nulls; the comparison among the three chosen kinds (matched in cost) is the informative one.
+- 73 pairs have evaluation puzzles where some arm's NLL sits at the probe's floor (1e-8): 108,236 puzzle-pairs in all,
+  at most 14,968 in one pair; their NLL interaction is computed on the rest (decision 9), the margin interaction on all.
+
+### B3 — dose-response on puzzles and ordinary positions (`phase4/run_b3.sh`, DCM-3023, GPU)
+
+Per checkpoint (762,000, 772,000, 782,000: the same point of three consecutive 10,000-step LR cycles), one
+`--ablation-affine` run (`phase4/b3-settings.json`: 4 units × 12 settings, b = β·μ with μ the unit's reference mean
+per square over the reference sample) into `Insight/b3-affine/DCM-3023-27318c28/step<N>/`, then one
+`--eval-corpus 20261108-100629-lahw9i --eval-games 1000` (107,141 held-out positions) with all 48 arms
+(`--eval-affine … --eval-affine-means <that run>`). Affine runs 477-503 s, corpus evaluations 328-359 s, all exit 0, no
+`[GPU-SLOW]` or fault line, no watcher stop. Products in `phase4/b3/` (`summary-…-step<N>.jsonl`, `eval-…-step<N>.jsonl`,
+`table.md` with every setting, `compact.md`).
+
+Checks (V-B3, V-F4a on data): every affine network's intact pass equals production (0 puzzles differ, 0 max |ΔNLL|);
+the g 1, b 0 arm equals the plain corpus line exactly (policy NLL and value CE to the last digit, all 12 unit ×
+checkpoint pairs); at 782,000 the g 0, b 0 and g 0, b 1 arms solve exactly as many puzzles as map 4's zero and mean
+records of the same unit (all 8), and the g 0, b 1 record of `block1.branch.ch011` is byte-identical to the pilot
+ladder's at chunk 512.
+
+Δ solve rate on the large set (points) / Δ policy NLL on held-out positions (nats), against each checkpoint's intact
+network ("h" is the remove-the-offset equation x − h·μ; "toward μ" is g·x + (1 − g)·μ):
+
+| Step | Unit | zero: puzzles / corpus | mean (g 0): puzzles / corpus | g 0.5 toward μ: puzzles / corpus | h 0.5: puzzles / corpus | h 1: puzzles / corpus | h 1.25: puzzles / corpus |
+|---|---|---|---|---|---|---|---|
+| 762,000 | block1.branch.ch011 | +5.27 / +0.072 | -0.05 / +0.007 | -0.15 / +0.002 | +1.91 / +0.012 | +4.81 / +0.090 | +5.98 / +0.186 |
+| 762,000 | block0.mid.ch113 | +4.78 / +0.022 | -0.95 / +0.005 | -0.51 / +0.001 | +2.81 / +0.004 | +4.84 / +0.020 | +5.69 / +0.035 |
+| 762,000 | block1.state.ch034 | +3.07 / +0.254 | -4.93 / +0.011 | -3.31 / +0.005 | +4.67 / +0.058 | +5.68 / +0.345 | +3.78 / +0.533 |
+| 762,000 | block1.state.ch118 | +4.50 / +0.509 | -0.86 / +0.001 | -0.58 / -0.000 | +4.71 / +0.085 | +3.45 / +0.517 | -1.53 / +0.785 |
+| 772,000 | block1.branch.ch011 | +5.20 / +0.071 | -0.04 / +0.007 | -0.15 / +0.002 | +1.93 / +0.011 | +4.69 / +0.083 | +5.92 / +0.172 |
+| 772,000 | block0.mid.ch113 | +4.97 / +0.019 | -0.78 / +0.005 | -0.39 / +0.001 | +2.81 / +0.002 | +5.05 / +0.016 | +5.87 / +0.029 |
+| 772,000 | block1.state.ch034 | +3.06 / +0.277 | -5.19 / +0.011 | -3.39 / +0.005 | +4.84 / +0.065 | +5.44 / +0.371 | +2.94 / +0.570 |
+| 772,000 | block1.state.ch118 | +4.44 / +0.601 | -0.92 / +0.000 | -0.67 / -0.001 | +5.23 / +0.108 | +3.31 / +0.605 | -2.94 / +0.880 |
+| 782,000 | block1.branch.ch011 | +5.18 / +0.080 | -0.16 / +0.006 | -0.24 / +0.002 | +1.94 / +0.012 | +4.85 / +0.092 | +5.96 / +0.192 |
+| 782,000 | block0.mid.ch113 | +4.72 / +0.024 | -0.83 / +0.005 | -0.28 / +0.001 | +2.67 / +0.005 | +4.77 / +0.023 | +5.46 / +0.039 |
+| 782,000 | block1.state.ch034 | +4.27 / +0.295 | -5.21 / +0.009 | -3.31 / +0.004 | +4.82 / +0.066 | +5.78 / +0.403 | +3.80 / +0.633 |
+| 782,000 | block1.state.ch118 | +4.27 / +0.527 | -1.04 / +0.001 | -0.68 / -0.000 | +4.85 / +0.089 | +3.24 / +0.532 | -1.91 / +0.802 |
+
+Findings:
+
+- **The four "helpful removals" help puzzles by removing the unit's offset, not its signal.** Removing the offset and
+  keeping the variation (h = 1) gains about as much as zero ablation (+3.2 to +5.8 points against +3.1 to +5.3);
+  replacing the signal by the mean (g = 0, b = μ) never helps (−0.04 to −5.2). The gain still grows at h = 1.25 for
+  `block1.branch.ch011` and `block0.mid.ch113`; it peaks near h = 1 for `block1.state.ch034` and near h = 0.5-0.75
+  for `block1.state.ch118` (`table.md`).
+- **The same interventions hurt ordinary play.** On held-out positions every gain on puzzles costs policy NLL:
+  h = 1 costs +0.016 to +0.605 nats, zero ablation +0.019 to +0.601; the two block-1 state channels cost 0.35-0.88
+  nats at h ≥ 1 (top-1 down 9.5 and 10.6 points at h = 1 at 762,000). Mean ablation is nearly free on ordinary
+  positions (≤ 0.011 nats). The units are not harmful: their offsets suit ordinary games and mislead on puzzles.
+- The picture is the same at all three checkpoints (differences ≤ 1.5 points on puzzles at every setting shown).
+
+### Trainers beside the runs
+
+Step rates (steps/s, `phase2/step_rates.py` on their session logs): R-mxrv (DCM-2701) 0.963 before (17:00-18:40),
+0.861 during the pair run (19:50-23:10), 0.836 during B3 (23:11-23:52); file-every-block (DCM-2898) 0.575, 0.546 and
+0.524. Recorded, not refused (the owner accepts slowdowns). No `[GPU-ERR]` or `[GPU-INFLIGHT]` line in either
+trainer's log over the phase; the watcher never stopped a command (`phase4/gpu-runs.txt` holds every start and end).
+
+### Reproduce
+
+```
+DD=…; xcodebuild build-for-testing … -derivedDataPath "$DD"      # at each frozen build's commit above
+ditto "$DD/Build/Products/Debug/DrewsChessMachine.app" ~/Library/Application\ Support/DrewsChessMachine/FrozenBuilds/DCM-<build>-<git8>.app
+phase4/run_similarity.sh <DCM-3023 app>                         # similarity/{zero,mean}{,.selection}.bin in map 4
+<DCM-3019 app>/Contents/MacOS/DrewsChessMachine --ablation-choose-pairs <map4 folder> --ablation-pairs-out phase4/pairs.json
+                                                                # from DCM-3017's selection files (Insight/pairs-map4-inputs/)
+phase4/run_pilot.sh affine <DCM-3021 app> phase4/pilot-affine-settings.json
+phase4/run_pilot.sh pairs  <DCM-3021 app> phase4/pilot-pairs.json
+phase4/run_pairs.sh <DCM-3021 app> 8192
+phase4/run_b3.sh <DCM-3023 app> 8192
+phase4/summarize.py similarity <map4 folder> | pairs <Insight/pairs-map4> | b3 <Insight/b3-affine/DCM-3023-27318c28> phase4 DCM-3023-27318c28
+```
+
+Trainer PIDs and logs are inside `phase4/run_gpu.sh`.
+
+### Not done unattended
+
+- Screenshots and on-screen checks of the browser's new views (neighbours in the unit detail, the Similarity tab's
+  cluster heat map): the GUI was not launched (phases 1-3 made the same call).
+- A cost-matched null for A10 (notes decision 18).
+- The full test suite.

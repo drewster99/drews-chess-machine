@@ -1,0 +1,3939 @@
+{
+  "curves" : [
+    {
+      "id" : "top-zero",
+      "kind" : "top",
+      "method" : "zero",
+      "site_set" : "block0.state+block1.branch+block1.state+block2.state",
+      "units" : [
+        "block1.state.ch015",
+        "block1.state.ch021",
+        "block1.state.ch042",
+        "block1.state.ch072",
+        "block1.branch.ch021",
+        "block1.state.ch030",
+        "block0.state.ch103",
+        "block2.state.ch019"
+      ]
+    },
+    {
+      "id" : "random0-zero",
+      "kind" : "random",
+      "method" : "zero",
+      "site_set" : "block0.state+block1.branch+block1.state+block2.state",
+      "units" : [
+        "block1.state.ch104",
+        "block1.state.ch041",
+        "block1.state.ch049",
+        "block1.state.ch081",
+        "block1.branch.ch120",
+        "block1.state.ch016",
+        "block0.state.ch029",
+        "block2.state.ch026"
+      ]
+    },
+    {
+      "id" : "random1-zero",
+      "kind" : "random",
+      "method" : "zero",
+      "site_set" : "block0.state+block1.branch+block1.state+block2.state",
+      "units" : [
+        "block1.state.ch082",
+        "block1.state.ch022",
+        "block1.state.ch019",
+        "block1.state.ch099",
+        "block1.branch.ch081",
+        "block1.state.ch029",
+        "block0.state.ch031",
+        "block2.state.ch038"
+      ]
+    },
+    {
+      "id" : "random2-zero",
+      "kind" : "random",
+      "method" : "zero",
+      "site_set" : "block0.state+block1.branch+block1.state+block2.state",
+      "units" : [
+        "block1.state.ch098",
+        "block1.state.ch107",
+        "block1.state.ch010",
+        "block1.state.ch044",
+        "block1.branch.ch076",
+        "block1.state.ch026",
+        "block0.state.ch125",
+        "block2.state.ch004"
+      ]
+    },
+    {
+      "id" : "random3-zero",
+      "kind" : "random",
+      "method" : "zero",
+      "site_set" : "block0.state+block1.branch+block1.state+block2.state",
+      "units" : [
+        "block1.state.ch022",
+        "block1.state.ch010",
+        "block1.state.ch061",
+        "block1.state.ch078",
+        "block1.branch.ch086",
+        "block1.state.ch102",
+        "block0.state.ch039",
+        "block2.state.ch055"
+      ]
+    },
+    {
+      "id" : "random4-zero",
+      "kind" : "random",
+      "method" : "zero",
+      "site_set" : "block0.state+block1.branch+block1.state+block2.state",
+      "units" : [
+        "block1.state.ch051",
+        "block1.state.ch052",
+        "block1.state.ch123",
+        "block1.state.ch006",
+        "block1.branch.ch103",
+        "block1.state.ch060",
+        "block0.state.ch094",
+        "block2.state.ch003"
+      ]
+    },
+    {
+      "id" : "random5-zero",
+      "kind" : "random",
+      "method" : "zero",
+      "site_set" : "block0.state+block1.branch+block1.state+block2.state",
+      "units" : [
+        "block1.state.ch007",
+        "block1.state.ch032",
+        "block1.state.ch115",
+        "block1.state.ch121",
+        "block1.branch.ch025",
+        "block1.state.ch103",
+        "block0.state.ch009",
+        "block2.state.ch013"
+      ]
+    },
+    {
+      "id" : "random6-zero",
+      "kind" : "random",
+      "method" : "zero",
+      "site_set" : "block0.state+block1.branch+block1.state+block2.state",
+      "units" : [
+        "block1.state.ch117",
+        "block1.state.ch114",
+        "block1.state.ch062",
+        "block1.state.ch034",
+        "block1.branch.ch037",
+        "block1.state.ch040",
+        "block0.state.ch056",
+        "block2.state.ch115"
+      ]
+    },
+    {
+      "id" : "random7-zero",
+      "kind" : "random",
+      "method" : "zero",
+      "site_set" : "block0.state+block1.branch+block1.state+block2.state",
+      "units" : [
+        "block1.state.ch112",
+        "block1.state.ch121",
+        "block1.state.ch022",
+        "block1.state.ch119",
+        "block1.branch.ch115",
+        "block1.state.ch034",
+        "block0.state.ch035",
+        "block2.state.ch126"
+      ]
+    },
+    {
+      "id" : "random8-zero",
+      "kind" : "random",
+      "method" : "zero",
+      "site_set" : "block0.state+block1.branch+block1.state+block2.state",
+      "units" : [
+        "block1.state.ch090",
+        "block1.state.ch063",
+        "block1.state.ch056",
+        "block1.state.ch011",
+        "block1.branch.ch047",
+        "block1.state.ch113",
+        "block0.state.ch081",
+        "block2.state.ch048"
+      ]
+    },
+    {
+      "id" : "top-mean",
+      "kind" : "top",
+      "method" : "mean",
+      "site_set" : "block0.branch+block0.state+block1.mid+block1.state+block4.state+tower+policy.pre",
+      "units" : [
+        "block4.state.ch002",
+        "block1.mid.ch049",
+        "block0.state.ch049",
+        "policy.pre.ch052",
+        "block1.state.ch049",
+        "block0.state.ch053",
+        "tower.ch002",
+        "block0.branch.ch053"
+      ]
+    },
+    {
+      "id" : "random0-mean",
+      "kind" : "random",
+      "method" : "mean",
+      "site_set" : "block0.branch+block0.state+block1.mid+block1.state+block4.state+tower+policy.pre",
+      "units" : [
+        "block4.state.ch115",
+        "block1.mid.ch101",
+        "block0.state.ch058",
+        "policy.pre.ch060",
+        "block1.state.ch068",
+        "block0.state.ch017",
+        "tower.ch126",
+        "block0.branch.ch066"
+      ]
+    },
+    {
+      "id" : "random1-mean",
+      "kind" : "random",
+      "method" : "mean",
+      "site_set" : "block0.branch+block0.state+block1.mid+block1.state+block4.state+tower+policy.pre",
+      "units" : [
+        "block4.state.ch020",
+        "block1.mid.ch068",
+        "block0.state.ch060",
+        "policy.pre.ch041",
+        "block1.state.ch019",
+        "block0.state.ch011",
+        "tower.ch070",
+        "block0.branch.ch123"
+      ]
+    },
+    {
+      "id" : "random2-mean",
+      "kind" : "random",
+      "method" : "mean",
+      "site_set" : "block0.branch+block0.state+block1.mid+block1.state+block4.state+tower+policy.pre",
+      "units" : [
+        "block4.state.ch120",
+        "block1.mid.ch126",
+        "block0.state.ch047",
+        "policy.pre.ch054",
+        "block1.state.ch079",
+        "block0.state.ch083",
+        "tower.ch000",
+        "block0.branch.ch014"
+      ]
+    },
+    {
+      "id" : "random3-mean",
+      "kind" : "random",
+      "method" : "mean",
+      "site_set" : "block0.branch+block0.state+block1.mid+block1.state+block4.state+tower+policy.pre",
+      "units" : [
+        "block4.state.ch059",
+        "block1.mid.ch119",
+        "block0.state.ch073",
+        "policy.pre.ch060",
+        "block1.state.ch095",
+        "block0.state.ch084",
+        "tower.ch011",
+        "block0.branch.ch089"
+      ]
+    },
+    {
+      "id" : "random4-mean",
+      "kind" : "random",
+      "method" : "mean",
+      "site_set" : "block0.branch+block0.state+block1.mid+block1.state+block4.state+tower+policy.pre",
+      "units" : [
+        "block4.state.ch122",
+        "block1.mid.ch074",
+        "block0.state.ch086",
+        "policy.pre.ch084",
+        "block1.state.ch031",
+        "block0.state.ch000",
+        "tower.ch115",
+        "block0.branch.ch072"
+      ]
+    },
+    {
+      "id" : "random5-mean",
+      "kind" : "random",
+      "method" : "mean",
+      "site_set" : "block0.branch+block0.state+block1.mid+block1.state+block4.state+tower+policy.pre",
+      "units" : [
+        "block4.state.ch079",
+        "block1.mid.ch047",
+        "block0.state.ch009",
+        "policy.pre.ch059",
+        "block1.state.ch057",
+        "block0.state.ch080",
+        "tower.ch085",
+        "block0.branch.ch092"
+      ]
+    },
+    {
+      "id" : "random6-mean",
+      "kind" : "random",
+      "method" : "mean",
+      "site_set" : "block0.branch+block0.state+block1.mid+block1.state+block4.state+tower+policy.pre",
+      "units" : [
+        "block4.state.ch097",
+        "block1.mid.ch014",
+        "block0.state.ch121",
+        "policy.pre.ch080",
+        "block1.state.ch100",
+        "block0.state.ch111",
+        "tower.ch099",
+        "block0.branch.ch041"
+      ]
+    },
+    {
+      "id" : "random7-mean",
+      "kind" : "random",
+      "method" : "mean",
+      "site_set" : "block0.branch+block0.state+block1.mid+block1.state+block4.state+tower+policy.pre",
+      "units" : [
+        "block4.state.ch077",
+        "block1.mid.ch087",
+        "block0.state.ch076",
+        "policy.pre.ch127",
+        "block1.state.ch052",
+        "block0.state.ch111",
+        "tower.ch083",
+        "block0.branch.ch020"
+      ]
+    },
+    {
+      "id" : "random8-mean",
+      "kind" : "random",
+      "method" : "mean",
+      "site_set" : "block0.branch+block0.state+block1.mid+block1.state+block4.state+tower+policy.pre",
+      "units" : [
+        "block4.state.ch040",
+        "block1.mid.ch008",
+        "block0.state.ch080",
+        "policy.pre.ch047",
+        "block1.state.ch005",
+        "block0.state.ch060",
+        "tower.ch117",
+        "block0.branch.ch047"
+      ]
+    }
+  ],
+  "map_run" : "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Ablation\/map4-782k-large",
+  "model_file_sha256" : "2f1e1efb2eeaa4084b3d491574933416f8ba69f864b543ae2b07ca9e3cb9be86",
+  "model_path" : "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Models\/20261201-mxrv-elite-unlik-latest-step782000.safetensors",
+  "pairs" : [
+    {
+      "a" : "block0.branch.ch011",
+      "b" : "block0.state.ch011",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.9659222,
+      "residual_r" : 0.9662504,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block2.branch.ch051",
+      "b" : "block2.state.ch051",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.95286167,
+      "residual_r" : 0.96122473,
+      "site_set" : "block2.branch+block2.state"
+    },
+    {
+      "a" : "block0.branch.ch014",
+      "b" : "block0.state.ch014",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.9588728,
+      "residual_r" : 0.95172393,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block2.branch.ch051",
+      "b" : "block3.preact.ch051",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.9327297,
+      "residual_r" : 0.93357396,
+      "site_set" : "block2.branch+block3.preact"
+    },
+    {
+      "a" : "block0.branch.ch042",
+      "b" : "block0.state.ch042",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.9268425,
+      "residual_r" : 0.92586017,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block0.branch.ch073",
+      "b" : "block0.state.ch073",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.89324677,
+      "residual_r" : 0.89392745,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block2.state.ch051",
+      "b" : "block3.preact.ch051",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.8798693,
+      "residual_r" : 0.8937894,
+      "site_set" : "block2.state+block3.preact"
+    },
+    {
+      "a" : "block0.state.ch094",
+      "b" : "block1.state.ch094",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.87706476,
+      "residual_r" : 0.87750816,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block0.branch.ch015",
+      "b" : "block0.state.ch015",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.8496184,
+      "residual_r" : 0.85343206,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block1.state.ch094",
+      "b" : "block2.state.ch094",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.8209691,
+      "residual_r" : 0.82352054,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "stem.ch017",
+      "b" : "block0.preact.ch017",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.8741774,
+      "residual_r" : 0.81973755,
+      "site_set" : "stem+block0.preact"
+    },
+    {
+      "a" : "block2.state.ch094",
+      "b" : "block3.state.ch094",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.81667733,
+      "residual_r" : 0.815838,
+      "site_set" : "block2.state+block3.state"
+    },
+    {
+      "a" : "stem.ch094",
+      "b" : "block0.state.ch094",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.7960364,
+      "residual_r" : 0.79639673,
+      "site_set" : "stem+block0.state"
+    },
+    {
+      "a" : "block1.state.ch094",
+      "b" : "block3.state.ch094",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.7674172,
+      "residual_r" : 0.77105284,
+      "site_set" : "block1.state+block3.state"
+    },
+    {
+      "a" : "block0.state.ch094",
+      "b" : "block2.state.ch094",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.7515785,
+      "residual_r" : 0.75694364,
+      "site_set" : "block0.state+block2.state"
+    },
+    {
+      "a" : "stem.ch094",
+      "b" : "block1.state.ch094",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.74151504,
+      "residual_r" : 0.74147666,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "block0.state.ch094",
+      "b" : "block3.state.ch094",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.7225816,
+      "residual_r" : 0.7295992,
+      "site_set" : "block0.state+block3.state"
+    },
+    {
+      "a" : "block1.state.ch015",
+      "b" : "block1.state.ch021",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.7134484,
+      "residual_r" : 0.7130923,
+      "site_set" : "block1.state"
+    },
+    {
+      "a" : "block1.branch.ch021",
+      "b" : "block2.state.ch019",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.71239877,
+      "residual_r" : 0.7021955,
+      "site_set" : "block1.branch+block2.state"
+    },
+    {
+      "a" : "stem.ch094",
+      "b" : "block2.state.ch094",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.6839934,
+      "residual_r" : 0.6862297,
+      "site_set" : "stem+block2.state"
+    },
+    {
+      "a" : "block1.branch.ch021",
+      "b" : "block1.state.ch072",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.69155455,
+      "residual_r" : 0.6836097,
+      "site_set" : "block1.branch+block1.state"
+    },
+    {
+      "a" : "block1.state.ch072",
+      "b" : "block2.state.ch019",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.6664552,
+      "residual_r" : 0.6566987,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "stem.ch094",
+      "b" : "block3.state.ch094",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.6414393,
+      "residual_r" : 0.644617,
+      "site_set" : "stem+block3.state"
+    },
+    {
+      "a" : "block1.state.ch015",
+      "b" : "block1.state.ch042",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.6491362,
+      "residual_r" : 0.64182097,
+      "site_set" : "block1.state"
+    },
+    {
+      "a" : "block1.branch.ch042",
+      "b" : "block1.state.ch059",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.63514453,
+      "residual_r" : 0.6308753,
+      "site_set" : "block1.branch+block1.state"
+    },
+    {
+      "a" : "block2.state.ch103",
+      "b" : "block3.state.ch069",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.61407566,
+      "residual_r" : 0.6253551,
+      "site_set" : "block2.state+block3.state"
+    },
+    {
+      "a" : "block1.state.ch049",
+      "b" : "block2.state.ch049",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.67619586,
+      "residual_r" : 0.6190293,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block1.state.ch042",
+      "b" : "block1.state.ch072",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.6206405,
+      "residual_r" : 0.61173093,
+      "site_set" : "block1.state"
+    },
+    {
+      "a" : "block2.state.ch068",
+      "b" : "block3.state.ch069",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.5739348,
+      "residual_r" : 0.5907317,
+      "site_set" : "block2.state+block3.state"
+    },
+    {
+      "a" : "block2.branch.ch019",
+      "b" : "block2.state.ch019",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.6067682,
+      "residual_r" : 0.57924163,
+      "site_set" : "block2.branch+block2.state"
+    },
+    {
+      "a" : "block1.state.ch021",
+      "b" : "block1.state.ch042",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.5804514,
+      "residual_r" : 0.5789928,
+      "site_set" : "block1.state"
+    },
+    {
+      "a" : "stem.ch049",
+      "b" : "block1.state.ch049",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.61976016,
+      "residual_r" : 0.5596215,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "block1.branch.ch042",
+      "b" : "block2.branch.ch019",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.4522888,
+      "residual_r" : 0.5459944,
+      "site_set" : "block1.branch+block2.branch"
+    },
+    {
+      "a" : "block1.state.ch042",
+      "b" : "block2.state.ch019",
+      "kind" : "correlated",
+      "method" : "zero",
+      "raw_r" : 0.55892694,
+      "residual_r" : 0.54480904,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block3.state.ch069",
+      "b" : "policy.pre.ch052",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.3734091,
+      "residual_r" : -0.36939266,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "block0.state.ch094",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.36396208,
+      "residual_r" : -0.36352205,
+      "site_set" : "block0.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch094",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.3302336,
+      "residual_r" : -0.33667934,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block3.state.ch094",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.29040876,
+      "residual_r" : -0.31931192,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "block3.state.ch069",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.32297695,
+      "residual_r" : -0.31857544,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "stem.ch094",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.3074738,
+      "residual_r" : -0.31334212,
+      "site_set" : "stem+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch076",
+      "b" : "block4.mid.ch078",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.044834416,
+      "residual_r" : -0.30303785,
+      "site_set" : "block1.state+block4.mid"
+    },
+    {
+      "a" : "block2.state.ch094",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.27462274,
+      "residual_r" : -0.2984459,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "block2.state.ch068",
+      "b" : "policy.pre.ch052",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.26818988,
+      "residual_r" : -0.29771483,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch076",
+      "b" : "tower.ch067",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.025663143,
+      "residual_r" : -0.290228,
+      "site_set" : "block1.state+tower"
+    },
+    {
+      "a" : "block2.state.ch018",
+      "b" : "block4.mid.ch078",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.2948438,
+      "residual_r" : -0.27825755,
+      "site_set" : "block2.state+block4.mid"
+    },
+    {
+      "a" : "block2.state.ch014",
+      "b" : "block4.mid.ch078",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.040451024,
+      "residual_r" : -0.26570868,
+      "site_set" : "block2.state+block4.mid"
+    },
+    {
+      "a" : "block2.state.ch015",
+      "b" : "block4.mid.ch078",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.17264166,
+      "residual_r" : -0.2609221,
+      "site_set" : "block2.state+block4.mid"
+    },
+    {
+      "a" : "block2.state.ch049",
+      "b" : "policy.pre.ch052",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.28368804,
+      "residual_r" : -0.24799688,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch049",
+      "b" : "policy.pre.ch052",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.2789596,
+      "residual_r" : -0.24185044,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block0.state.ch094",
+      "b" : "policy.pre.ch052",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.23781095,
+      "residual_r" : -0.2337241,
+      "site_set" : "block0.state+policy.pre"
+    },
+    {
+      "a" : "block3.state.ch094",
+      "b" : "policy.pre.ch052",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.2127516,
+      "residual_r" : -0.22830567,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "block1.preact.ch053",
+      "b" : "block1.state.ch076",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : 0.01470675,
+      "residual_r" : -0.220152,
+      "site_set" : "block1.preact+block1.state"
+    },
+    {
+      "a" : "block4.mid.ch078",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.2831887,
+      "residual_r" : -0.21982959,
+      "site_set" : "block4.mid+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch094",
+      "b" : "policy.pre.ch052",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.21304703,
+      "residual_r" : -0.2136246,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block2.state.ch049",
+      "b" : "block2.state.ch094",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.21952361,
+      "residual_r" : -0.21137683,
+      "site_set" : "block2.state"
+    },
+    {
+      "a" : "block2.state.ch015",
+      "b" : "tower.ch067",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.11778314,
+      "residual_r" : -0.20526296,
+      "site_set" : "block2.state+tower"
+    },
+    {
+      "a" : "block1.state.ch018",
+      "b" : "policy.pre.ch052",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.24703138,
+      "residual_r" : -0.2021288,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block2.state.ch014",
+      "b" : "tower.ch067",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : 0.01957456,
+      "residual_r" : -0.20177822,
+      "site_set" : "block2.state+tower"
+    },
+    {
+      "a" : "stem.ch094",
+      "b" : "policy.pre.ch052",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.19846007,
+      "residual_r" : -0.19891487,
+      "site_set" : "stem+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch049",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.26916766,
+      "residual_r" : -0.19775108,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch018",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.27966195,
+      "residual_r" : -0.19727306,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block3.state.ch094",
+      "b" : "policy.pre.ch004",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.19594434,
+      "residual_r" : -0.19469069,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "stem.ch094",
+      "b" : "block2.state.ch049",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.17041636,
+      "residual_r" : -0.1890826,
+      "site_set" : "stem+block2.state"
+    },
+    {
+      "a" : "block0.state.ch014",
+      "b" : "block4.mid.ch078",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.00091713853,
+      "residual_r" : -0.18163465,
+      "site_set" : "block0.state+block4.mid"
+    },
+    {
+      "a" : "block2.state.ch049",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.25063422,
+      "residual_r" : -0.18024124,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch121",
+      "b" : "block4.mid.ch078",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.08389921,
+      "residual_r" : -0.1765848,
+      "site_set" : "block1.state+block4.mid"
+    },
+    {
+      "a" : "block2.state.ch094",
+      "b" : "policy.pre.ch052",
+      "kind" : "anticorrelated",
+      "method" : "zero",
+      "raw_r" : -0.16306867,
+      "residual_r" : -0.17501509,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "stem.ch094",
+      "b" : "block0.state.ch014",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.0050979755,
+      "residual_r" : -3.6951693e-05,
+      "site_set" : "stem+block0.state"
+    },
+    {
+      "a" : "block1.state.ch072",
+      "b" : "block4.mid.ch078",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.05401126,
+      "residual_r" : 5.9178696e-05,
+      "site_set" : "block1.state+block4.mid"
+    },
+    {
+      "a" : "block1.state.ch094",
+      "b" : "block2.state.ch069",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.0035763439,
+      "residual_r" : 0.000508738,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block1.preact.ch053",
+      "b" : "block1.state.ch019",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : -0.12769403,
+      "residual_r" : 0.00067131466,
+      "site_set" : "block1.preact+block1.state"
+    },
+    {
+      "a" : "block1.state.ch018",
+      "b" : "block2.state.ch094",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : -0.02979924,
+      "residual_r" : 0.0007477953,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block0.branch.ch014",
+      "b" : "block1.state.ch094",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.005526419,
+      "residual_r" : 0.0007990256,
+      "site_set" : "block0.branch+block1.state"
+    },
+    {
+      "a" : "block0.state.ch019",
+      "b" : "block1.state.ch072",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.035128985,
+      "residual_r" : 0.000901723,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block1.state.ch072",
+      "b" : "tower.ch067",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.055200826,
+      "residual_r" : -0.000995482,
+      "site_set" : "block1.state+tower"
+    },
+    {
+      "a" : "block0.state.ch042",
+      "b" : "block3.state.ch094",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.011828524,
+      "residual_r" : 0.0010430159,
+      "site_set" : "block0.state+block3.state"
+    },
+    {
+      "a" : "block1.branch.ch021",
+      "b" : "block2.state.ch049",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.06510965,
+      "residual_r" : 0.0011165553,
+      "site_set" : "block1.branch+block2.state"
+    },
+    {
+      "a" : "block2.state.ch019",
+      "b" : "tower.ch067",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.08493842,
+      "residual_r" : 0.0011204073,
+      "site_set" : "block2.state+tower"
+    },
+    {
+      "a" : "block0.state.ch069",
+      "b" : "block1.state.ch021",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : -0.012160881,
+      "residual_r" : -0.00123836,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "stem.ch094",
+      "b" : "block1.state.ch121",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.0039957482,
+      "residual_r" : 0.0014353719,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "block1.preact.ch053",
+      "b" : "block1.state.ch042",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.054518387,
+      "residual_r" : 0.0014736779,
+      "site_set" : "block1.preact+block1.state"
+    },
+    {
+      "a" : "block0.state.ch030",
+      "b" : "block1.branch.ch021",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : -0.019487472,
+      "residual_r" : -0.0016034915,
+      "site_set" : "block0.state+block1.branch"
+    },
+    {
+      "a" : "stem.ch017",
+      "b" : "block2.state.ch094",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : -0.034900397,
+      "residual_r" : 0.0016246767,
+      "site_set" : "stem+block2.state"
+    },
+    {
+      "a" : "block2.branch.ch051",
+      "b" : "block2.state.ch018",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : -0.0052020415,
+      "residual_r" : -0.001763391,
+      "site_set" : "block2.branch+block2.state"
+    },
+    {
+      "a" : "block1.state.ch072",
+      "b" : "block3.state.ch069",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.0106760925,
+      "residual_r" : 0.0018318791,
+      "site_set" : "block1.state+block3.state"
+    },
+    {
+      "a" : "block0.state.ch069",
+      "b" : "policy.pre.ch004",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : -0.0061641512,
+      "residual_r" : -0.0018809765,
+      "site_set" : "block0.state+policy.pre"
+    },
+    {
+      "a" : "stem.ch094",
+      "b" : "block1.state.ch011",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : -0.0058551896,
+      "residual_r" : 0.0019070391,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "block1.state.ch121",
+      "b" : "block2.branch.ch051",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.005437079,
+      "residual_r" : -0.0019170019,
+      "site_set" : "block1.state+block2.branch"
+    },
+    {
+      "a" : "stem.ch017",
+      "b" : "block0.branch.ch014",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.22072455,
+      "residual_r" : 0.0021647958,
+      "site_set" : "stem+block0.branch"
+    },
+    {
+      "a" : "block0.state.ch019",
+      "b" : "tower.ch067",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.082660176,
+      "residual_r" : -0.0022555506,
+      "site_set" : "block0.state+tower"
+    },
+    {
+      "a" : "block0.state.ch019",
+      "b" : "block1.state.ch076",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.120886944,
+      "residual_r" : -0.0022868281,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block0.state.ch072",
+      "b" : "block2.state.ch014",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : -0.18843769,
+      "residual_r" : 0.0022895755,
+      "site_set" : "block0.state+block2.state"
+    },
+    {
+      "a" : "block0.state.ch030",
+      "b" : "block2.state.ch049",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : -0.042397387,
+      "residual_r" : -0.002488,
+      "site_set" : "block0.state+block2.state"
+    },
+    {
+      "a" : "block0.state.ch014",
+      "b" : "block2.state.ch094",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : -0.02962872,
+      "residual_r" : -0.002555055,
+      "site_set" : "block0.state+block2.state"
+    },
+    {
+      "a" : "block1.branch.ch042",
+      "b" : "block2.state.ch094",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.003633314,
+      "residual_r" : -0.0025902693,
+      "site_set" : "block1.branch+block2.state"
+    },
+    {
+      "a" : "block1.branch.ch042",
+      "b" : "block3.state.ch094",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.010768238,
+      "residual_r" : 0.0029003888,
+      "site_set" : "block1.branch+block3.state"
+    },
+    {
+      "a" : "block0.state.ch014",
+      "b" : "block1.branch.ch021",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.07466456,
+      "residual_r" : 0.002921597,
+      "site_set" : "block0.state+block1.branch"
+    },
+    {
+      "a" : "block0.branch.ch014",
+      "b" : "block0.state.ch019",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.08557107,
+      "residual_r" : -0.0029260982,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block0.state.ch069",
+      "b" : "block1.state.ch015",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : -0.021475088,
+      "residual_r" : 0.002992161,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "stem.ch094",
+      "b" : "block0.branch.ch014",
+      "kind" : "unrelated",
+      "method" : "zero",
+      "raw_r" : 0.0018497349,
+      "residual_r" : -0.0030633707,
+      "site_set" : "stem+block0.branch"
+    },
+    {
+      "a" : "block0.branch.ch125",
+      "b" : "block0.state.ch002",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.015505583,
+      "residual_r" : -0.014732514,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block0.branch.ch009",
+      "b" : "block0.state.ch046",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.14719483,
+      "residual_r" : -0.082235895,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block0.branch.ch095",
+      "b" : "block0.state.ch007",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.01085991,
+      "residual_r" : -0.027325984,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block0.branch.ch084",
+      "b" : "block0.state.ch116",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.045398977,
+      "residual_r" : 0.019666899,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block0.branch.ch102",
+      "b" : "block0.state.ch009",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.02938469,
+      "residual_r" : -0.05614135,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block0.branch.ch079",
+      "b" : "block0.state.ch073",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.21128869,
+      "residual_r" : 0.21015528,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block0.branch.ch026",
+      "b" : "block1.state.ch104",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.034959022,
+      "residual_r" : 0.0057470845,
+      "site_set" : "block0.branch+block1.state"
+    },
+    {
+      "a" : "block0.state.ch039",
+      "b" : "block1.branch.ch103",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.03900095,
+      "residual_r" : -0.046922345,
+      "site_set" : "block0.state+block1.branch"
+    },
+    {
+      "a" : "block0.state.ch040",
+      "b" : "block1.branch.ch126",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.17902665,
+      "residual_r" : 0.12676415,
+      "site_set" : "block0.state+block1.branch"
+    },
+    {
+      "a" : "block0.state.ch075",
+      "b" : "block1.state.ch093",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.14422478,
+      "residual_r" : 0.14402927,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block0.state.ch045",
+      "b" : "block1.state.ch094",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.08773429,
+      "residual_r" : 0.08752083,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block0.state.ch121",
+      "b" : "block1.state.ch087",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.09627842,
+      "residual_r" : 0.124470375,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block0.state.ch017",
+      "b" : "block1.state.ch085",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.14318512,
+      "residual_r" : -0.04385208,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block0.state.ch082",
+      "b" : "block1.state.ch107",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.071962796,
+      "residual_r" : 0.17769833,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block0.state.ch109",
+      "b" : "block2.state.ch018",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.07506052,
+      "residual_r" : 0.13552117,
+      "site_set" : "block0.state+block2.state"
+    },
+    {
+      "a" : "block0.state.ch127",
+      "b" : "block2.state.ch120",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.11745414,
+      "residual_r" : 0.1120849,
+      "site_set" : "block0.state+block2.state"
+    },
+    {
+      "a" : "block0.state.ch067",
+      "b" : "block2.state.ch102",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.024388703,
+      "residual_r" : -0.012755565,
+      "site_set" : "block0.state+block2.state"
+    },
+    {
+      "a" : "block0.state.ch097",
+      "b" : "block2.state.ch106",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.06047721,
+      "residual_r" : 0.0041789045,
+      "site_set" : "block0.state+block2.state"
+    },
+    {
+      "a" : "block0.state.ch089",
+      "b" : "block3.state.ch067",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.15979172,
+      "residual_r" : -0.16745998,
+      "site_set" : "block0.state+block3.state"
+    },
+    {
+      "a" : "block0.state.ch004",
+      "b" : "block3.state.ch015",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.12400645,
+      "residual_r" : 0.014839729,
+      "site_set" : "block0.state+block3.state"
+    },
+    {
+      "a" : "block0.state.ch004",
+      "b" : "block4.mid.ch031",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.03175865,
+      "residual_r" : 0.019469453,
+      "site_set" : "block0.state+block4.mid"
+    },
+    {
+      "a" : "block0.state.ch106",
+      "b" : "policy.pre.ch011",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.042431183,
+      "residual_r" : -0.020833287,
+      "site_set" : "block0.state+policy.pre"
+    },
+    {
+      "a" : "block0.state.ch075",
+      "b" : "policy.pre.ch018",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.035495162,
+      "residual_r" : -0.038684774,
+      "site_set" : "block0.state+policy.pre"
+    },
+    {
+      "a" : "block0.state.ch048",
+      "b" : "policy.pre.ch093",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.015020644,
+      "residual_r" : 0.0077105435,
+      "site_set" : "block0.state+policy.pre"
+    },
+    {
+      "a" : "block0.state.ch058",
+      "b" : "tower.ch117",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.00531183,
+      "residual_r" : -0.0040112566,
+      "site_set" : "block0.state+tower"
+    },
+    {
+      "a" : "block1.branch.ch092",
+      "b" : "block1.state.ch117",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.030146314,
+      "residual_r" : -0.043055113,
+      "site_set" : "block1.branch+block1.state"
+    },
+    {
+      "a" : "block1.branch.ch033",
+      "b" : "block1.state.ch047",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.03382138,
+      "residual_r" : -0.046215694,
+      "site_set" : "block1.branch+block1.state"
+    },
+    {
+      "a" : "block1.branch.ch085",
+      "b" : "block2.branch.ch030",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.04829142,
+      "residual_r" : 0.10689762,
+      "site_set" : "block1.branch+block2.branch"
+    },
+    {
+      "a" : "block1.branch.ch034",
+      "b" : "block2.state.ch117",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.01614437,
+      "residual_r" : 0.018157056,
+      "site_set" : "block1.branch+block2.state"
+    },
+    {
+      "a" : "block1.branch.ch093",
+      "b" : "block2.state.ch061",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.014730895,
+      "residual_r" : 0.0031583745,
+      "site_set" : "block1.branch+block2.state"
+    },
+    {
+      "a" : "block1.branch.ch006",
+      "b" : "block2.state.ch019",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.06412317,
+      "residual_r" : -0.04017752,
+      "site_set" : "block1.branch+block2.state"
+    },
+    {
+      "a" : "block1.branch.ch086",
+      "b" : "block3.state.ch003",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.027385984,
+      "residual_r" : 0.030237537,
+      "site_set" : "block1.branch+block3.state"
+    },
+    {
+      "a" : "block1.preact.ch042",
+      "b" : "block1.state.ch068",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.108371004,
+      "residual_r" : 0.11834722,
+      "site_set" : "block1.preact+block1.state"
+    },
+    {
+      "a" : "block1.preact.ch077",
+      "b" : "block1.state.ch106",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.0375863,
+      "residual_r" : 0.060347535,
+      "site_set" : "block1.preact+block1.state"
+    },
+    {
+      "a" : "block1.preact.ch011",
+      "b" : "block1.state.ch117",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.11252413,
+      "residual_r" : 0.06251499,
+      "site_set" : "block1.preact+block1.state"
+    },
+    {
+      "a" : "block1.state.ch033",
+      "b" : "block1.state.ch047",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.068094105,
+      "residual_r" : -0.03072905,
+      "site_set" : "block1.state"
+    },
+    {
+      "a" : "block1.state.ch032",
+      "b" : "block1.state.ch103",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.043765243,
+      "residual_r" : -0.00011914697,
+      "site_set" : "block1.state"
+    },
+    {
+      "a" : "block1.state.ch069",
+      "b" : "block1.state.ch094",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.10764864,
+      "residual_r" : -0.10952876,
+      "site_set" : "block1.state"
+    },
+    {
+      "a" : "block1.state.ch026",
+      "b" : "block1.state.ch117",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.014700338,
+      "residual_r" : 0.055864703,
+      "site_set" : "block1.state"
+    },
+    {
+      "a" : "block1.state.ch024",
+      "b" : "block2.branch.ch026",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.054780502,
+      "residual_r" : 0.047929715,
+      "site_set" : "block1.state+block2.branch"
+    },
+    {
+      "a" : "block1.state.ch122",
+      "b" : "block2.state.ch120",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.0141462255,
+      "residual_r" : -0.008822038,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block1.state.ch118",
+      "b" : "block2.state.ch016",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.2722578,
+      "residual_r" : 0.20295814,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block1.state.ch040",
+      "b" : "block2.state.ch052",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.06153686,
+      "residual_r" : 0.050427847,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block1.state.ch116",
+      "b" : "block2.state.ch077",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.014508585,
+      "residual_r" : 0.12626806,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block1.state.ch085",
+      "b" : "block2.state.ch059",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.091262795,
+      "residual_r" : 0.059555504,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block1.state.ch056",
+      "b" : "block2.state.ch114",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.09179422,
+      "residual_r" : 0.09688617,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block1.state.ch067",
+      "b" : "block3.state.ch045",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.006215408,
+      "residual_r" : 0.0018666661,
+      "site_set" : "block1.state+block3.state"
+    },
+    {
+      "a" : "block1.state.ch045",
+      "b" : "block3.state.ch003",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.009719017,
+      "residual_r" : -0.0012668428,
+      "site_set" : "block1.state+block3.state"
+    },
+    {
+      "a" : "block1.state.ch001",
+      "b" : "block4.mid.ch073",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.04189203,
+      "residual_r" : 0.0754493,
+      "site_set" : "block1.state+block4.mid"
+    },
+    {
+      "a" : "block1.state.ch036",
+      "b" : "block4.mid.ch113",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.0010250622,
+      "residual_r" : 0.037385974,
+      "site_set" : "block1.state+block4.mid"
+    },
+    {
+      "a" : "block1.state.ch034",
+      "b" : "block4.mid.ch059",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.10152323,
+      "residual_r" : 0.059811402,
+      "site_set" : "block1.state+block4.mid"
+    },
+    {
+      "a" : "block1.state.ch088",
+      "b" : "policy.pre.ch061",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.053690933,
+      "residual_r" : 0.024672749,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch120",
+      "b" : "policy.pre.ch053",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.017377615,
+      "residual_r" : -0.037361894,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch083",
+      "b" : "policy.pre.ch107",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.032577842,
+      "residual_r" : 0.033007152,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch003",
+      "b" : "policy.pre.ch092",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.052177593,
+      "residual_r" : 0.061238635,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch058",
+      "b" : "policy.pre.ch001",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.11156879,
+      "residual_r" : 0.1356225,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch088",
+      "b" : "policy.pre.ch111",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.15003558,
+      "residual_r" : -0.17214721,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch065",
+      "b" : "tower.ch045",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.1027608,
+      "residual_r" : 0.107255526,
+      "site_set" : "block1.state+tower"
+    },
+    {
+      "a" : "block1.state.ch092",
+      "b" : "tower.ch072",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.009654526,
+      "residual_r" : -0.017519051,
+      "site_set" : "block1.state+tower"
+    },
+    {
+      "a" : "block2.branch.ch091",
+      "b" : "block2.state.ch014",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.16502292,
+      "residual_r" : -0.14058603,
+      "site_set" : "block2.branch+block2.state"
+    },
+    {
+      "a" : "block2.branch.ch081",
+      "b" : "block2.state.ch045",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.0045326874,
+      "residual_r" : -0.026263312,
+      "site_set" : "block2.branch+block2.state"
+    },
+    {
+      "a" : "block2.branch.ch090",
+      "b" : "block2.state.ch059",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.0072561027,
+      "residual_r" : -0.022490831,
+      "site_set" : "block2.branch+block2.state"
+    },
+    {
+      "a" : "block2.branch.ch125",
+      "b" : "block3.preact.ch112",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.11057972,
+      "residual_r" : 0.087579444,
+      "site_set" : "block2.branch+block3.preact"
+    },
+    {
+      "a" : "block2.state.ch027",
+      "b" : "block2.state.ch064",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.03997945,
+      "residual_r" : 0.09249324,
+      "site_set" : "block2.state"
+    },
+    {
+      "a" : "block2.state.ch108",
+      "b" : "block3.preact.ch122",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.038850177,
+      "residual_r" : -0.050197907,
+      "site_set" : "block2.state+block3.preact"
+    },
+    {
+      "a" : "block2.state.ch097",
+      "b" : "block3.state.ch048",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.008163424,
+      "residual_r" : -0.0046137893,
+      "site_set" : "block2.state+block3.state"
+    },
+    {
+      "a" : "block2.state.ch013",
+      "b" : "block3.state.ch094",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.11275634,
+      "residual_r" : 0.12471583,
+      "site_set" : "block2.state+block3.state"
+    },
+    {
+      "a" : "block2.state.ch094",
+      "b" : "block3.state.ch079",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.013184916,
+      "residual_r" : 0.005905574,
+      "site_set" : "block2.state+block3.state"
+    },
+    {
+      "a" : "block2.state.ch055",
+      "b" : "block4.mid.ch086",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.02373952,
+      "residual_r" : 0.037200734,
+      "site_set" : "block2.state+block4.mid"
+    },
+    {
+      "a" : "block2.state.ch104",
+      "b" : "block4.mid.ch111",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.0063419766,
+      "residual_r" : 0.06015995,
+      "site_set" : "block2.state+block4.mid"
+    },
+    {
+      "a" : "block2.state.ch022",
+      "b" : "block4.mid.ch120",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.04906856,
+      "residual_r" : 0.087054394,
+      "site_set" : "block2.state+block4.mid"
+    },
+    {
+      "a" : "block2.state.ch121",
+      "b" : "policy.pre.ch035",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.042849798,
+      "residual_r" : 0.021365816,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "block2.state.ch099",
+      "b" : "policy.pre.ch092",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.06619271,
+      "residual_r" : 0.06285127,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "block2.state.ch118",
+      "b" : "policy.pre.ch059",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.050311115,
+      "residual_r" : 0.026918093,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "block2.state.ch007",
+      "b" : "policy.pre.ch008",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.0177553,
+      "residual_r" : -0.014287256,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "block2.state.ch086",
+      "b" : "policy.pre.ch062",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.08621779,
+      "residual_r" : -0.080606505,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "block2.state.ch030",
+      "b" : "tower.ch121",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.023663076,
+      "residual_r" : -0.018328674,
+      "site_set" : "block2.state+tower"
+    },
+    {
+      "a" : "block2.state.ch122",
+      "b" : "tower.ch085",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.021286761,
+      "residual_r" : -0.005769412,
+      "site_set" : "block2.state+tower"
+    },
+    {
+      "a" : "block2.state.ch083",
+      "b" : "tower.ch068",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.0542338,
+      "residual_r" : 0.06042426,
+      "site_set" : "block2.state+tower"
+    },
+    {
+      "a" : "block3.state.ch026",
+      "b" : "policy.pre.ch014",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.025773352,
+      "residual_r" : 0.025875242,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "block3.state.ch041",
+      "b" : "policy.pre.ch027",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.065315075,
+      "residual_r" : 0.0529788,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "block3.state.ch080",
+      "b" : "policy.pre.ch106",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.1902855,
+      "residual_r" : 0.19332315,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "block3.state.ch103",
+      "b" : "policy.pre.ch073",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.1493748,
+      "residual_r" : -0.113938116,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "block3.state.ch053",
+      "b" : "policy.pre.ch021",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.093349084,
+      "residual_r" : -0.099961326,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "block4.mid.ch060",
+      "b" : "policy.pre.ch006",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.08550446,
+      "residual_r" : 0.09362258,
+      "site_set" : "block4.mid+policy.pre"
+    },
+    {
+      "a" : "stem.ch079",
+      "b" : "block0.branch.ch111",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.026615975,
+      "residual_r" : 0.05512825,
+      "site_set" : "stem+block0.branch"
+    },
+    {
+      "a" : "stem.ch116",
+      "b" : "block0.branch.ch024",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.14364828,
+      "residual_r" : 0.11967575,
+      "site_set" : "stem+block0.branch"
+    },
+    {
+      "a" : "stem.ch020",
+      "b" : "block0.preact.ch089",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.03358444,
+      "residual_r" : 0.048023738,
+      "site_set" : "stem+block0.preact"
+    },
+    {
+      "a" : "stem.ch033",
+      "b" : "block0.state.ch002",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.016079007,
+      "residual_r" : 0.01276008,
+      "site_set" : "stem+block0.state"
+    },
+    {
+      "a" : "stem.ch001",
+      "b" : "block0.state.ch091",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.006135109,
+      "residual_r" : 0.04207379,
+      "site_set" : "stem+block0.state"
+    },
+    {
+      "a" : "stem.ch039",
+      "b" : "block1.state.ch022",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.060023613,
+      "residual_r" : 0.060419176,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "stem.ch070",
+      "b" : "block1.state.ch026",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.016059853,
+      "residual_r" : -0.04331033,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "stem.ch005",
+      "b" : "block1.state.ch039",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.010271548,
+      "residual_r" : 0.025937088,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "stem.ch010",
+      "b" : "block1.state.ch068",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.17146094,
+      "residual_r" : 0.16441712,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "stem.ch015",
+      "b" : "block2.state.ch068",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.005638093,
+      "residual_r" : 0.08249819,
+      "site_set" : "stem+block2.state"
+    },
+    {
+      "a" : "stem.ch107",
+      "b" : "block2.state.ch102",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.11466253,
+      "residual_r" : 0.10863392,
+      "site_set" : "stem+block2.state"
+    },
+    {
+      "a" : "stem.ch010",
+      "b" : "block2.state.ch035",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.07365046,
+      "residual_r" : 0.097372614,
+      "site_set" : "stem+block2.state"
+    },
+    {
+      "a" : "stem.ch098",
+      "b" : "block3.state.ch126",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.054560658,
+      "residual_r" : 0.05437913,
+      "site_set" : "stem+block3.state"
+    },
+    {
+      "a" : "stem.ch079",
+      "b" : "policy.pre.ch063",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : -0.047719363,
+      "residual_r" : -0.012392353,
+      "site_set" : "stem+policy.pre"
+    },
+    {
+      "a" : "stem.ch087",
+      "b" : "policy.pre.ch080",
+      "kind" : "null",
+      "method" : "zero",
+      "raw_r" : 0.009247672,
+      "residual_r" : 0.002771856,
+      "site_set" : "stem+policy.pre"
+    },
+    {
+      "a" : "block4.state.ch067",
+      "b" : "tower.ch067",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.99919295,
+      "residual_r" : 0.9991848,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "block4.state.ch120",
+      "b" : "tower.ch120",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.9983393,
+      "residual_r" : 0.9983309,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "block4.state.ch097",
+      "b" : "tower.ch097",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.9955601,
+      "residual_r" : 0.9955592,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "block1.branch.ch034",
+      "b" : "block1.state.ch034",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.9876947,
+      "residual_r" : 0.986891,
+      "site_set" : "block1.branch+block1.state"
+    },
+    {
+      "a" : "block2.branch.ch051",
+      "b" : "block2.state.ch051",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.97952235,
+      "residual_r" : 0.9793898,
+      "site_set" : "block2.branch+block2.state"
+    },
+    {
+      "a" : "block1.branch.ch030",
+      "b" : "block1.state.ch030",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.973124,
+      "residual_r" : 0.9721883,
+      "site_set" : "block1.branch+block1.state"
+    },
+    {
+      "a" : "block4.branch.ch067",
+      "b" : "block4.state.ch067",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.96906775,
+      "residual_r" : 0.9695584,
+      "site_set" : "block4.branch+block4.state"
+    },
+    {
+      "a" : "block4.branch.ch067",
+      "b" : "tower.ch067",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.9680401,
+      "residual_r" : 0.96852183,
+      "site_set" : "block4.branch+tower"
+    },
+    {
+      "a" : "block4.branch.ch120",
+      "b" : "block4.state.ch120",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.96054566,
+      "residual_r" : 0.96096915,
+      "site_set" : "block4.branch+block4.state"
+    },
+    {
+      "a" : "block4.state.ch013",
+      "b" : "tower.ch013",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.959086,
+      "residual_r" : 0.95929855,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "block4.branch.ch120",
+      "b" : "tower.ch120",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.9555778,
+      "residual_r" : 0.9559758,
+      "site_set" : "block4.branch+tower"
+    },
+    {
+      "a" : "block0.branch.ch053",
+      "b" : "block0.state.ch053",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.95668685,
+      "residual_r" : 0.9542404,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block1.state.ch049",
+      "b" : "block2.state.ch049",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.9291293,
+      "residual_r" : 0.92804575,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block2.state.ch051",
+      "b" : "block3.preact.ch051",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.9262986,
+      "residual_r" : 0.9258281,
+      "site_set" : "block2.state+block3.preact"
+    },
+    {
+      "a" : "block4.state.ch013",
+      "b" : "block4.state.ch037",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.92343175,
+      "residual_r" : 0.9233578,
+      "site_set" : "block4.state"
+    },
+    {
+      "a" : "block0.state.ch049",
+      "b" : "block1.state.ch049",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.92248684,
+      "residual_r" : 0.9212532,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block2.branch.ch051",
+      "b" : "block3.preact.ch051",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.91735893,
+      "residual_r" : 0.91683954,
+      "site_set" : "block2.branch+block3.preact"
+    },
+    {
+      "a" : "block1.state.ch030",
+      "b" : "block2.preact.ch030",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.89543,
+      "residual_r" : 0.89192903,
+      "site_set" : "block1.state+block2.preact"
+    },
+    {
+      "a" : "stem.ch049",
+      "b" : "block0.state.ch049",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.88864976,
+      "residual_r" : 0.886206,
+      "site_set" : "stem+block0.state"
+    },
+    {
+      "a" : "block4.state.ch037",
+      "b" : "tower.ch013",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.88061917,
+      "residual_r" : 0.88036233,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "block0.state.ch094",
+      "b" : "block1.state.ch094",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.88076097,
+      "residual_r" : 0.8800514,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block1.branch.ch030",
+      "b" : "block2.preact.ch030",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.88249785,
+      "residual_r" : 0.87857723,
+      "site_set" : "block1.branch+block2.preact"
+    },
+    {
+      "a" : "block4.state.ch002",
+      "b" : "block4.state.ch017",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.854421,
+      "residual_r" : 0.85427,
+      "site_set" : "block4.state"
+    },
+    {
+      "a" : "stem.ch017",
+      "b" : "block0.preact.ch017",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.8557197,
+      "residual_r" : 0.84637165,
+      "site_set" : "stem+block0.preact"
+    },
+    {
+      "a" : "block3.state.ch094",
+      "b" : "block4.preact.ch094",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.84246457,
+      "residual_r" : 0.8425545,
+      "site_set" : "block3.state+block4.preact"
+    },
+    {
+      "a" : "block0.state.ch049",
+      "b" : "block2.state.ch049",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.84280634,
+      "residual_r" : 0.840221,
+      "site_set" : "block0.state+block2.state"
+    },
+    {
+      "a" : "block4.branch.ch097",
+      "b" : "block4.state.ch097",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.83907044,
+      "residual_r" : 0.83997726,
+      "site_set" : "block4.branch+block4.state"
+    },
+    {
+      "a" : "block1.state.ch094",
+      "b" : "block2.state.ch094",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.8401707,
+      "residual_r" : 0.8394731,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block4.branch.ch097",
+      "b" : "tower.ch097",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.83315396,
+      "residual_r" : 0.8340464,
+      "site_set" : "block4.branch+tower"
+    },
+    {
+      "a" : "block2.state.ch094",
+      "b" : "block3.state.ch094",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.8246599,
+      "residual_r" : 0.8244101,
+      "site_set" : "block2.state+block3.state"
+    },
+    {
+      "a" : "stem.ch094",
+      "b" : "block0.state.ch094",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.8167684,
+      "residual_r" : 0.8154724,
+      "site_set" : "stem+block0.state"
+    },
+    {
+      "a" : "block0.branch.ch053",
+      "b" : "block1.preact.ch053",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.81089383,
+      "residual_r" : 0.8028929,
+      "site_set" : "block0.branch+block1.preact"
+    },
+    {
+      "a" : "block0.state.ch053",
+      "b" : "block1.preact.ch053",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.8026987,
+      "residual_r" : 0.79430926,
+      "site_set" : "block0.state+block1.preact"
+    },
+    {
+      "a" : "stem.ch049",
+      "b" : "block1.state.ch049",
+      "kind" : "correlated",
+      "method" : "mean",
+      "raw_r" : 0.79574853,
+      "residual_r" : 0.7921619,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "block0.state.ch094",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.35598993,
+      "residual_r" : -0.35149524,
+      "site_set" : "block0.state+policy.pre"
+    },
+    {
+      "a" : "policy.pre.ch094",
+      "b" : "policy.pre.ch100",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.33239415,
+      "residual_r" : -0.33242697,
+      "site_set" : "policy.pre"
+    },
+    {
+      "a" : "block4.branch.ch097",
+      "b" : "policy.pre.ch100",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.31677017,
+      "residual_r" : -0.31810445,
+      "site_set" : "block4.branch+policy.pre"
+    },
+    {
+      "a" : "stem.ch094",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.31820688,
+      "residual_r" : -0.313803,
+      "site_set" : "stem+policy.pre"
+    },
+    {
+      "a" : "block4.state.ch097",
+      "b" : "policy.pre.ch100",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.31023583,
+      "residual_r" : -0.31043026,
+      "site_set" : "block4.state+policy.pre"
+    },
+    {
+      "a" : "policy.pre.ch093",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.3016879,
+      "residual_r" : -0.30510402,
+      "site_set" : "policy.pre"
+    },
+    {
+      "a" : "block1.state.ch094",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.30891877,
+      "residual_r" : -0.30481452,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "tower.ch097",
+      "b" : "policy.pre.ch100",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.3034837,
+      "residual_r" : -0.30367747,
+      "site_set" : "tower+policy.pre"
+    },
+    {
+      "a" : "block0.state.ch049",
+      "b" : "policy.pre.ch112",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.30303133,
+      "residual_r" : -0.29664344,
+      "site_set" : "block0.state+policy.pre"
+    },
+    {
+      "a" : "policy.pre.ch004",
+      "b" : "policy.pre.ch094",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.29646736,
+      "residual_r" : -0.29647502,
+      "site_set" : "policy.pre"
+    },
+    {
+      "a" : "policy.pre.ch065",
+      "b" : "policy.pre.ch094",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.2947974,
+      "residual_r" : -0.29546228,
+      "site_set" : "policy.pre"
+    },
+    {
+      "a" : "block4.state.ch120",
+      "b" : "tower.ch013",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.28585887,
+      "residual_r" : -0.2827398,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "block4.state.ch120",
+      "b" : "policy.pre.ch112",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.2794745,
+      "residual_r" : -0.2757792,
+      "site_set" : "block4.state+policy.pre"
+    },
+    {
+      "a" : "tower.ch013",
+      "b" : "tower.ch120",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.27889195,
+      "residual_r" : -0.2757592,
+      "site_set" : "tower"
+    },
+    {
+      "a" : "block1.state.ch049",
+      "b" : "policy.pre.ch112",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.2809964,
+      "residual_r" : -0.2749631,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block4.branch.ch120",
+      "b" : "tower.ch013",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.27674928,
+      "residual_r" : -0.2721724,
+      "site_set" : "block4.branch+tower"
+    },
+    {
+      "a" : "tower.ch120",
+      "b" : "policy.pre.ch112",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.2745901,
+      "residual_r" : -0.27089146,
+      "site_set" : "tower+policy.pre"
+    },
+    {
+      "a" : "block4.state.ch097",
+      "b" : "policy.pre.ch093",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.26885644,
+      "residual_r" : -0.26857823,
+      "site_set" : "block4.state+policy.pre"
+    },
+    {
+      "a" : "block4.branch.ch097",
+      "b" : "policy.pre.ch065",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.2620904,
+      "residual_r" : -0.2671688,
+      "site_set" : "block4.branch+policy.pre"
+    },
+    {
+      "a" : "block4.state.ch017",
+      "b" : "block4.state.ch067",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.2683412,
+      "residual_r" : -0.26364318,
+      "site_set" : "block4.state"
+    },
+    {
+      "a" : "block0.state.ch030",
+      "b" : "block1.state.ch092",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.26867247,
+      "residual_r" : -0.26323998,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block2.state.ch094",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.2660213,
+      "residual_r" : -0.26237857,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "block4.state.ch017",
+      "b" : "tower.ch067",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.26633123,
+      "residual_r" : -0.26162452,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "stem.ch063",
+      "b" : "block1.state.ch092",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.26684356,
+      "residual_r" : -0.26145014,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "block4.mid.ch078",
+      "b" : "block4.state.ch017",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.2675521,
+      "residual_r" : -0.26050502,
+      "site_set" : "block4.mid+block4.state"
+    },
+    {
+      "a" : "block4.state.ch017",
+      "b" : "policy.pre.ch048",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.26344135,
+      "residual_r" : -0.25967607,
+      "site_set" : "block4.state+policy.pre"
+    },
+    {
+      "a" : "block3.state.ch094",
+      "b" : "policy.pre.ch116",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.2618221,
+      "residual_r" : -0.25961816,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "block2.state.ch049",
+      "b" : "policy.pre.ch112",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.26486444,
+      "residual_r" : -0.2587573,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch049",
+      "b" : "block4.state.ch017",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.2602796,
+      "residual_r" : -0.25463864,
+      "site_set" : "block1.state+block4.state"
+    },
+    {
+      "a" : "tower.ch097",
+      "b" : "policy.pre.ch093",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.25288323,
+      "residual_r" : -0.25259575,
+      "site_set" : "tower+policy.pre"
+    },
+    {
+      "a" : "block0.state.ch049",
+      "b" : "block3.state.ch090",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.25247148,
+      "residual_r" : -0.24929398,
+      "site_set" : "block0.state+block3.state"
+    },
+    {
+      "a" : "block4.branch.ch067",
+      "b" : "block4.state.ch017",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.2535984,
+      "residual_r" : -0.24724397,
+      "site_set" : "block4.branch+block4.state"
+    },
+    {
+      "a" : "block4.branch.ch067",
+      "b" : "policy.pre.ch094",
+      "kind" : "anticorrelated",
+      "method" : "mean",
+      "raw_r" : -0.24418366,
+      "residual_r" : -0.2469647,
+      "site_set" : "block4.branch+policy.pre"
+    },
+    {
+      "a" : "stem.ch018",
+      "b" : "tower.ch013",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.007565574,
+      "residual_r" : -0.00014570433,
+      "site_set" : "stem+tower"
+    },
+    {
+      "a" : "block4.branch.ch097",
+      "b" : "block4.state.ch017",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.0039686747,
+      "residual_r" : 0.00026756804,
+      "site_set" : "block4.branch+block4.state"
+    },
+    {
+      "a" : "block1.branch.ch034",
+      "b" : "block4.state.ch002",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.009715106,
+      "residual_r" : 0.0005968945,
+      "site_set" : "block1.branch+block4.state"
+    },
+    {
+      "a" : "block1.mid.ch049",
+      "b" : "block3.state.ch094",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.0028643468,
+      "residual_r" : -0.0006413316,
+      "site_set" : "block1.mid+block3.state"
+    },
+    {
+      "a" : "block1.state.ch092",
+      "b" : "tower.ch097",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.00017057429,
+      "residual_r" : 0.0009847147,
+      "site_set" : "block1.state+tower"
+    },
+    {
+      "a" : "block1.state.ch092",
+      "b" : "block4.state.ch097",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.0020102046,
+      "residual_r" : -0.0012013233,
+      "site_set" : "block1.state+block4.state"
+    },
+    {
+      "a" : "block0.state.ch092",
+      "b" : "policy.pre.ch093",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.0010397424,
+      "residual_r" : 0.0013344436,
+      "site_set" : "block0.state+policy.pre"
+    },
+    {
+      "a" : "block1.preact.ch053",
+      "b" : "block4.branch.ch017",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.010092987,
+      "residual_r" : 0.0013875688,
+      "site_set" : "block1.preact+block4.branch"
+    },
+    {
+      "a" : "block4.state.ch017",
+      "b" : "block4.state.ch097",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.00078716356,
+      "residual_r" : 0.0017343778,
+      "site_set" : "block4.state"
+    },
+    {
+      "a" : "block1.branch.ch030",
+      "b" : "tower.ch002",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.00775514,
+      "residual_r" : 0.0017624496,
+      "site_set" : "block1.branch+tower"
+    },
+    {
+      "a" : "block0.state.ch092",
+      "b" : "block2.state.ch094",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.0012976989,
+      "residual_r" : -0.0019314226,
+      "site_set" : "block0.state+block2.state"
+    },
+    {
+      "a" : "policy.pre.ch052",
+      "b" : "policy.pre.ch065",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.0062315725,
+      "residual_r" : -0.0019720353,
+      "site_set" : "policy.pre"
+    },
+    {
+      "a" : "block1.state.ch034",
+      "b" : "block4.state.ch002",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.008348187,
+      "residual_r" : 0.002078086,
+      "site_set" : "block1.state+block4.state"
+    },
+    {
+      "a" : "block0.mid.ch010",
+      "b" : "policy.pre.ch052",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.016589,
+      "residual_r" : -0.002176749,
+      "site_set" : "block0.mid+policy.pre"
+    },
+    {
+      "a" : "tower.ch002",
+      "b" : "tower.ch097",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.002923691,
+      "residual_r" : -0.0021815642,
+      "site_set" : "tower"
+    },
+    {
+      "a" : "block0.state.ch030",
+      "b" : "block4.branch.ch120",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.021801684,
+      "residual_r" : 0.0023216656,
+      "site_set" : "block0.state+block4.branch"
+    },
+    {
+      "a" : "stem.ch049",
+      "b" : "block0.state.ch092",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.004034241,
+      "residual_r" : 0.0024349827,
+      "site_set" : "stem+block0.state"
+    },
+    {
+      "a" : "block0.state.ch092",
+      "b" : "tower.ch013",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.0030981477,
+      "residual_r" : -0.002491827,
+      "site_set" : "block0.state+tower"
+    },
+    {
+      "a" : "block4.branch.ch097",
+      "b" : "block4.state.ch002",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.0051950174,
+      "residual_r" : -0.002517945,
+      "site_set" : "block4.branch+block4.state"
+    },
+    {
+      "a" : "stem.ch018",
+      "b" : "block4.state.ch002",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.0075997994,
+      "residual_r" : -0.002561717,
+      "site_set" : "stem+block4.state"
+    },
+    {
+      "a" : "block3.state.ch090",
+      "b" : "policy.pre.ch100",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.0030935977,
+      "residual_r" : -0.002671186,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "block0.state.ch030",
+      "b" : "block4.branch.ch017",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.0054648495,
+      "residual_r" : -0.0026844773,
+      "site_set" : "block0.state+block4.branch"
+    },
+    {
+      "a" : "block1.preact.ch053",
+      "b" : "block1.state.ch094",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.016888583,
+      "residual_r" : 0.0027079615,
+      "site_set" : "block1.preact+block1.state"
+    },
+    {
+      "a" : "block4.branch.ch120",
+      "b" : "tower.ch002",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.0029817938,
+      "residual_r" : 0.0027593614,
+      "site_set" : "block4.branch+tower"
+    },
+    {
+      "a" : "block2.state.ch000",
+      "b" : "tower.ch002",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.008810513,
+      "residual_r" : 0.0030941002,
+      "site_set" : "block2.state+tower"
+    },
+    {
+      "a" : "stem.ch018",
+      "b" : "block1.state.ch092",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.010039867,
+      "residual_r" : -0.0032070568,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "block4.mid.ch078",
+      "b" : "policy.pre.ch112",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : -0.016461337,
+      "residual_r" : -0.0035904192,
+      "site_set" : "block4.mid+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch092",
+      "b" : "policy.pre.ch052",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.0075569428,
+      "residual_r" : 0.003693661,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch094",
+      "b" : "block2.preact.ch030",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.009231215,
+      "residual_r" : -0.0040706308,
+      "site_set" : "block1.state+block2.preact"
+    },
+    {
+      "a" : "block1.branch.ch034",
+      "b" : "block1.state.ch094",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.022386797,
+      "residual_r" : 0.004082697,
+      "site_set" : "block1.branch+block1.state"
+    },
+    {
+      "a" : "block0.state.ch030",
+      "b" : "block0.state.ch094",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.01135,
+      "residual_r" : -0.0042805853,
+      "site_set" : "block0.state"
+    },
+    {
+      "a" : "block3.state.ch090",
+      "b" : "block4.preact.ch094",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.0035202084,
+      "residual_r" : 0.0042988285,
+      "site_set" : "block3.state+block4.preact"
+    },
+    {
+      "a" : "block0.mid.ch010",
+      "b" : "block1.state.ch094",
+      "kind" : "unrelated",
+      "method" : "mean",
+      "raw_r" : 0.01144883,
+      "residual_r" : -0.0044015464,
+      "site_set" : "block0.mid+block1.state"
+    },
+    {
+      "a" : "block0.branch.ch017",
+      "b" : "block0.state.ch028",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.06124608,
+      "residual_r" : 0.030700075,
+      "site_set" : "block0.branch+block0.state"
+    },
+    {
+      "a" : "block0.branch.ch025",
+      "b" : "block1.preact.ch014",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.120649755,
+      "residual_r" : 0.028432626,
+      "site_set" : "block0.branch+block1.preact"
+    },
+    {
+      "a" : "block0.mid.ch023",
+      "b" : "block1.state.ch059",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.08117116,
+      "residual_r" : -0.0046785097,
+      "site_set" : "block0.mid+block1.state"
+    },
+    {
+      "a" : "block0.mid.ch045",
+      "b" : "policy.pre.ch045",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.04023811,
+      "residual_r" : -0.0216367,
+      "site_set" : "block0.mid+policy.pre"
+    },
+    {
+      "a" : "block0.state.ch016",
+      "b" : "block0.state.ch039",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.055249188,
+      "residual_r" : 0.007903397,
+      "site_set" : "block0.state"
+    },
+    {
+      "a" : "block0.state.ch054",
+      "b" : "block1.preact.ch016",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.059251387,
+      "residual_r" : 0.025530957,
+      "site_set" : "block0.state+block1.preact"
+    },
+    {
+      "a" : "block0.state.ch103",
+      "b" : "block1.state.ch121",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.04853575,
+      "residual_r" : 0.018303383,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block0.state.ch116",
+      "b" : "block1.state.ch019",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.0465881,
+      "residual_r" : 0.013317403,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block0.state.ch076",
+      "b" : "block1.state.ch106",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.08195997,
+      "residual_r" : -0.006664588,
+      "site_set" : "block0.state+block1.state"
+    },
+    {
+      "a" : "block0.state.ch057",
+      "b" : "block2.state.ch124",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.029612781,
+      "residual_r" : -0.018582782,
+      "site_set" : "block0.state+block2.state"
+    },
+    {
+      "a" : "block0.state.ch084",
+      "b" : "block2.state.ch105",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.050936673,
+      "residual_r" : -0.0036089767,
+      "site_set" : "block0.state+block2.state"
+    },
+    {
+      "a" : "block0.state.ch079",
+      "b" : "block3.state.ch123",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.049547903,
+      "residual_r" : 0.013708067,
+      "site_set" : "block0.state+block3.state"
+    },
+    {
+      "a" : "block0.state.ch050",
+      "b" : "block4.branch.ch038",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.031055495,
+      "residual_r" : -0.022532763,
+      "site_set" : "block0.state+block4.branch"
+    },
+    {
+      "a" : "block0.state.ch034",
+      "b" : "block4.branch.ch074",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.07196728,
+      "residual_r" : 0.05663331,
+      "site_set" : "block0.state+block4.branch"
+    },
+    {
+      "a" : "block0.state.ch049",
+      "b" : "policy.pre.ch069",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.14175712,
+      "residual_r" : -0.14035426,
+      "site_set" : "block0.state+policy.pre"
+    },
+    {
+      "a" : "block0.state.ch087",
+      "b" : "policy.pre.ch103",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.008868002,
+      "residual_r" : 0.022053227,
+      "site_set" : "block0.state+policy.pre"
+    },
+    {
+      "a" : "block0.state.ch003",
+      "b" : "policy.pre.ch095",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.04797257,
+      "residual_r" : -0.057375837,
+      "site_set" : "block0.state+policy.pre"
+    },
+    {
+      "a" : "block0.state.ch069",
+      "b" : "tower.ch047",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.0124512995,
+      "residual_r" : -0.004666781,
+      "site_set" : "block0.state+tower"
+    },
+    {
+      "a" : "block1.branch.ch052",
+      "b" : "block1.state.ch065",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.006048429,
+      "residual_r" : -0.031101331,
+      "site_set" : "block1.branch+block1.state"
+    },
+    {
+      "a" : "block1.branch.ch033",
+      "b" : "block1.state.ch041",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.026811026,
+      "residual_r" : -0.0089076,
+      "site_set" : "block1.branch+block1.state"
+    },
+    {
+      "a" : "block1.branch.ch064",
+      "b" : "block1.state.ch010",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.0258079,
+      "residual_r" : -0.03342331,
+      "site_set" : "block1.branch+block1.state"
+    },
+    {
+      "a" : "block1.branch.ch018",
+      "b" : "block2.preact.ch097",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.044132013,
+      "residual_r" : 0.009390268,
+      "site_set" : "block1.branch+block2.preact"
+    },
+    {
+      "a" : "block1.branch.ch058",
+      "b" : "block4.state.ch083",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.013438089,
+      "residual_r" : 0.028421504,
+      "site_set" : "block1.branch+block4.state"
+    },
+    {
+      "a" : "block1.branch.ch103",
+      "b" : "tower.ch113",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.017930234,
+      "residual_r" : -0.020020975,
+      "site_set" : "block1.branch+tower"
+    },
+    {
+      "a" : "block1.mid.ch111",
+      "b" : "block3.state.ch034",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.023161195,
+      "residual_r" : -0.025127057,
+      "site_set" : "block1.mid+block3.state"
+    },
+    {
+      "a" : "block1.preact.ch007",
+      "b" : "block1.state.ch053",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.055746753,
+      "residual_r" : 0.013070121,
+      "site_set" : "block1.preact+block1.state"
+    },
+    {
+      "a" : "block1.preact.ch096",
+      "b" : "block4.branch.ch069",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.014652788,
+      "residual_r" : -0.023630649,
+      "site_set" : "block1.preact+block4.branch"
+    },
+    {
+      "a" : "block1.state.ch061",
+      "b" : "block2.preact.ch062",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.073332705,
+      "residual_r" : 0.0012189366,
+      "site_set" : "block1.state+block2.preact"
+    },
+    {
+      "a" : "block1.state.ch073",
+      "b" : "block2.preact.ch015",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.052938752,
+      "residual_r" : 0.03011656,
+      "site_set" : "block1.state+block2.preact"
+    },
+    {
+      "a" : "block1.state.ch063",
+      "b" : "block2.state.ch041",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.115660824,
+      "residual_r" : 0.07591991,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block1.state.ch066",
+      "b" : "block2.state.ch101",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.08058055,
+      "residual_r" : 0.0017395008,
+      "site_set" : "block1.state+block2.state"
+    },
+    {
+      "a" : "block1.state.ch119",
+      "b" : "block4.state.ch127",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.050015703,
+      "residual_r" : -0.0503871,
+      "site_set" : "block1.state+block4.state"
+    },
+    {
+      "a" : "block1.state.ch006",
+      "b" : "block4.state.ch086",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.023085676,
+      "residual_r" : 0.02964375,
+      "site_set" : "block1.state+block4.state"
+    },
+    {
+      "a" : "block1.state.ch096",
+      "b" : "block4.state.ch032",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.035540275,
+      "residual_r" : 0.044189163,
+      "site_set" : "block1.state+block4.state"
+    },
+    {
+      "a" : "block1.state.ch081",
+      "b" : "policy.pre.ch041",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.017779578,
+      "residual_r" : -0.025961975,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch022",
+      "b" : "policy.pre.ch074",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.19560431,
+      "residual_r" : 0.17932723,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch031",
+      "b" : "policy.pre.ch114",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.020470794,
+      "residual_r" : -0.01277154,
+      "site_set" : "block1.state+policy.pre"
+    },
+    {
+      "a" : "block1.state.ch093",
+      "b" : "tower.ch106",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.041392643,
+      "residual_r" : -0.05619454,
+      "site_set" : "block1.state+tower"
+    },
+    {
+      "a" : "block2.branch.ch019",
+      "b" : "block2.state.ch085",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.03523234,
+      "residual_r" : -0.016560424,
+      "site_set" : "block2.branch+block2.state"
+    },
+    {
+      "a" : "block2.branch.ch058",
+      "b" : "block3.preact.ch034",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.018572662,
+      "residual_r" : -0.03280697,
+      "site_set" : "block2.branch+block3.preact"
+    },
+    {
+      "a" : "block2.state.ch031",
+      "b" : "block3.preact.ch017",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.042439137,
+      "residual_r" : -0.008561818,
+      "site_set" : "block2.state+block3.preact"
+    },
+    {
+      "a" : "block2.state.ch105",
+      "b" : "block3.state.ch084",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.013019249,
+      "residual_r" : -0.034795586,
+      "site_set" : "block2.state+block3.state"
+    },
+    {
+      "a" : "block2.state.ch072",
+      "b" : "policy.pre.ch118",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.0020400712,
+      "residual_r" : 0.0023539038,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "block2.state.ch038",
+      "b" : "policy.pre.ch108",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.0006031501,
+      "residual_r" : 0.012906682,
+      "site_set" : "block2.state+policy.pre"
+    },
+    {
+      "a" : "block2.state.ch046",
+      "b" : "tower.ch082",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.045106407,
+      "residual_r" : -0.05032544,
+      "site_set" : "block2.state+tower"
+    },
+    {
+      "a" : "block3.state.ch029",
+      "b" : "block4.preact.ch003",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.058254395,
+      "residual_r" : 0.040915467,
+      "site_set" : "block3.state+block4.preact"
+    },
+    {
+      "a" : "block3.state.ch043",
+      "b" : "block4.preact.ch092",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.024646558,
+      "residual_r" : 0.03272812,
+      "site_set" : "block3.state+block4.preact"
+    },
+    {
+      "a" : "block3.state.ch066",
+      "b" : "policy.pre.ch105",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.028274303,
+      "residual_r" : -0.03266426,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "block3.state.ch000",
+      "b" : "policy.pre.ch090",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.028558435,
+      "residual_r" : -0.030231109,
+      "site_set" : "block3.state+policy.pre"
+    },
+    {
+      "a" : "block4.branch.ch001",
+      "b" : "block4.state.ch086",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.02495383,
+      "residual_r" : -0.022880029,
+      "site_set" : "block4.branch+block4.state"
+    },
+    {
+      "a" : "block4.branch.ch114",
+      "b" : "block4.state.ch117",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.040861253,
+      "residual_r" : 0.03977593,
+      "site_set" : "block4.branch+block4.state"
+    },
+    {
+      "a" : "block4.branch.ch059",
+      "b" : "block4.state.ch105",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.010738023,
+      "residual_r" : 0.012354775,
+      "site_set" : "block4.branch+block4.state"
+    },
+    {
+      "a" : "block4.branch.ch082",
+      "b" : "block4.state.ch034",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.14565073,
+      "residual_r" : 0.15145308,
+      "site_set" : "block4.branch+block4.state"
+    },
+    {
+      "a" : "block4.branch.ch084",
+      "b" : "block4.state.ch062",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.024724185,
+      "residual_r" : -0.023534996,
+      "site_set" : "block4.branch+block4.state"
+    },
+    {
+      "a" : "block4.branch.ch119",
+      "b" : "block4.state.ch021",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.037287176,
+      "residual_r" : 0.03787013,
+      "site_set" : "block4.branch+block4.state"
+    },
+    {
+      "a" : "block4.branch.ch057",
+      "b" : "policy.pre.ch058",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.032755464,
+      "residual_r" : -0.03303984,
+      "site_set" : "block4.branch+policy.pre"
+    },
+    {
+      "a" : "block4.branch.ch039",
+      "b" : "policy.pre.ch119",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.008051777,
+      "residual_r" : 0.0038874098,
+      "site_set" : "block4.branch+policy.pre"
+    },
+    {
+      "a" : "block4.branch.ch070",
+      "b" : "policy.pre.ch013",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.0074301707,
+      "residual_r" : -0.0036970116,
+      "site_set" : "block4.branch+policy.pre"
+    },
+    {
+      "a" : "block4.branch.ch119",
+      "b" : "tower.ch039",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.13088906,
+      "residual_r" : 0.12830177,
+      "site_set" : "block4.branch+tower"
+    },
+    {
+      "a" : "block4.branch.ch004",
+      "b" : "tower.ch115",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.036545016,
+      "residual_r" : -0.03629729,
+      "site_set" : "block4.branch+tower"
+    },
+    {
+      "a" : "block4.branch.ch088",
+      "b" : "tower.ch115",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.044829275,
+      "residual_r" : 0.04519603,
+      "site_set" : "block4.branch+tower"
+    },
+    {
+      "a" : "block4.branch.ch055",
+      "b" : "tower.ch064",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.010461227,
+      "residual_r" : 0.009324251,
+      "site_set" : "block4.branch+tower"
+    },
+    {
+      "a" : "block4.branch.ch070",
+      "b" : "tower.ch087",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.3028817,
+      "residual_r" : 0.30249462,
+      "site_set" : "block4.branch+tower"
+    },
+    {
+      "a" : "block4.mid.ch032",
+      "b" : "block4.state.ch057",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.026404463,
+      "residual_r" : -0.02727656,
+      "site_set" : "block4.mid+block4.state"
+    },
+    {
+      "a" : "block4.mid.ch053",
+      "b" : "policy.pre.ch008",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.0055920347,
+      "residual_r" : 0.0041639158,
+      "site_set" : "block4.mid+policy.pre"
+    },
+    {
+      "a" : "block4.state.ch004",
+      "b" : "block4.state.ch040",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.08231769,
+      "residual_r" : 0.08233439,
+      "site_set" : "block4.state"
+    },
+    {
+      "a" : "block4.state.ch026",
+      "b" : "block4.state.ch093",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.006086063,
+      "residual_r" : -0.006087931,
+      "site_set" : "block4.state"
+    },
+    {
+      "a" : "block4.state.ch078",
+      "b" : "block4.state.ch084",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.10569299,
+      "residual_r" : -0.10586456,
+      "site_set" : "block4.state"
+    },
+    {
+      "a" : "block4.state.ch024",
+      "b" : "block4.state.ch113",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.11681639,
+      "residual_r" : -0.11626987,
+      "site_set" : "block4.state"
+    },
+    {
+      "a" : "block4.state.ch024",
+      "b" : "policy.pre.ch023",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.072416365,
+      "residual_r" : -0.07100547,
+      "site_set" : "block4.state+policy.pre"
+    },
+    {
+      "a" : "block4.state.ch101",
+      "b" : "policy.pre.ch100",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.056489617,
+      "residual_r" : -0.05715409,
+      "site_set" : "block4.state+policy.pre"
+    },
+    {
+      "a" : "block4.state.ch044",
+      "b" : "policy.pre.ch041",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.09206596,
+      "residual_r" : 0.09188588,
+      "site_set" : "block4.state+policy.pre"
+    },
+    {
+      "a" : "block4.state.ch020",
+      "b" : "policy.pre.ch021",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.1306632,
+      "residual_r" : 0.13065013,
+      "site_set" : "block4.state+policy.pre"
+    },
+    {
+      "a" : "block4.state.ch092",
+      "b" : "tower.ch059",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.041144017,
+      "residual_r" : -0.03996916,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "block4.state.ch000",
+      "b" : "tower.ch093",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.07438302,
+      "residual_r" : -0.07398053,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "block4.state.ch071",
+      "b" : "tower.ch017",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.12048063,
+      "residual_r" : -0.116399676,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "block4.state.ch035",
+      "b" : "tower.ch085",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.006025857,
+      "residual_r" : 0.005986893,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "block4.state.ch127",
+      "b" : "tower.ch008",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.17382956,
+      "residual_r" : 0.173773,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "block4.state.ch039",
+      "b" : "tower.ch124",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.038522717,
+      "residual_r" : 0.03980762,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "block4.state.ch051",
+      "b" : "tower.ch018",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.02511185,
+      "residual_r" : -0.022413732,
+      "site_set" : "block4.state+tower"
+    },
+    {
+      "a" : "policy.pre.ch071",
+      "b" : "policy.pre.ch109",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.21504614,
+      "residual_r" : 0.21470399,
+      "site_set" : "policy.pre"
+    },
+    {
+      "a" : "policy.pre.ch004",
+      "b" : "policy.pre.ch100",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.6372417,
+      "residual_r" : 0.637242,
+      "site_set" : "policy.pre"
+    },
+    {
+      "a" : "policy.pre.ch078",
+      "b" : "policy.pre.ch105",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.15029371,
+      "residual_r" : 0.14934386,
+      "site_set" : "policy.pre"
+    },
+    {
+      "a" : "policy.pre.ch016",
+      "b" : "policy.pre.ch063",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.23748392,
+      "residual_r" : -0.23517457,
+      "site_set" : "policy.pre"
+    },
+    {
+      "a" : "policy.pre.ch038",
+      "b" : "policy.pre.ch070",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.037602082,
+      "residual_r" : 0.039275862,
+      "site_set" : "policy.pre"
+    },
+    {
+      "a" : "stem.ch079",
+      "b" : "block0.preact.ch028",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.07061965,
+      "residual_r" : -0.013354785,
+      "site_set" : "stem+block0.preact"
+    },
+    {
+      "a" : "stem.ch029",
+      "b" : "block0.state.ch106",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.04934553,
+      "residual_r" : -0.020171354,
+      "site_set" : "stem+block0.state"
+    },
+    {
+      "a" : "stem.ch060",
+      "b" : "block0.state.ch091",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.021298932,
+      "residual_r" : -0.043202773,
+      "site_set" : "stem+block0.state"
+    },
+    {
+      "a" : "stem.ch123",
+      "b" : "block0.state.ch061",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.032835927,
+      "residual_r" : -0.10047896,
+      "site_set" : "stem+block0.state"
+    },
+    {
+      "a" : "stem.ch070",
+      "b" : "block1.state.ch065",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.0052834325,
+      "residual_r" : -0.020445898,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "stem.ch023",
+      "b" : "block1.state.ch080",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.11758746,
+      "residual_r" : -0.007929008,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "stem.ch117",
+      "b" : "block1.state.ch108",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.09714758,
+      "residual_r" : -0.004747856,
+      "site_set" : "stem+block1.state"
+    },
+    {
+      "a" : "stem.ch022",
+      "b" : "block4.state.ch024",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.04523438,
+      "residual_r" : -0.028066622,
+      "site_set" : "stem+block4.state"
+    },
+    {
+      "a" : "stem.ch091",
+      "b" : "policy.pre.ch059",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.008318626,
+      "residual_r" : 0.014689181,
+      "site_set" : "stem+policy.pre"
+    },
+    {
+      "a" : "stem.ch127",
+      "b" : "tower.ch058",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.020773625,
+      "residual_r" : -0.024676614,
+      "site_set" : "stem+tower"
+    },
+    {
+      "a" : "tower.ch092",
+      "b" : "tower.ch097",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.08656841,
+      "residual_r" : -0.085635066,
+      "site_set" : "tower"
+    },
+    {
+      "a" : "tower.ch090",
+      "b" : "tower.ch119",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.012913953,
+      "residual_r" : 0.013389935,
+      "site_set" : "tower"
+    },
+    {
+      "a" : "tower.ch014",
+      "b" : "policy.pre.ch113",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : -0.08805141,
+      "residual_r" : -0.08801438,
+      "site_set" : "tower+policy.pre"
+    },
+    {
+      "a" : "tower.ch077",
+      "b" : "policy.pre.ch083",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.04256196,
+      "residual_r" : 0.042831544,
+      "site_set" : "tower+policy.pre"
+    },
+    {
+      "a" : "tower.ch000",
+      "b" : "policy.pre.ch081",
+      "kind" : "null",
+      "method" : "mean",
+      "raw_r" : 0.14162543,
+      "residual_r" : 0.14148073,
+      "site_set" : "tower+policy.pre"
+    }
+  ],
+  "puzzles" : 90378,
+  "schema" : 1,
+  "seed" : 4697589007574979155,
+  "set_fingerprint_sha256" : "7483846931880bf93ec21ac0aaa5b7b358da63c90c2c0647a9609266a075e490",
+  "set_id" : "lichess-large",
+  "similarity_sha256" : {
+    "mean" : "14d557c34d276819264348e420d9c14d822fc20d9c9412bca1706bd037c93339",
+    "zero" : "7c547eae3f2f4009e0c20b58fdd585322e87ab046a8347569365cb61cce2e68b"
+  },
+  "split" : "SHA-256 of the puzzle ID (the set name when the puzzle has no ID): first byte even = selection"
+}

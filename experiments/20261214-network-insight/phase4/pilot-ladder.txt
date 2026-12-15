@@ -1,0 +1,19 @@
+2026-12-14 18:48:05 rung affine 512 exit=0 slow_or_fault=none
+2026-12-14 18:54:28 rung affine 1024 exit=0 slow_or_fault=none
+2026-12-14 19:01:13 rung affine 2048 exit=0 slow_or_fault=none
+2026-12-14 19:06 DCM-3017 affine ladder stopped by me at 4096 (superseded by DCM-3019's faster fold)
+2026-12-14 19:08:23 DCM-3019-5a0bf362 rung affine 512 exit=0 slow_or_fault=none
+2026-12-14 19:11:36 DCM-3019-5a0bf362 rung affine 1024 exit=0 slow_or_fault=none
+2026-12-14 19:12:52 DCM-3019 affine ladder stopped by me after 1024 (superseded by the board concatenation fix)
+2026-12-14 19:15:51 DCM-3021-d400ac6f rung affine 512 exit=0 slow_or_fault=none
+2026-12-14 19:17:18 DCM-3021-d400ac6f rung affine 1024 exit=0 slow_or_fault=none
+2026-12-14 19:18:48 DCM-3021-d400ac6f rung affine 2048 exit=0 slow_or_fault=none
+2026-12-14 19:20:20 DCM-3021-d400ac6f rung affine 4096 exit=0 slow_or_fault=none
+2026-12-14 19:21:40 DCM-3021-d400ac6f rung affine 8192 exit=0 slow_or_fault=none
+DCM-3021-d400ac6f ladder affine clean through 8192
+2026-12-14 19:23:23 DCM-3021-d400ac6f rung pairs 512 exit=0 slow_or_fault=none
+2026-12-14 19:25:05 DCM-3021-d400ac6f rung pairs 1024 exit=0 slow_or_fault=none
+2026-12-14 19:26:48 DCM-3021-d400ac6f rung pairs 2048 exit=0 slow_or_fault=none
+2026-12-14 19:28:30 DCM-3021-d400ac6f rung pairs 4096 exit=0 slow_or_fault=none
+2026-12-14 19:29:58 DCM-3021-d400ac6f rung pairs 8192 exit=0 slow_or_fault=none
+DCM-3021-d400ac6f ladder pairs clean through 8192

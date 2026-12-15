@@ -1,0 +1,27 @@
+{
+ "curves": [],
+ "map_run": "/Users/andrew/Library/Application Support/DrewsChessMachine/Ablation/map4-782k-large",
+ "model_file_sha256": "2f1e1efb2eeaa4084b3d491574933416f8ba69f864b543ae2b07ca9e3cb9be86",
+ "model_path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step782000.safetensors",
+ "pairs": [
+  {
+   "a": "block0.branch.ch011",
+   "b": "block0.state.ch011",
+   "kind": "correlated",
+   "method": "zero",
+   "raw_r": 0.9659222,
+   "residual_r": 0.9662504,
+   "site_set": "block0.branch+block0.state"
+  }
+ ],
+ "puzzles": 90378,
+ "schema": 1,
+ "seed": 4697589007574979155,
+ "set_fingerprint_sha256": "7483846931880bf93ec21ac0aaa5b7b358da63c90c2c0647a9609266a075e490",
+ "set_id": "lichess-large",
+ "similarity_sha256": {
+  "mean": "14d557c34d276819264348e420d9c14d822fc20d9c9412bca1706bd037c93339",
+  "zero": "7c547eae3f2f4009e0c20b58fdd585322e87ab046a8347569365cb61cce2e68b"
+ },
+ "split": "SHA-256 of the puzzle ID (the set name when the puzzle has no ID): first byte even = selection"
+}

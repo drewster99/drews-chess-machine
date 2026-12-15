@@ -1,0 +1,24 @@
+[PAIRS] block0.branch+block0.state: intact = production (0 puzzles differ)
+[PAIRS] block0.branch+block0.state block0.branch.ch011 zero: solved 40141 (-9972); 1 passes in 17 s
+[PAIRS] block0.branch+block0.state block0.state.ch011 zero: solved 37069 (-13044); 2 passes in 26 s
+[PAIRS] block0.branch+block0.state block0.branch.ch011+block0.state.ch011 zero: solved 36316 (-13797); 3 passes in 35 s
+[PAIRS] interactions for 1 pairs, 0 curve points on 45122 evaluation puzzles; 3 passes run
+[PAIRS] done: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/pilots-p4/DCM-3021-d400ac6f/pairs-2048
+      102.60 real       340.55 user         3.49 sys
+          2638348288  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              847051  page reclaims
+                  67  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  64  voluntary context switches
+              188818  involuntary context switches
+       2992763007260  instructions retired
+        790448833971  cycles elapsed
+          2617363192  peak memory footprint

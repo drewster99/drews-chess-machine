@@ -1,0 +1,10 @@
+2026-12-14 18:41:29 start similarity all
+2026-12-14 18:56:45 end similarity all exit=0 peak_rss_bytes=3971858432
+2026-12-14 18:56:45 start similarity selection
+2026-12-14 19:05:49 end similarity selection exit=0 peak_rss_bytes=3309092864
+2026-12-14 19:30:12 start similarity all (DCM-3021, memory check)
+2026-12-14 19:48:23 end similarity all (DCM-3021) exit=0 peak_rss_bytes=4126883840
+2026-12-14 19:53:20 start similarity all (DCM-3023-27318c28)
+2026-12-14 20:12:31 end similarity all (DCM-3023-27318c28) exit=0 peak_rss_bytes=971636736 peak_footprint_bytes=1077102248
+2026-12-14 20:12:31 start similarity selection (DCM-3023-27318c28)
+2026-12-14 20:22:30 end similarity selection (DCM-3023-27318c28) exit=0 peak_rss_bytes=947011584 peak_footprint_bytes=969180720

@@ -368,6 +368,32 @@ No changed results were found (parallel loops publish by original index; sums an
     ladder; it is part of a run's resume identity.
 12. **B3 settings** add (g 0, b 0), zero ablation, to the plan's 11 so each checkpoint carries the zero-record check.
 
+### Data run
+
+13. **A pass took 72 s on DCM-3017** (one affine pilot arm at chunk 512 beside the similarity run), against the map's
+    3.5 s: a sample put most of the per-position fold in the generic `max()` and `allSatisfy` over 4,864 logits and
+    the per-position slice copy (unoptimized build). Replaced by `while` loops over buffers with the same arithmetic
+    and order (`5a0bf362`, DCM-3019; pilot records byte-identical to DCM-3017's; a softmax edge test pins signed zeros
+    and NaN). Still 31 s: the main thread's `Array(boards.joined())` flattened 145 M values per pass through a generic
+    iterator; copied board by board instead (`d400ac6f`, DCM-3021; test against `joined()`): ~10 s a pass.
+14. **The first corpus evaluation (B3) ran 23 positions/s** with 48 affine arms: each arm re-scored every batch through
+    a per-logit range loop. A `while` loop (`27318c28`, DCM-3023). The run was stopped and restarted; B3 ran on DCM-3023.
+15. **Similarity held 15.2 GB at its peak** (DCM-3017): `FileHandle.read` returns autoreleased storage and a
+    command-line run's main thread never drains its pool, so all 46,592 scratch-row reads stayed alive. Each read is
+    now in its own pool, as are the pair results' record reads (`27318c28`): 1.00 GB.
+16. **Similarity's peak is 1.00 GB, not the plan's 512 MB.** The vectors stay at two 256-unit blocks as planned; the
+    rest is the two n × n Float32 result matrices, the Float64 Gram matrix, the encoded file and its read-back check
+    before replacement. Recorded, not reduced (CPU only, one process).
+17. **Provenance across builds.** The pairs were chosen from DCM-3017's selection-half files (kept byte for byte in
+    `Insight/pairs-map4-inputs/`, their SHA-256 named in `pairs.json`); DCM-3023 recomputed the similarity files in
+    place for the memory check, matrices bit-identical (only `build` and `git` differ in the header). The pair run ran
+    on DCM-3021 (started before decision 14; its code path is unchanged by DCM-3023), B3 on DCM-3023.
+18. **Nulls are matched by site set and method, as the plan says, not by effect size.** Random units of a site are
+    mostly weak (median single damage 0.003-0.008 nats against 0.20-0.52 for the chosen costliest units), so nearly
+    every chosen pair falls outside its nulls whatever its kind. The README reads the three chosen kinds against each
+    other (matched in cost) and reports the null comparison as stored. A cost-matched null would need a new choice and
+    run; left for the owner.
+
 ### Independent review (Codex, `codex exec -s read-only`; every finding checked against the code)
 
 | # | Finding | Verdict | Resolution |
@@ -390,3 +416,23 @@ No changed results were found (parallel loops publish by original index; sums an
 | 16 | Center view body over 20 lines | valid | each tab's modifiers on one line |
 
 Also reviewed first: phase 3's speed-only commits (Phase 3, "Review of the speed-only commits").
+
+### Review of the follow-up commits (Codex, `codex exec -s read-only`; `5a0bf362`, `d400ac6f`, `27318c28`)
+
+No changed results found (the loop maximum, `allFinite`, the board copy within its summed capacity, the pools'
+values copied before they drain, the scorer's loop stopping at the same first non-finite value).
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | The softmax edge test claimed to catch keeping the last of equal maxima, which `expf` makes unobservable for signed zeros | valid | the test states what it can see (leading / later NaN, one element) |
+| 2 | `allFinite` was inserted between `buildProbeResult`'s documentation and its declaration | valid | moved above it; each keeps its own comment |
+
+### Left for the owner
+
+- Screenshots and on-screen checks of the neighbours list and the Similarity tab's cluster heat map (GUI not launched
+  unattended, as in phases 1-3).
+- A cost-matched null for A10 (decision 18).
+- The full test suite (not run unattended). Run this phase: its four new classes, every `Ablation*` class,
+  `CorpusEvaluationMetricsTests`, and for the fold changes `ChessRunnerSoftmaxTests`, `ProbeModelCLINonFiniteTests`,
+  `ProbeModelCLIOutputTests`, `ProbePositionRecordTests`.
+

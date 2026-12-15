@@ -1,0 +1,22 @@
+[AFFINE] block1.branch: intact = production (0 puzzles differ)
+[AFFINE] block1.branch.ch011 g0_b1: solved 49967 (-146)
+[AFFINE] block1.branch.ch011 g1_b-1: solved 54493 (+4380)
+[AFFINE] done: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/pilots-p4/DCM-3021-d400ac6f/affine-512
+       91.37 real       275.00 user         2.87 sys
+          2579906560  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              595408  page reclaims
+                  72  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  50  voluntary context switches
+              177198  involuntary context switches
+       2656914191011  instructions retired
+        679991690952  cycles elapsed
+          2527726280  peak memory footprint

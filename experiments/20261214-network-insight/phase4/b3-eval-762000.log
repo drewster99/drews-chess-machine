@@ -1,0 +1,22 @@
+[EVAL-CORPUS] reading shard-00000.dcmgames (games 0..<1000)
+[EVAL-CORPUS] corpus 20261108-100629-lahw9i: games 0..<1000 of 342546 (start); 1000 game(s), 107141 position(s) to score; skipped: 0 game(s) (empty 0, FEN start 0, illegal move 0, move after game end 0), 0 position(s); 1 model(s)
+[EVAL-CORPUS] 20261201-mxrv-elite-unlik-latest-step762000.safetensors: 4096 / 107141 positions (3.8%), 23 positions/s
+time: command terminated abnormally
+      291.27 real       224.06 user         5.86 sys
+          1633419264  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              600700  page reclaims
+                 578  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  85  voluntary context switches
+              117886  involuntary context switches
+       3934227963418  instructions retired
+        584461735590  cycles elapsed
+          3215477256  peak memory footprint

@@ -1,0 +1,70 @@
+[AFFINE] block1.branch: intact = production (0 puzzles differ)
+[AFFINE] block1.branch.ch011 g0_b0: solved 54197 (+4699)
+[AFFINE] block1.branch.ch011 g0_b1: solved 49461 (-37)
+[AFFINE] block1.branch.ch011 g0.25_b0.75: solved 49378 (-120)
+[AFFINE] block1.branch.ch011 g0.5_b0.5: solved 49366 (-132)
+[AFFINE] block1.branch.ch011 g0.75_b0.25: solved 49412 (-86)
+[AFFINE] block1.branch.ch011 g1_b0: solved 49498 (+0)
+[AFFINE] block1.branch.ch011 g1.25_b-0.25: solved 49618 (+120)
+[AFFINE] block1.branch.ch011 g1_b-0.25: solved 50233 (+735)
+[AFFINE] block1.branch.ch011 g1_b-0.5: solved 51241 (+1743)
+[AFFINE] block1.branch.ch011 g1_b-0.75: solved 52481 (+2983)
+[AFFINE] block1.branch.ch011 g1_b-1: solved 53739 (+4241)
+[AFFINE] block1.branch.ch011 g1_b-1.25: solved 54850 (+5352)
+[AFFINE] block0.mid: intact = production (0 puzzles differ)
+[AFFINE] block0.mid.ch113 g0_b0: solved 53993 (+4495)
+[AFFINE] block0.mid.ch113 g0_b1: solved 48795 (-703)
+[AFFINE] block0.mid.ch113 g0.25_b0.75: solved 48967 (-531)
+[AFFINE] block0.mid.ch113 g0.5_b0.5: solved 49144 (-354)
+[AFFINE] block0.mid.ch113 g0.75_b0.25: solved 49293 (-205)
+[AFFINE] block0.mid.ch113 g1_b0: solved 49498 (+0)
+[AFFINE] block0.mid.ch113 g1.25_b-0.25: solved 49640 (+142)
+[AFFINE] block0.mid.ch113 g1_b-0.25: solved 50774 (+1276)
+[AFFINE] block0.mid.ch113 g1_b-0.5: solved 52036 (+2538)
+[AFFINE] block0.mid.ch113 g1_b-0.75: solved 53150 (+3652)
+[AFFINE] block0.mid.ch113 g1_b-1: solved 54060 (+4562)
+[AFFINE] block0.mid.ch113 g1_b-1.25: solved 54807 (+5309)
+[AFFINE] block1.state: intact = production (0 puzzles differ)
+[AFFINE] block1.state.ch034 g0_b0: solved 52263 (+2765)
+[AFFINE] block1.state.ch034 g0_b1: solved 44803 (-4695)
+[AFFINE] block1.state.ch034 g0.25_b0.75: solved 45249 (-4249)
+[AFFINE] block1.state.ch034 g0.5_b0.5: solved 46431 (-3067)
+[AFFINE] block1.state.ch034 g0.75_b0.25: solved 48001 (-1497)
+[AFFINE] block1.state.ch034 g1_b0: solved 49498 (+0)
+[AFFINE] block1.state.ch034 g1.25_b-0.25: solved 50808 (+1310)
+[AFFINE] block1.state.ch034 g1_b-0.25: solved 51672 (+2174)
+[AFFINE] block1.state.ch034 g1_b-0.5: solved 53876 (+4378)
+[AFFINE] block1.state.ch034 g1_b-0.75: solved 54858 (+5360)
+[AFFINE] block1.state.ch034 g1_b-1: solved 54419 (+4921)
+[AFFINE] block1.state.ch034 g1_b-1.25: solved 52152 (+2654)
+[AFFINE] block1.state.ch118 g0_b0: solved 53508 (+4010)
+[AFFINE] block1.state.ch118 g0_b1: solved 48665 (-833)
+[AFFINE] block1.state.ch118 g0.25_b0.75: solved 48724 (-774)
+[AFFINE] block1.state.ch118 g0.5_b0.5: solved 48893 (-605)
+[AFFINE] block1.state.ch118 g0.75_b0.25: solved 49138 (-360)
+[AFFINE] block1.state.ch118 g1_b0: solved 49498 (+0)
+[AFFINE] block1.state.ch118 g1.25_b-0.25: solved 49888 (+390)
+[AFFINE] block1.state.ch118 g1_b-0.25: solved 51624 (+2126)
+[AFFINE] block1.state.ch118 g1_b-0.5: solved 54221 (+4723)
+[AFFINE] block1.state.ch118 g1_b-0.75: solved 55015 (+5517)
+[AFFINE] block1.state.ch118 g1_b-1: solved 52492 (+2994)
+[AFFINE] block1.state.ch118 g1_b-1.25: solved 46840 (-2658)
+[AFFINE] done: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/b3-affine/DCM-3023-27318c28/step772000
+      503.05 real      2468.98 user        28.14 sys
+          2876620800  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             5914349  page reclaims
+                 139  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 622  voluntary context switches
+             2304840  involuntary context switches
+      19132036223347  instructions retired
+       5962133765814  cycles elapsed
+          3715026064  peak memory footprint

@@ -1,0 +1,20 @@
+[SIMILARITY] zero (selection, 45256 puzzles): 3126 units, 3120 defined, first component share policy 0.040, value 0.193; 309.7 s; /Users/andrew/Library/Application Support/DrewsChessMachine/Ablation/map4-782k-large/similarity/zero.selection.bin (79507394 bytes)
+[SIMILARITY] mean (selection, 45256 puzzles): 3101 units, 3101 defined, first component share policy 0.048, value 0.090; 287.6 s; /Users/andrew/Library/Application Support/DrewsChessMachine/Ablation/map4-782k-large/similarity/mean.selection.bin (78264934 bytes)
+      599.35 real      3294.39 user        23.22 sys
+           947011584  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               96383  page reclaims
+                  63  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+               11938  voluntary context switches
+             2932645  involuntary context switches
+      19235948501921  instructions retired
+       7271330811098  cycles elapsed
+           969180720  peak memory footprint

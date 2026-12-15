@@ -1,0 +1,20 @@
+[AFFINE] block1.branch: intact = production (0 puzzles differ)
+time: command terminated abnormally
+      154.41 real       280.08 user         2.35 sys
+          2670903296  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              438442  page reclaims
+                  70  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  24  voluntary context switches
+              144160  involuntary context switches
+       3185118040040  instructions retired
+        671487090048  cycles elapsed
+          2623015768  peak memory footprint
