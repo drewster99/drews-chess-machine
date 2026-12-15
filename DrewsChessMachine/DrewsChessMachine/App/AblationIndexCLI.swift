@@ -578,18 +578,15 @@ enum AblationIndexCLI {
             for file in files {
                 let name = AblationSiteStatistics.productFileName(site: file.site, build: BuildInfo.buildNumber,
                                                                   sampleSHA256: digest)
-                let url = folder.appendingPathComponent(name)
-                // Only this command's own earlier file of the same name is replaced.
-                let existing = try FileSafety.existingItem(at: url)
-                if existing != nil {
-                    _ = try AblationRunFolder.decodeStatistics(at: url, modelFileSHA256: model.identity.fileSHA256, site: file.site)
-                }
-                try FileSafety.publishOrReplace(try encoder.encode(file), at: url, inspectedIdentity: existing?.identity)
+                try AblationRunFolder.publishImmutableChild(try encoder.encode(file), at: folder.appendingPathComponent(name))
                 written.append(.init(site: file.site, file: name, build: BuildInfo.buildNumber))
             }
             let sampleRef = AblationSiteStatistics.Sample(corpusID: recipe.corpusID, positions: sample.count,
                                                           positionsSHA256: digest)
-            let base = previous?.payload ?? AblationRunFolder.StatsPayload(sample: nil, sites: [], quietMatches: [])
+            // A product made from another file of the same schema-1 identity
+            // (same model ID and data-region hash) is not extended.
+            let kept = previous.flatMap { $0.modelFileSHA256 == model.identity.fileSHA256 ? $0.payload : nil }
+            let base = kept ?? AblationRunFolder.StatsPayload(sample: nil, sites: [], quietMatches: [])
             let payload = base.merging(sites: written, sample: sampleRef)
             try AblationRunFolder.publishAnalysisProduct(
                 makeProduct(.stats, schema: AblationRunFolder.StatsPayload.schema, opened: opened, model: model,

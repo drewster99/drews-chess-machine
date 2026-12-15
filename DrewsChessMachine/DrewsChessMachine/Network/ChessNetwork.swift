@@ -2771,7 +2771,7 @@ final class ChessNetwork: @unchecked Sendable {
         let policy: [Float]
         /// `count × valueHeadClasses`, position-major.
         let valueProbs: [Float]
-        /// Each site's fp32 values, position-major: `count ×
+        /// Each site's values widened to Float32, position-major: `count ×
         /// AblationReadbackSite.elementsPerPosition`, NCHW within a position.
         let sites: [AblationSiteID: [Float]]
     }
@@ -2818,7 +2818,7 @@ final class ChessNetwork: @unchecked Sendable {
                 guard let data = results[site.tensor] else {
                     throw ChessNetworkError.outputMissing("readback site \(site.id)")
                 }
-                sites[site.id] = Self.readFloatsFP32(from: data, count: count * site.elementsPerPosition)
+                sites[site.id] = Self.readFloats(from: data, count: count * site.elementsPerPosition, dataType: site.dataType)
             }
             return ReadbackPassResult(
                 policy: Self.readFloatsFP32(from: policyData, count: count * Self.policySize),

@@ -231,6 +231,11 @@ extension AblationRunFolder {
         return file
     }
 
+    /// The statistics file at `url`, refused unless it is `site`'s, from
+    /// the model file `modelFileSHA256`, whole (one name and summary per
+    /// unit, every per-square table units × squares or empty on a hidden
+    /// site) and taken through a readback network of that site alone that
+    /// agreed with production.
     static func decodeStatistics(at url: URL, modelFileSHA256: String, site: String) throws -> AblationSiteStatistics {
         let statistics = try JSONDecoder().decode(AblationSiteStatistics.self, from: Data(contentsOf: url))
         guard statistics.site == site, statistics.schema == AblationSiteStatistics.schema else {
@@ -239,6 +244,32 @@ extension AblationRunFolder {
         guard statistics.modelFileSHA256 == modelFileSHA256 else {
             throw FolderError.mismatch("\(url.path) was made from another model file than the run's")
         }
+        let units = statistics.units, squares = statistics.squares
+        let tables = [statistics.squareMeans, statistics.squareStandardDeviations, statistics.squareMeanAbs,
+                      statistics.squareFractionPositive, statistics.squareMaxima, statistics.squareMinima]
+        guard units > 0, squares == 1 || squares == 64, statistics.unitNames.count == units,
+              statistics.summaries.count == units, statistics.sample.positions > 0,
+              tables.allSatisfy({ squares == 1 ? $0.isEmpty : ($0.count == units && $0.allSatisfy { $0.count == squares }) }),
+              statistics.weights.units.isEmpty || statistics.weights.units.count == units else {
+            throw FolderError.mismatch("\(url.path) is not a whole statistics file of \(site)")
+        }
+        guard statistics.readback.sites == [site], statistics.readback.withinTolerance else {
+            throw FolderError.mismatch("\(url.path) was not taken through \(site)'s own readback network agreeing with production")
+        }
         return statistics
+    }
+
+    /// Publishes `data` at `url`, a file of a product generation (its name
+    /// carries the build and the inputs' digest): written only when nothing
+    /// is there, and an existing file is accepted only when it holds exactly
+    /// these bytes. A file a manifest names is never rewritten.
+    static func publishImmutableChild(_ data: Data, at url: URL) throws {
+        if let existing = try FileSafety.existingItem(at: url) {
+            guard existing.kind == .regularFile, try Data(contentsOf: url) == data else {
+                throw FolderError.mismatch("\(url.path) exists with other contents; it is never replaced")
+            }
+            return
+        }
+        _ = try FileSafety.publishNewFile(data, to: url)
     }
 }

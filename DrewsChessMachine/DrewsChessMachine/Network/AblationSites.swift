@@ -349,11 +349,15 @@ struct AblationReadbackSite: @unchecked Sendable {
     let layout: AblationSite.Layout
     let unitCount: Int
     let unitGroups: [AblationUnitGroup]
-    /// The site's dtype in the forward pass (bf16 on a bf16 model; the
-    /// readback itself is fp32).
+    /// The site's dtype in the forward pass (bf16 on a bf16 model): the
+    /// dtype the readback returns, widened to Float32 on the CPU (exact).
     let dataType: MPSDataType
-    /// The site tensor cast to fp32: `[batch, units, 8, 8]` (channels) or
-    /// `[batch, units]` (hidden units).
+    /// The site tensor itself, `[batch, units, 8, 8]` (channels) or
+    /// `[batch, units]` (hidden units), read in its own dtype: no cast node
+    /// is added. An fp32 cast of `block<i>.branch` (conv2's output, which
+    /// the merge consumes) let MPSGraph change how it computes the merge,
+    /// and that network moved 497-591 of 90,378 large-set puzzles against
+    /// production on R-mxrv (DCM-3038 pilot).
     let tensor: MPSGraphTensor
 
     /// Values one position contributes (units × 64 on a channel site).
@@ -373,8 +377,8 @@ struct AblationReadbackSite: @unchecked Sendable {
 /// builds no site nodes, so every production graph is unchanged.
 ///
 /// In readback mode (`readsBackOnly`) it inserts no mask at all: each built
-/// site's tensor is only read back (`readbacks`), so the forward pass is the
-/// production one plus fp32 casts the readback targets need. A whole-SE
+/// site's tensor is only read back (`readbacks`) in its own dtype, so the
+/// forward pass is the production one with one more output. A whole-SE
 /// bypass site has no unit tensor to read: it is never a readback site
 /// (named explicitly in `only`, it is refused).
 ///
@@ -415,10 +419,8 @@ final class AblationSiteRecorder {
         guard readsBackOnly else { return false }
         guard builds(id) else { return true }
         precondition(!readbacks.contains { $0.id == id }, "readback site \(id) recorded twice")
-        let name = "readback_\(id.description.replacingOccurrences(of: ".", with: "_"))"
-        let wide = x.dataType == .float32 ? x : ops.graph.cast(x, to: .float32, name: "\(name)_f32")
         readbacks.append(AblationReadbackSite(id: id, layout: layout, unitCount: units, unitGroups: groups,
-                                              dataType: x.dataType, tensor: wide))
+                                              dataType: x.dataType, tensor: x))
         return true
     }
 

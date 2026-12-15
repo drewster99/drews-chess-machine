@@ -502,9 +502,21 @@ enum ActivationStatsCLI {
         } catch {
             fail("error: \(statsURL.path): \(error.localizedDescription)", code: .inputUnusable)
         }
-        // The same positions in the same submissions as the statistics, so
-        // each top board's activation is read again exactly.
+        // The same build, positions and submissions as the statistics, so
+        // each top board's activation is read again exactly and no other
+        // board can have risen above the kept ones.
         let chunk = stored.manifest.chunkPositions
+        guard (1...chunkLimit).contains(chunk) else {
+            fail("error: \(statsURL.path) records chunk \(chunk), outside 1-\(chunkLimit)", code: .inputUnusable)
+        }
+        guard stored.manifest.build == BuildInfo.buildNumber, stored.manifest.git == BuildInfo.gitHash else {
+            fail("error: \(statsURL.path) was made by build \(stored.manifest.build) (\(stored.manifest.git)); quiet matches "
+                 + "replay its values exactly, so they run on that build", code: .inputUnusable)
+        }
+        guard stored.manifest.sample.positions == opened.positions.count else {
+            fail("error: \(statsURL.path) counts \(stored.manifest.sample.positions) sample positions, the sample "
+                 + "\(opened.positions.count)", code: .inputUnusable)
+        }
         // The map the matches go into: same model file, and the site's
         // replay accepted on this build (F0b: a new GPU product only from a
         // build that reproduces the map).
@@ -549,6 +561,10 @@ enum ActivationStatsCLI {
                                                      label: "ActivationStatsCLI.quiet")
         guard let site = networks.sites.first, let agreement = agreements.first else {
             fail("error: no readback network of \(siteName)", code: .passFailed)
+        }
+        guard let recorded = stored.manifest.sites.first(where: { $0.name == siteName }),
+              recorded.units == site.unitCount, recorded.squares == site.squaresPerUnit else {
+            fail("error: \(statsURL.path) describes \(siteName) with other dimensions than the model's", code: .inputUnusable)
         }
         let squares = ActivationQuietMatches.squares(of: heaps)
         let collector = ActivationQuietMatches.Collector(units: site.unitCount, squares: squares,
@@ -653,7 +669,7 @@ enum ActivationStatsCLI {
         let name = "\(site).quiet.b\(file.build).\(file.statsDataSHA256.prefix(12)).json"
         guard let run else {
             let url = statsURL.appendingPathComponent(name)
-            _ = try FileSafety.writeNewFile(data, at: url)
+            _ = try FileSafety.publishNewFile(data, to: url)
             say("wrote \(url.path)")
             return
         }
@@ -664,16 +680,11 @@ enum ActivationStatsCLI {
             runFolder: run.url, run: run.stored)
         try AblationRunFolder.publishAnalysisFolder(run.url, product: .stats)
         let url = AblationRunFolder.analysisFolderURL(run.url, product: .stats).appendingPathComponent(name)
-        // Only this command's own earlier file of the same name is replaced.
-        let existing = try FileSafety.existingItem(at: url)
-        if existing != nil {
-            let earlier = try JSONDecoder().decode(ActivationQuietMatches.File.self, from: Data(contentsOf: url))
-            guard earlier.site == site, earlier.modelFileSHA256 == file.modelFileSHA256 else {
-                throw AblationRunFolder.FolderError.mismatch("\(url.path) holds something other than \(site)'s quiet matches")
-            }
-        }
-        try FileSafety.publishOrReplace(data, at: url, inspectedIdentity: existing?.identity)
-        let base = previous?.payload ?? AblationRunFolder.StatsPayload(sample: nil, sites: [], quietMatches: [])
+        try AblationRunFolder.publishImmutableChild(data, at: url)
+        // A product made from another file of the same schema-1 identity
+        // (same model ID and data-region hash) is not extended.
+        let kept = previous.flatMap { $0.modelFileSHA256 == model.identity.fileSHA256 ? $0.payload : nil }
+        let base = kept ?? AblationRunFolder.StatsPayload(sample: nil, sites: [], quietMatches: [])
         let payload = base.merging(quiet: .init(site: site, file: name, build: BuildInfo.buildNumber))
         guard let setFingerprint = (run.stored.manifest["set"] as? [String: Any])?["fingerprint_sha256"] as? String else {
             throw AblationRunFolder.FolderError.manifest("the run records no set fingerprint")

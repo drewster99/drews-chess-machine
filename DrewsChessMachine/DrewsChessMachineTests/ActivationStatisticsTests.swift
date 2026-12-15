@@ -1,4 +1,5 @@
 import Metal
+import MetalPerformanceShaders
 import XCTest
 @testable import DrewsChessMachine
 
@@ -74,6 +75,29 @@ final class ActivationStatisticsTests: XCTestCase {
         }
         XCTAssertEqual(agreements.map(\.sites), networks.sites.map { [$0.id.description] })
         XCTAssertTrue(agreements.allSatisfy { $0.solveDifferences == 0 && $0.withinTolerance && $0.puzzles == 200 })
+    }
+
+    /// Protects: a bf16 model's sites are read in their own dtype and widened
+    /// exactly (no fp32 cast node, which changed the merge after
+    /// `block<i>.branch` on R-mxrv). The input site of a bf16 network is the
+    /// planes rounded to bf16, and the readback must return exactly that;
+    /// the outputs equal production's. Fails if bf16 bytes were read as fp32
+    /// or the readback rounded differently.
+    func testABFloat16SiteIsReadInItsOwnDtype() async throws {
+        try Fixtures.requireMetal()
+        let arch = try Fixtures.architecture.withComputeDataType(.bFloat16, tail: .mixedFinalProjection)
+        let (weights, _) = try await Fixtures.seededWeights(arch)
+        let boards = try Fixtures.boards(arch)
+        let network = try ChessNetwork(arch: arch, bnMode: .inference, initialization: .overwrittenByLoad,
+                                       ablationSiteFilter: ["input"], ablationReadback: true)
+        try await network.loadWeights(weights)
+        XCTAssertEqual(network.ablationReadbackSites.first?.dataType, .bFloat16)
+        let read = try await network.evaluateReadbackPass(boards: boards.planes, count: boards.count)
+        let rounded = boards.planes.map { ChessNetwork.bFloat16BitsToFloat32(ChessNetwork.float32ToBFloat16Bits($0)) }
+        XCTAssertEqual(try XCTUnwrap(read.sites[.inputPlanes]), rounded)
+        XCTAssertNotEqual(rounded, boards.planes, "the halfmove-clock plane does not survive bf16 unchanged")
+        let production = try await Fixtures.production(arch, weights: weights, boards: boards)
+        XCTAssertEqual(read.policy, production.policy)
     }
 
     /// Protects: the readback reads the site the ablation map names, not a
@@ -357,9 +381,34 @@ final class ActivationStatisticsTests: XCTestCase {
                     all.append(.init(value: values[position * 8 + unit * 4 + square], position: position, square: square))
                 }
             }
-            let expected = Array(all.sorted { ActivationTopActivations.ranksBelow($1, $0) }.prefix(3))
+            // Written out by hand: value 4 at (position, square), earliest first.
+            let expected: [ActivationTopActivations.Entry] = unit == 0
+                ? [.init(value: 4, position: 0, square: 2), .init(value: 4, position: 2, square: 1), .init(value: 4, position: 3, square: 3)]
+                : [.init(value: 4, position: 0, square: 3), .init(value: 4, position: 1, square: 0), .init(value: 4, position: 2, square: 2)]
             XCTAssertEqual(forward.sorted(unit: unit), expected)
+            XCTAssertEqual(all.filter { $0.value == 4 }.count, 5, "more ties than the heap holds")
         }
+    }
+
+    /// Protects: F3's king-ring labels sit on the squares a person reads off
+    /// the board, in the encoder frame. White king e1, Black rook d2: the
+    /// rook attacks d1, e2 and f2 of the king's ring (not e1, f1 or its own
+    /// d2), and d2 is the ring's only attacker. Written out by hand, not
+    /// from the label code. Fails with a frame flip, a swapped side or a
+    /// dropped column.
+    func testKingRingLabelsSitOnTheSquaresReadOffTheBoard() throws {
+        let labels = try BoardConceptLabels(try FENParser.parse("4k3/8/8/8/8/8/3r4/4K3 w - - 0 1"))
+        let values = ActivationConceptLabels.squareValues(labels)
+        let count = ActivationConceptLabels.squareNames.count
+        func squares(_ name: String) throws -> Set<Int> {
+            let column = try XCTUnwrap(ActivationConceptLabels.squareNames.firstIndex(of: name), name)
+            return Set((0..<64).filter { values[$0 * count + column] == 1 })
+        }
+        // White to move: encoder row = board row (row 0 = rank 8); d1 59, e1 60, f1 61, d2 51, e2 52, f2 53.
+        XCTAssertEqual(try squares("mover_king_ring"), [59, 60, 61, 51, 52, 53])
+        XCTAssertEqual(try squares("mover_king_ring_attacked"), [59, 52, 53])
+        XCTAssertEqual(try squares("mover_king_ring_attacker"), [51])
+        XCTAssertEqual(try squares("opponent_king_ring_attacker"), [])
     }
 
     /// Protects: R7's weight statistics name the tensors that make and read
