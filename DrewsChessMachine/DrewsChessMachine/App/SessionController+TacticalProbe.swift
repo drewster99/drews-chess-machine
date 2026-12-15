@@ -224,17 +224,6 @@ enum ProbeBookmoveNLL {
 
 // MARK: - Tactical Probe — Analysis (pure, no SessionController)
 
-/// Given the raw 4864 policy logits for `state`, softmax, mask to legal
-/// moves, renormalize, and assemble a `ProbeResult`. Pure function —
-/// no side effects, no logging.
-///
-/// `acceptableMoves` is the fixture's stated correct-answer set.
-/// `wdl` is the value head's distribution from a separate forward pass.
-///
-/// Nil when any logit or W/D/L value is non-finite (±inf included: from
-/// this graph an infinite logit is an overflow, not a certainty). The
-/// uniform fallback below would otherwise turn a NaN softmax into a
-/// plausible-looking result; callers record such a position as `.error`.
 /// Whether every value is finite: `allSatisfy { $0.isFinite }` in a `while`
 /// loop over the buffer (the generic form was a third of a large-set fold in
 /// an unoptimized build).
@@ -249,6 +238,17 @@ func allFinite(_ values: [Float]) -> Bool {
     }
 }
 
+/// Given the raw 4864 policy logits for `state`, softmax, mask to legal
+/// moves, renormalize, and assemble a `ProbeResult`. Pure function —
+/// no side effects, no logging.
+///
+/// `acceptableMoves` is the fixture's stated correct-answer set.
+/// `wdl` is the value head's distribution from a separate forward pass.
+///
+/// Nil when any logit or W/D/L value is non-finite (±inf included: from
+/// this graph an infinite logit is an overflow, not a certainty). The
+/// uniform fallback below would otherwise turn a NaN softmax into a
+/// plausible-looking result; callers record such a position as `.error`.
 func buildProbeResult(
     probe: TacticalProbe,
     rawLogits: [Float],

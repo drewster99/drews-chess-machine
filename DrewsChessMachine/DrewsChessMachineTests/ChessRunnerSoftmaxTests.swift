@@ -20,10 +20,11 @@ final class ChessRunnerSoftmaxTests: XCTestCase {
         XCTAssertEqual(ChessRunner.softmax([]), [])
     }
 
-    /// Protects: the loop maximum equals `Sequence.max()`'s on the cases where they could differ (signed zeros, a
-    /// NaN first or later), so the softmax keeps its bits there too.
-    /// Fails if: the loop keeps the last of equal maxima, compares with `>`, or starts from something other than the
-    /// first element.
+    /// Protects: the softmax keeps the original formula's output bits on edge vectors (signed zeros, a NaN first or
+    /// later, one element), where the loop maximum could differ from `Sequence.max()`.
+    /// Fails if: the loop starts from something other than the first element (a leading NaN, which the original keeps
+    /// as the maximum, would be skipped) or lets a later NaN replace the maximum. Which of two signed zeros is kept is
+    /// not observable here (`expf` maps both to 1).
     func testSoftmaxEdgeVectorsMatchTheOriginalFormula() throws {
         let vectors: [[Float]] = [[0, -0.0, 1, 1], [-0.0, 0, -1], [.nan, 1, 2], [1, .nan, 2], [3]]
         for logits in vectors {
