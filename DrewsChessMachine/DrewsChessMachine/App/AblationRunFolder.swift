@@ -237,6 +237,11 @@ enum AblationRunFolder {
         /// at the map's then-fixed chunk (`AblationMapCLI.chunkPositions`);
         /// any other manifest must state it.
         let chunkPositions: Int
+        /// Positions per site-sum submission of the means
+        /// (`means_chunk_positions`): recorded from phase 6 on; a manifest
+        /// without it took them at the map's then-fixed 2,048
+        /// (`AblationMapCLI.referenceChunkPositions`).
+        let meansChunkPositions: Int
 
         init(manifest: [String: Any]) throws {
             self.manifest = manifest
@@ -279,6 +284,15 @@ enum AblationRunFolder {
                 chunkPositions = number.intValue
             case let other?:
                 throw FolderError.manifest("chunk_positions is \(other), not a whole number 1-\(AblationMapCLI.chunkPositions)")
+            }
+            switch manifest["means_chunk_positions"] {
+            case nil:
+                meansChunkPositions = AblationMapCLI.referenceChunkPositions
+            case let number as NSNumber where CFGetTypeID(number) != CFBooleanGetTypeID()
+                && (1...AblationMapCLI.referenceChunkPositions).contains(number.intValue) && Double(number.intValue) == number.doubleValue:
+                meansChunkPositions = number.intValue
+            case let other?:
+                throw FolderError.manifest("means_chunk_positions is \(other), not a whole number 1-\(AblationMapCLI.referenceChunkPositions)")
             }
             guard let sites = manifest["sites"] as? [[String: Any]] else { throw FolderError.manifest("no sites") }
             siteNames = try sites.map { site in

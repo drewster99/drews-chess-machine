@@ -140,10 +140,14 @@ struct AblationRun: Sendable {
                            categories: categories, themes: themes.sorted(), contrastsRecorded: contrastsRecorded)
     }
 
-    /// The passes of one site and method, single units only, by unit index.
+    /// The passes of one site and method, single units only: channels by
+    /// unit index, or (an R6 spatial map, whose units have no index) its
+    /// rank, file and square units in run order (`units.jsonl`'s).
     func unitPasses(site: String, method: String) -> [Pass] {
-        passes.filter { $0.site == site && $0.method == method && $0.index != nil }
-            .sorted { ($0.index ?? 0) < ($1.index ?? 0) }
+        let ofSite = passes.filter { $0.site == site && $0.method == method }
+        let channels = ofSite.filter { $0.index != nil }
+        guard channels.isEmpty else { return channels.sorted { ($0.index ?? 0) < ($1.index ?? 0) } }
+        return ofSite.filter { $0.spatial != nil }
     }
 
     /// Each pass's change in solve rate per category, in `categories` order

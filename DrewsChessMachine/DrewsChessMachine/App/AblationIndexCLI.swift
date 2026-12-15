@@ -496,7 +496,9 @@ enum AblationIndexCLI {
             do {
                 // Means are the intact tensor's sums: any select network reads them.
                 let network = try siteNetwork(model, sites: [site.description], intervention: opened.stored.intervention)
-                guard let values = try AblationMapCLI.collectMeans(network: network, sample: sample, encoding: encoding)[site] else {
+                // The run's own site-sum chunk (a pilot rung's may be below 2,048).
+                guard let values = try AblationMapCLI.collectMeans(network: network, sample: sample, encoding: encoding,
+                                                                   chunk: opened.stored.meansChunkPositions)[site] else {
                     throw AblationError.passFailed("no means for site \(site)")
                 }
                 let legacy = try AblationRunFolder.legacyMeans(runFolder: opened.folder, site: site.description)

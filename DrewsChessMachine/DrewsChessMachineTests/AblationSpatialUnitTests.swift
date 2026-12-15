@@ -310,6 +310,12 @@ final class AblationSpatialUnitTests: XCTestCase {
             badChunk["chunk_positions"] = bad
             XCTAssertThrowsError(try AblationRunFolder.StoredRun(manifest: badChunk), "\(bad)")
         }
+        XCTAssertEqual(try AblationRunFolder.StoredRun(manifest: base).meansChunkPositions, AblationMapCLI.referenceChunkPositions)
+        var meansChunk = spatial
+        meansChunk["means_chunk_positions"] = 512
+        XCTAssertEqual(try AblationRunFolder.StoredRun(manifest: meansChunk).meansChunkPositions, 512)
+        meansChunk["means_chunk_positions"] = 4_096
+        XCTAssertThrowsError(try AblationRunFolder.StoredRun(manifest: meansChunk), "above the map's site-sum chunk")
         var unstated = spatial
         unstated["chunk_positions"] = nil
         XCTAssertThrowsError(try AblationRunFolder.StoredRun(manifest: unstated), "an intervention without its chunk")
@@ -374,7 +380,8 @@ final class AblationSpatialUnitTests: XCTestCase {
     /// their own boards.
     /// Fails if: Black's mover rank 1 is drawn at the bottom (absolute rank 1) in the Black frame, the mover frame is
     /// flipped, the split frames show the overall change instead of the side cell, a cell under 30 puzzles gets a
-    /// rate (and sets the color scale), or a channel cut is dropped or drawn on the every-channel board.
+    /// rate (and sets the color scale), a channel cut is dropped or drawn on the every-channel board, or the
+    /// site's unit list (Map strips, theme grids) leaves spatial units out.
     func testTheBoardViewFlipsOnlyBlacksRanks() throws {
         func line(_ name: String, _ cut: String, deltaSolved: Int, whiteDelta: Double, blackDelta: Double,
                   blackPuzzles: Int = 50) -> (String, String) {
@@ -430,5 +437,8 @@ final class AblationSpatialUnitTests: XCTestCase {
         XCTAssertEqual(groups.map(\.id), ["stem", "stem.ch003"])
         XCTAssertEqual(groups.last?.boards.map(\.kind), [.ranks], "a channel's rank cuts only")
         XCTAssertEqual(groups.last?.boards.first?.squares[7 * 8].passID, "stem.ch003.rank1.zero")
+        // The Map tab's strips and the theme grids list a spatial site's units in run order.
+        XCTAssertEqual(run.unitPasses(site: "stem", method: "zero").map(\.unit),
+                       ["stem.rank1", "stem.rank8", "stem.rank2", "stem.ch003.rank1"])
     }
 }
