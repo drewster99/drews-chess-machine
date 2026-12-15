@@ -252,6 +252,16 @@ struct DrewsChessMachineApp: App {
         // Metal GUI init.
         ActivationStatsCLI.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: network-insight concept probes, logit lens,
+        // representation similarity and the negative-advantage audit
+        // (NETWORK_INSIGHT_PLAN phase 7: --concept-probes, --logit-lens,
+        // --representation-similarity, --negadv-audit). Exit before SwiftUI /
+        // Metal GUI init.
+        ConceptProbeCLI.handleIfRequested(rawArgs: rawArgs)
+        LogitLensCLI.handleIfRequested(rawArgs: rawArgs)
+        RepresentationSimilarityCLI.handleIfRequested(rawArgs: rawArgs)
+        NegativeAdvantageAuditCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: network-insight checkpoint history (NETWORK_INSIGHT_PLAN
         // phase 3): the frozen checkpoint list and the lineage's puzzle
         // history / failure atlas / dynamics on the LR cycle

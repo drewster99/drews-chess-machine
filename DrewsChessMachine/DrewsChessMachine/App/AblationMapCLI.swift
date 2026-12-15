@@ -1259,16 +1259,24 @@ enum AblationMapCLI {
         let production = try ChessMPSNetwork(.overwrittenByLoad, arch: file.architecture)
         let baseCount = production.network.trainableVariables.count + production.network.bnRunningStatsVariables.count
         try runBlocking { try await production.network.loadWeights(Array(file.weights.prefix(baseCount))) }
+        return try scoredRecord(network: production, probes: probes, boards: boards, classes: classes, chunk: chunk,
+                                label: "production inference")
+    }
+
+    /// `network`'s record on `probes` (one row per puzzle, the one scorer
+    /// `TacticalProbeRunner.runBatch`), in chunks of `chunk` positions.
+    static func scoredRecord(network: ChessMPSNetwork, probes: [TacticalProbe], boards: [[Float]], classes: Int,
+                             chunk: Int, label: String) throws -> AblationPassRecord {
         var record = AblationPassRecord(classes: classes)
         var start = 0
         while start < probes.count {
             let end = min(start + chunk, probes.count)
             let chunkProbes = Array(probes[start..<end])
             let planes = concatenated(boards[start..<end])
-            let batch = try runBlocking { await TacticalProbeRunner.runBatch(chunkProbes, encodedInput: planes, against: production) }
+            let batch = try runBlocking { await TacticalProbeRunner.runBatch(chunkProbes, encodedInput: planes, against: network) }
             guard batch.results.count == chunkProbes.count, batch.nonFinitePositions == 0,
                   !batch.results.contains(where: { $0.verdict == .error }) else {
-                throw AblationError.passFailed("production inference failed or returned non-finite outputs")
+                throw AblationError.passFailed("\(label) failed or returned non-finite outputs")
             }
             for result in batch.results { try record.append(result) }
             start = end

@@ -528,6 +528,24 @@ enum SharpnessCLI {
         }
     }
 
+    /// The run's parameters as `file`'s lineage record holds them, read by
+    /// the one parameter-JSON reader, and the keys the record lacks (each
+    /// takes its declared default inside `declaredDefaults`; reported, never
+    /// silent). Shared with B6's audit (`NegativeAdvantageAuditCLI`).
+    static func recordedParameters(of file: ModelCheckpointFile, path: String) throws
+        -> (parameters: TrainingParametersSnapshot, absentFromRecord: [String]) {
+        guard let recorded = file.safetensorsProvenance?.lineage.record?.parameters else {
+            throw SharpnessError.noLineageParameters(path)
+        }
+        let recordedValues = try ParameterValue.parametersObject(
+            fromJSON: Data(recorded.snapshotJSON.utf8), currentValue: { _ in nil })
+        let parameters = try TrainingParametersSnapshot.declaredDefaults(overriding: recordedValues)
+        let absentFromRecord = TrainingParameters.allKeys.map { $0.id }
+            .filter { recordedValues[$0] == nil && !LineageRecord.Parameters.excludedParameterIDs.contains($0) }
+            .sorted()
+        return (parameters, absentFromRecord)
+    }
+
     /// The games the buffer is filled from, in corpus order from `startGame`.
     struct CorpusGames {
         let corpusID: String
@@ -539,7 +557,7 @@ enum SharpnessCLI {
     /// Read games in corpus order from `startGame` until their recorded moves
     /// reach `positionBudget` (or the corpus ends). Only the shards that hold
     /// them are read, each fully verified by `GameCorpusShardIO.readSealed`.
-    private static func loadGames(of corpus: GameCorpusReadOnlyView, startGame: Int,
+    static func loadGames(of corpus: GameCorpusReadOnlyView, startGame: Int,
                                   positionBudget: Int) throws -> CorpusGames {
         let shardGameCounts = try corpus.sealedShardURLs.map { try GameCorpusShardIO.readSealedTrailer(at: $0).gameCount }
         let corpusGames = shardGameCounts.reduce(0, +)
@@ -571,17 +589,18 @@ enum SharpnessCLI {
     /// (`CorpusReplayFeeder`), from `games` in order, skipping any game that
     /// would overflow the ring. The feeder network only supplies the input
     /// encoding (`ActiveGame` never evaluates it); it is released on return,
-    /// before any gradient work.
-    private static func fillBuffer(architecture: NetworkArchitecture, games: CorpusGames, options: Options,
-                                   constraints: ReplayBuffer.SamplingConstraints,
-                                   sampler: DCMRandom) throws -> (ReplayBuffer, CorpusReplayFeedTally) {
+    /// before any gradient work. Shared with B6's audit
+    /// (`NegativeAdvantageAuditCLI`).
+    static func fillBuffer(architecture: NetworkArchitecture, games: CorpusGames, bufferPositions: Int,
+                           constraints: ReplayBuffer.SamplingConstraints,
+                           sampler: DCMRandom) throws -> (ReplayBuffer, CorpusReplayFeedTally) {
         let feederNetwork = try ChessMPSNetwork(.overwrittenByLoad, arch: architecture)
-        let buffer = ReplayBuffer(capacity: options.bufferPositions, inputEncoding: feederNetwork.inputEncoding,
+        let buffer = ReplayBuffer(capacity: bufferPositions, inputEncoding: feederNetwork.inputEncoding,
                                   sampler: sampler)
         buffer.setSamplingConstraints(constraints)
         let feeder = CorpusReplayFeeder(network: feederNetwork, buffer: buffer)
         var feedTally = CorpusReplayFeedTally()
-        for game in games.records where buffer.count + game.moves.count <= options.bufferPositions {
+        for game in games.records where buffer.count + game.moves.count <= bufferPositions {
             if let rejection = feedTally.record(feeder.feed(game)) {
                 progress("game rejected while filling the buffer: \(rejection)")
             }
@@ -600,19 +619,7 @@ enum SharpnessCLI {
         guard let schedule = file.metadata.trainerSchedule else {
             throw SharpnessError.notATrainerStateFile(modelURL.path)
         }
-        guard let recordedParameters = file.safetensorsProvenance?.lineage.record?.parameters else {
-            throw SharpnessError.noLineageParameters(modelURL.path)
-        }
-        // The run's parameters as the file records them, read by the one
-        // parameter-JSON reader. A key the record lacks takes its declared
-        // default inside `declaredDefaults`; those keys are reported, never
-        // silent.
-        let recordedValues = try ParameterValue.parametersObject(
-            fromJSON: Data(recordedParameters.snapshotJSON.utf8), currentValue: { _ in nil })
-        let parameters = try TrainingParametersSnapshot.declaredDefaults(overriding: recordedValues)
-        let absentFromRecord = TrainingParameters.allKeys.map { $0.id }
-            .filter { recordedValues[$0] == nil && !LineageRecord.Parameters.excludedParameterIDs.contains($0) }
-            .sorted()
+        let (parameters, absentFromRecord) = try recordedParameters(of: file, path: modelURL.path)
         let replayParams = try ReplayParams(parameters)
         var hyperparameters = replayParams.trainer
         // The probe's only departures from training (see the type doc): no
@@ -654,7 +661,7 @@ enum SharpnessCLI {
         let batchSamplers = (0..<options.batchCount).map {
             streams.generator(.probe(name: "sharpness.batch.\($0)", trainerStep: 0))
         }
-        let (buffer, feedTally) = try fillBuffer(architecture: file.architecture, games: games, options: options,
+        let (buffer, feedTally) = try fillBuffer(architecture: file.architecture, games: games, bufferPositions: options.bufferPositions,
                                                  constraints: replayParams.samplingConstraints, sampler: batchSamplers[0])
         let batchSize = options.batchSizeOverride ?? replayParams.trainingBatchSize
         guard buffer.count >= batchSize else {

@@ -39,6 +39,9 @@ enum ChessNetworkError: LocalizedError {
     /// cannot take (`AblationSiteID.interventionRefusal`), or one no network
     /// of this build is built for; each refusal is named.
     case ablationInterventionRefused([String])
+    /// A logit-lens network (`LogitLensReadout`) this architecture or build
+    /// cannot make, named.
+    case logitLensRefused(String)
     /// A submission's feeds miss a graph input its targets need, or don't
     /// match an executable's compiled inputs (`GPUSubmission.requireFeeds` /
     /// `requireInputs`); MPSGraph itself would abort the process.
@@ -88,6 +91,8 @@ enum ChessNetworkError: LocalizedError {
             return "Ablation pass: \(detail)"
         case .ablationInterventionRefused(let refusals):
             return "Ablation network refused: " + refusals.joined(separator: "; ")
+        case .logitLensRefused(let reason):
+            return "Logit lens refused: \(reason)"
         case .graphInputsNotFed(let stage, let detail):
             return "GPU submission \(stage): \(detail)"
         case .engramIndexFeedMissing(let site):
@@ -738,8 +743,19 @@ final class ChessNetwork: @unchecked Sendable {
          ablationSiteFilter: Set<String>? = nil,
          ablationIntervention: AblationIntervention = .channelSelect,
          ablationReadback: Bool = false,
+         logitLens: LogitLensReadout? = nil,
          graphRecorder: InferenceGraphRecorder? = nil) throws {
         try arch.validate()
+        // A lens network is an inference analysis network (A4): its heads read
+        // another block's state, so it is never trained, masked, read back,
+        // audited or exported.
+        if let logitLens {
+            if let reason = logitLens.refusal(for: arch) { throw ChessNetworkError.logitLensRefused(reason) }
+            guard bnMode == .inference, !ablationSites, !ablationReadback, !analysisTaps, graphRecorder == nil else {
+                throw ChessNetworkError.logitLensRefused("a lens network is an inference network with no ablation sites, "
+                    + "readback, taps or recording")
+            }
+        }
         // An ablation network's masks have no recorded form (export or audit);
         // a readback network's extra outputs have none either.
         if ablationSites || ablationReadback, graphRecorder != nil {
@@ -1049,6 +1065,8 @@ final class ChessNetwork: @unchecked Sendable {
         // --- engine's only view of the group structure)                 ---
 
         var towerInC = stemOutC
+        // A4's lens: the state of the block the heads read instead of the last.
+        var lensState: MPSGraphTensor?
         for (i, spec) in arch.expandedBlocks.enumerated() {
             // Final-block feature skip (concatDirect): concat the stem source onto
             // this block's input; the block's own width-transition machinery (conv1
@@ -1095,6 +1113,7 @@ final class ChessNetwork: @unchecked Sendable {
             }
             towerInC = spec.channels
             taps?.record("block\(i)_output", x)
+            if let logitLens, logitLens.block == i { lensState = x }
         }
 
         // Advance the RNG state variable to the post-tower stream position
@@ -1112,6 +1131,17 @@ final class ChessNetwork: @unchecked Sendable {
         self.dropoutRngStateFeedPlaceholder = dropoutStateFeed
         self.dropoutRngSeedOp = dropoutSeedOp
         self.dropoutRngAdvanceOp = dropoutAdvanceOp
+
+        // The lens replaces the tensor the tower-end BN reads (the last block's
+        // state); everything after this point is production's own tail, built
+        // once (`LogitLensReadout`).
+        if let logitLens {
+            guard let lensState else {
+                throw ChessNetworkError.logitLensRefused("block \(logitLens.block)'s state was not built")
+            }
+            x = try Self.logitLensInput(ops: ops, state: lensState, readout: logitLens, computeDataType: computeDType,
+                                        conv1x1: conv1x1)
+        }
 
         // --- Tower-end normalization (pre-activation only) ---
         //
@@ -3089,6 +3119,23 @@ final class ChessNetwork: @unchecked Sendable {
     /// The split ops go through `ops` like every other forward op, so an audit
     /// recording (`GraphAudit`) checks each group's convolution, slices and
     /// sum; without a recorder `ops` builds exactly what the raw graph would.
+    /// The lens's input to the tail: the block's state itself (raw lens), or
+    /// W · state + b (tuned lens) computed in fp32 from constants and cast
+    /// back to the compute dtype.
+    private static func logitLensInput(ops: ForwardGraphOps, state: MPSGraphTensor, readout: LogitLensReadout,
+                                       computeDataType: MPSDataType,
+                                       conv1x1: MPSGraphConvolution2DOpDescriptor) throws -> MPSGraphTensor {
+        guard let map = readout.map else { return state }
+        let wide = computeDataType == .float32 ? state : ops.cast(state, to: .float32, name: "logit_lens_state_f32")
+        let weight = ops.constant(map.weight.withUnsafeBufferPointer { Data(buffer: $0) },
+                                  shape: [NSNumber(value: map.outputs), NSNumber(value: map.inputs), 1, 1], dataType: .float32)
+        let bias = ops.constant(map.bias.withUnsafeBufferPointer { Data(buffer: $0) },
+                                shape: [1, NSNumber(value: map.outputs), 1, 1], dataType: .float32)
+        let mapped = ops.addition(ops.convolution2D(wide, weights: weight, descriptor: conv1x1, name: "logit_lens_map"), bias,
+                                  name: "logit_lens_map_bias")
+        return computeDataType == .float32 ? mapped : ops.cast(mapped, to: computeDataType, name: "logit_lens_input")
+    }
+
     private static func convolution(
         ops: ForwardGraphOps,
         _ input: MPSGraphTensor,

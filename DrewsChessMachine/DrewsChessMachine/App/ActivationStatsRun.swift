@@ -137,6 +137,22 @@ final class ActivationReadbackNetworks: @unchecked Sendable {
         return out
     }
 
+    /// One site's values for `count` boards (`count × elementsPerPosition`,
+    /// position-major), from that site's network alone: a pass that walks
+    /// the sites one after another (A3's second pass) runs one network per
+    /// submission instead of all of them.
+    func read(site id: AblationSiteID, boards: [Float], count: Int) throws -> [Float] {
+        guard let index = sites.firstIndex(where: { $0.id == id }) else {
+            throw AblationError.passFailed("no readback network of \(id)")
+        }
+        let network = networks[index]
+        return try autoreleasepool {
+            let result = try runBlocking { try await network.evaluateReadbackPass(boards: boards, count: count) }
+            guard let values = result.sites[id] else { throw AblationError.passFailed("no readback of \(id)") }
+            return values
+        }
+    }
+
     /// Each network's agreement with production on `battery` (production
     /// run once at the same `chunk` — bf16 results can depend on the
     /// batch's shape — or `production` when the caller has it at that

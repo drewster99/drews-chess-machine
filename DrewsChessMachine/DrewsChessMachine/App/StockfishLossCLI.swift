@@ -154,30 +154,15 @@ enum StockfishLossCLI {
 
         // The engines and their identity.
         let binarySHA256 = try step(.engineFailed, engineFlag) { try AblationRunFolder.fileSHA256(at: engineURL) }
-        let options = [UCIArbiter.Option(name: "Threads", value: String(threads)),
-                       UCIArbiter.Option(name: "Hash", value: String(hashMB)),
-                       UCIArbiter.Option(name: "MultiPV", value: String(multiPV))]
-        var engines: [UCIArbiter] = []
-        var idName: String?
-        for index in 0..<engineCount {
-            let engine = UCIArbiter(configuration: .init(command: engineURL, options: options, goLimit: "depth \(depth)",
-                                                         label: "stockfish-loss#\(index)", moveTimeout: .seconds(120)))
-            do {
-                try await engine.launch()
-                let identity = try await engine.handshake()
-                guard let name = identity.idName else { throw UCIArbiterError.protocolViolation("the engine sent no id name") }
-                if let idName, idName != name { throw UCIArbiterError.protocolViolation("engines name themselves \(idName) and \(name)") }
-                idName = name
-            } catch {
-                for started in engines { await started.shutdown() }
-                await engine.shutdown()
-                throw Failure(message: "\(engineFlag) \(engineURL.path): \(error.localizedDescription)", code: .engineFailed)
-            }
-            engines.append(engine)
+        let engines: [UCIArbiter]
+        let identity: StockfishLoss.EngineIdentity
+        do {
+            (engines, identity) = try await launchEngines(engineURL: engineURL, binarySHA256: binarySHA256, depth: depth,
+                                                          count: engineCount, label: "stockfish-loss")
+        } catch {
+            throw Failure(message: "\(engineFlag) \(engineURL.path): \(error.localizedDescription)", code: .engineFailed)
         }
-        guard let idName else { throw Failure(message: "no engine started", code: .engineFailed) }
-        let identity = StockfishLoss.EngineIdentity(binarySHA256: binarySHA256, idName: idName, depth: depth,
-                                                    threads: threads, hashMB: hashMB, multiPV: multiPV)
+        let idName = identity.idName
         let cache: [String: UCIScore]
         do {
             cache = try StockfishLoss.loadCache(folder: cacheFolder, engine: identity)
@@ -213,6 +198,40 @@ enum StockfishLossCLI {
     }
 
     // MARK: - Engine work
+
+    /// `count` engines at this command's options (`Threads 1`, `Hash 64`,
+    /// `MultiPV 1`, depth `depth`), handshaken, and their identity (the cache
+    /// key's engine part). Shared with B6's audit (`NegativeAdvantageAuditCLI`).
+    /// Every engine started is shut down when any fails.
+    static func launchEngines(engineURL: URL, binarySHA256: String, depth: Int, count: Int,
+                              label: String) async throws -> (engines: [UCIArbiter], identity: StockfishLoss.EngineIdentity) {
+        let options = [UCIArbiter.Option(name: "Threads", value: String(threads)),
+                       UCIArbiter.Option(name: "Hash", value: String(hashMB)),
+                       UCIArbiter.Option(name: "MultiPV", value: String(multiPV))]
+        var engines: [UCIArbiter] = []
+        var idName: String?
+        for index in 0..<count {
+            let engine = UCIArbiter(configuration: .init(command: engineURL, options: options, goLimit: "depth \(depth)",
+                                                         label: "\(label)#\(index)", moveTimeout: .seconds(120)))
+            do {
+                try await engine.launch()
+                let identity = try await engine.handshake()
+                guard let name = identity.idName else { throw UCIArbiterError.protocolViolation("the engine sent no id name") }
+                if let idName, idName != name { throw UCIArbiterError.protocolViolation("engines name themselves \(idName) and \(name)") }
+                idName = name
+            } catch {
+                for started in engines { await started.shutdown() }
+                await engine.shutdown()
+                throw error
+            }
+            engines.append(engine)
+        }
+        guard let idName else {
+            throw UCIArbiterError.protocolViolation("no engine started")
+        }
+        return (engines, StockfishLoss.EngineIdentity(binarySHA256: binarySHA256, idName: idName, depth: depth,
+                                                      threads: threads, hashMB: hashMB, multiPV: multiPV))
+    }
 
     /// Every job's score: cached ones from `cache`, the rest searched on the
     /// engines (each its own task, pulling the next job), new rows published

@@ -433,6 +433,41 @@ enum CommandLineHelp {
                                       (cross-model CKA and channel matching). Exit 240 usage, 241 input,
                                       242 output, 243 set, 244 pass, 245 readback disagrees, 246 replay
                                       missing.
+      --concept-probes <model> --activation-sample-file <file> --activation-stats-folder <F3 folder>
+          --concept-seed <n> --concept-out <new folder>
+                                      A3 concept probes: per site, ridge probes of the board labels (square
+                                      labels from the vector at the square, position labels from board
+                                      means), fitted on the statistics' train fold, λ on validation, scored
+                                      on test (R², MAE; AUROC, average precision, prevalence for binary
+                                      labels), beside a control task (labels permuted within fold, square
+                                      and piece state) and its selectivity. Each fold's Gram matrix must
+                                      replay the statistics'. Exit 260 usage, 261 input, 262 output, 263
+                                      pass, 264 replay check failed.
+      --logit-lens <model> --lens-out <new folder> [--activation-stats-folder <F3 or paired folder>]
+          [--ablation-set large|wide|200 | --probe-set-file <set.json>] [--lens-chunk-positions <n>]
+                                      A4 logit lens on puzzles: per block, a network whose heads read that
+                                      block's state (raw lens; the tuned lens maps it to the last block's
+                                      state by a ridge fit on the statistics), scored like production:
+                                      per-puzzle ranks by depth, per theme the first block whose median
+                                      rank is 1. Exit 270 usage, 271 input, 272 output, 273 pass, 274 the
+                                      last block's raw lens differs from production.
+      --representation-similarity <statistics folder> --similarity-out <new file>
+                                      A8 from F3 statistics (CPU only): debiased linear CKA between every
+                                      two sites (one model) or every A and B site (a paired pass), and for
+                                      a paired pass each shared site's diagonal correlation and channel
+                                      matching (Hungarian on train-fold r, accepted at test-fold r ≥ 0.5).
+                                      Exit 250 usage, 251 input, 252 output.
+      --negadv-audit <trainer-state model> --negadv-corpus <id or folder> --negadv-seed <n>
+          --negadv-out <new folder> [--negadv-batches 4] [--negadv-buffer-positions 400000]
+          [--negadv-corpus-start-game 0] [--negadv-later <model,…>]
+          [--stockfish <engine> --stockfish-cache <folder> [--stockfish-depth 14] [--stockfish-engines 4]]
+                                      B6 negative-advantage audit on an offline trainer snapshot: batches
+                                      drawn with the run's sampler settings, the trainer's own advantage,
+                                      the unlikelihood branch's gradient share at the logits, pushed-down
+                                      moves by type and phase, whether later checkpoints play them and
+                                      whether they are sound (Stockfish loss ≤ 50 cp). The snapshot file
+                                      and the trainer's state must be unchanged after. Exit 280 usage, 281
+                                      input, 282 output, 283 pass, 284 snapshot changed, 285 engine.
       --describe-model <file> [<file> ...]
                                       Print each model file as this build reads it, one JSON line per
                                       file (header only): the resolved architecture (format-version rules

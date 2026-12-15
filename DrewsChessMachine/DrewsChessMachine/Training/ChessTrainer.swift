@@ -1407,6 +1407,24 @@ final class ChessTrainer: @unchecked Sendable {
     /// `advFloored=` count (`AdvantagePowerStepLog`) both read it.
     static let advantagePowerFloor: Double = 0.04
 
+    /// The ε under the square root of the advantage's RMS normalization:
+    /// `A / sqrt(max(E[A²], advantagePowerFloor) + ε)`. One constant for the
+    /// training graph and B6's audit (`NegativeAdvantageAudit`), which
+    /// recomputes the normalization on the CPU.
+    static let advantageNormEpsilon: Double = 1e-6
+
+    /// The draw-penalty rewrite of a batch's outcomes: every draw (`z` exactly
+    /// 0.0) becomes `−drawPenalty` when the penalty is positive. The training
+    /// step's one rewrite, shared with B6's audit so the audit's advantage is
+    /// the step's.
+    static func applyDrawPenalty(_ drawPenalty: Float, to zs: UnsafeMutablePointer<Float>, count: Int) {
+        guard drawPenalty > 0 else { return }
+        let penalty = -drawPenalty
+        for i in 0..<count where zs[i] == 0.0 {
+            zs[i] = penalty
+        }
+    }
+
     var learningRate: Float
     /// Base batch size at which `learningRate` and `weightDecayC`
     /// are taken as-is when sqrt-batch scaling is enabled. A step
@@ -4088,7 +4106,7 @@ final class ChessTrainer: @unchecked Sendable {
             advantagePowerFloor,
             name: "advantage_power_for_norm"
         )
-        let advantageNormEps = graph.constant(1e-6, dataType: lossDType)
+        let advantageNormEps = graph.constant(Self.advantageNormEpsilon, dataType: lossDType)
         let advantageRMSForNorm = graph.squareRoot(
             with: graph.addition(
                 advantagePowerForNorm,
@@ -6329,13 +6347,7 @@ final class ChessTrainer: @unchecked Sendable {
             // the next `sample()` call.
             // One read: the test and the value come from one setting even
             // when the popover writes it mid-step.
-            let drawPenalty = self.drawPenalty
-            if drawPenalty > 0 {
-                let penalty = -drawPenalty
-                for i in 0..<batchSize where zs[i] == 0.0 {
-                    zs[i] = penalty
-                }
-            }
+            Self.applyDrawPenalty(self.drawPenalty, to: zs, count: batchSize)
 
             // The batch's hash (Part B of the GPU fault forensics plan): the
             // exact boards, moves and outcomes this step trains on, hashed on

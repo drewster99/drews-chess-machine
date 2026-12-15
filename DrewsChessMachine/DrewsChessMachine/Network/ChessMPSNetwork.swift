@@ -108,6 +108,15 @@ final class ChessMPSNetwork: @unchecked Sendable {
     /// statistics until `loadWeights` has run.
     ///
     /// `.package` (not yet implemented) would skip warmup too.
+    /// Wraps an analysis network built elsewhere (A4's lens networks,
+    /// `ChessNetwork(logitLens:)`), so the one puzzle scorer
+    /// (`TacticalProbeRunner.runBatch`) scores it exactly as it scores
+    /// production. The caller has loaded its weights.
+    init(analysisNetwork network: ChessNetwork) {
+        self.network = network
+        buildTimeMs = 0
+    }
+
     init(_ mode: NetworkInitMode, arch: NetworkArchitecture = .current) throws {
         let start = CFAbsoluteTimeGetCurrent()
 
