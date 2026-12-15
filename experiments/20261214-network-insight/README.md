@@ -543,8 +543,8 @@ Trainer PIDs and logs are inside `phase4/run_gpu.sh`.
 ## Phase 5 — activation statistics, statistics per unit, feature cards (2026-12-15)
 
 Model: R-mxrv 782,000 (`20261201-mxrv-elite-unlik-latest-step782000.safetensors`, model ID `20261210-1628-iEMZ`, bf16).
-Data: frozen build DCM-3045-fef5d724 (code `fef5d724`; the validation-only fixes after it, `insight-plan-notes.md`
-"Phase 5" third review, change no number below). Decisions and review verdicts: `insight-plan-notes.md` "Phase 5".
+Data: frozen build DCM-3045-fef5d724 (code `fef5d724`; the validation-only fixes after it, `08223ced` and `4c721c33` (`insight-plan-notes.md`
+"Phase 5" third and fourth reviews), change no number below). Decisions and review verdicts: `insight-plan-notes.md` "Phase 5".
 
 ### The sample (`--activation-sample`, CPU)
 
