@@ -185,6 +185,63 @@ final class RepresentationSimilarityTests: XCTestCase {
         }
     }
 
+    /// Protects: the report reads train for the matching and test for its
+    /// acceptance (V-A8 wiring through a written paired folder): a channel
+    /// pair correlated on train and independent on test is matched but not
+    /// accepted, with the test fold's own r. Fails if the report passed train
+    /// twice or test for the fit.
+    func testTheReportFitsOnTrainAndScoresOnTest() throws {
+        var random = DCMRandom(seed: 53)
+        func fold(related: Bool) -> [String: [Float]] {
+            let x = randomRows(400, 3, &random)
+            let y = related ? x.map { row in row.map { $0 + 0.1 * Float(gaussian(&random)) } } : randomRows(400, 3, &random)
+            return ["A:s": x.flatMap { $0 }, "B:s": y.flatMap { $0 }]
+        }
+        let values: [ActivationSample.Fold: [String: [Float]]] = [.train: fold(related: true), .validation: fold(related: true),
+                                                                   .test: fold(related: false)]
+        let folder = try InsightStatisticsFixtures.write(
+            kind: "pair", sites: [.init(name: "A:s", units: 3, squares: 1), .init(name: "B:s", units: 3, squares: 1)],
+            values: values, count: 400, models: [("A", "a"), ("B", "b")], testCase: self)
+        let stored = try ActivationStatsFile.read(folder: folder)
+        let report = try RepresentationSimilarityCLI.similarityReport(stored)
+        let matching = try XCTUnwrap((report["matching"] as? [[String: Any]])?.first)
+        let matches = try XCTUnwrap(matching["matches"] as? [[String: Any]])
+        XCTAssertEqual(matches.count, 3)
+        let test = try RepresentationSimilarityCLI.gram(stored, "gram_position", fold: .test)
+        let layout = stored.manifest.positionLayout
+        let a = try XCTUnwrap(RepresentationSimilarity.columns(of: "A:s", in: layout))
+        let b = try XCTUnwrap(RepresentationSimilarity.columns(of: "B:s", in: layout))
+        let testR = ChannelCorrelation.matrix(test, a.features, b.features)
+        for match in matches {
+            let i = try XCTUnwrap(match["a"] as? Int), j = try XCTUnwrap(match["b"] as? Int)
+            XCTAssertEqual(i, j, "train pairs channel c with c")
+            XCTAssertGreaterThan(try XCTUnwrap(match["train_r"] as? Double), 0.9)
+            XCTAssertEqual(try XCTUnwrap(match["test_r"] as? Double), testR[i * 3 + j], accuracy: 1e-12)
+            XCTAssertEqual(match["accepted"] as? Bool, false)
+        }
+    }
+
+    /// Protects: a statistics manifest edited so one fold's Gram block points
+    /// at another fold's bytes (the data hash still matches) is refused
+    /// before any consumer reads it. Fails if fold blocks could overlap.
+    func testAManifestPointingOneFoldAtAnothersBytesIsRefused() throws {
+        var random = DCMRandom(seed: 59)
+        let fold = ["A:s": randomRows(50, 2, &random).flatMap { $0 }, "B:s": randomRows(50, 2, &random).flatMap { $0 }]
+        let folder = try InsightStatisticsFixtures.write(
+            kind: "pair", sites: [.init(name: "A:s", units: 2, squares: 1), .init(name: "B:s", units: 2, squares: 1)],
+            values: [.train: fold, .validation: fold, .test: fold], count: 50, models: [("A", "a"), ("B", "b")], testCase: self)
+        XCTAssertNoThrow(try ActivationStatsFile.read(folder: folder))
+        let manifestURL = folder.appendingPathComponent(ActivationStatsFile.manifestName)
+        var manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any])
+        var blocks = try XCTUnwrap(manifest["blocks"] as? [[String: Any]])
+        let trainIndex = try XCTUnwrap(blocks.firstIndex { $0["name"] as? String == "gram_position" && $0["fold"] as? String == "train" })
+        let testIndex = try XCTUnwrap(blocks.firstIndex { $0["name"] as? String == "gram_position" && $0["fold"] as? String == "test" })
+        blocks[testIndex]["offset"] = blocks[trainIndex]["offset"]
+        manifest["blocks"] = blocks
+        try JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]).write(to: manifestURL)
+        XCTAssertThrowsError(try ActivationStatsFile.read(folder: folder))
+    }
+
     /// Protects: matching fits on train and judges on test. A known channel
     /// permutation (plus noise) is recovered exactly and accepted; pure-noise
     /// channels whose train correlations clear 0.5 by chance (few train

@@ -111,7 +111,11 @@ enum NegativeAdvantageAudit {
         return (positive, negative)
     }
 
+    /// The Euclidean norm, scaled by the largest magnitude first so tiny
+    /// components do not square to zero (nor huge ones to infinity).
     static func norm(_ values: [Double]) -> Double {
-        values.reduce(0.0) { $0 + $1 * $1 }.squareRoot()
+        let scale = values.reduce(0.0) { max($0, abs($1)) }
+        guard scale > 0, scale.isFinite else { return scale }
+        return scale * values.reduce(0.0) { $0 + ($1 / scale) * ($1 / scale) }.squareRoot()
     }
 }

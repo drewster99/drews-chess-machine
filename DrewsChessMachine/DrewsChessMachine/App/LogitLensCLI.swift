@@ -89,8 +89,9 @@ enum LogitLensCLI {
         let map: LogitLensReadout.Map
         let lambda: Double
         let lambdaRelative: Double
-        /// 1 − Σ validation SSE / Σ validation SST over the target channels.
-        let validationR2: Double
+        /// 1 − Σ validation SSE / Σ validation SST over the target channels;
+        /// nil when the targets are constant on the validation rows.
+        let validationR2: Double?
         let validationErrorsByLambda: [Double]
     }
 
@@ -100,6 +101,9 @@ enum LogitLensCLI {
     /// summed error on `validation` kept for the whole map.
     static func fitTunedLens(train: GramSums, validation: GramSums, features featureColumns: [Int],
                              targets targetColumns: [Int]) throws -> TunedFit {
+        guard validation.rows > 0 else {
+            throw InsightLinearAlgebra.AlgebraError.tooFewRows("no validation rows to choose the penalty on")
+        }
         let scale = RidgeFit.penaltyScale(train, features: featureColumns)
         var best: (fit: RidgeFit, error: Double, alpha: Double)?
         var errors: [Double] = []
@@ -120,7 +124,7 @@ enum LogitLensCLI {
         for f in 0..<p { for t in 0..<q { weight[t * p + f] = Float(best.fit.weights[f * q + t]) } }
         return TunedFit(map: LogitLensReadout.Map(weight: weight, bias: best.fit.intercepts.map(Float.init), inputs: p, outputs: q),
                         lambda: best.fit.lambda, lambdaRelative: best.alpha,
-                        validationR2: total > 0 ? 1 - best.error / total : .nan, validationErrorsByLambda: errors)
+                        validationR2: total > 0 ? 1 - best.error / total : nil, validationErrorsByLambda: errors)
     }
 
     /// Never returns when the command is on the command line.
@@ -196,20 +200,13 @@ enum LogitLensCLI {
         let lastWithinTolerance = !AblationRunFolder.intactOutsideTolerance(solveDifferences: lastDifferences,
                                                                             puzzles: probes.count)
         let lastMaxNLL = zip(last.record.nll, production.nll).map { abs(Double($0) - Double($1)) }.max() ?? 0
-        let themes = puzzleThemes(battery)
         var summary = summaryHeader(modelURL: modelURL, identity: identity, battery: battery, arch: arch,
                                     production: production, lastDifferences: lastDifferences, lastMaxNLL: lastMaxNLL,
                                     lastWithinTolerance: lastWithinTolerance)
+        addLenses(lenses, to: &summary, battery: battery, lastBlock: blocks - 1)
         summary["chunk_positions"] = chunk
         summary["seconds"] = Date().timeIntervalSince(started)
         if !statsReference.isEmpty { summary["statistics"] = statsReference }
-        summary["lenses"] = lenses.map { lensSummary($0.name, kind: $0.kind, block: $0.block, record: $0.record, fit: $0.fit,
-                                                     lastBlock: blocks - 1) }
-        for kind in ["raw", "tuned"] {
-            let ordered = lenses.filter { $0.kind == kind }.sorted { $0.block < $1.block }
-            guard !ordered.isEmpty else { continue }
-            summary["themes_\(kind)"] = firstRankOneDepth(themes: themes, lenses: ordered.map { ($0.block, $0.record) })
-        }
         guard lastWithinTolerance else {
             fail("error: the raw lens at the last block changes \(lastDifferences) of \(probes.count) puzzles against "
                  + "production, outside the intact rule; the lens network is not production's graph (no summary written; "
@@ -326,6 +323,20 @@ enum LogitLensCLI {
         return summary
     }
 
+    /// Each lens's summary, and per kind the themes' first block at median
+    /// rank 1.
+    static func addLenses(_ lenses: [ScoredLens], to summary: inout [String: Any], battery: ProbeModelCLI.ProbeBattery,
+                          lastBlock: Int) {
+        summary["lenses"] = lenses.map { lensSummary($0.name, kind: $0.kind, block: $0.block, record: $0.record, fit: $0.fit,
+                                                     lastBlock: lastBlock) }
+        let themes = puzzleThemes(battery)
+        for kind in ["raw", "tuned"] {
+            let ordered = lenses.filter { $0.kind == kind }.sorted { $0.block < $1.block }
+            guard !ordered.isEmpty else { continue }
+            summary["themes_\(kind)"] = firstRankOneDepth(themes: themes, lenses: ordered.map { ($0.block, $0.record) })
+        }
+    }
+
     /// One lens's summary: its record's, plus the tuned fit's.
     static func lensSummary(_ name: String, kind: String, block: Int, record: AblationPassRecord, fit: TunedFit?,
                             lastBlock: Int) -> [String: Any] {
@@ -335,8 +346,8 @@ enum LogitLensCLI {
         entry["block"] = block
         if let fit {
             var fitEntry: [String: Any] = ["lambda": fit.lambda, "lambda_relative": fit.lambdaRelative,
-                                           "validation_r2": fit.validationR2,
                                            "validation_sse_by_lambda": fit.validationErrorsByLambda]
+            fitEntry["validation_r2"] = fit.validationR2.map { $0 as Any } ?? NSNull()
             fitEntry["max_abs_weight_minus_identity"] = block == lastBlock ? maxIdentityDeviation(fit.map) as Any : NSNull()
             entry["fit"] = fitEntry
         }

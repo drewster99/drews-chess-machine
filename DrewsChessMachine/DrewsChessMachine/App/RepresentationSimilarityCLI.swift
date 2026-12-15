@@ -80,7 +80,13 @@ enum RepresentationSimilarityCLI {
               let dimension = block.dimension else {
             throw ActivationStatistics.StatisticsError.shape("no \(name) of fold \(fold.rawValue)")
         }
-        return try GramSums(dimension: dimension, matrix: try stored.block(name, fold: fold))
+        let sums = try GramSums(dimension: dimension, matrix: try stored.block(name, fold: fold))
+        // The constant column's own count is the rows the block holds.
+        guard sums.rows == Double(block.observations) else {
+            throw ActivationStatistics.StatisticsError.shape("\(name) of fold \(fold.rawValue) counts \(sums.rows) rows, its "
+                + "manifest \(block.observations)")
+        }
+        return sums
     }
 
     /// The report for one statistics folder (see the type doc).

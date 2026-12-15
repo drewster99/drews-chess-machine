@@ -28,7 +28,11 @@ final class LogitLensTests: XCTestCase {
             let copied = (Array(policy), Array(probs))
             box.withLock { $0 = copied }
         }
-        return box.withLock { (policy: $0.0, probs: $0.1) }
+        let outputs = box.withLock { (policy: $0.0, probs: $0.1) }
+        // `maxAbsDifference` would pass over a NaN; every output must be finite.
+        XCTAssertTrue(outputs.policy.allSatisfy(\.isFinite) && outputs.probs.allSatisfy(\.isFinite))
+        XCTAssertFalse(outputs.policy.isEmpty)
+        return outputs
     }
 
     /// Protects: the lens network replaces only the tensor the tower-end BN
@@ -138,43 +142,11 @@ final class LogitLensTests: XCTestCase {
         let tuned = try LogitLensCLI.fitTunedLens(train: train, validation: validation, features: [1, 2, 3], targets: [4, 5, 6])
         for o in 0..<3 {
             for i in 0..<3 { XCTAssertEqual(Double(tuned.map.weight[o * 3 + i]), a[o][i], accuracy: 1e-3) }
+            XCTAssertEqual(Double(tuned.map.bias[o]), b[o], accuracy: 1e-3)
         }
+        XCTAssertEqual(try XCTUnwrap(tuned.validationR2), 1, accuracy: 1e-6)
         let selfFit = try LogitLensCLI.fitTunedLens(train: train, validation: validation, features: [1, 2, 3], targets: [1, 2, 3])
         XCTAssertLessThan(LogitLensCLI.maxIdentityDeviation(selfFit.map), 1e-3)
-    }
-
-    /// A statistics folder of `kind` (`single`, or `pair` with the fixture
-    /// model as B) holding the fixture's two block states over its boards,
-    /// written by the statistics writer; the same rows in every fold.
-    private func writeStatistics(kind: String, values: [String: [Float]], count: Int, modelSHA256: String) throws -> URL {
-        let prefix = kind == "pair" ? "B:" : ""
-        let specs = ["block0.state", "block1.state"].map {
-            ActivationStatsAccumulator.SiteSpec(name: prefix + $0, units: 16, squares: 64)
-        }
-        let accumulator = ActivationStatsAccumulator(sites: specs, withLabels: false, withMoments: false)
-        var named: [String: [Float]] = [:]
-        for (site, data) in values { named[prefix + site] = data }
-        for fold in ActivationSample.Fold.allCases {
-            try accumulator.add(fold: fold, count: count, values: named, sampleIndices: Array(0..<count),
-                                squareLabels: [], globalLabels: [])
-        }
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LogitLensTests-\(UUID().uuidString)")
-        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
-        let models = kind == "pair"
-            ? [ActivationStatsFile.ModelRef(role: "A", path: "a", modelID: "a", fileSHA256: "other", encoding: "basic30"),
-               ActivationStatsFile.ModelRef(role: "B", path: "b", modelID: "b", fileSHA256: modelSHA256, encoding: "basic30")]
-            : [ActivationStatsFile.ModelRef(role: "model", path: "m", modelID: "m", fileSHA256: modelSHA256, encoding: "basic30")]
-        let sample = ActivationStatsFile.SampleRef(path: "s", sha256: "s", corpusID: "c", positions: count, folds: [:])
-        try ActivationStatsFile.write(folder: folder, manifest: { blocks, digest, heaps in
-            ActivationStatsFile.Manifest(
-                schema: ActivationStatsFile.schema, kind: kind, build: 0, git: "test", models: models, sample: sample,
-                chunkPositions: count, sites: specs.map { .init(name: $0.name, site: $0.name, role: kind == "pair" ? "B" : "model",
-                                                                 units: 16, squares: 64) },
-                squareLabels: [], globalLabels: [], squareLayout: accumulator.squareLayout,
-                positionLayout: accumulator.positionLayout, agreements: [], heapCapacity: nil, blocks: blocks,
-                dataSHA256: digest, heapsSHA256: heaps, seconds: 0)
-        }, accumulator: accumulator)
-        return folder
     }
 
     /// Protects: the CLI's tuned-lens fitting (`tunedLenses`) reads the right
@@ -194,7 +166,13 @@ final class LogitLensTests: XCTestCase {
         let values = ["block0.state": try XCTUnwrap(read.sites[.blockState(block: 0)]),
                       "block1.state": try XCTUnwrap(read.sites[.blockState(block: 1)])]
         for kind in ["single", "pair"] {
-            let folder = try writeStatistics(kind: kind, values: values, count: boards.count, modelSHA256: "fixture")
+            let prefix = kind == "pair" ? "B:" : ""
+            let named = Dictionary(uniqueKeysWithValues: values.map { (prefix + $0.key, $0.value) })
+            let folder = try InsightStatisticsFixtures.write(
+                kind: kind, sites: ["block0.state", "block1.state"].map { .init(name: prefix + $0, units: 16, squares: 64) },
+                values: Dictionary(uniqueKeysWithValues: ActivationSample.Fold.allCases.map { ($0, named) }),
+                count: boards.count, models: kind == "pair" ? [("A", "other"), ("B", "fixture")] : [("model", "fixture")],
+                testCase: self)
             let (fits, reference) = try LogitLensCLI.tunedLenses(statsURL: folder, fileSHA256: "fixture", arch: arch)
             XCTAssertLessThan(LogitLensCLI.maxIdentityDeviation(try XCTUnwrap(fits[1]).map), 1e-3, kind)
             XCTAssertGreaterThan(LogitLensCLI.maxIdentityDeviation(try XCTUnwrap(fits[0]).map), 1e-2, kind)

@@ -711,18 +711,29 @@ enum ActivationStatsFile {
         guard AblationRunFolder.hex(SHA256.hash(data: data)) == manifest.dataSHA256 else {
             throw ActivationStatistics.StatisticsError.shape("\(dataName) does not match its manifest's SHA-256")
         }
-        // The manifest (unhashed) says where every Gram column lies: each
-        // Gram block's dimension must be its layout's, and the layouts the
-        // tiling the accumulator writes, before any consumer indexes by them.
-        for (name, layout) in [("gram_square", manifest.squareLayout), ("gram_position", manifest.positionLayout)] {
-            let grams = manifest.blocks.filter { $0.name == name && $0.site == nil }
-            guard grams.count == ActivationSample.Fold.allCases.count else {
-                throw ActivationStatistics.StatisticsError.shape("\(grams.count) \(name) blocks, not one per fold")
+        // The manifest (unhashed) says where every block and Gram column
+        // lies. The blocks must tile `stats.bin` without overlap (an edited
+        // offset cannot point one fold's block at another's bytes); each fold
+        // has one Gram block of each kind, whose dimension is its layout's and
+        // whose observations are the fold's rows; the layouts are the tiling
+        // the accumulator writes. All before any consumer indexes by them.
+        var next = 0
+        for block in manifest.blocks.sorted(by: { $0.offset < $1.offset }) {
+            guard block.offset >= next, block.count >= 0, block.count <= data.count / 8 - block.offset else {
+                throw ActivationStatistics.StatisticsError.shape("block \(block.name) of fold \(block.fold) overlaps another "
+                    + "or lies outside \(dataName)")
             }
-            for gram in grams {
-                guard let dimension = gram.dimension, (1...ActivationFeatureLayout.maximumDimension).contains(dimension),
-                      gram.count == dimension * dimension else {
-                    throw ActivationStatistics.StatisticsError.shape("\(name) of fold \(gram.fold) is not a square matrix")
+            next = block.offset + block.count
+        }
+        for (name, layout, rowsPerPosition) in [("gram_square", manifest.squareLayout, 64), ("gram_position", manifest.positionLayout, 1)] {
+            for fold in ActivationSample.Fold.allCases {
+                let grams = manifest.blocks.filter { $0.name == name && $0.site == nil && $0.fold == fold.rawValue }
+                guard grams.count == 1, let gram = grams.first, let dimension = gram.dimension,
+                      (1...ActivationFeatureLayout.maximumDimension).contains(dimension), gram.count == dimension * dimension,
+                      let positions = manifest.sample.folds[fold.rawValue]?.positions,
+                      gram.observations == positions * rowsPerPosition else {
+                    throw ActivationStatistics.StatisticsError.shape("\(name) of fold \(fold.rawValue) is missing, repeated, not "
+                        + "square or not the fold's rows")
                 }
                 try layout.validate(dimension: dimension)
             }

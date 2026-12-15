@@ -325,7 +325,7 @@ enum NegativeAdvantageAuditCLI {
                                   streamName: streamName, batchSize: batchSize, epsilon: epsilon)
         report["samples"] = samples
         let normTotal = positiveNormTotal + negativeNormTotal
-        report["gradient_share_at_logits"] = ["negative": normTotal > 0 ? negativeNormTotal / normTotal : 0,
+        report["gradient_share_at_logits"] = ["negative": normTotal > 0 ? negativeNormTotal / normTotal as Any : NSNull(),
                                               "positive_norm_sum": positiveNormTotal,
                                               "negative_norm_sum": negativeNormTotal] as [String: Any]
         report["batches_detail"] = batchRows
@@ -347,25 +347,38 @@ enum NegativeAdvantageAuditCLI {
         Darwin.exit(0)
     }
 
+    /// Whether `candidate` continues `snapshot`'s training: a later file of
+    /// the snapshot's own segment, or a file whose recorded earlier segments
+    /// include the snapshot's segment left at or after the snapshot's step.
+    /// A sibling (another branch, or a resume from an earlier file of the
+    /// segment, which records the segment as it was at that earlier file)
+    /// does not.
+    static func continues(_ candidate: LineageRecord, snapshot: LineageRecord, snapshotStep: Int, candidateStep: Int) -> Bool {
+        guard candidate.run.lineageRunID == snapshot.run.lineageRunID, candidateStep > snapshotStep else { return false }
+        if candidate.run.segmentID == snapshot.run.segmentID { return true }
+        return candidate.segments.contains { segment in
+            segment.segmentID == snapshot.run.segmentID && (segment.endTrainerStep.map { $0 >= snapshotStep } ?? false)
+        }
+    }
+
     /// For each later checkpoint, which pushed-down moves it ranks first, and
-    /// its report row. A later checkpoint is one of the snapshot's own run
-    /// (the same lineage run ID) at a recorded trainer step strictly above
-    /// the snapshot's; anything else is refused, named.
+    /// its report row. A later checkpoint continues the snapshot's training
+    /// (`continues`); anything else is refused, named.
     static func laterPlays(_ urls: [URL], snapshot: ModelCheckpointFile, snapshotStep: Int, pushed: [Pushed]) throws
         -> (plays: [[Bool]], rows: [[String: Any]]) {
         var plays: [[Bool]] = []
         var rows: [[String: Any]] = []
-        guard let run = snapshot.safetensorsProvenance?.lineage.record?.run.lineageRunID else {
-            throw AblationError.passFailed("the snapshot records no lineage run, so no checkpoint can be shown to be a later one of it")
+        guard let snapshotRecord = snapshot.safetensorsProvenance?.lineage.record else {
+            throw AblationError.passFailed("the snapshot records no lineage, so no checkpoint can be shown to be a later one of it")
         }
         let encoding = snapshot.architecture.inputEncoding
         for url in urls {
             let (laterFile, laterIdentity) = try AblationRunFolder.loadModel(at: url)
-            guard laterFile.safetensorsProvenance?.lineage.record?.run.lineageRunID == run else {
-                throw AblationError.passFailed("\(url.path) is not of the snapshot's run (lineage run \(run))")
-            }
-            guard let laterStep = laterFile.metadata.trainerSchedule?.completedTrainSteps, laterStep > snapshotStep else {
-                throw AblationError.passFailed("\(url.path) records no trainer step above the snapshot's \(snapshotStep)")
+            guard let laterRecord = laterFile.safetensorsProvenance?.lineage.record,
+                  let laterStep = laterFile.metadata.trainerSchedule?.completedTrainSteps,
+                  continues(laterRecord, snapshot: snapshotRecord, snapshotStep: snapshotStep, candidateStep: laterStep) else {
+                throw AblationError.passFailed("\(url.path) does not continue the snapshot's training past step \(snapshotStep) "
+                    + "(same lineage run, its segment left at or after that step)")
             }
             guard laterFile.architecture.inputEncoding == encoding else {
                 throw AblationError.passFailed("\(url.path) encodes \(laterFile.architecture.inputEncoding.rawValue), "
@@ -511,7 +524,10 @@ enum NegativeAdvantageAuditCLI {
             positiveNorm += NegativeAdvantageAudit.norm(gradients.positive)
             negativeNorm += gNegative
             samples += 1
-            guard gNegative > 0 else { continue }
+            // Pushed down: the unlikelihood branch's weight is positive (a
+            // negative advantage and another legal move), whatever the size
+            // of its gradient.
+            guard normalized < 0, legalIndices.count > 1 else { continue }
             let labels = try BoardConceptLabels(state)
             let types = try labels.moveTypes(move)
             pushed.append(Pushed(batch: batch, index: index, planes: planes, state: state, legal: legal, move: move,
@@ -522,7 +538,8 @@ enum NegativeAdvantageAuditCLI {
         let total = positiveNorm + negativeNorm
         let row: [String: Any] = ["batch": batch, "positions": count, "pushed_down": pushed.count,
                                   "advantage_mean_square": advantage.meanSquare, "gradient_norm_positive": positiveNorm,
-                                  "gradient_norm_negative": negativeNorm, "negative_share": total > 0 ? negativeNorm / total : 0]
+                                  "gradient_norm_negative": negativeNorm,
+                                  "negative_share": total > 0 ? negativeNorm / total as Any : NSNull()]
         return AuditedBatch(pushed: pushed, positiveNorm: positiveNorm, negativeNorm: negativeNorm, samples: samples, row: row)
     }
 
@@ -690,51 +707,57 @@ enum NegativeAdvantageAuditCLI {
             try await StockfishLossCLI.launchEngines(engineURL: engineURL, binarySHA256: binarySHA256, depth: depth, count: count,
                                                      label: "negadv")
         }
-        // Read here, on the calling thread: the cache scan is synchronous work.
-        let cache: [String: UCIScore]
+        // Everything but the engines' searches runs here, on the calling
+        // thread (the cache scan, the child positions, the values): only the
+        // engine calls cross into the async bridge.
         do {
-            cache = try StockfishLoss.loadCache(folder: cacheFolder, engine: identity)
+            let losses = try soundLosses(samples, fens: fens, engines: engines, identity: identity, cacheFolder: cacheFolder)
+            try runBlocking { for engine in engines { await engine.shutdown() } }
+            return (losses, ["path": engineURL.path, "binary_sha256": binarySHA256, "id_name": identity.idName,
+                             "depth": depth, "processes": engines.count, "evaluated": samples.count])
         } catch {
             try runBlocking { for engine in engines { await engine.shutdown() } }
             throw error
         }
-        return try runBlocking {
-            do {
-                var jobs: [StockfishLossCLI.Job] = []
-                for (k, sample) in samples.enumerated() {
-                    jobs.append(StockfishLossCLI.Job(fen: fens[k], move: StockfishLossCLI.bestMoveKey, searchFEN: fens[k]))
-                    if let job = StockfishLossCLI.childJob(state: sample.state, fen: fens[k], move: sample.move).job { jobs.append(job) }
-                }
-                var results = try await StockfishLossCLI.evaluate(jobs, engines: engines, identity: identity, cache: cache,
-                                                                  cacheFolder: cacheFolder)
-                var bestMoves: [ChessMove] = []
-                var bestJobs: [StockfishLossCLI.Job] = []
-                for (k, sample) in samples.enumerated() {
-                    guard let uci = results[StockfishLoss.cacheKey(fen: fens[k], move: StockfishLossCLI.bestMoveKey)]?.best,
-                          let best = ChessMove.parseUCI(uci, legal: sample.legal) else {
-                        throw AblationError.passFailed("no Stockfish best move for \(fens[k])")
-                    }
-                    bestMoves.append(best)
-                    if let job = StockfishLossCLI.childJob(state: sample.state, fen: fens[k], move: best).job { bestJobs.append(job) }
-                }
-                var known = cache
-                for (key, found) in results { known[key] = found.score }
-                let bestResults = try await StockfishLossCLI.evaluate(bestJobs, engines: engines, identity: identity,
-                                                                      cache: known, cacheFolder: cacheFolder)
-                results.merge(bestResults) { current, _ in current }
-                var losses: [Int] = []
-                for (k, sample) in samples.enumerated() {
-                    let moveValue = try StockfishLossCLI.moverValue(state: sample.state, fen: fens[k], move: sample.move, results: results)
-                    let bestValue = try StockfishLossCLI.moverValue(state: sample.state, fen: fens[k], move: bestMoves[k], results: results)
-                    losses.append(StockfishLoss.loss(rightValue: bestValue, playedValue: moveValue))
-                }
-                for engine in engines { await engine.shutdown() }
-                return (losses, ["path": engineURL.path, "binary_sha256": binarySHA256, "id_name": identity.idName,
-                                 "depth": depth, "processes": engines.count, "evaluated": samples.count])
-            } catch {
-                for engine in engines { await engine.shutdown() }
-                throw error
-            }
+    }
+
+    /// B1's loss of each sample's move against Stockfish's best move.
+    private static func soundLosses(_ samples: [Pushed], fens: [String], engines: [UCIArbiter],
+                                    identity: StockfishLoss.EngineIdentity, cacheFolder: URL) throws -> [Int] {
+        let cache = try StockfishLoss.loadCache(folder: cacheFolder, engine: identity)
+        var jobs: [StockfishLossCLI.Job] = []
+        for (k, sample) in samples.enumerated() {
+            jobs.append(StockfishLossCLI.Job(fen: fens[k], move: StockfishLossCLI.bestMoveKey, searchFEN: fens[k]))
+            if let job = StockfishLossCLI.childJob(state: sample.state, fen: fens[k], move: sample.move).job { jobs.append(job) }
         }
+        let firstJobs = jobs
+        var results = try runBlocking {
+            try await StockfishLossCLI.evaluate(firstJobs, engines: engines, identity: identity, cache: cache, cacheFolder: cacheFolder)
+        }
+        var bestMoves: [ChessMove] = []
+        var bestJobs: [StockfishLossCLI.Job] = []
+        for (k, sample) in samples.enumerated() {
+            guard let uci = results[StockfishLoss.cacheKey(fen: fens[k], move: StockfishLossCLI.bestMoveKey)]?.best,
+                  let best = ChessMove.parseUCI(uci, legal: sample.legal) else {
+                throw AblationError.passFailed("no Stockfish best move for \(fens[k])")
+            }
+            bestMoves.append(best)
+            if let job = StockfishLossCLI.childJob(state: sample.state, fen: fens[k], move: best).job { bestJobs.append(job) }
+        }
+        var known = cache
+        for (key, found) in results { known[key] = found.score }
+        let secondJobs = bestJobs, knownScores = known
+        let bestResults = try runBlocking {
+            try await StockfishLossCLI.evaluate(secondJobs, engines: engines, identity: identity, cache: knownScores,
+                                                cacheFolder: cacheFolder)
+        }
+        results.merge(bestResults) { current, _ in current }
+        var losses: [Int] = []
+        for (k, sample) in samples.enumerated() {
+            let moveValue = try StockfishLossCLI.moverValue(state: sample.state, fen: fens[k], move: sample.move, results: results)
+            let bestValue = try StockfishLossCLI.moverValue(state: sample.state, fen: fens[k], move: bestMoves[k], results: results)
+            losses.append(StockfishLoss.loss(rightValue: bestValue, playedValue: moveValue))
+        }
+        return losses
     }
 }

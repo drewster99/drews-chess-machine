@@ -288,7 +288,8 @@ struct ActivationFeatureLayout: Codable, Equatable, Sendable {
         var end = 0
         var seen = Set<String>()
         for block in blocks {
-            guard block.width > 0, block.offset == end, seen.insert("\(block.kind.rawValue)/\(block.name)").inserted else {
+            guard block.width > 0, block.width <= expected - end, block.offset == end,
+                  seen.insert("\(block.kind.rawValue)/\(block.name)").inserted else {
                 throw ActivationStatistics.StatisticsError.shape("feature layout block \(block.kind.rawValue) \(block.name) "
                     + "does not continue the tiling at column \(end)")
             }

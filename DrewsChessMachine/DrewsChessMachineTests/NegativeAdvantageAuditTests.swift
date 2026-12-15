@@ -113,6 +113,38 @@ final class NegativeAdvantageAuditTests: XCTestCase {
                        1_000 - log(1 + exp(-1.0)), accuracy: 1e-9)
     }
 
+    /// Protects: a "later" checkpoint must continue the snapshot's training
+    /// (same lineage run; its own segment at a higher step, or a record
+    /// whose earlier segments include the snapshot's, left at or after the
+    /// snapshot's step). Read from R-mxrv's real files (skipped where absent):
+    /// 782,000 continues 450,000 across segment ends; 450,000 does not continue
+    /// 782,000; a record whose copy of the snapshot's segment ended before the
+    /// snapshot's step (a resume from an earlier file of it) does not continue
+    /// it. Fails if any higher step of the run counted as later.
+    func testALaterCheckpointMustContinueTheSnapshot() throws {
+        let models = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+            "Library/Application Support/DrewsChessMachine/Models")
+        // Each file's lineage record as its header stores it (JSON text).
+        func recordText(_ step: Int) throws -> String {
+            let url = models.appendingPathComponent("20261201-mxrv-elite-unlik-latest-step\(step).safetensors")
+            guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("R-mxrv's checkpoints are not on this Mac") }
+            return try XCTUnwrap(try ModelFileCatalog.headerMetadata(at: url)[LineageRecord.metadataKey])
+        }
+        let lateText = try recordText(782_000)
+        let early = try LineageRecord.decode(jsonText: try recordText(450_000)), late = try LineageRecord.decode(jsonText: lateText)
+        XCTAssertNotEqual(early.run.segmentID, late.run.segmentID, "the fixture must cross a segment end")
+        XCTAssertTrue(NegativeAdvantageAuditCLI.continues(late, snapshot: early, snapshotStep: 450_000, candidateStep: 782_000))
+        XCTAssertFalse(NegativeAdvantageAuditCLI.continues(early, snapshot: late, snapshotStep: 782_000, candidateStep: 450_000))
+        // The same record, but its copy of the snapshot's segment ended before 450,000.
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(lateText.utf8)) as? [String: Any])
+        var segments = try XCTUnwrap(object["segments"] as? [[String: Any]])
+        let index = try XCTUnwrap(segments.firstIndex { $0["segment_id"] as? String == early.run.segmentID })
+        segments[index]["end_trainer_step"] = 449_000
+        object["segments"] = segments
+        let rewound = try LineageRecord.decode(jsonText: String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self))
+        XCTAssertFalse(NegativeAdvantageAuditCLI.continues(rewound, snapshot: early, snapshotStep: 450_000, candidateStep: 782_000))
+    }
+
     private func trainer() throws -> ChessTrainer {
         let trainer = try ChessTrainer(
             dropoutStream: DCMRandom(seed: 1), learningRate: 0.05, weightDecayC: 0, gradClipMaxNorm: 1.0e9,

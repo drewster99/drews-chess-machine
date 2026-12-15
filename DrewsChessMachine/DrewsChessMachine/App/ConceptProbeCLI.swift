@@ -97,8 +97,16 @@ enum ConceptProbeCLI {
         }
         let networks: ActivationReadbackNetworks
         do {
-            networks = try ActivationReadbackNetworks(file: inputs.file, sites: inputs.stored.manifest.sites.map(\.site),
-                                                      label: "ConceptProbeCLI.readback")
+            // Every site of the model (the statistics' own catalog), so an
+            // edited manifest cannot drop a site (the input-only control) or
+            // all of them.
+            networks = try ActivationReadbackNetworks(file: inputs.file, sites: nil, label: "ConceptProbeCLI.readback")
+            let catalog = networks.sites.map { "\($0.id)/\($0.unitCount)/\($0.squaresPerUnit)" }
+            let recorded = inputs.stored.manifest.sites.map { "\($0.site)/\($0.units)/\($0.squares)" }
+            guard catalog == recorded else {
+                fail("error: the statistics' sites (\(recorded.count)) are not the model's catalog (\(catalog.count))",
+                     code: .inputUnusable)
+            }
         } catch {
             fail("error: readback networks: \(error.localizedDescription)", code: .passFailed)
         }
