@@ -47,6 +47,9 @@ enum ActivationStatsCLI {
     static let statsFolderFlag = "--activation-stats-folder"
     static let runFlag = "--ablation-run"
     static let sitesFlag = "--activation-sites"
+    /// Sites whose readback network may differ from production, by name
+    /// (`ActivationStatsRun.Agreement.differenceAllowed`).
+    static let allowDifferenceFlag = "--activation-allow-readback-difference"
 
     private enum ExitCode: Int32 {
         case usage = 240
@@ -217,18 +220,19 @@ enum ActivationStatsCLI {
     /// per site, each checked against production on `battery`; exits when
     /// any disagrees.
     private static func checkedNetworks(_ model: OpenedModel, sites: [String]?, battery: ProbeModelCLI.ProbeBattery,
-                                        chunk: Int, label: String)
+                                        chunk: Int, allowed: Set<String>, label: String)
         -> (ActivationReadbackNetworks, [ActivationStatsRun.Agreement]) {
         do {
             let networks = try ActivationReadbackNetworks(file: model.file, sites: sites, label: label)
             let start = Date()
-            let agreements = try networks.agreements(battery: battery, chunk: chunk) { agreement in
+            let agreements = try networks.agreements(battery: battery, chunk: chunk, allowingDifferenceAt: allowed) { agreement in
                 say(String(format: "%@ readback network %@ (chunk %d): %d of %d puzzles change solved against production, "
                            + "max |ΔNLL| %.3g (%.0f s so far)", model.identity.modelID, agreement.sites.joined(separator: ","),
                            chunk, agreement.solveDifferences, agreement.puzzles, agreement.maxNLLDifference,
-                           Date().timeIntervalSince(start)))
+                           Date().timeIntervalSince(start))
+                    + (agreement.differenceAllowed ? " (outside tolerance; allowed by name)" : ""))
             }
-            let refused = agreements.filter { !$0.withinTolerance }.flatMap(\.sites)
+            let refused = agreements.filter { !$0.accepted }.flatMap(\.sites)
             guard refused.isEmpty else {
                 fail("error: the readback networks of \(refused.joined(separator: ", ")) differ from production on more "
                      + "than one puzzle in a thousand; nothing was written", code: .readbackDisagrees)
@@ -240,6 +244,12 @@ enum ActivationStatsCLI {
     }
 
     private static let chunkLimit = 8_192
+
+    /// `--activation-allow-readback-difference`'s sites (none when absent).
+    private static func allowedSites(_ arguments: InsightCLIArguments) -> Set<String> {
+        guard let text = arguments.values[allowDifferenceFlag] else { return [] }
+        return Set(text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+    }
 
     private static func chunkPositions(_ arguments: InsightCLIArguments) throws -> Int {
         let chunk = try arguments.positiveInt(chunkFlag, defaultValue: ActivationStatsRun.defaultChunkPositions)
@@ -284,7 +294,7 @@ enum ActivationStatsCLI {
         let modelURL: URL, sampleURL: URL, outURL: URL
         do {
             arguments = try InsightCLIArguments(rawArgs, command: statsFlag, valueFlags: [
-                statsFlag, sampleFileFlag, outFlag, chunkFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag])
+                statsFlag, sampleFileFlag, outFlag, chunkFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag, allowDifferenceFlag])
             chunk = try chunkPositions(arguments)
             modelURL = try arguments.url(statsFlag)
             sampleURL = try arguments.url(sampleFileFlag)
@@ -304,7 +314,7 @@ enum ActivationStatsCLI {
         let model = openModel(modelURL)
         let battery = openBattery(arguments)
         let (networks, agreements) = checkedNetworks(model, sites: nil, battery: battery, chunk: chunk,
-                                                     label: "ActivationStatsCLI.readback")
+                                                     allowed: allowedSites(arguments), label: "ActivationStatsCLI.readback")
         let sites = networks.sites
         let accumulator = ActivationStatsAccumulator(
             sites: sites.map { .init(name: $0.id.description, units: $0.unitCount, squares: $0.squaresPerUnit) },
@@ -397,7 +407,7 @@ enum ActivationStatsCLI {
         do {
             arguments = try InsightCLIArguments(rawArgs, command: pairFlag, valueFlags: [
                 pairFlag, pairWithFlag, sampleFileFlag, sitesFlag, outFlag, chunkFlag, AblationMapCLI.setFlag,
-                ProbeModelCLI.setFileFlag])
+                ProbeModelCLI.setFileFlag, allowDifferenceFlag])
             chunk = try chunkPositions(arguments)
             urlA = try arguments.url(pairFlag)
             urlB = try arguments.url(pairWithFlag)
@@ -418,9 +428,14 @@ enum ActivationStatsCLI {
         let opened = openSample(sampleURL)
         let modelA = openModel(urlA), modelB = openModel(urlB)
         let battery = openBattery(arguments)
+        guard allowedSites(arguments).isSubset(of: Set(sitesA + sitesB)) else {
+            fail("error: \(allowDifferenceFlag) names a site in neither list of \(sitesFlag)", code: .usage)
+        }
         let (networksA, agreementsA) = checkedNetworks(modelA, sites: sitesA, battery: battery, chunk: chunk,
+                                                       allowed: allowedSites(arguments).intersection(sitesA),
                                                        label: "ActivationStatsCLI.readbackA")
         let (networksB, agreementsB) = checkedNetworks(modelB, sites: sitesB, battery: battery, chunk: chunk,
+                                                       allowed: allowedSites(arguments).intersection(sitesB),
                                                        label: "ActivationStatsCLI.readbackB")
         let readA = networksA.sites, readB = networksB.sites
         let specs = readA.map { ActivationStatsAccumulator.SiteSpec(name: "A:\($0.id)", units: $0.unitCount, squares: $0.squaresPerUnit) }
@@ -473,7 +488,7 @@ enum ActivationStatsCLI {
             // No chunk flag: the pass replays the statistics' own chunking.
             arguments = try InsightCLIArguments(rawArgs, command: "\(statsFlag) \(quietFlag)", valueFlags: [
                 statsFlag, quietFlag, sampleFileFlag, statsFolderFlag, runFlag, AblationMapCLI.setFlag,
-                ProbeModelCLI.setFileFlag])
+                ProbeModelCLI.setFileFlag, allowDifferenceFlag])
             modelURL = try arguments.url(statsFlag)
             sampleURL = try arguments.url(sampleFileFlag)
             statsURL = try arguments.url(statsFolderFlag)
@@ -558,7 +573,7 @@ enum ActivationStatsCLI {
             fail("error: \(model.url.path): \(error.localizedDescription)", code: .inputUnusable)
         }
         let (networks, agreements) = checkedNetworks(model, sites: [siteName], battery: battery, chunk: chunk,
-                                                     label: "ActivationStatsCLI.quiet")
+                                                     allowed: allowedSites(arguments), label: "ActivationStatsCLI.quiet")
         guard let site = networks.sites.first, let agreement = agreements.first else {
             fail("error: no readback network of \(siteName)", code: .passFailed)
         }

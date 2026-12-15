@@ -235,7 +235,7 @@ extension AblationRunFolder {
     /// the model file `modelFileSHA256`, whole (one name and summary per
     /// unit, every per-square table units × squares or empty on a hidden
     /// site) and taken through a readback network of that site alone that
-    /// agreed with production.
+    /// agreed with production, or whose difference was allowed by name.
     static func decodeStatistics(at url: URL, modelFileSHA256: String, site: String) throws -> AblationSiteStatistics {
         let statistics = try JSONDecoder().decode(AblationSiteStatistics.self, from: Data(contentsOf: url))
         guard statistics.site == site, statistics.schema == AblationSiteStatistics.schema else {
@@ -253,8 +253,9 @@ extension AblationRunFolder {
               statistics.weights.units.isEmpty || statistics.weights.units.count == units else {
             throw FolderError.mismatch("\(url.path) is not a whole statistics file of \(site)")
         }
-        guard statistics.readback.sites == [site], statistics.readback.withinTolerance else {
-            throw FolderError.mismatch("\(url.path) was not taken through \(site)'s own readback network agreeing with production")
+        guard statistics.readback.sites == [site], statistics.readback.accepted else {
+            throw FolderError.mismatch("\(url.path) was not taken through \(site)'s own readback network agreeing with production "
+                + "(or allowed to differ by name)")
         }
         return statistics
     }

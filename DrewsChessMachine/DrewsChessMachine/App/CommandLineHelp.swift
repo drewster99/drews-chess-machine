@@ -373,7 +373,7 @@ enum CommandLineHelp {
                                       and R-mxrv do not) vs restored ones, by board geometry: Mantel-
                                       Haenszel odds ratios over the paired records' steps, BY q. Exit 200-203.
       --ablation-analysis <run folder> --ablation-product replay|means|stats --ablation-sites <s1,…>
-          [--ablation-set large|wide|200 | --probe-set-file <set.json>]
+          [--ablation-set large|wide|200 | --probe-set-file <set.json>] [--ablation-allow-readback-difference <s1,…>]
                                       Add a product to an existing run in analysis/<product>/ (any build;
                                       never resumes the map). replay: each site's intact pass and three
                                       stored zero passes re-run on this build and compared with the
@@ -385,7 +385,9 @@ enum CommandLineHelp {
                                       fraction > 0, max, min, per square; weight norms, BN γ / β) over
                                       the regenerated reference sample through a readback network per site,
                                       each checked against production (exit 158 when one disagrees), written
-                                      to analysis/stats/<site>.json. Exit 150 usage, 151 model, 152
+                                      to analysis/stats/<site>.b<build>.<sample>.json; a site named in
+                                      --ablation-allow-readback-difference is kept although its network
+                                      differs (recorded as allowed). Exit 150 usage, 151 model, 152
                                       folder, 153 set, 154 reference, 155 pass, 157 refused.
       --activation-sample <corpus id or folder> --activation-count <n> --activation-seed <n>
           --activation-out <new file>
@@ -402,7 +404,9 @@ enum CommandLineHelp {
                                       over (position, square) rows and one over position rows (site
                                       features, squared norms, board labels: ridge and CKA terms); each
                                       unit's top 32 activations. manifest.json + stats.bin (Float64) +
-                                      heaps.json. Chunk 1-8192, default 512.
+                                      heaps.json. Chunk 1-8192, default 512. --activation-allow-readback-
+                                      difference <s1,…> (all three commands) keeps the named sites although
+                                      their network differs from production (recorded as allowed).
       --activation-stats <model> --activation-sample-file <file> --quiet-matches <site>
           --activation-stats-folder <statistics folder> [--ablation-run <map folder>]
                                       Quiet matches: for each channel's top boards, the nearest board below

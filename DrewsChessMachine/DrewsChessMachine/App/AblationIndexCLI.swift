@@ -7,7 +7,7 @@ import Foundation
 /// ```
 /// DrewsChessMachine --ablation-index <run folder> [--ablation-set large|wide|200 | --probe-set-file <set.json>]
 /// DrewsChessMachine --ablation-analysis <run folder> --ablation-product replay|means|stats --ablation-sites <s1,s2,…>
-///     [--ablation-set large|wide|200 | --probe-set-file <set.json>]
+///     [--ablation-set large|wide|200 | --probe-set-file <set.json>] [--ablation-allow-readback-difference <s1,…>]
 /// ```
 ///
 /// `--ablation-index` writes `puzzles.json` and `index/solved.bits` (CPU and
@@ -37,6 +37,9 @@ enum AblationIndexCLI {
     static let analysisFlag = "--ablation-analysis"
     static let productFlag = "--ablation-product"
     static let sitesFlag = "--ablation-sites"
+    /// `stats` only: sites whose readback network may differ from
+    /// production (`ActivationStatsRun.Agreement.differenceAllowed`).
+    static let allowReadbackDifferenceFlag = "--ablation-allow-readback-difference"
 
     private enum ExitCode: Int32 {
         case usage = 150
@@ -51,7 +54,7 @@ enum AblationIndexCLI {
 
     enum Command: Equatable {
         case index
-        case analysis(AblationRunFolder.AnalysisProductName, sites: [String])
+        case analysis(AblationRunFolder.AnalysisProductName, sites: [String], allowReadbackDifference: Set<String>)
     }
 
     struct Options: Equatable {
@@ -70,7 +73,8 @@ enum AblationIndexCLI {
         var index = 0
         let accepted: Set<String> = isIndex
             ? [indexFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag]
-            : [analysisFlag, productFlag, sitesFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag]
+            : [analysisFlag, productFlag, sitesFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag,
+               allowReadbackDifferenceFlag]
         while index < rawArgs.count {
             let token = rawArgs[index]
             guard accepted.contains(token) else {
@@ -109,7 +113,17 @@ enum AblationIndexCLI {
             guard !sites.contains(where: \.isEmpty), Set(sites).count == sites.count else {
                 throw AblationMapCLI.UsageError(message: "\(sitesFlag) holds an empty or repeated site")
             }
-            command = .analysis(product, sites: sites)
+            var allowed: Set<String> = []
+            if let text = values[allowReadbackDifferenceFlag] {
+                guard product == .stats else {
+                    throw AblationMapCLI.UsageError(message: "\(allowReadbackDifferenceFlag) applies to \(productFlag) stats only")
+                }
+                allowed = Set(text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+                guard !allowed.contains(""), allowed.isSubset(of: Set(sites)) else {
+                    throw AblationMapCLI.UsageError(message: "\(allowReadbackDifferenceFlag) names a site not in \(sitesFlag)")
+                }
+            }
+            command = .analysis(product, sites: sites, allowReadbackDifference: allowed)
         }
         guard let runPath = values[isIndex ? indexFlag : analysisFlag] else {
             throw AblationMapCLI.UsageError(message: "a run folder is required")
@@ -235,8 +249,8 @@ enum AblationIndexCLI {
         switch options.command {
         case .index:
             index(opened)
-        case .analysis(let product, let sites):
-            analysis(opened, product: product, siteNames: sites)
+        case .analysis(let product, let sites, let allowed):
+            analysis(opened, product: product, siteNames: sites, allowReadbackDifference: allowed)
         }
         withExtendedLifetime(opened.lock) {}
         SessionLogger.shared.shutdown()
@@ -335,7 +349,8 @@ enum AblationIndexCLI {
     }
 
     @MainActor
-    private static func analysis(_ opened: OpenedRun, product: AblationRunFolder.AnalysisProductName, siteNames: [String]) {
+    private static func analysis(_ opened: OpenedRun, product: AblationRunFolder.AnalysisProductName, siteNames: [String],
+                                 allowReadbackDifference: Set<String>) {
         let model = loadModel(opened)
         var sites: [AblationSiteID] = []
         for name in siteNames {
@@ -353,7 +368,7 @@ enum AblationIndexCLI {
             regenerateMeans(opened, model: model, sites: sites)
         }
         if product == .stats, refused.isEmpty {
-            statistics(opened, model: model, sites: sites)
+            statistics(opened, model: model, sites: sites, allowReadbackDifference: allowReadbackDifference)
         }
         guard refused.isEmpty else {
             fail("error: the replay check refused \(refused.joined(separator: ", ")): this build does not reproduce the "
@@ -525,7 +540,8 @@ enum AblationIndexCLI {
     /// must agree with production on the run's set; each site's file is
     /// published, then the manifest naming them.
     @MainActor
-    private static func statistics(_ opened: OpenedRun, model: LoadedModel, sites: [AblationSiteID]) {
+    private static func statistics(_ opened: OpenedRun, model: LoadedModel, sites: [AblationSiteID],
+                                   allowReadbackDifference: Set<String>) {
         let manifestURL = AblationRunFolder.analysisManifestURL(opened.folder, product: .stats)
         let previousIdentity: FileSafety.FileIdentity?
         let previous: AblationRunFolder.AnalysisProduct<AblationRunFolder.StatsPayload>?
@@ -544,12 +560,14 @@ enum AblationIndexCLI {
         do {
             let networks = try ActivationReadbackNetworks(file: model.file, sites: sites.map(\.description),
                                                           label: "AblationIndexCLI.readback")
-            let agreements = try networks.agreements(battery: opened.battery, chunk: chunk) { agreement in
+            let agreements = try networks.agreements(battery: opened.battery, chunk: chunk,
+                                                     allowingDifferenceAt: allowReadbackDifference) { agreement in
                 say("stats readback network \(agreement.sites.joined(separator: ",")): \(agreement.solveDifferences) of "
                     + "\(agreement.puzzles) puzzles change solved against production, max |ΔNLL| "
-                    + String(format: "%.3g", agreement.maxNLLDifference))
+                    + String(format: "%.3g", agreement.maxNLLDifference)
+                    + (agreement.differenceAllowed ? " (outside tolerance; allowed by name)" : ""))
             }
-            let refused = agreements.filter { !$0.withinTolerance }.flatMap(\.sites)
+            let refused = agreements.filter { !$0.accepted }.flatMap(\.sites)
             guard refused.isEmpty else {
                 fail("error: the readback networks of \(refused.joined(separator: ", ")) differ from production on more "
                      + "than one puzzle in a thousand; no statistics were written", code: .readbackDisagrees)

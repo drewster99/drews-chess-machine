@@ -903,7 +903,9 @@ enum AblationMapCLI {
             say("statistics readback network \(agreement.sites.joined(separator: ",")): \(agreement.solveDifferences) of "
                 + "\(agreement.puzzles) puzzles change solved against production")
         }
-        let refused = agreements.filter { !$0.withinTolerance }.flatMap(\.sites)
+        // A new map allows no difference: its statistics come only from
+        // networks that equal production.
+        let refused = agreements.filter { !$0.accepted }.flatMap(\.sites)
         guard refused.isEmpty else {
             throw AblationError.passFailed("the readback networks of \(refused.joined(separator: ", ")) differ from "
                 + "production on more than one puzzle in a thousand")

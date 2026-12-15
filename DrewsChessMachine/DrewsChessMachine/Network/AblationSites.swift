@@ -354,10 +354,12 @@ struct AblationReadbackSite: @unchecked Sendable {
     let dataType: MPSDataType
     /// The site tensor itself, `[batch, units, 8, 8]` (channels) or
     /// `[batch, units]` (hidden units), read in its own dtype: no cast node
-    /// is added. An fp32 cast of `block<i>.branch` (conv2's output, which
-    /// the merge consumes) let MPSGraph change how it computes the merge,
-    /// and that network moved 497-591 of 90,378 large-set puzzles against
-    /// production on R-mxrv (DCM-3038 pilot).
+    /// is added to the graph. Reading a tensor production never
+    /// materializes still changes the graph: `block<i>.branch` (conv2's
+    /// output, fused into the merge) moved 309-591 of 90,378 large-set
+    /// puzzles on R-mxrv with or without a cast (DCM-3038, DCM-3042 pilots),
+    /// while every other site stayed bit-identical
+    /// (`ActivationStatsRun.Agreement.differenceAllowed`).
     let tensor: MPSGraphTensor
 
     /// Values one position contributes (units × 64 on a channel site).

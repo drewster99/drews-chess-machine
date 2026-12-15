@@ -29,10 +29,22 @@ enum ActivationStatsRun {
         let solveDifferences: Int
         let maxNLLDifference: Double
         let withinTolerance: Bool
+        /// Outside the tolerance, and accepted by name
+        /// (`--activation-allow-readback-difference`): a site whose own
+        /// tensor production never materializes, so reading it changes how
+        /// the op after it is computed (every `block<i>.branch` on R-mxrv:
+        /// conv2's output, fused into the merge). Its values are still the
+        /// site as computed up to its dtype's rounding of that one tensor;
+        /// the network's outputs are what move.
+        let differenceAllowed: Bool
         let chunkPositions: Int
+
+        /// Whether statistics taken through this network may be used.
+        var accepted: Bool { withinTolerance || differenceAllowed }
 
         enum CodingKeys: String, CodingKey {
             case sites, set, puzzles
+            case differenceAllowed = "difference_allowed"
             case setFingerprintSHA256 = "set_fingerprint_sha256"
             case solveDifferences = "solve_differences"
             case maxNLLDifference = "max_nll_difference"
@@ -109,7 +121,13 @@ final class ActivationReadbackNetworks: @unchecked Sendable {
     /// run once, or `production` when the caller has it), site by site.
     /// `progress` hears each site's result.
     func agreements(battery: ProbeModelCLI.ProbeBattery, production: AblationPassRecord? = nil, chunk: Int,
+                    allowingDifferenceAt allowed: Set<String> = [],
                     progress: (ActivationStatsRun.Agreement) -> Void) throws -> [ActivationStatsRun.Agreement] {
+        let unknown = allowed.subtracting(sites.map(\.id.description))
+        guard unknown.isEmpty else {
+            throw AblationError.passFailed("a difference is allowed at \(unknown.sorted().joined(separator: ", ")), "
+                + "which these networks do not read")
+        }
         let probes = battery.testSet.probes
         let encoding = file.architecture.inputEncoding
         let classes = file.architecture.valueHeadClasses
@@ -133,11 +151,11 @@ final class ActivationReadbackNetworks: @unchecked Sendable {
             }
             let differences = zip(record.solved, reference.solved).filter { $0 != $1 }.count
             let maxNLL = zip(record.nll, reference.nll).map { abs(Double($0) - Double($1)) }.max() ?? 0
+            let within = !AblationRunFolder.intactOutsideTolerance(solveDifferences: differences, puzzles: probes.count)
             let agreement = ActivationStatsRun.Agreement(
                 sites: [site.id.description], set: battery.label, setFingerprintSHA256: battery.testSet.fingerprintSHA256,
-                puzzles: probes.count, solveDifferences: differences, maxNLLDifference: maxNLL,
-                withinTolerance: !AblationRunFolder.intactOutsideTolerance(solveDifferences: differences, puzzles: probes.count),
-                chunkPositions: chunk)
+                puzzles: probes.count, solveDifferences: differences, maxNLLDifference: maxNLL, withinTolerance: within,
+                differenceAllowed: !within && allowed.contains(site.id.description), chunkPositions: chunk)
             progress(agreement)
             out.append(agreement)
         }

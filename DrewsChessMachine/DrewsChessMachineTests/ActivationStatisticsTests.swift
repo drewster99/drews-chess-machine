@@ -75,6 +75,21 @@ final class ActivationStatisticsTests: XCTestCase {
         }
         XCTAssertEqual(agreements.map(\.sites), networks.sites.map { [$0.id.description] })
         XCTAssertTrue(agreements.allSatisfy { $0.solveDifferences == 0 && $0.withinTolerance && $0.puzzles == 200 })
+        // An allowance changes nothing for a network within tolerance, and
+        // one naming a site these networks do not read is refused.
+        let allowed = try await runOffTheCooperativePool {
+            try networks.agreements(battery: try AblationMapCLI.openBattery(for: .set200), chunk: 64,
+                                    allowingDifferenceAt: ["block0.branch"]) { _ in }
+        }
+        XCTAssertFalse(allowed.contains { $0.differenceAllowed })
+        XCTAssertTrue(allowed.allSatisfy(\.accepted))
+        do {
+            _ = try await runOffTheCooperativePool {
+                try networks.agreements(battery: try AblationMapCLI.openBattery(for: .set200), chunk: 64,
+                                        allowingDifferenceAt: ["block9.branch"]) { _ in }
+            }
+            XCTFail("an allowance for a site that is not read must be refused")
+        } catch {}
     }
 
     /// Protects: a bf16 model's sites are read in their own dtype and widened

@@ -173,6 +173,7 @@ final class AblationUnitStatisticsModel {
             AblationStatRow(label: "Norm γ / β, β/|γ|", value: "\(number(w?.normGamma)) / \(number(w?.normBeta)), \(number(w?.betaOverAbsGamma))"),
             AblationStatRow(label: "Sample", value: "\(file.sample.positions) positions of \(file.sample.corpusID); readback "
                 + "\(file.readback.solveDifferences) of \(file.readback.puzzles) puzzles off production"
+                + (file.readback.differenceAllowed ? " (outside tolerance, allowed: the site's own read changes the next op)" : "")
                 + (file.weights.note.map { "; weights: \($0)" } ?? "")),
         ]
     }
