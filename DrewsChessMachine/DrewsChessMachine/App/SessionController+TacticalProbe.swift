@@ -235,13 +235,26 @@ enum ProbeBookmoveNLL {
 /// this graph an infinite logit is an overflow, not a certainty). The
 /// uniform fallback below would otherwise turn a NaN softmax into a
 /// plausible-looking result; callers record such a position as `.error`.
+/// Whether every value is finite: `allSatisfy { $0.isFinite }` in a `while`
+/// loop over the buffer (the generic form was a third of a large-set fold in
+/// an unoptimized build).
+func allFinite(_ values: [Float]) -> Bool {
+    values.withUnsafeBufferPointer { buffer in
+        var i = 0
+        while i < buffer.count {
+            if !buffer[i].isFinite { return false }
+            i += 1
+        }
+        return true
+    }
+}
+
 func buildProbeResult(
     probe: TacticalProbe,
     rawLogits: [Float],
     wdl: (win: Float, draw: Float, loss: Float)
 ) -> ProbeResult? {
-    guard wdl.win.isFinite, wdl.draw.isFinite, wdl.loss.isFinite,
-          rawLogits.allSatisfy({ $0.isFinite }) else { return nil }
+    guard wdl.win.isFinite, wdl.draw.isFinite, wdl.loss.isFinite, allFinite(rawLogits) else { return nil }
     let rawPolicy = ChessRunner.softmax(rawLogits)
     let state = probe.state
     let legals = MoveGenerator.legalMoves(for: state)

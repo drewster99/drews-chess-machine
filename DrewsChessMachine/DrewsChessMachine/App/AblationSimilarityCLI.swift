@@ -137,13 +137,17 @@ enum AblationSimilarityCLI {
         }
         let matrices = try AblationSimilarity.compute(
             units: inputs, length: puzzleRows.count, scratchFolder: FileManager.default.temporaryDirectory) { i in
-            let unit = units[i]
-            guard let baseline = intact[unit.site] else {
-                throw AblationSimilarity.SimilarityError.invalid("no intact pass for \(unit.site)")
+            // Each record's bytes are released as soon as its vector is made
+            // (worker threads would otherwise hold them until their pools drain).
+            try autoreleasepool {
+                let unit = units[i]
+                guard let baseline = intact[unit.site] else {
+                    throw AblationSimilarity.SimilarityError.invalid("no intact pass for \(unit.site)")
+                }
+                let record = try AblationPassRecord.read(at: AblationRunFolder.recordURL(passesURL, unit: unit.name, method: method),
+                                                         rows: rows, classes: model.file.architecture.valueHeadClasses)
+                return try AblationSimilarity.effect(record: record, intact: baseline, space: inputs[i].space, puzzles: puzzleRows)
             }
-            let record = try AblationPassRecord.read(at: AblationRunFolder.recordURL(passesURL, unit: unit.name, method: method),
-                                                     rows: rows, classes: model.file.architecture.valueHeadClasses)
-            return try AblationSimilarity.effect(record: record, intact: baseline, space: inputs[i].space, puzzles: puzzleRows)
         }
         // Records read, with their trailers (pass records, then each site's
         // intact record).

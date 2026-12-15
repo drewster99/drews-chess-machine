@@ -1260,7 +1260,18 @@ struct AblationPassRecord: Sendable, Equatable {
         let chunk = Array(probes)
         let scored = OSAllocatedUnfairLock<[ProbeResult?]>(initialState: Array(repeating: nil, count: chunk.count))
         DispatchQueue.concurrentPerform(iterations: chunk.count) { offset in
-            let logits = Array(policy[(offset * policySize)..<((offset + 1) * policySize)])
+            // One position's logits, copied without the generic slice
+            // initializer (a measurable share of a fold in an unoptimized build).
+            let logits = policy.withUnsafeBufferPointer { source in
+                [Float](unsafeUninitializedCapacity: policySize) { target, initialized in
+                    var k = 0
+                    while k < policySize {
+                        target[k] = source[offset * policySize + k]
+                        k += 1
+                    }
+                    initialized = policySize
+                }
+            }
             let wdl = (win: valueProbs[offset * 3], draw: valueProbs[offset * 3 + 1], loss: valueProbs[offset * 3 + 2])
             let result = buildProbeResult(probe: chunk[offset], rawLogits: logits, wdl: wdl)
             scored.withLock { $0[offset] = result }

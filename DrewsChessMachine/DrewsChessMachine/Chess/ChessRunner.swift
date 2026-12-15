@@ -106,9 +106,21 @@ final class ChessRunner: @unchecked Sendable {
     /// generic `map` / `reduce` it replaced dominated that in an unoptimized
     /// build. The arithmetic is the same and in the same order (each value's
     /// `expf`, then one left-to-right sum from 0, then each value divided), so
-    /// the results are bit for bit the earlier ones.
+    /// the results are bit for bit the earlier ones. The maximum is found the
+    /// way `Sequence.max()` finds it (the first element, replaced by each
+    /// later one it is less than), in a `while` loop: the generic `max()` was
+    /// the largest single cost of a fold in an unoptimized build.
     static func softmax(_ logits: [Float]) -> [Float] {
-        guard let maxLogit = logits.max() else { return logits }
+        guard !logits.isEmpty else { return logits }
+        let maxLogit = logits.withUnsafeBufferPointer { source in
+            var largest = source[0]
+            var i = 1
+            while i < source.count {
+                if largest < source[i] { largest = source[i] }
+                i += 1
+            }
+            return largest
+        }
         var out = [Float](repeating: 0, count: logits.count)
         // `while` loops, not `for i in 0..<n`: in an unoptimized build a range
         // loop steps a generic iterator whose metadata lookups contend across
