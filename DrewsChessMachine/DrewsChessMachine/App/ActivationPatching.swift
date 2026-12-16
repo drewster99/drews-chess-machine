@@ -269,17 +269,22 @@ struct PatchingSummary: Codable, Sendable {
         }
     }
 
+    /// Pairs measured, and of them those whose flip held when scored
+    /// together (the only ones summarized).
     let pairs: Int
+    let confirmedPairs: Int
     let removedPieces: [String: Int]
     let categories: [String: Int]
     let blocks: [Block]
 
     enum CodingKeys: String, CodingKey {
         case pairs, categories, blocks
+        case confirmedPairs = "confirmed_pairs"
         case removedPieces = "removed_pieces"
     }
 
-    static func make(lines: [PatchingCLI.PairLine], controls: [PatchingCLI.BlockControls]) -> PatchingSummary {
+    static func make(lines all: [PatchingCLI.PairLine], controls: [PatchingCLI.BlockControls]) -> PatchingSummary {
+        let lines = all.filter(\.flipConfirmed)
         var pieces: [String: Int] = [:]
         var categories: [String: Int] = [:]
         for line in lines {
@@ -307,6 +312,6 @@ struct PatchingSummary: Codable, Sendable {
                 fullMatchedAtLeastHalf: results.filter { ($0.1.fullMatched ?? -.infinity) >= 0.5 }.count,
                 controls: control)
         }
-        return PatchingSummary(pairs: lines.count, removedPieces: pieces, categories: categories, blocks: perBlock)
+        return PatchingSummary(pairs: all.count, confirmedPairs: lines.count, removedPieces: pieces, categories: categories, blocks: perBlock)
     }
 }

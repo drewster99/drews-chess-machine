@@ -923,3 +923,55 @@ Declined: a fully consistent rename of sites across the site list, both layouts 
     planes) is refused by name.
 15. **Exit codes 120-124** for `--activation-patching` (120 usage, 121 input, 122 output, 123 pass, 124 control): the
     first choice, 290-294, would reach a shell as 34-38 (exit status keeps 8 bits).
+
+### Independent review (Codex, `codex exec -s read-only`; every finding checked against the code)
+
+First review (working tree before `efdadc7a`; every fix is in `efdadc7a`, made before the code was first committed, so
+no pre-fix build ever ran data):
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | A9 publishes maps although the positive control fails; controls ignore the value head | valid | self-patch and positive control judged on solved bits under the intact rule (any failure exits 124 before writing); largest \|Δ\| over policy and value recorded |
+| 2 | The pilot writes a failed rung and exits 0 | valid | report written, then exit 124 |
+| 3 | Region restores use baselines from another batch shape | valid | the region group's own intact passes; `measureBlock` test checks a whole-board region equals the full patch |
+| 4 | An illegal P (side not to move in check) can enter mining | valid | P checked too |
+| 5 | The best flip is chosen before its rival's legality is checked, dropping the puzzle | valid | rival checked first, then the best usable flip |
+| 6 | A negative margin misses multi-answer flips | valid | a flip is "production no longer solves Q" |
+| 7 | Only block 0's margins are saved | valid | margins per block |
+| 8 | V-A9 test bypasses the CLI's donor rows, maps, regions and chunks | valid | `measureBlock` (internal) tested over two chunks with real removal pairs |
+| 9 | E[x²] − E[x]² gives σ ≈ 3e-8 on a constant unit | valid for the sample σ | the sample σ was removed (see 12); R7's σ has the same formula (phase 5 code), left for the owner (decision 5) |
+| 10 | Every pass reads back 19 MB of policy logits | valid | unit passes target only the sums |
+| 11 | Pass list rebuilt from a directory listing | valid | `AblationRunFolder.recordedPasses` |
+| 12 | Sample σ instead of the plan's reference σ | valid | R7 reference σ required (decision 5) |
+| 13 | Intact readback widened to Float and copied back (≈ 749 MB) | valid | the GPU's own tensor data fed back; Σx² reduced on the GPU |
+| 14 | A site with nothing downstream recorded a fabricated agreement | valid (already fixed in the tree) | `agreement` nil |
+| 15 | Propagation test checked only the absolute sum | valid | Δ² and intact Σx² checked against the CPU too |
+| 16 | `units: Int.max` traps the reader | valid | sizes bounded before any arithmetic; tested |
+| 17 | NaN / negative values accepted; name digest unchecked | valid | refused; the name's digest is checked on read |
+| 18 | Browser reads the manifest once per site | valid | one manifest for all files |
+| 19 | A fill's site is not checked against its key | valid | checked |
+| 20 | An injection network can build fewer sites than asked | valid | refused by name |
+| 21 | Test helper `maxAbsDifference` drops NaN | valid | the shared fixture is unchanged (other phases' tests use it); the injection tests now assert every output finite (follow-up commit), and `measureBlock`'s controls refuse non-finite differences |
+| 22 | Exit codes 290-294 wrap to 34-38 | valid | 120-124 |
+
+Second review (`a07dc35f..efdadc7a`, plus the injection tests' finiteness asserts in the tree): fixed in the next commit —
+a control kept every decision while its outputs drifted (now also bounded by magnitude: `controlOutputTolerance` 1e-3
+on the self-patch and a full patch's positive control); a partial patch (later Engram branch or final-block skip) had to
+pass the full-donor control (now only a full patch); a mined pair could stop being a flip when the pairs are scored
+together (each line records `flip_confirmed`, summaries read confirmed pairs only); region baselines were not saved
+(`region_margin_donor` / `region_margin_recipient`); the V-A9 test accepted an overshooting unrelated donor and a
+permuted map (now the unrelated restore must be ten times farther from 1, and a Black-to-move square is re-run by hand
+and found at its flipped board square); R7's σ keeps ~1e-8 on an exactly constant unit (`referenceSigma`: minimum =
+maximum gives σ = 0, tested); a chunk whose resident intact tensors exceed 512 MB is refused per network; the manifest's
+sample indices are re-hashed on read; the chunk is recorded per site file, not product-wide; the browser caption named
+the wrong σ.
+
+16. **Donor activations come from the injection network itself.** The first pilot rung (DCM-3090, chunk 512, block 2)
+    read donors with F3's readback networks: the injection network's intact pass agreed with production on all 90,378
+    puzzles, but a self-patch with those values moved 455 puzzles (max |Δ| 0.41): the readback network's bf16 tensor at
+    block2.state differs in the last bits from the one the injection network computes. The rung failed the intact rule
+    and the command stopped there (exit 124, as designed). Every injection pass now targets each site's unmasked tensor,
+    read or not, so the graph that reads a donor's values is the graph every patch runs; donors and recipients are read
+    from the network's own intact passes in the same chunk partition, and a region group's donor values at the group's
+    own shape. `testABF16SelfPatchWithTheNetworksOwnValuesIsExact` pins it on a bf16 fixture (bit-exact); on R-mxrv the
+    re-run ladder is the check. The DCM-3090 rung is kept as the failing evidence (`phase8/gpu-runs.txt`).

@@ -25,10 +25,14 @@ enum AblationPropagation {
     /// Puzzles per sample: 1/88 of the large set, the plan's size.
     static let defaultPuzzles = 1_024
     /// Positions per submission by default: every downstream site's intact
-    /// activations of a chunk are read back and kept resident, and at 1,024
-    /// positions all 191,680 of R-mxrv's elements per position are 374 MB in
-    /// bf16, inside the plan's 512 MB per readback.
+    /// activations of a chunk are kept resident, and at 1,024 positions all
+    /// 191,680 of R-mxrv's elements per position are 374 MB in bf16, inside
+    /// the plan's 512 MB per readback (`maximumResidentBytes`).
     static let defaultChunkPositions = 1_024
+    /// The plan's bound on one chunk's intact activations ("Cost and
+    /// contention": a chunk's readback stays ≤ 512 MB); a larger chunk is
+    /// refused per network, never run.
+    static let maximumResidentBytes = 512 * 1_024 * 1_024
 
     // MARK: - Sample
 
@@ -139,6 +143,14 @@ enum AblationPropagation {
     static func change(meanAbsolute: Double, sigma: Double, siteMedianSigma: Double) -> UnitChange {
         sigma <= constantThreshold(siteMedianSigma: siteMedianSigma)
             ? .constant(absolute: meanAbsolute) : .relative(meanAbsolute / sigma)
+    }
+
+    /// A unit's reference σ from its R7 summary. A unit whose every
+    /// observation was equal (minimum = maximum) has σ = 0 exactly: the
+    /// stored σ (E[x²] − E[x]² in fp64) can keep ~1e-8 of rounding there,
+    /// which a zero site median would turn into a huge ratio.
+    static func referenceSigma(_ summary: ActivationStatistics.UnitSummary) -> Double {
+        summary.minimum == summary.maximum ? 0 : summary.standardDeviation
     }
 
     /// The median of `values` (the mean of the two middle ones for an even
@@ -379,24 +391,25 @@ extension AblationRunFolder {
             let build: Int
             let passes: Int
             let taps: Int
+            /// Positions per submission of this site's network (bf16 results
+            /// can depend on the batch's shape).
+            let chunkPositions: Int
+
+            enum CodingKeys: String, CodingKey {
+                case site, file, build, passes, taps
+                case chunkPositions = "chunk_positions"
+            }
         }
 
         let sample: AblationPropagation.Sample
-        let chunkPositions: Int
         let sites: [SiteFile]
-
-        enum CodingKeys: String, CodingKey {
-            case sample, sites
-            case chunkPositions = "chunk_positions"
-        }
 
         /// `self` with `updates` replacing those sites' files; earlier files
         /// are kept only when they measured the same sample.
-        func merging(_ updates: [SiteFile], sample: AblationPropagation.Sample, chunkPositions: Int) -> PropagationPayload {
+        func merging(_ updates: [SiteFile], sample: AblationPropagation.Sample) -> PropagationPayload {
             let replaced = Set(updates.map(\.site))
             let kept = self.sample == sample ? sites.filter { !replaced.contains($0.site) } : []
-            return PropagationPayload(sample: sample, chunkPositions: chunkPositions,
-                                      sites: (kept + updates).sorted { $0.site < $1.site })
+            return PropagationPayload(sample: sample, sites: (kept + updates).sorted { $0.site < $1.site })
         }
     }
 
@@ -440,7 +453,13 @@ extension AblationRunFolder {
             throw FolderError.mismatch("\(url.path): its contents do not match the digest in its name")
         }
         let file = try AblationPropagation.File(decoding: data)
+        // The manifest's indices must still hash to its digest (an edited
+        // index list would otherwise attribute the files to another sample).
+        guard AblationPropagation.Sample.digest(product.payload.sample.indices) == product.payload.sample.indicesSHA256 else {
+            throw FolderError.mismatch("the propagation manifest's sample indices do not match their digest")
+        }
         guard file.header.site == entry.site, file.header.modelFileSHA256 == product.modelFileSHA256,
+              file.header.chunkPositions == entry.chunkPositions,
               file.header.sampleIndicesSHA256 == product.payload.sample.indicesSHA256,
               file.header.puzzles == product.payload.sample.indices.count else {
             throw FolderError.mismatch("\(url.path) is not \(entry.site)'s propagation on the product's model and sample")

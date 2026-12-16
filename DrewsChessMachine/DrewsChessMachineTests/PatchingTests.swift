@@ -136,12 +136,13 @@ final class PatchingTests: XCTestCase {
     /// the donor's margin (restore 1, V-F4b's positive control through the
     /// CLI's donor rows), a region covering the whole board restores what the
     /// full patch does, every square of the restore map is measured, the
-    /// controls hold, and the matched donor restores the margin more closely
-    /// than the unrelated donor on the same squares.
+    /// controls hold, the matched donor restores the margin far more closely
+    /// than the unrelated donor on the same squares, and each square's restore
+    /// is stored at its board square (Black flipped).
     /// Fails if: donor rows are gathered for the wrong pairs (across a chunk
     /// boundary, or the unrelated permutation used for the matched patch), the
-    /// region's baselines differ from the full patch's, or a control is not
-    /// measured.
+    /// region's baselines differ from the full patch's, a control is not
+    /// measured, or the restore map is stored in the encoder frame.
     func testMeasureBlockRestoresTheDonorAcrossChunks() throws {
         try Fixtures.requireMetal()
         let arch = Fixtures.architecture
@@ -155,14 +156,12 @@ final class PatchingTests: XCTestCase {
         let network = try runBlocking {
             try await Fixtures.network(arch, weights: weights, sites: [site.description], intervention: .inject)
         }
-        let readback = try ChessNetwork(arch: arch, bnMode: .inference, initialization: .overwrittenByLoad,
-                                        ablationSiteFilter: [site.description], ablationReadback: true)
-        try runBlocking { try await readback.loadWeights(weights) }
         let donorBoards = pairs.map { BoardEncoder.encode($0.probe.state, encoding: arch.inputEncoding) }
         let recipientBoards = pairs.map { BoardEncoder.encode($0.edited, encoding: arch.inputEncoding) }
-        let donorPlanes = donorBoards.flatMap { $0 }, recipientPlanes = recipientBoards.flatMap { $0 }
-        let donorPass = try runBlocking { try await readback.evaluateReadbackPass(boards: donorPlanes, count: n) }
-        let selfPass = try runBlocking { try await readback.evaluateReadbackPass(boards: recipientPlanes, count: n) }
+        // Donor and recipient values from the injection network's own intact
+        // passes, in the chunks `measureBlock` uses (as the CLI reads them).
+        let donors = try PatchingCLI.ownActivations(network, boards: donorBoards, chunk: 4)
+        let selves = try PatchingCLI.ownActivations(network, boards: recipientBoards, chunk: 4)
         let recipientProbes = pairs.map {
             TacticalProbe(name: $0.probe.name, shortDescription: $0.probe.shortDescription, category: $0.probe.category,
                           state: $0.edited, acceptable: $0.probe.acceptable)
@@ -171,23 +170,48 @@ final class PatchingTests: XCTestCase {
         let measured = try PatchingCLI.measureBlock(
             block: 0, network: network, pairs: pairs, unrelated: unrelated, donorBoards: donorBoards,
             recipientBoards: recipientBoards, recipientProbes: recipientProbes,
-            donors: [site: try XCTUnwrap(donorPass.sites[site])], selves: [site: try XCTUnwrap(selfPass.sites[site])],
+            donors: donors, selves: selves,
             radius: 8, chunk: 4, classes: arch.valueHeadClasses)
         XCTAssertEqual(measured.results.count, n)
         XCTAssertEqual(measured.selfPatchSolveDifferences, 0)
         XCTAssertEqual(measured.positiveSolveDifferences, 0)
         XCTAssertLessThanOrEqual(measured.selfPatchMax, 1e-5)
         XCTAssertLessThanOrEqual(measured.positiveMax, 1e-4)
-        var matchedError = 0.0, unrelatedError = 0.0
         for (k, result) in measured.results.enumerated() {
             let full = try XCTUnwrap(result.fullMatched, "pair \(k)")
             XCTAssertEqual(full, 1, accuracy: 1e-3, "pair \(k)")
             XCTAssertEqual(try XCTUnwrap(result.regionMatched), full, accuracy: 1e-6, "pair \(k)")
             XCTAssertEqual(result.regionSquares.count, 64)
             XCTAssertEqual(result.squaresMatched.compactMap { $0 }.count, 64, "pair \(k)")
-            matchedError += abs(1 - full)
-            unrelatedError += abs(1 - (try XCTUnwrap(result.fullUnrelated)))
+            // The matched donor restores the margin; another pair's donor on
+            // the same squares lands elsewhere.
+            XCTAssertGreaterThan(abs(1 - (try XCTUnwrap(result.fullUnrelated))), 10 * abs(1 - full), "pair \(k)")
         }
-        XCTAssertLessThan(matchedError, unrelatedError)
+        // The restore map is stored by board square: for a Black-to-move
+        // pair the encoder frame's rows are flipped. Re-run one square by hand on the same batch (pairs 0-3, the first
+        // chunk) and find it at the flipped board square.
+        let black = try XCTUnwrap(pairs.prefix(4).firstIndex { $0.probe.state.currentPlayer == .black })
+        let siteRecord = try XCTUnwrap(network.ablationSites.first)
+        let donorValues = try XCTUnwrap(donors[site])
+        let rows = Array(0..<4)
+        let fill = try network.makeResidentInjectionFill(
+            site: site, values: PatchingCLI.gather(donorValues, rows: rows, elements: siteRecord.fillElementCount), count: 4)
+        let chunkPlanes = recipientBoards.prefix(4).flatMap { $0 }
+        for encoderSquare in [3, 60] {
+            let keep = ActivationPatching.keep(patching: [encoderSquare], units: siteRecord.unitCount)
+            let result = try runBlocking {
+                try await network.evaluateInjectionPass(boards: chunkPlanes, count: 4, keeps: [site: keep], fills: [site: fill])
+            }
+            let patched = result.policy.withUnsafeBufferPointer { buffer in
+                ActivationPatching.frozenMargin(
+                    logits: UnsafeBufferPointer(rebasing: buffer[(black * ChessNetwork.policySize)..<((black + 1) * ChessNetwork.policySize)]),
+                    accepted: pairs[black].accepted, rival: pairs[black].rival)
+            }
+            let expected = try XCTUnwrap(ActivationPatching.restoreFraction(
+                patched: patched, recipient: measured.results[black].marginRecipient, donor: measured.results[black].marginDonor))
+            let boardSquare = ActivationPatching.boardSquare(encoder: encoderSquare, mover: .black)
+            XCTAssertNotEqual(boardSquare, encoderSquare)
+            XCTAssertEqual(try XCTUnwrap(measured.results[black].squaresMatched[boardSquare]), expected, accuracy: 1e-9)
+        }
     }
 }

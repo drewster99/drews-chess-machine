@@ -130,6 +130,22 @@ final class PropagationTests: XCTestCase {
         }
     }
 
+    /// Protects: a unit constant on the reference sample gets σ = 0, so the
+    /// constant rule applies even where the stored σ kept rounding.
+    /// Fails if: the stored σ (≈ 3e-8 for 65,536 equal Float32 values) is used
+    /// as is, giving a relative change on a site whose median σ is 0.
+    func testAConstantReferenceUnitHasZeroSigma() {
+        func summary(std: Double, minimum: Double, maximum: Double) -> ActivationStatistics.UnitSummary {
+            .init(mean: minimum, standardDeviation: std, meanAbs: abs(minimum), fractionPositive: 1, maximum: maximum,
+                  minimum: minimum, spatialStandardDeviation: 0)
+        }
+        let constant = summary(std: 3.3e-8, minimum: 0.2209, maximum: 0.2209)
+        XCTAssertEqual(AblationPropagation.referenceSigma(constant), 0)
+        XCTAssertEqual(AblationPropagation.change(meanAbsolute: 0.1, sigma: AblationPropagation.referenceSigma(constant),
+                                                  siteMedianSigma: 0), .constant(absolute: 0.1))
+        XCTAssertEqual(AblationPropagation.referenceSigma(summary(std: 0.5, minimum: -1, maximum: 1)), 0.5)
+    }
+
     /// Protects: the product file's byte layout round-trips (header, then per
     /// pass per tap per unit mean |Δ| and mean Δ²), relative L2 is
     /// √(Σ mean Δ² / Σ intact mean x²), and a truncated body is refused.

@@ -89,10 +89,9 @@ enum PropagationCLI {
             let kept = previous.flatMap { $0.modelFileSHA256 == request.modelFileSHA256 ? $0.payload : nil }
             let entry = AblationRunFolder.PropagationPayload.SiteFile(
                 site: site.description, file: name, build: BuildInfo.buildNumber, passes: measured.header.passes.count,
-                taps: measured.header.taps.count)
-            let payload = (kept ?? AblationRunFolder.PropagationPayload(sample: sample, chunkPositions: request.chunkPositions,
-                                                                        sites: []))
-                .merging([entry], sample: sample, chunkPositions: request.chunkPositions)
+                taps: measured.header.taps.count, chunkPositions: request.chunkPositions)
+            let payload = (kept ?? AblationRunFolder.PropagationPayload(sample: sample, sites: []))
+                .merging([entry], sample: sample)
             try AblationRunFolder.publishAnalysisProduct(makeProduct(payload), name: .propagation,
                                                          runFolder: request.runFolder, previousIdentity: previousIdentity)
             let floor = measured.header.taps.map(\.nullPassMaxMeanAbsolute).max() ?? 0
@@ -139,6 +138,14 @@ enum PropagationCLI {
             throw AblationError.passFailed("site \(site) was not built")
         }
         let tapRecords = network.ablationPropagationTaps
+        let residentBytes = request.chunkPositions * tapRecords.reduce(0) { total, tap in
+            total + tap.elementsPerPosition * (tap.dataType == .float32 ? 4 : 2)
+        }
+        guard residentBytes <= AblationPropagation.maximumResidentBytes else {
+            throw AblationError.passFailed("\(site)'s intact activations at \(request.chunkPositions) positions per chunk are "
+                + "\(residentBytes) B, above the \(AblationPropagation.maximumResidentBytes) B bound; give a smaller "
+                + "\(AblationInterventionRun.chunkFlag)")
+        }
         var intactSquares = [Double](repeating: 0, count: tapRecords.count)
         var accumulators = passes.map { _ in AblationPropagation.PassAccumulator(units: tapRecords.map(\.unitCount)) }
         var null = AblationPropagation.PassAccumulator(units: tapRecords.map(\.unitCount))
@@ -208,7 +215,7 @@ enum PropagationCLI {
             throw AblationError.passFailed("the run has no statistics of \(site), whose σ scales its changes "
                 + "(--ablation-analysis … --ablation-product stats --ablation-sites \(site))")
         }
-        return statistics.summaries.map(\.standardDeviation)
+        return statistics.summaries.map(AblationPropagation.referenceSigma)
     }
 
     private static func addPass(into accumulator: inout AblationPropagation.PassAccumulator, network: ChessNetwork,

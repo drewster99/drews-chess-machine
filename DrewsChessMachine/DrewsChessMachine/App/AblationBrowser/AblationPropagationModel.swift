@@ -134,8 +134,8 @@ final class AblationPropagationModel {
         guard !rows.isEmpty else { return "Nothing is downstream of this site." }
         let floor = file.header.taps.map(\.nullPassMaxMeanAbsolute).max() ?? 0
         let agreement = file.header.agreement.map { "\($0.solveDifferences) of \($0.puzzles) puzzles" } ?? "not run"
-        return "Mean |Δ| / σ per downstream unit over \(file.header.puzzles) puzzles (σ of the intact unit on them; "
-            + "grey: a constant unit, absolute |Δ|). Null-pass floor \(String(format: "%.3g", floor)); network vs production: "
+        return "Mean |Δ| / σ per downstream unit over \(file.header.puzzles) puzzles (σ: the unit's reference σ from the "
+            + "run's statistics; grey: a unit constant there, absolute |Δ|). Null-pass floor \(String(format: "%.3g", floor)); network vs production: "
             + "\(agreement)."
     }
 

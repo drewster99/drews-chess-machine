@@ -315,6 +315,13 @@ struct AblationSite: @unchecked Sendable {
     /// The kind of network the site was built in (`AblationIntervention`):
     /// what its keep and fill feeds mean.
     var intervention: AblationIntervention = .channelSelect
+    /// An injection site's tensor before the select: what this very network
+    /// computes there. Donor activations are read from it, never from another
+    /// graph: a separate readback network's bf16 tensor at the same site
+    /// differs from this one in the last bits (a pilot self-patch with
+    /// readback-network values moved 455 of 90,378 puzzles, max |Δ| 0.41 on
+    /// R-mxrv), so only this network's own values make a self-patch exact.
+    var unmasked: MPSGraphTensor?
 
     /// Elements of one keep feed (one per unit; per unit and square in a
     /// spatial select or an injection).
@@ -576,6 +583,7 @@ final class AblationSiteRecorder {
             id: id, layout: layout, unitCount: units.intValue, unitGroups: groups, dataType: x.dataType,
             keepPlaceholder: keep, fillPlaceholder: fill, batchSum: sum)
         site.intervention = intervention
+        if intervention == .inject { site.unmasked = x }
         sites.append(site)
         switch intervention {
         case .affine:

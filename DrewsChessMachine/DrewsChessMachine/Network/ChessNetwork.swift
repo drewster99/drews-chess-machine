@@ -3067,19 +3067,35 @@ final class ChessNetwork: @unchecked Sendable {
         return ResidentInjectionFill(site: id, count: count, data: data)
     }
 
+    /// One injection pass: the heads' outputs, and (when asked) each
+    /// injection site's own tensor before the select, widened to Float32,
+    /// position-major (`count × fillElementCount`).
+    struct InjectionPassResult: Sendable {
+        let policy: [Float]
+        let valueProbs: [Float]
+        let sites: [AblationSiteID: [Float]]
+    }
+
     /// Runs `count` boards through an injection network: every injection
     /// site takes `fills[site]` (one per site, all of `count` positions)
     /// where `keeps[site]` is 0 (absent: every unit kept). Returns the
-    /// heads' outputs.
+    /// heads' outputs and, with `readsSites`, each site's unmasked tensor.
+    ///
+    /// Every pass targets the sites' unmasked tensors, read or not, so the
+    /// graph compiled for a pass that reads them (a donor's intact pass) is
+    /// the graph every patch runs: the values read back are exactly the
+    /// values the next pass would compute there.
     func evaluateInjectionPass(boards: [Float], count: Int, keeps: [AblationSiteID: [Float]],
-                               fills: [AblationSiteID: ResidentInjectionFill]) async throws -> AblationPassResult {
+                               fills: [AblationSiteID: ResidentInjectionFill], readsSites: Bool = false) async throws
+        -> InjectionPassResult {
         try await enqueue {
-            try self.internalEvaluateInjectionPass(boards: boards, count: count, keeps: keeps, fills: fills)
+            try self.internalEvaluateInjectionPass(boards: boards, count: count, keeps: keeps, fills: fills, readsSites: readsSites)
         }
     }
 
     private func internalEvaluateInjectionPass(boards: [Float], count: Int, keeps: [AblationSiteID: [Float]],
-                                               fills: [AblationSiteID: ResidentInjectionFill]) throws -> AblationPassResult {
+                                               fills: [AblationSiteID: ResidentInjectionFill],
+                                               readsSites: Bool) throws -> InjectionPassResult {
         try requireLoadedWeights("evaluateInjectionPass")
         let injected = ablationSites.filter(\.fillIsPerPosition)
         guard !injected.isEmpty, injected.count == ablationSites.count else {
@@ -3114,16 +3130,29 @@ final class ChessNetwork: @unchecked Sendable {
                     dataType: site.dataType)
                 feeds[site.fillPlaceholder] = fill.data
             }
+            let unmasked = try injected.map { site -> MPSGraphTensor in
+                guard let tensor = site.unmasked else {
+                    throw ChessNetworkError.ablationFeed("injection site \(site.id) has no unmasked tensor")
+                }
+                return tensor
+            }
             let results = try GPUSubmission.runGraph(
-                graph, on: commandQueue, feeds: feeds, targetTensors: [policyOutput, valueProbs], targetOperations: nil,
-                stage: .ablationPass, work: .positions(count))
+                graph, on: commandQueue, feeds: feeds, targetTensors: [policyOutput, valueProbs] + unmasked,
+                targetOperations: nil, stage: .ablationPass, work: .positions(count))
             guard let policyData = results[policyOutput], let probsData = results[valueProbs] else {
                 throw ChessNetworkError.outputMissing("injection pass policy / value")
             }
-            return AblationPassResult(
+            var sites: [AblationSiteID: [Float]] = [:]
+            if readsSites {
+                for (site, tensor) in zip(injected, unmasked) {
+                    guard let data = results[tensor] else { throw ChessNetworkError.outputMissing("injection site \(site.id)") }
+                    sites[site.id] = Self.readFloats(from: data, count: count * site.fillElementCount, dataType: site.dataType)
+                }
+            }
+            return InjectionPassResult(
                 policy: Self.readFloatsFP32(from: policyData, count: count * Self.policySize),
                 valueProbs: Self.readFloatsFP32(from: probsData, count: count * arch.valueHeadClasses),
-                siteSums: [:])
+                sites: sites)
         }
     }
 

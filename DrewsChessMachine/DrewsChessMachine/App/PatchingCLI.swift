@@ -17,7 +17,8 @@ import Foundation
 /// 3. Per block k, an injection network on block k's state (and the routed
 ///    feature skip, when the model has one) must agree with production on
 ///    every P and Q (the map's intact rule). Then the recipient Q runs with
-///    the donor P's activations (read by F3's readback networks) put in on:
+///    the donor P's activations (read from the same injection network's own
+///    intact pass, so a self-patch is exact) put in on:
 ///    the whole board, each single square (the restore map, encoder frame,
 ///    stored by board square), and the convolutional receptive field around
 ///    the removed square; each patch also with an unrelated donor (another
@@ -43,9 +44,13 @@ enum PatchingCLI {
     static let schema = 1
     static let puzzleStreamName = "patching.puzzles"
     static let puzzleSeed: UInt64 = 9
-    /// Positions per readback submission of the donors' activations (the
-    /// readback networks' piloted size, phase 5).
-    static let readbackChunkPositions = ActivationStatsRun.defaultChunkPositions
+    /// The largest |Δ| of a policy logit or value probability a control
+    /// may show: the self-patch puts in the recipient's own activations and
+    /// the full positive control the donor's, so both reproduce a pass the
+    /// network computes itself, up to the injected tensor's dtype rounding
+    /// (none: the donor values are this network's own tensor). Set from the
+    /// pilot ladder.
+    static let controlOutputTolerance = 1e-3
     /// The block a pilot rung measures (the middle one).
     static let pilotBlock = 2
 
@@ -175,19 +180,6 @@ enum PatchingCLI {
         return network
     }
 
-    /// `boards`' activations at every site of `readback`, read `readbackChunkPositions` at a time.
-    static func activations(_ readback: ActivationReadbackNetworks, boards: [[Float]]) throws -> [AblationSiteID: [Float]] {
-        var out: [AblationSiteID: [Float]] = [:]
-        var start = 0
-        while start < boards.count {
-            let end = min(start + readbackChunkPositions, boards.count)
-            let values = try readback.read(boards: AblationMapCLI.concatenated(boards[start..<end]), count: end - start)
-            for (site, chunk) in values { out[site, default: []] += chunk }
-            start = end
-        }
-        return out
-    }
-
     /// The largest |a − b| over two equal-length arrays (0 for none); a NaN
     /// anywhere gives NaN, never a silent 0.
     static func maxAbsDifference(_ a: [Float], _ b: [Float]) -> Float {
@@ -203,7 +195,7 @@ enum PatchingCLI {
 
     /// The largest |Δ| between two passes' outputs, policy logits and value
     /// probabilities both.
-    static func outputDifference(_ a: ChessNetwork.AblationPassResult, _ b: ChessNetwork.AblationPassResult) -> Float {
+    static func outputDifference(_ a: ChessNetwork.InjectionPassResult, _ b: ChessNetwork.InjectionPassResult) -> Float {
         let policy = maxAbsDifference(a.policy, b.policy)
         let value = maxAbsDifference(a.valueProbs, b.valueProbs)
         return policy.isNaN || value.isNaN ? .nan : max(policy, value)
@@ -227,10 +219,40 @@ enum PatchingCLI {
     /// One injection pass: `boards` with each injection site's `donors`
     /// where `keeps` is 0; returns policy and value probabilities.
     static func inject(_ network: ChessNetwork, boards: [Float], count: Int, keeps: [AblationSiteID: [Float]],
-                       fills: [AblationSiteID: ChessNetwork.ResidentInjectionFill]) throws -> ChessNetwork.AblationPassResult {
+                       fills: [AblationSiteID: ChessNetwork.ResidentInjectionFill],
+                       readsSites: Bool = false) throws -> ChessNetwork.InjectionPassResult {
         try autoreleasepool {
-            try runBlocking { try await network.evaluateInjectionPass(boards: boards, count: count, keeps: keeps, fills: fills) }
+            try runBlocking {
+                try await network.evaluateInjectionPass(boards: boards, count: count, keeps: keeps, fills: fills, readsSites: readsSites)
+            }
         }
+    }
+
+    /// Zero fills for every injection site of `network` (fed where every
+    /// unit is kept, so never read).
+    static func zeroFills(_ network: ChessNetwork, count: Int) throws -> [AblationSiteID: ChessNetwork.ResidentInjectionFill] {
+        var out: [AblationSiteID: ChessNetwork.ResidentInjectionFill] = [:]
+        for site in network.ablationSites {
+            out[site.id] = try network.makeResidentInjectionFill(
+                site: site.id, values: [Float](repeating: 0, count: count * site.fillElementCount), count: count)
+        }
+        return out
+    }
+
+    /// `boards`' activations at every injection site, read from `network`'s
+    /// own intact passes in submissions of `chunk` (the partition the
+    /// patches then use: bf16 values can depend on the batch).
+    static func ownActivations(_ network: ChessNetwork, boards: [[Float]], chunk: Int) throws -> [AblationSiteID: [Float]] {
+        var out: [AblationSiteID: [Float]] = [:]
+        var start = 0
+        while start < boards.count {
+            let end = min(start + chunk, boards.count)
+            let result = try inject(network, boards: AblationMapCLI.concatenated(boards[start..<end]), count: end - start,
+                                    keeps: [:], fills: try zeroFills(network, count: end - start), readsSites: true)
+            for (site, values) in result.sites { out[site, default: []] += values }
+            start = end
+        }
+        return out
     }
 
     // MARK: - Pilot
@@ -250,8 +272,6 @@ enum PatchingCLI {
             let production = try AblationMapCLI.productionRecord(file: file, probes: probes, boards: boards, classes: classes,
                                                                  chunk: options.chunk)
             let network = try injectionNetwork(file: file, block: block)
-            let sites = ActivationPatching.patchSites(block: block, architecture: arch)
-            let readback = try ActivationReadbackNetworks(file: file, sites: sites.map(\.description), label: "PatchingCLI.readback")
             var intact = AblationPassRecord(classes: classes)
             var patched = AblationPassRecord(classes: classes)
             var maxOutputDifference: Float = 0
@@ -261,18 +281,15 @@ enum PatchingCLI {
                 let end = min(start + options.chunk, probes.count)
                 let count = end - start
                 let planes = AblationMapCLI.concatenated(boards[start..<end])
-                let own = try activations(readback, boards: Array(boards[start..<end]))
-                var zeros: [AblationSiteID: ChessNetwork.ResidentInjectionFill] = [:]
+                let base = try inject(network, boards: planes, count: count, keeps: [:], fills: try zeroFills(network, count: count),
+                                      readsSites: true)
                 var selves: [AblationSiteID: ChessNetwork.ResidentInjectionFill] = [:]
                 var everywhere: [AblationSiteID: [Float]] = [:]
                 for site in network.ablationSites {
-                    guard let values = own[site.id] else { throw AblationError.passFailed("no readback of \(site.id)") }
-                    zeros[site.id] = try network.makeResidentInjectionFill(
-                        site: site.id, values: [Float](repeating: 0, count: values.count), count: count)
+                    guard let values = base.sites[site.id] else { throw AblationError.passFailed("no values of \(site.id)") }
                     selves[site.id] = try network.makeResidentInjectionFill(site: site.id, values: values, count: count)
                     everywhere[site.id] = [Float](repeating: 0, count: site.keepElementCount)
                 }
-                let base = try inject(network, boards: planes, count: count, keeps: [:], fills: zeros)
                 let selfPatched = try inject(network, boards: planes, count: count, keeps: everywhere, fills: selves)
                 maxOutputDifference = Float(try largest(Double(maxOutputDifference), outputDifference(base, selfPatched),
                                                        control: "self-patch"))
@@ -388,6 +405,10 @@ enum PatchingCLI {
         let fullUnrelated: Double?
         let regionMatched: Double?
         let regionUnrelated: Double?
+        /// The region fractions' own baselines: the same margins measured in
+        /// the region group's submission (its own batch shape).
+        let regionMarginDonor: Double
+        let regionMarginRecipient: Double
         /// The patched squares of the region (board order).
         let regionSquares: [Int]
         /// Restore per single square, by board square.
@@ -402,6 +423,8 @@ enum PatchingCLI {
             case fullUnrelated = "full_unrelated"
             case regionMatched = "region_matched"
             case regionUnrelated = "region_unrelated"
+            case regionMarginDonor = "region_margin_donor"
+            case regionMarginRecipient = "region_margin_recipient"
             case regionSquares = "region_squares"
             case squaresMatched = "squares_matched"
             case squaresUnrelated = "squares_unrelated"
@@ -419,6 +442,10 @@ enum PatchingCLI {
         let accepted: [String]
         let rival: String
         let unrelatedDonorPuzzle: String
+        /// Production still solves P and no longer solves Q when the pairs
+        /// are scored together (batch shape can move bf16 decisions);
+        /// summaries read confirmed pairs only.
+        let flipConfirmed: Bool
         let blocks: [BlockResult]
 
         enum CodingKeys: String, CodingKey {
@@ -428,6 +455,7 @@ enum PatchingCLI {
             case recipientFEN = "recipient_fen"
             case editSquareName = "edit_square_name"
             case unrelatedDonorPuzzle = "unrelated_donor_puzzle"
+            case flipConfirmed = "flip_confirmed"
         }
     }
 
@@ -510,7 +538,6 @@ enum PatchingCLI {
                 "git": BuildInfo.gitHash, "puzzle_stream": puzzleStreamName, "puzzle_seed": String(puzzleSeed),
                 "puzzles_drawn": mined.drawn, "removals_scored": mined.candidates, "flipping_removals": mined.flips,
                 "pairs": pairs.count, "max_pairs": options.maxPairs, "chunk_positions": options.chunk,
-                "readback_chunk_positions": readbackChunkPositions,
                 "edit": "removal of one non-king piece; pieces of the accepted moves kept; side not to move not in check",
                 "pair_choice": "per puzzle the flipping removal with the most negative margin (ties: lower square)",
                 "unrelated_donor": "pair (i + n/2) mod n's donor, same squares",
@@ -555,11 +582,8 @@ enum PatchingCLI {
         for block in arch.expandedBlocks.indices {
             let started = Date()
             let network = try injectionNetwork(file: file, block: block)
-            let sites = network.ablationSites
-            let readback = try ActivationReadbackNetworks(file: file, sites: sites.map(\.id.description),
-                                                          label: "PatchingCLI.readback\(block)")
-            let donors = try activations(readback, boards: donorBoards)
-            let selves = try activations(readback, boards: recipientBoards)
+            let donors = try ownActivations(network, boards: donorBoards, chunk: chunk)
+            let selves = try ownActivations(network, boards: recipientBoards, chunk: chunk)
             let radius = ActivationPatching.receptiveFieldRadius(throughBlock: block, architecture: arch)
             let measured = try measureBlock(
                 block: block, network: network, pairs: pairs, unrelated: unrelated, donorBoards: donorBoards,
@@ -583,12 +607,23 @@ enum PatchingCLI {
             // Every control under the map's intact rule: an injection that
             // were ignored (positive control) or misplaced (self-patch) stops
             // the run before any restore map is written.
-            for (name, differences, positions) in [("intact network vs production", intactDifferences, 2 * n),
-                                                   ("self-patch vs intact", measured.selfPatchSolveDifferences, n),
-                                                   ("positive control vs the donor", measured.positiveSolveDifferences, n)]
+            // The positive control binds only a full patch: a partial one
+            // leaves a path reading the recipient, so it need not reproduce P.
+            let full = ActivationPatching.completeness(afterBlock: block, architecture: arch) == "full"
+            var checks = [("intact network vs production", intactDifferences, 2 * n),
+                          ("self-patch vs intact", measured.selfPatchSolveDifferences, n)]
+            if full { checks.append(("positive control vs the donor", measured.positiveSolveDifferences, n)) }
+            for (name, differences, positions) in checks
             where AblationRunFolder.intactOutsideTolerance(solveDifferences: differences, puzzles: positions) {
                 throw ControlError(message: "block \(block): \(name) differs on \(differences) of \(positions) positions "
                     + "(more than one in a thousand)")
+            }
+            // And by magnitude: a decision kept is not enough (a value head
+            // left reading the recipient keeps every move).
+            for (name, difference) in [("self-patch", measured.selfPatchMax)] + (full ? [("positive control", measured.positiveMax)] : [])
+            where difference > controlOutputTolerance {
+                throw ControlError(message: "block \(block): \(name)'s largest output difference \(difference) exceeds "
+                    + "\(controlOutputTolerance)")
             }
             for i in 0..<n { blockResults[i].append(measured.results[i]) }
         }
@@ -598,7 +633,8 @@ enum PatchingCLI {
                 puzzle: pair.probe.name, puzzleIndex: pair.puzzleIndex, category: pair.probe.category.rawValue,
                 donorFEN: FENParser.fen(from: pair.probe.state), recipientFEN: FENParser.fen(from: pair.edited),
                 edit: pair.edit, editSquareName: pair.edit.squareName, accepted: pair.accepted.map(\.move.uci),
-                rival: pair.rival.move.uci, unrelatedDonorPuzzle: pairs[unrelated[i]].probe.name, blocks: blockResults[i])
+                rival: pair.rival.move.uci, unrelatedDonorPuzzle: pairs[unrelated[i]].probe.name,
+                flipConfirmed: donorProduction.solved[i] == 1 && recipientProduction.solved[i] == 0, blocks: blockResults[i])
         }
         return (lines, controls)
     }
@@ -649,7 +685,7 @@ enum PatchingCLI {
             func keeps(_ squares: [Int]) -> [AblationSiteID: [Float]] {
                 units.mapValues { ActivationPatching.keep(patching: squares, units: $0) }
             }
-            func margins(_ result: ChessNetwork.AblationPassResult, of chunkPairs: [MinedPair]) -> [Double] {
+            func margins(_ result: ChessNetwork.InjectionPassResult, of chunkPairs: [MinedPair]) -> [Double] {
                 result.policy.withUnsafeBufferPointer { buffer in
                     chunkPairs.indices.map { k in
                         let logits = UnsafeBufferPointer(rebasing: buffer[(k * ChessNetwork.policySize)..<((k + 1) * ChessNetwork.policySize)])
@@ -667,7 +703,7 @@ enum PatchingCLI {
                                                    valueProbs: donorBase.valueProbs)
             let mQ = margins(recipientBase, of: chunkPairs)
             let mP = margins(donorBase, of: chunkPairs)
-            func restore(_ result: ChessNetwork.AblationPassResult, positions: [Int]) -> [Double?] {
+            func restore(_ result: ChessNetwork.InjectionPassResult, positions: [Int]) -> [Double?] {
                 let patched = margins(result, of: positions.map { chunkPairs[$0] })
                 return positions.indices.map { ActivationPatching.restoreFraction(patched: patched[$0], recipient: mQ[positions[$0]], donor: mP[positions[$0]]) }
             }
@@ -717,20 +753,24 @@ enum PatchingCLI {
             var regionMatched = [Double?](repeating: nil, count: count)
             var regionUnrelated = regionMatched
             var regionSquares = Array(repeating: [Int](), count: count)
+            var regionBaselines = Array(repeating: (donor: Double.nan, recipient: Double.nan), count: count)
             for (center, members) in groups.sorted(by: { $0.key < $1.key }) {
                 let squares = ActivationPatching.region(around: center, radius: radius)
                 let memberRows = members.map { rows[$0] }
                 let planes = AblationMapCLI.concatenated(ArraySlice(memberRows.map { recipientBoards[$0] }))
                 let donorGroupPlanes = AblationMapCLI.concatenated(ArraySlice(memberRows.map { donorBoards[$0] }))
-                let groupMatched = try fills(donors, rows: memberRows)
                 let groupPairs = members.map { chunkPairs[$0] }
-                // The group's own baselines, at the group's batch shape (bf16
-                // results can depend on it), so a region covering the whole
-                // board restores exactly what the full patch does.
-                let groupQ = margins(try inject(network, boards: planes, count: members.count, keeps: [:], fills: groupMatched),
+                // The group's own baselines and donor values, at the group's
+                // batch shape (bf16 values can depend on it), so a region
+                // covering the whole board restores exactly what the full
+                // patch does.
+                let zeros = try zeroFills(network, count: members.count)
+                let groupQ = margins(try inject(network, boards: planes, count: members.count, keeps: [:], fills: zeros),
                                      of: groupPairs)
-                let groupP = margins(try inject(network, boards: donorGroupPlanes, count: members.count, keeps: [:],
-                                                fills: groupMatched), of: groupPairs)
+                let donorGroup = try inject(network, boards: donorGroupPlanes, count: members.count, keeps: [:], fills: zeros,
+                                            readsSites: true)
+                let groupP = margins(donorGroup, of: groupPairs)
+                let groupMatched = try fills(donorGroup.sites, rows: Array(0..<members.count))
                 let matchedResult = try inject(network, boards: planes, count: members.count, keeps: keeps(squares),
                                                fills: groupMatched)
                 let unrelatedResult = try inject(network, boards: planes, count: members.count, keeps: keeps(squares),
@@ -742,6 +782,7 @@ enum PatchingCLI {
                                                                           donor: groupP[j])
                     regionUnrelated[k] = ActivationPatching.restoreFraction(patched: unrelatedPatched[j], recipient: groupQ[j],
                                                                             donor: groupP[j])
+                    regionBaselines[k] = (groupP[j], groupQ[j])
                     let mover = chunkPairs[k].probe.state.currentPlayer
                     regionSquares[k] = squares.map { ActivationPatching.boardSquare(encoder: $0, mover: mover) }.sorted()
                 }
@@ -749,7 +790,9 @@ enum PatchingCLI {
             for k in 0..<count {
                 measurement.results.append(BlockResult(
                     block: block, marginDonor: mP[k], marginRecipient: mQ[k], fullMatched: fullMatchedRestore[k], fullUnrelated: fullUnrelatedRestore[k],
-                    regionMatched: regionMatched[k], regionUnrelated: regionUnrelated[k], regionSquares: regionSquares[k],
+                    regionMatched: regionMatched[k], regionUnrelated: regionUnrelated[k],
+                    regionMarginDonor: regionBaselines[k].donor, regionMarginRecipient: regionBaselines[k].recipient,
+                    regionSquares: regionSquares[k],
                     squaresMatched: squaresMatched[k], squaresUnrelated: squaresUnrelated[k]))
             }
             start = end
