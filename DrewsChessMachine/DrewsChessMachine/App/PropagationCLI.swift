@@ -35,6 +35,10 @@ enum PropagationCLI {
         let catalog: [AblationSite]
         let units: [AblationMapCLI.Unit]
         let sites: [AblationSiteID]
+        /// Sites whose propagation network may differ from production by
+        /// name (`--ablation-allow-readback-difference`), up to
+        /// `AblationPropagation.maximumAllowedDifferenceFraction`.
+        let allowDifference: Set<String>
         let puzzles: Int
         let chunkPositions: Int
     }
@@ -182,9 +186,16 @@ enum PropagationCLI {
         let within = !AblationRunFolder.intactOutsideTolerance(solveDifferences: differences, puzzles: probes.count)
         say("propagation \(site): network intact vs production: \(differences) of \(probes.count) puzzles change solved, "
             + String(format: "max |ΔNLL| %.3g", maxNLL))
-        guard within else {
+        // Reading every downstream site's tensor makes MPSGraph materialize
+        // values it otherwise fuses in bf16 (phase 5's all-site readback
+        // moved 806 of 90,378 puzzles), so a site's network may be allowed
+        // to differ by name, recorded, and never beyond a bound.
+        let allowed = !within && request.allowDifference.contains(site.description)
+            && Double(differences) <= AblationPropagation.maximumAllowedDifferenceFraction * Double(probes.count)
+        guard within || allowed else {
             throw AblationError.passFailed("the propagation network of \(site) differs from production on \(differences) of "
-                + "\(probes.count) puzzles (more than one in a thousand)")
+                + "\(probes.count) puzzles (more than one in a thousand" + (request.allowDifference.contains(site.description)
+                    ? ", and above the allowed \(AblationPropagation.maximumAllowedDifferenceFraction)" : ", not allowed by name") + ")")
         }
         let rows = tapRecords.map { probes.count * ($0.elementsPerPosition / $0.unitCount) }
         let tapDescriptions = try describeTaps(tapRecords, null: null, rows: rows, intactSquares: intactSquares, sigmas: sigmas)
@@ -192,7 +203,8 @@ enum PropagationCLI {
             schema: AblationPropagation.schema, site: site.description, build: BuildInfo.buildNumber, git: BuildInfo.gitHash,
             modelFileSHA256: request.modelFileSHA256, sampleIndicesSHA256: sample.indicesSHA256, puzzles: probes.count,
             chunkPositions: request.chunkPositions,
-            agreement: .init(puzzles: probes.count, solveDifferences: differences, maxNLLDifference: maxNLL, withinTolerance: within),
+            agreement: .init(puzzles: probes.count, solveDifferences: differences, maxNLLDifference: maxNLL, withinTolerance: within,
+                             differenceAllowed: allowed),
             taps: tapDescriptions, passes: passes.map { .init(unit: $0.unit.name, method: $0.method.rawValue) })
         return try AblationPropagation.File(header: header, values: accumulators.flatMap { $0.means(rows: rows) })
     }

@@ -407,7 +407,9 @@ enum CommandLineHelp {
                                       puzzles (one network per site, checked against production; mean
                                       passes read the run's readable means; units scaled by the stats
                                       product's σ, which every downstream site needs), written to
-                                      analysis/propagation/<site>.b<build>.<digest>.prop. Exit 150 usage,
+                                      analysis/propagation/<site>.b<build>.<digest>.prop; a site named in
+                                      --ablation-allow-readback-difference may differ from production on up
+                                      to 1.31 % of the sample (recorded). Exit 150 usage,
                                       151 model, 152 folder, 153 set, 154 reference, 155 pass, 157 refused.
       --activation-sample <corpus id or folder> --activation-count <n> --activation-seed <n>
           --activation-out <new file>

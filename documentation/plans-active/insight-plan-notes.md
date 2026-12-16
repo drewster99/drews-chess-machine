@@ -1014,3 +1014,12 @@ later data command runs are unchanged, so they run from DCM-3102) — the pilot 
 control on a one-position chunk (counted: `positive_control_positions`) and gates it only on a full patch; the hand
 re-run reads the unrelated donors at the recipients' batch shape; the measurement test checks `region_flip_holds` equals
 `flip_holds` on the fp32 fixture (a constant flag would fail it).
+
+17. **The propagation network may differ from production by name, bounded.** The first R8 rung (DCM-3102, stem at chunk
+    512) refused itself: with taps reading all 24 downstream sites, the stem network's intact outputs moved 7 of the 1,024
+    sample puzzles (0.68 %, max |ΔNLL| 0.127), the same bf16 fusion effect phase 5 measured for an all-site readback (806
+    of 90,378) and allowed by name for the branch sites. Every Δ is measured inside that one network (ablated against its
+    own intact tensors), so the effect enters both sides. Decision (phase 5's precedent): `--ablation-allow-readback-
+    difference` now applies to the propagation product, recorded per file (`difference_allowed`), and bounded at 1.31 %
+    of the sample (twice phase 5's worst allowed network), so a broken graph is still refused. The map 4 run names every
+    site; each file states whether its network needed it.

@@ -157,8 +157,8 @@ enum AblationIndexCLI {
     static func allowedReadbackDifference(_ text: String?, product: AblationRunFolder.AnalysisProductName,
                                           sites: [String]) throws -> Set<String> {
         guard let text else { return [] }
-        guard product == .stats else {
-            throw AblationMapCLI.UsageError(message: "\(allowReadbackDifferenceFlag) applies to \(productFlag) stats only")
+        guard product == .stats || product == .propagation else {
+            throw AblationMapCLI.UsageError(message: "\(allowReadbackDifferenceFlag) applies to \(productFlag) stats or propagation only")
         }
         let allowed = Set(text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
         guard !allowed.contains(""), allowed.isSubset(of: Set(sites)) else {
@@ -409,7 +409,7 @@ enum AblationIndexCLI {
             statistics(opened, model: model, sites: sites, allowReadbackDifference: allowReadbackDifference)
         }
         if product == .propagation, refused.isEmpty {
-            propagation(opened, model: model, sites: sites, options: options)
+            propagation(opened, model: model, sites: sites, allowDifference: allowReadbackDifference, options: options)
         }
         guard refused.isEmpty else {
             fail("error: the replay check refused \(refused.joined(separator: ", ")): this build does not reproduce the "
@@ -662,7 +662,8 @@ enum AblationIndexCLI {
 
     /// R8 (`PropagationCLI`) for `sites`, on the run's own model and set.
     @MainActor
-    private static func propagation(_ opened: OpenedRun, model: LoadedModel, sites: [AblationSiteID], options: Options) {
+    private static func propagation(_ opened: OpenedRun, model: LoadedModel, sites: [AblationSiteID], allowDifference: Set<String>,
+                                    options: Options) {
         let probes = opened.battery.testSet.probes
         let puzzles = options.propagationPuzzles
         guard puzzles <= probes.count else {
@@ -672,7 +673,7 @@ enum AblationIndexCLI {
         let request = PropagationCLI.Request(
             runFolder: opened.folder, stored: opened.stored, probes: probes, categories: summaryPuzzles.map(\.category),
             file: model.file, modelFileSHA256: model.identity.fileSHA256, catalog: model.sites, units: model.units,
-            sites: sites, puzzles: puzzles,
+            sites: sites, allowDifference: allowDifference, puzzles: puzzles,
             chunkPositions: options.chunkPositions ?? min(puzzles, AblationPropagation.defaultChunkPositions))
         do {
             try PropagationCLI.run(request, makeProduct: { payload in

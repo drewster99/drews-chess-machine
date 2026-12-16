@@ -161,7 +161,7 @@ final class PropagationTests: XCTestCase {
         let header = AblationPropagation.Header(
             schema: AblationPropagation.schema, site: "stem", build: 1, git: "x", modelFileSHA256: "m", sampleIndicesSHA256: "s",
             puzzles: 6, chunkPositions: 6,
-            agreement: .init(puzzles: 6, solveDifferences: 0, maxNLLDifference: 0, withinTolerance: true),
+            agreement: .init(puzzles: 6, solveDifferences: 0, maxNLLDifference: 0, withinTolerance: true, differenceAllowed: false),
             taps: taps, passes: [.init(unit: "stem.ch000", method: "zero"), .init(unit: "stem.ch001", method: "mean")])
         let values: [Float] = [0.5, 1, 0.25, 3, 4, 7, /* pass 1 */ 1, 1, 2, 4, 6, 9]
         let file = try AblationPropagation.File(header: header, values: values)

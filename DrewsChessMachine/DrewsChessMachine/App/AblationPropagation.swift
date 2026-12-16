@@ -33,6 +33,11 @@ enum AblationPropagation {
     /// contention": a chunk's readback stays ≤ 512 MB); a larger chunk is
     /// refused per network, never run.
     static let maximumResidentBytes = 512 * 1_024 * 1_024
+    /// The largest share of the sample's puzzles a propagation network
+    /// allowed to differ by name may change: twice phase 5's worst allowed
+    /// readback network (591 of 90,378, 0.65 %), so an allowance covers the
+    /// bf16 fusion effect, never a broken graph.
+    static let maximumAllowedDifferenceFraction = 0.0131
 
     // MARK: - Sample
 
@@ -204,12 +209,16 @@ enum AblationPropagation {
         let solveDifferences: Int
         let maxNLLDifference: Double
         let withinTolerance: Bool
+        /// Outside the tolerance and allowed by name (the run's
+        /// `--ablation-allow-readback-difference`).
+        let differenceAllowed: Bool
 
         enum CodingKeys: String, CodingKey {
             case puzzles
             case solveDifferences = "solve_differences"
             case maxNLLDifference = "max_nll_difference"
             case withinTolerance = "within_tolerance"
+            case differenceAllowed = "difference_allowed"
         }
     }
 
