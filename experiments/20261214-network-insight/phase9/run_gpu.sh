@@ -25,18 +25,30 @@ bin="$app/Contents/MacOS/DrewsChessMachine"
 out=${0:A:h}
 notes=$out/gpu-watch-notes.txt
 fault_flag=$out/gpu-fault-active
-if [[ -e $fault_flag ]]; then echo "$(date '+%F %T') refused $name: $(cat $fault_flag)" >> "$out/gpu-runs.txt"; exit 97; fi
-[[ $bin == "$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds/"*.app/Contents/MacOS/DrewsChessMachine && -x $bin ]] || {
-  echo "$(date '+%F %T') refused $name: $app is not a frozen build" >> "$out/gpu-runs.txt"; exit 97; }
-[[ -e $out/$name.log ]] && { echo "$(date '+%F %T') refused $name: $out/$name.log exists" >> "$out/gpu-runs.txt"; exit 97; }
+refuse() { echo "$(date '+%F %T') refused $name: $1" >> "$out/gpu-runs.txt"; exit ${2:-97}; }
+# The lock first: every later check holds for the launch that follows it.
 lock=$out/../analysis-gpu.lock
-mkdir "$lock" 2>/dev/null || { echo "$(date '+%F %T') refused $name: another analysis command holds $lock" >> "$out/gpu-runs.txt"; exit 97; }
+mkdir "$lock" 2>/dev/null || refuse "another analysis command holds $lock"
 trap 'rmdir "$lock" 2>/dev/null' EXIT
+[[ -e $fault_flag ]] && refuse "$(cat $fault_flag)"
+frozen="$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds"
+[[ ${bin:A} == $frozen/DCM-*.app/Contents/MacOS/DrewsChessMachine && -x ${bin:A} ]] || refuse "$app is not a frozen build"
+bin=${bin:A}
+# Only this phase's analysis commands.
+[[ $1 == (--saliency|--head-agreement|--eval-corpus) ]] || refuse "$1 is not a phase-9 analysis command"
+# The log is created exclusively: a retry never truncates the evidence.
+setopt noclobber
+: > "$out/$name.log" 2>/dev/null || refuse "$out/$name.log exists"
+unsetopt noclobber
 # R-mxrv (pid 45874, dcm_log_20261209-223228.txt) finished its 1,000,000 steps overnight 2026-12-15/16 and exited;
 # from then on only file-every-block is watched (a finished trainer's PID would read as a trainer that exited).
 export TRAINER_PIDS="70508"
 export TRAINER_LOGS="$HOME/Library/Logs/DrewsChessMachine/dcm_log_20261211-210236-2.txt"
 export LLVM_PROFILE_FILE=/dev/null
+# The watched trainer is the one these values name: its PID runs file-every-block's frozen build and holds its log.
+[[ "$(ps -p ${=TRAINER_PIDS} -o command= 2>/dev/null)" == *"FrozenBuilds/DCM-2898-4886bc9d.app"*"--replay-corpus"* ]] \
+  || refuse "trainer pid $TRAINER_PIDS is not file-every-block's" 96
+lsof -p ${=TRAINER_PIDS} 2>/dev/null | grep -qF "${TRAINER_LOGS:t}" || refuse "trainer pid $TRAINER_PIDS does not hold ${TRAINER_LOGS:t}" 96
 typeset -A before
 offsets=()
 for f in ${=TRAINER_LOGS}; do
@@ -70,7 +82,7 @@ interrupt() {
 }
 start=$(date +%s)
 echo "$(date '+%F %T') start $name: $*" >> "$out/gpu-runs.txt"
-/usr/bin/time -l "$bin" "$@" > "$out/$name.log" 2>&1 &
+/usr/bin/time -l "$bin" "$@" >> "$out/$name.log" 2>&1 &
 pid=$!
 cmd_log=""; child=""
 for i in {1..120}; do
@@ -98,6 +110,8 @@ if [[ -n $cmd_log ]]; then
   kill $watch 2>/dev/null
 elif kill -0 $pid 2>/dev/null; then
   problem="no session log found in 120 s (never run unwatched)"
+  # The command is the time wrapper's child; look again before giving up on it.
+  for i in {1..30}; do [[ -n $child ]] && break; child=$(pgrep -P $pid); sleep 1; done
   [[ -n $child ]] && interrupt $child
   wait $pid
   code=$?

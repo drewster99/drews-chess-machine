@@ -232,10 +232,10 @@ enum HeadAgreementCLI {
             policyBins.add(forecast: p, occurred: result.expectedRank == 1)
             acceptableSums[policyBins.bin(of: p)] += Double(result.expectedProb)
         }
-        var policyBinObjects = policyBins.jsonObject
+        var policyBinObjects = policyBins.jsonObject(minimumCount: HeadAgreement.minimumPairs)
         for b in policyBinObjects.indices {
             let count = policyBins.counts[b]
-            let mean: Any = count > 0 ? acceptableSums[b] / Double(count) : NSNull()
+            let mean: Any = count >= HeadAgreement.minimumPairs ? acceptableSums[b] / Double(count) : NSNull()
             policyBinObjects[b]["mean_summed_acceptable_probability"] = mean
         }
         // Head agreement tables over the misses.
@@ -247,9 +247,9 @@ enum HeadAgreementCLI {
         }
         let tables = HeadAgreement.tables(facts)
         // The shared scorer renormalizes the legal softmax and falls back to a
-        // uniform legal policy when the legal mass is ~0; such puzzles are
-        // counted (none is expected of a trained network).
-        let legalMassVanishing = results.filter { $0.illegalMass >= 1 }.count
+        // uniform legal policy when the legal mass is at most 1e-12; such
+        // puzzles are counted (none is expected of a trained network).
+        let uniformFallbacks = results.filter(\.usedUniformLegalFallback).count
         var lines = Data()
         do {
             for (k, pair) in pairs.enumerated() {
@@ -277,7 +277,7 @@ enum HeadAgreementCLI {
                 ] as [String: Any],
                 "head_agreement": tables.mapValues { $0.mapValues(\.jsonObject) },
                 "minimum_pairs_for_rates": HeadAgreement.minimumPairs,
-                "puzzles_with_vanishing_legal_mass": legalMassVanishing,
+                "puzzles_scored_by_the_uniform_legal_fallback": uniformFallbacks,
                 "value": "mover's p_win − p_loss; a terminal child by the rule (checkmate 1, stalemate 0)",
             ]
             _ = try FileSafety.writeNewFile(lines, at: options.outURL.appendingPathComponent("children.jsonl"))

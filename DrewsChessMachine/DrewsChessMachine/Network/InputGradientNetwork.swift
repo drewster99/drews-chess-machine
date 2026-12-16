@@ -95,16 +95,18 @@ enum InputGradientNetwork {
     /// activations), bounded and recorded.
     static let maximumSolveDifferenceFraction = 0.02
 
-    /// The finite-difference check's step on a continuous plane (about one
-    /// halfmove of the clock plane, min(clock, 99) / 99), and its tolerance:
-    /// |FD − g| ≤ relative·max(|g|, |FD|) + absolute. A smaller step drowns
-    /// the difference in fp32 rounding of margins of O(10) through a deep
-    /// network; a ReLU kink inside the step adds an error of order the step
-    /// on the positions whose pre-activations sit within it.
-    static let finiteDifferenceStep: Float = 1e-2
+    /// The finite-difference check's step on a continuous plane, and its
+    /// tolerance: |FD − g| ≤ relative·max(|g|, |FD|) + absolute. R-mxrv's
+    /// margin is strongly curved in the halfmove-clock plane (all 64 squares
+    /// move together): on 48 large-set puzzles the central difference's median
+    /// relative error was 5 % at a step of 1e-2 and 0.15 % at 1e-3, where fp32
+    /// rounding still sits below it (0.13 % at 3e-4;
+    /// `experiments/20261214-network-insight/phase9/fd-step-diagnostic.txt`).
+    static let finiteDifferenceStep: Float = 1e-3
     static let finiteDifferenceRelativeTolerance = 5e-2
     static let finiteDifferenceAbsoluteTolerance = 2e-3
-    /// The share of positions whose plane-17 check must agree (the kinks).
+    /// The share of positions whose plane-17 check must agree (curvature left
+    /// at the step, and ReLU kinks in a ReLU model).
     static let finiteDifferenceRequiredAgreement = 0.99
 
     /// |FD − g| / max(|g|, |FD|, absolute tolerance): the check's error on one
@@ -179,6 +181,21 @@ enum InputGradientNetwork {
 
     static func marginsAgree(graph: Double, reference: Double) -> Bool {
         graph.isFinite && reference.isFinite && abs(graph - reference) <= marginAgreementTolerance * max(1, abs(reference))
+    }
+
+    /// How far below the best accepted logit every masked cell must stay for
+    /// the mask to exclude it: exp(−50) ≈ 2e-22 of softmax mass. A matching
+    /// margin alone does not prove it (a masked cell tied with the accepted
+    /// ones halves their gradient while the margin's log 2 vanishes in a 1e9
+    /// margin), so each row is checked on its logits.
+    static let maskExclusionMargin: Float = 50
+
+    /// Whether every cell outside the accepted moves, pushed down by the mask,
+    /// stays `maskExclusionMargin` below the best accepted logit (`logits` is
+    /// one position's raw policy).
+    static func maskExcludes(logits: ArraySlice<Float>, accepted: [Int]) -> Bool {
+        guard let best = accepted.map({ logits[logits.startIndex + $0] }).max(), let top = logits.max() else { return false }
+        return top + Float(InputGradientGraph.excludedCellBias) <= best - maskExclusionMargin
     }
 
     /// The plane of `encoding` whose analyzer label is `label`

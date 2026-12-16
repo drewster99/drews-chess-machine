@@ -81,15 +81,16 @@ struct SaliencySummary {
             let defined = rhos.compactMap { $0 }.count
             let passed = defined >= minimumPuzzles && (middle.map { $0 <= Saliency.sanityCheckMaximumMedianSpearman } ?? false)
             sanityPassed = sanityPassed && passed
-            sanity[method.rawValue] = ["median_spearman": json(middle), "puzzles_defined": defined, "passed": passed]
-                as [String: Any]
+            sanity[method.rawValue] = ["median_spearman": json(defined >= minimumPuzzles ? middle : nil),
+                                       "puzzles_defined": defined, "passed": passed] as [String: Any]
         }
         // Method agreement within the trained network.
         func agreement(_ a: Method, _ b: Method, domain: Method) -> [String: Any] {
             let rhos = targets.indices.map { k in
                 Saliency.spearman(a.map(trained[k]), b.map(trained[k]), over: domain.domain(trained[k], occupied: occupied[k]))
             }
-            return ["median_spearman": json(median(rhos)), "puzzles_defined": rhos.compactMap { $0 }.count]
+            let defined = rhos.compactMap { $0 }.count
+            return ["median_spearman": json(defined >= minimumPuzzles ? median(rhos) : nil), "puzzles_defined": defined]
         }
         // The finite-difference check (trained; random recorded).
         let agreeing = targets.indices.filter {
@@ -152,8 +153,10 @@ struct SaliencySummary {
                 let total = trained[k].gradientTimesInput.reduce(0) { $0 + abs($1 ?? 0) } + abs(trained[k].wholeBoard)
                 return total > 0 ? abs(trained[k].wholeBoard) / total : nil
             }
-            let wholeShareMean: Any = wholeShares.isEmpty ? NSNull() : wholeShares.reduce(0, +) / Double(wholeShares.count)
+            let wholeShareMean: Any = wholeShares.count >= minimumPuzzles
+                ? wholeShares.reduce(0, +) / Double(wholeShares.count) : NSNull()
             entry["gradient_whole_board_share_mean"] = wholeShareMean
+            entry["gradient_whole_board_share_puzzles"] = wholeShares.count
             byTheme[theme] = entry
         }
         let object: [String: Any] = [

@@ -253,7 +253,13 @@ enum SaliencyCLI {
               result.valueProbs.allSatisfy(\.isFinite) else {
             throw AblationError.passFailed("an input-gradient pass of \(targets.count) positions returned non-finite outputs")
         }
+        let size = ChessNetwork.policySize
         for (row, target) in targets.enumerated() {
+            guard InputGradientNetwork.maskExcludes(logits: result.policy[(row * size)..<((row + 1) * size)],
+                                                    accepted: target.accepted.map(\.policyIndex)) else {
+                throw AblationError.passFailed("puzzle \(target.probe.name): a logit within 1e9 of the accepted moves "
+                    + "defeats the margin's mask")
+            }
             let reference = margin(result.policy, row: row, target: target)
             guard InputGradientNetwork.marginsAgree(graph: Double(result.margins[row]), reference: reference) else {
                 throw AblationError.passFailed("puzzle \(target.probe.name): the graph's margin \(result.margins[row]) is not "
@@ -412,6 +418,9 @@ enum SaliencyCLI {
                                                 "absolute": InputGradientNetwork.finiteDifferenceAbsoluteTolerance,
                                                 "required_agreement": InputGradientNetwork.finiteDifferenceRequiredAgreement],
                 "submission_timing": passes.timing,
+                "submissions": passes.times.map {
+                    ["wall_seconds": $0.wallSeconds, "gpu_ms": $0.gpuMilliseconds.map { $0 as Any } ?? NSNull()] as [String: Any]
+                },
                 "seconds": Date().timeIntervalSince(started),
             ]
             _ = try FileSafety.writeNewFile(try AblationMapCLI.encodeJSON(report),

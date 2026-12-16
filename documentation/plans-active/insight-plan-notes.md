@@ -1054,3 +1054,100 @@ Seventh review (`dbb8ced8`, code and README numbers): fixed in the next commit �
 measured" when only the selected method had no pass (now names the method); README: step-rate range 0.77-1.02 (a
 22 s stopped rung read 0.77), the floor's maximum 0.0126 (the input site's network), the branch-channel statement
 (77-94 % of the next state's channels, not all), and "every selected pair's flip held" (not every flip).
+
+## Phase 9 — Saliency and heads (F5, A6, A7)
+
+### Decisions
+
+1. **Files.** As planned (`Network/InputGradientNetwork.swift`, `App/SaliencyCLI.swift`, `App/EvalCorpusCLI.swift`,
+   `App/HeadAgreementCLI.swift`), plus the pure parts the tests read: `App/Saliency.swift` (edits, occlusion, Spearman,
+   chunks, alignment, shares), `App/SaliencySummary.swift` (checks, per-theme tables, per-puzzle lines) and
+   `App/HeadAgreement.swift` (move types, terminal children, the mover's view, tables). `ReliabilityBins` and
+   `ValueReliability` sit beside the corpus metrics in `Training/CorpusEvaluationMetrics.swift`. No browser view
+   (the phase lists none).
+2. **F5's margin in the graph** is logsumexp(z_A) − z_r built from the fused `softMaxCrossEntropy` (target t uniform
+   over A, cells outside A masked with −1e9) plus Σ (t − e_r)·z: MPSGraph has no gradient rule for
+   `reductionMaximum` and no stop-gradient, so a hand-built stable logsumexp cannot be differentiated (the trainer's
+   unlikelihood loss met the same limit). Every pass checks the graph's margin against `PolicyMargin` on the same
+   pass's logits (tolerance 1e-3 relative, `InputGradientNetwork.marginsAgree`) and refuses a disagreement.
+3. **F5 is added after the forward graph** (`ChessNetwork.enableInputGradient()`, on the network's execution queue),
+   as `GraphAudit` adds its gradients, not through a new `init` parameter: `ChessNetwork.init`'s type-check time sits
+   near the 100 ms warning limit and crossed it in this phase's builds even with the init untouched (119-247 ms under
+   the trainer's load), so leaving the init alone keeps this phase from adding a type-check warning.
+4. **The fp32 network's allowance against production** is its solved bits: at most 2 % of puzzles may differ
+   (`InputGradientNetwork.maximumSolveDifferenceFraction`), checked over the whole large set at every pilot rung and
+   on the A6 puzzles in the run; the frozen-margin differences are recorded as a diagnostic. The plan asks for an fp32
+   network; it differs from bf16 production by name (activations not rounded), bounded and recorded (phase 5/8's
+   precedent).
+5. **V-F5 at run time**: the plane-17 (halfmove clock, `analyzerLabel` `halfmove_clock`) gradient summed over its 64
+   squares against a central difference of shifting the plane on every square, on every position of every pilot rung
+   and of the A6 run; agreement |FD − g| ≤ 0.05·max(|g|, |FD|) + 2e-3, required on 99 % of positions. The step is
+   1e-3: the first rung (DCM-3122, step 1e-2) agreed on 46.8 % of positions (median relative error 5.5 %), and a
+   diagnostic (`phase9/fd-step-diagnostic.txt`, a throwaway test, not committed) showed why: R-mxrv (SiLU, no kinks)
+   is strongly curved in that plane, the central difference converges to the gradient as the step shrinks (median
+   relative error 89 % at 0.1, 5 % at 1e-2, 0.15 % at 1e-3, 0.13 % at 3e-4), and single piece-plane elements agree
+   at 1e-2. The gradient was right; the step was too large. The unit test checks element by element on a SiLU fixture
+   with a tighter tolerance.
+6. **Saliency** is m(P) − m(variant) (positive: the square supports the solution). Each puzzle's variants run in one
+   submission with P itself, whose margin there is the baseline (bf16 values can depend on batch shape, phase 8).
+   Puzzles: 1,000 missed large-set puzzles with a margin (production's own rival exists), stream `saliency.puzzles`,
+   seed 11.
+7. **"Move removed"** is by legality: an accepted move legal on P or the rival not legal after the edit. Removing the
+   piece a non-pawn move captures leaves the move legal (the same policy index), so it is measured; a pawn capture
+   becomes illegal (move removed).
+8. **The sanity check** compares trained and random-weight maps per puzzle by Spearman over the squares a method can
+   move (measured edits; squares with per-square input for occlusion and gradient × input): structural zeros shared by
+   any two networks would otherwise correlate them. Pass: each method's median ≤ 0.5 over ≥ 30 defined puzzles. The
+   random network is the architecture's seeded init (seed 12, BN statistics at their initial values). Spearman uses
+   `AblationSimilarity.rankStandardized` (the one rank transform; it ranks Float values).
+9. **Aggregation** per Lichess theme tag (and "all"): each method's map on a 15 × 15 grid of offsets from the solution
+   move's from-square in the mover's (encoder) frame, and the mean share of |saliency| on the solution's and the
+   rival's from / to squares, each over the puzzles that measured that square. ST4: a theme under 30 puzzles shows
+   its count only; an aligned cell under 30 is blank.
+10. **A7 moves**: the right move is the accepted legal move with the largest production logit; the played move is
+    production's top move. Move type, first that applies: sacrifice (material after the move and the opponent's best
+    single capture reply below before), capture, check, quiet. Terminal children are checkmate (a win for the mover)
+    and stalemate (a draw) only; children are encoded with the puzzle position as their one history frame.
+11. **Policy calibration** is over every puzzle of the large set (forecast: top-1 legal probability; outcome: best
+    acceptable rank 1), with each bin's mean summed acceptable probability.
+12. **Value reliability** (`--eval-corpus … --eval-reliability`): one position per game at a ply drawn uniformly
+    (stream `eval.reliability`, seed 13), so the positions are independent games; every metric of the line is then
+    over those positions. Run on 50,000 held-out games (`20261108-100629-lahw9i`) for 782,000 and the final
+    1,000,000.
+13. **Exit codes**: `--saliency` 160-164, `--head-agreement` 100-103 (both free; below 256).
+14. **Run scripts**: `phase9/run_gpu.sh` is phase 8's with the first review's fixes (signals only a process running the
+    frozen binary and not a trainer, one-runner lock, no log overwritten, peak footprint recorded).
+
+### Independent review (Codex, `codex exec -s read-only`; every finding checked against the code)
+
+First review (working tree before `980c1fa2`; every fix is in `980c1fa2`, before any data run):
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | The runner signals a PID without rechecking it | valid | `ours()`: a signal only to a process running the frozen binary and no trainer |
+| 2 | Two runners can run at once; the run's chunk need not come from the ladder; a retry truncates a log | valid | mkdir lock; existing log refused; non-frozen app refused; `saliency` stage requires `SALIENCY_CHUNK` and every rung up to it clean for the build |
+| 3 | Pilot timing omits the ±step submissions and GPU time; RSS instead of footprint; summary joins by chunk only | valid | every submission timed (wall and the flight recorder's GPU ms); peak footprint recorded; joined by exact run name |
+| 4 | The run's allowance compares margin signs, not solved bits | valid | fp32 solved bits from the full legal policy (`Maps.gradientSolved`) against production; signs kept as a diagnostic |
+| 5 | An unmeasured anchor (move removed) counts as a zero share | valid | per-anchor shares nil there, averaged over measured puzzles with the count |
+| 6 | Small groups publish statistics (ST4); `trunk_only` and the en-passant exception missing from the summary | valid | counts only under 30 (themes, aligned cells, head-agreement cells); sanity check needs ≥ 30 defined; both noted in `summary.json` |
+| 7 | A −1e9 mask is finite: an enormous logit gives a finite wrong margin; targets unvalidated | valid (theoretical) | each margin checked against `PolicyMargin` on the same logits; target rows validated in `evaluateInputGradient` |
+| 8 | Children encoded without their known parent frame | valid (history encodings) | parent passed as history |
+| 9 | The shared scorer falls back to a uniform legal policy at vanishing legal mass | declined | the project-wide scorer is out of this phase's scope and a trained network never reaches it; the count of puzzles with vanishing legal mass is reported |
+| 10 | Sacrifice counts a quiet promotion reply | valid | capture replies only; test with a quiet promotion reply |
+| 11 | Reliability work on every corpus evaluation; a second log | valid | bins only with the flag; the log score is the `ValueScore` cross-entropy |
+| T | Tests narrower than named (en passant, one method at a time, solved-bit bound, terminal tables, reliability selection) | valid | tests added for each; the evaluator's end-to-end run is covered by its pure ply selection and the data run |
+
+Second review (`980c1fa2`): fixed in the next commit unless stated —
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | The command starts before the watcher attaches; a missing child left unstopped; a reused trainer PID passes | partly valid | the trainer's PID must run file-every-block's frozen build and hold its log before launch; the missing-child path looks for the child 30 s more and stops it. The launch-before-attach window is phase 4-8's accepted design (the trainers' logs are read from pre-launch offsets and the command's own from byte 0, so nothing is missed; a fault there stops the command within the attach time) |
+| 2 | The ladder gate checks only rungs ≤ the chunk (256 passed with none); ignores build and model; `run_gpu.sh` accepts any command | valid | the chunk must be a rung; every rung through it must be clean in `gpu-runs.txt` (exit 0, no fault / slow / watcher stop / problem, a footprint) and its report this build's and this model file's (SHA-256), within the bound and the plane check, with every submission's GPU time; `run_gpu.sh` runs only `--saliency`, `--head-agreement`, `--eval-corpus` from a resolved frozen build |
+| 3 | The fault marker and log are checked before the lock | valid | the lock first, then the marker; the log is created exclusively (noclobber). Older phases' runners are not used again (decision) |
+| 4 | Pilot evidence aggregated only; the summary parser misreads `fault=` and hides watcher stops and problems | valid | every submission's wall and GPU time in the pilot report; the parser reads every outcome field |
+| 5 | A masked cell tied with the accepted ones halves their gradient while the margin's log 2 vanishes in a 1e9 margin | valid (extreme range) | each row's logits must keep every cell 50 below the best accepted logit after the mask (`maskExcludes`); tested |
+| 6 | ST4 leaks: whole-board share, medians under 30 defined, policy bins | valid | each statistic gated on its own defined count, the count published |
+| 7 | The summarizer fails on a small run and drops the gradient note | valid | count-only rows printed, missing grids skipped, the note printed |
+| 8 | The fallback counter overcounts (`illegalMass` rounds to 1 above 1e-12) | valid | `ProbeResult.usedUniformLegalFallback`, set by the scorer's own branch |
+| 9 | Ordinary corpus runs still build and merge empty bins | valid | the batch accumulator is optional |
+| T | The ply test would pass if the evaluator ignored the plies | valid | left: an evaluator fixture needs a corpus and a model file; the data run checks positions = games |

@@ -27,12 +27,12 @@ def pilot(folder, runs=None):
     if runs:
         for line in open(runs):
             m = re.search(r"end (grad-pilot-(\d+)-(\S+)) exit=(\d+) seconds=(\d+) peak_rss_bytes=(\d*) "
-                          r"peak_footprint_bytes=(\d*) .*fault=(\S+) slow=(.*?) watcher_stop=(.*?) problem=", line)
+                          r"peak_footprint_bytes=(\d*) .*? fault=(.*?) slow=(.*?) watcher_stop=(.*?) problem=(.*)$", line)
             if m and m[3] == tag:
                 ends[int(m[2])] = m
     print("| Chunk | Positions | fp32 vs production solve differences | Max \\|Δ margin\\| | Plane-17 FD agreement "
           "| FD relative error median / p99 / max | Submissions | GPU ms median / max | Wall s median / max "
-          "| Run wall (s) | Peak footprint | Exit, fault, slow |")
+          "| Run wall (s) | Peak footprint | Exit, fault, slow, watcher stop, problem |")
     print("|---:|---:|---:|---:|---:|---|---:|---|---|---:|---:|---|")
     for path in sorted(glob.glob(os.path.join(folder, "pilot-*.json")), key=lambda p: int(re.findall(r"\d+", p)[-1])):
         r = json.load(open(path))
@@ -41,7 +41,7 @@ def pilot(folder, runs=None):
         c = r["chunk_positions"]
         m = ends.get(c)
         peak = f"{int(m[7]) / 1024 ** 3:.1f} GB" if m and m[7] else "—"
-        outcome = f"{m[4]}, {m[8]}, {'none' if m[9] == 'none' else 'yes'}" if m else "—"
+        outcome = f"{m[4]}, {m[8]}, {m[9]}, {m[10]}, {m[11]}" if m else "—"
         print(f"| {c:,} | {r['positions']:,} | {r['fp32_vs_production_solve_differences']} "
               f"({100 * r['fp32_vs_production_solve_differences'] / r['positions']:.2f} %) "
               f"| {r['fp32_vs_production_max_abs_margin_difference']:.3f} | {r['finite_difference_agreeing']:,} "
@@ -83,6 +83,7 @@ def saliency(folder):
     shown = [t for t in themes if t[0] == "all"] + [t for t in themes if t[0] != "all"][:15]
     for theme, entry in shown:
         if "statistics" in entry:
+            print(f"| {theme} | {entry['puzzles']} | — | {entry['statistics']} | | | | |")
             continue
         for method in ("edits", "occlusion", "gradient_x_input"):
             sh = entry[method]["mean_share_of_abs_saliency"]
@@ -90,9 +91,12 @@ def saliency(folder):
             whole = fmt(entry["gradient_whole_board_share_mean"]) if method == "gradient_x_input" else ""
             print(f"| {theme} | {entry['puzzles']} | {method} | {cell('solution_from')} | {cell('solution_to')} "
                   f"| {cell('rival_from')} | {cell('rival_to')} | {whole} |")
+    print(f"\nGradient × input: {s['gradient']['note']} (trunk only: {s['gradient']['trunk_only']}).")
     side = s["aligned_grid"]["side"]
     centre = side // 2
     for method in ("edits", "occlusion", "gradient_x_input"):
+        if method not in s["by_theme"]["all"]:
+            continue
         grid = s["by_theme"]["all"][method]["aligned_mean"]
         counts = s["by_theme"]["all"][method]["aligned_count"]
         print(f"\n**All puzzles, {method}: mean saliency by offset from the solution's from-square "

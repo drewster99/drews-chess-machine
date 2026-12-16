@@ -192,6 +192,9 @@ struct ProbeResult: Sendable {
     /// margin is then unavailable (NaN), the same as a puzzle with no legal
     /// answer.
     var legalMoveLogits: [PolicyMargin.LegalMoveLogit] = []
+    /// The legal mass was at most 1e-12, so the legal probabilities above are
+    /// the uniform fallback, not the network's (A7 counts such puzzles).
+    var usedUniformLegalFallback = false
 
     /// The margin of this result's accepted legal moves over its strongest
     /// other legal move, frozen against `frozen` (`PolicyMargin`).
@@ -346,7 +349,8 @@ func buildProbeResult(
         illegalMass: illegalMass,
         valueWDL: wdl,
         verdict: verdict,
-        legalMoveLogits: legalLogits
+        legalMoveLogits: legalLogits,
+        usedUniformLegalFallback: !(legalSum > 1e-12) && !legalEntries.isEmpty
     )
 }
 

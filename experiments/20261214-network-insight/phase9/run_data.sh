@@ -19,21 +19,28 @@ for stage in "$@"; do
           --ablation-chunk-positions $c
       done ;;
     saliency)
-      # The chunk comes from this build's ladder: every rung up to it clean (exit 0, no fault, slow buffer or watcher
-      # stop in gpu-runs.txt, and its pilot report within the fp32 bound and the plane check).
+      # The chunk comes from this build's ladder on this checkpoint: one of the five rungs, every rung up to and including
+      # it clean (exit 0 and no fault, slow buffer, watcher stop or problem in gpu-runs.txt, a recorded footprint), its
+      # pilot report this build's and this model file's, within the fp32 bound and the plane check, every submission timed.
       chunk=${SALIENCY_CHUNK:?set SALIENCY_CHUNK to the largest clean rung of this build}
-      python3 - "$here/gpu-runs.txt" "$insight/saliency-pilot-$tag" "$tag" "$chunk" <<'PY' || { echo "the ladder does not clear chunk $chunk"; exit 1; }
-import json, os, re, sys
-runs, folder, tag, chunk = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+      python3 - "$here/gpu-runs.txt" "$insight/saliency-pilot-$tag" "$tag" "$chunk" "$model" <<'PY' || { echo "the ladder does not clear chunk $chunk"; exit 1; }
+import hashlib, json, os, re, sys
+runs, folder, tag, chunk, model = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
+ladder = [512, 1024, 2048, 4096, 8192]
+if chunk not in ladder:
+    sys.exit(f"{chunk} is not a rung")
+build = int(re.match(r"DCM-(\d+)-", tag)[1])
+sha = hashlib.sha256(open(model, "rb").read()).hexdigest()
 ends = {m[1]: m[0] for m in (re.search(r"end (grad-pilot-\d+-\S+) .*", l) for l in open(runs)) if m}
-for c in (512, 1024, 2048, 4096, 8192):
-    if c > chunk:
-        break
+for c in ladder[: ladder.index(chunk) + 1]:
     line = ends.get(f"grad-pilot-{c}-{tag}", "")
-    ok = " exit=0 " in line and "fault=none" in line and "slow=none" in line and "watcher_stop=none" in line and "problem=none" in line
+    clean = all(k in line for k in (" exit=0 ", "fault=none", "slow=none", "watcher_stop=none", "problem=none"))
+    clean = clean and re.search(r"peak_footprint_bytes=\d+ ", line) is not None
     r = json.load(open(os.path.join(folder, f"pilot-{c}.json")))
-    ok = ok and r["fp32_within_bound"] and r["finite_difference_agreement"] >= r["finite_difference_tolerance"]["required_agreement"]
-    if not ok:
+    clean = clean and r["build"] == build and r["model_file_sha256"] == sha and r["chunk_positions"] == c
+    clean = clean and r["fp32_within_bound"] and r["submission_timing"]["gpu_ms_missing"] == 0
+    clean = clean and r["finite_difference_agreement"] >= r["finite_difference_tolerance"]["required_agreement"]
+    if not clean:
         sys.exit(f"rung {c}: not clean")
 PY
       step "saliency-782000-$tag" "$app" --saliency "$model" --saliency-out "$insight/saliency-782000-$tag" \

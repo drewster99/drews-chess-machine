@@ -336,13 +336,14 @@ struct ReliabilityBins: Equatable, Sendable {
         return sum
     }
 
-    /// Per bin: range, count, mean forecast and observed frequency (nil in
-    /// an empty bin).
-    var jsonObject: [[String: Any]] {
+    /// Per bin: range, count, mean forecast and observed frequency (null in
+    /// a bin with fewer than `minimumCount` forecasts: counts only, ST4).
+    func jsonObject(minimumCount: Int) -> [[String: Any]] {
         (0..<binCount).map { b in
             let count = counts[b]
-            let meanForecast: Any = count > 0 ? forecastSums[b] / Double(count) : NSNull()
-            let frequency: Any = count > 0 ? Double(occurred[b]) / Double(count) : NSNull()
+            let shown = count > 0 && count >= minimumCount
+            let meanForecast: Any = shown ? forecastSums[b] / Double(count) : NSNull()
+            let frequency: Any = shown ? Double(occurred[b]) / Double(count) : NSNull()
             return ["low": Double(b) / Double(binCount), "high": Double(b + 1) / Double(binCount), "count": count,
                     "mean_forecast": meanForecast, "frequency": frequency]
         }

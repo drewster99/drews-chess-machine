@@ -181,6 +181,13 @@ final class InputGradientTests: XCTestCase {
         XCTAssertEqual(targets[3], 0.5)
         XCTAssertEqual(targets[7], 0.5)
         XCTAssertEqual(targets.reduce(0, +), 1)
+        // The mask excludes a cell only while it stays far below the accepted logits.
+        var logits = [Float](repeating: 0, count: ChessNetwork.policySize)
+        logits[3] = 2
+        XCTAssertTrue(InputGradientNetwork.maskExcludes(logits: logits[...], accepted: [3]))
+        logits[9] = 1e9
+        XCTAssertFalse(InputGradientNetwork.maskExcludes(logits: logits[...], accepted: [3]),
+                       "a masked cell tied with the accepted ones would halve their gradient")
         // The runtime check's comparison: relative where large, absolute floor where small.
         XCTAssertTrue(InputGradientNetwork.agrees(gradient: 1.0, finiteDifference: 1.005))
         XCTAssertFalse(InputGradientNetwork.agrees(gradient: 1.0, finiteDifference: 1.1))

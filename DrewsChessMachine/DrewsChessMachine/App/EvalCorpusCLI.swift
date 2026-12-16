@@ -694,7 +694,8 @@ enum EvalCorpusCLI {
     }
 
     private enum BatchScoring: Sendable {
-        case scored(CorpusEvaluationTally, ValueReliability)
+        /// The reliability accumulator only when the line reports it.
+        case scored(CorpusEvaluationTally, ValueReliability?)
         case nonFinite(positions: Int)
         case outputSizeMismatch(policy: Int, wdl: Int)
     }
@@ -752,7 +753,7 @@ enum EvalCorpusCLI {
                 throw EvalCorpusError.forwardPassReturnedNoResult
             case .scored(let batchTally, let batchReliability):
                 tally.merge(batchTally)
-                reliability.merge(batchReliability)
+                if let batchReliability { reliability.merge(batchReliability) }
             case .nonFinite(let positions):
                 throw EvalCorpusError.nonFiniteOutputs(positions: positions, of: batchTargets.count)
             case let .outputSizeMismatch(policy, wdl):
@@ -772,7 +773,7 @@ enum EvalCorpusCLI {
                 switch scoring {
                 case .scored(let batchTally, let batchReliability):
                     armTallies[k].merge(batchTally)
-                    armReliabilities[k].merge(batchReliability)
+                    if let batchReliability { armReliabilities[k].merge(batchReliability) }
                 case .nonFinite(let positions):
                     throw EvalCorpusError.nonFiniteOutputs(positions: positions, of: batchTargets.count)
                 case let .outputSizeMismatch(policy, wdl):
@@ -865,7 +866,7 @@ enum EvalCorpusCLI {
         }
         var nonFinite = 0
         var tally = CorpusEvaluationTally()
-        var reliability = ValueReliability()
+        var reliability: ValueReliability? = collectsReliability ? ValueReliability() : nil
         var legalLogits: [Float] = []
         legalLogits.reserveCapacity(MoveSampler.scratchCapacity)
         for position in 0..<targets.count {
@@ -897,9 +898,7 @@ enum EvalCorpusCLI {
             let probabilities = WDLProbabilities(win: Double(win), draw: Double(draw), loss: Double(loss))
             let valueScore = CorpusEvaluationMetrics.valueScore(probabilities: probabilities, result: targets.results[position])
             tally.add(ply: targets.plies[position], policy: policyScore, value: valueScore, probabilities: probabilities)
-            if collectsReliability {
-                reliability.add(probabilities, result: targets.results[position], score: valueScore)
-            }
+            reliability?.add(probabilities, result: targets.results[position], score: valueScore)
         }
         return nonFinite > 0 ? .nonFinite(positions: nonFinite) : .scored(tally, reliability)
     }
@@ -937,7 +936,7 @@ enum EvalCorpusCLI {
         var classes: [String: Any] = [:]
         for (c, name) in [(WDLClass.win, "win"), (.draw, "draw"), (.loss, "loss")] {
             guard let bins = reliability.bins[c] else { continue }
-            classes[name] = ["bins": bins.jsonObject,
+            classes[name] = ["bins": bins.jsonObject(minimumCount: AblationSummary.minimumCellPuzzles),
                              "expected_calibration_error": bins.expectedCalibrationError.map { $0 as Any } ?? NSNull()]
         }
         return ["positions": reliability.positions, "position_choice": "one per game, ply uniform over its moves "
