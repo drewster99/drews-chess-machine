@@ -2931,6 +2931,18 @@ final class ChessNetwork: @unchecked Sendable {
         let squaredChangeSums: [AblationSiteID: [Float]]
     }
 
+    /// What every propagation pass targets, intact or not: the heads, and per
+    /// tap its tensor and all three sums. One target set compiles one graph,
+    /// so the tensor the intact pass reads is computed exactly as every
+    /// unit's pass computes it; with the unit passes targeting only their
+    /// sums, a pass keeping every unit measured a floor of 0.024 mean |Δ|
+    /// against its own intact tensors (R-mxrv stem, DCM-3105): two compiled
+    /// graphs, two fusions.
+    private var propagationTargets: [MPSGraphTensor] {
+        [policyOutput, valueProbs]
+            + ablationPropagationTaps.flatMap { [$0.tensor, $0.squareSum, $0.absoluteChangeSum, $0.squaredChangeSum] }
+    }
+
     /// Runs `count` boards through a propagation network with every unit
     /// kept and reads each tap's tensor (`ablationPropagationTaps`): the
     /// intact activations every pass of the chunk is measured against. The
@@ -2958,7 +2970,19 @@ final class ChessNetwork: @unchecked Sendable {
             }
             var feeds = entry.feeds
             try addAblationFeeds([:], count: count, to: &feeds)
-            let targets = [policyOutput, valueProbs] + ablationPropagationTaps.flatMap { [$0.tensor, $0.squareSum] }
+            // The intact placeholders take zeros here (their sums are not
+            // read): every pass targets the same tensors, so the intact pass
+            // and the unit passes run one compiled graph.
+            for tap in ablationPropagationTaps {
+                guard var shape = tap.intactPlaceholder.shape else {
+                    throw ChessNetworkError.variableShapeMissing("propagation tap \(tap.id)")
+                }
+                shape[0] = NSNumber(value: count)
+                feeds[tap.intactPlaceholder] = MPSGraphTensorData(
+                    device: graphDevice, data: Data(count: count * tap.elementsPerPosition * (tap.dataType == .float32 ? 4 : 2)),
+                    shape: shape, dataType: tap.dataType)
+            }
+            let targets = propagationTargets
             let results = try GPUSubmission.runGraph(
                 graph, on: commandQueue, feeds: feeds, targetTensors: targets, targetOperations: nil,
                 stage: .ablationPass, work: .positions(count))
@@ -3022,7 +3046,7 @@ final class ChessNetwork: @unchecked Sendable {
                 }
                 feeds[tap.intactPlaceholder] = data
             }
-            let targets = ablationPropagationTaps.flatMap { [$0.absoluteChangeSum, $0.squaredChangeSum] }
+            let targets = propagationTargets
             let results = try GPUSubmission.runGraph(
                 graph, on: commandQueue, feeds: feeds, targetTensors: targets, targetOperations: nil,
                 stage: .ablationPass, work: .positions(count))

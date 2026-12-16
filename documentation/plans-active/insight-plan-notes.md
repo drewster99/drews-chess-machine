@@ -1023,3 +1023,10 @@ re-run reads the unrelated donors at the recipients' batch shape; the measuremen
     difference` now applies to the propagation product, recorded per file (`difference_allowed`), and bounded at 1.31 %
     of the sample (twice phase 5's worst allowed network), so a broken graph is still refused. The map 4 run names every
     site; each file states whether its network needed it.
+
+18. **Every propagation pass targets the same tensors.** The DCM-3105 stem rung finished, but its null pass (every unit
+    kept, measured against the intact tensors) read a mean |Δ| of up to 0.0242: the intact pass targeted the taps'
+    tensors, the unit passes only their sums, and the two target sets compiled two fusions. Now every pass, intact or
+    not, targets the heads and each tap's tensor and three sums (the intact pass feeds zeros as its intact tensors), so
+    one graph computes all of them; the null-pass floor recorded per tap is the check (0 expected). The DCM-3105 rung's
+    file was superseded; the stem's 1,024 rung was stopped by hand (exit 143).
