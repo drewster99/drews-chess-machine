@@ -102,7 +102,7 @@ final class RepresentationSimilarityTests: XCTestCase {
         let x = randomRows(600, 16, &random)
         let y = x.map { row in (0..<16).map { row[$0] * 0.9 + row[($0 + 1) % 16] * 0.3 } }
         var order = Array(0..<600)
-        ConceptProbe.shuffle(&order, random: &random)
+        order.stableShuffle(using: &random)
         let shuffled = order.map { y[$0] }
         let paired = try pairedGram(x: x, y: y)
         let unpaired = try pairedGram(x: x, y: shuffled)

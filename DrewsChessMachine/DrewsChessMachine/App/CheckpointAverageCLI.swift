@@ -109,12 +109,13 @@ enum CheckpointAverageCLI {
                 try CheckpointList.requireUnchanged(entry, actualSHA256: identity.fileSHA256)
                 sources.append((entry, file))
             }
-            // One training run only, whatever the list's schema: a schema-1
-            // list recorded no run IDs, so each file's own record decides.
-            try CheckpointList.requireOneRun(sources.map { source in
-                CheckpointList.Entry(path: source.entry.path, sha256: source.entry.sha256, modelID: source.entry.modelID,
-                                     trainerStep: source.entry.trainerStep,
-                                     lineageRunID: source.file.safetensorsProvenance?.lineage.record?.run.lineageRunID)
+            // One line of training, whatever the list's schema: each file's
+            // own record decides (`requireOneLine`).
+            try CheckpointList.requireOneLine(sources.map { source in
+                guard let record = source.file.safetensorsProvenance?.lineage.record else {
+                    throw CheckpointList.ListError.noLineageRunID(path: source.entry.path)
+                }
+                return (source.entry.path, source.entry.trainerStep, record)
             })
         } catch {
             fail("error: sources: \(error.localizedDescription)", code: .sourcesUnusable)

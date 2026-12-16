@@ -100,6 +100,35 @@ final class CheckpointHistoryTests: XCTestCase {
         XCTAssertThrowsError(try CheckpointList.read(at: try write(schema: 1, entries: [row(a, run: true), row(b, run: false)])))
     }
 
+    /// Protects: a list is one line of training, not just one run ID: two resumes of one file share the run ID but
+    /// neither continues the other. R-mxrv's committed list (all 895 headers, read from the Mac's files; skipped where
+    /// absent) is one line; a sibling of its 450,000 file (a record whose copy of that segment ended before 450,000) is
+    /// refused.
+    /// Fails if: `requireOneLine` checks run IDs only, or refuses the real line across its segment ends.
+    func testAListMustBeOneLineOfTraining() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("experiments/20261201-mxrv-5x3x3-elite/insight/checkpoints.json")
+        let entries = try CheckpointList.read(at: url).list.entries
+        guard entries.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else {
+            throw XCTSkip("R-mxrv's checkpoints are not on this Mac")
+        }
+        let line = try entries.map { ($0.path, $0.trainerStep, try CheckpointList.lineageRecord(fileAt: URL(fileURLWithPath: $0.path))) }
+        XCTAssertNoThrow(try CheckpointList.requireOneLine(line))
+        let early = try XCTUnwrap(line.first { $0.1 == 450_000 })
+        let late = try XCTUnwrap(line.first { $0.1 == 782_000 })
+        let lateText = try XCTUnwrap(try ModelFileCatalog.headerMetadata(at: URL(fileURLWithPath: late.0))[LineageRecord.metadataKey])
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(lateText.utf8)) as? [String: Any])
+        var segments = try XCTUnwrap(object["segments"] as? [[String: Any]])
+        let index = try XCTUnwrap(segments.firstIndex { $0["segment_id"] as? String == early.2.run.segmentID })
+        segments[index]["end_trainer_step"] = 449_000
+        object["segments"] = segments
+        let sibling = try LineageRecord.decode(jsonText: String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self))
+        XCTAssertEqual(sibling.run.lineageRunID, early.2.run.lineageRunID, "the sibling shares the run ID")
+        XCTAssertThrowsError(try CheckpointList.requireOneLine([early, (late.0, late.1, sibling)])) { error in
+            XCTAssertEqual(error as? CheckpointList.ListError, .notOneLine(earlier: early.0, later: late.0))
+        }
+    }
+
     /// Protects: the committed frozen list of R-mxrv's checkpoints is the one every phase-3 product names: its digest,
     /// trainer-step order, its seven model IDs and the five off-grid segment ends.
     /// Fails if: the fixture is missing (no skip: it is committed) or any entry changes, a checkpoint's SHA-256 included

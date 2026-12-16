@@ -78,7 +78,9 @@ enum AblationInterventionRun {
         }
         _ = try FileSafety.createNewDirectory(at: folder)
         let lock = try FileSafety.createNewFileHoldingExclusiveLock(at: folder.appendingPathComponent(".lock")).handle
-        _ = try FileSafety.writeNewFile(try AblationMapCLI.encodeJSON(manifest), at: manifestURL)
+        // Staged and renamed into place: a process killed mid-write leaves no
+        // torn manifest that `--resume` cannot parse.
+        _ = try FileSafety.publishNewFile(try AblationMapCLI.encodeJSON(manifest), to: manifestURL)
         return lock
     }
 

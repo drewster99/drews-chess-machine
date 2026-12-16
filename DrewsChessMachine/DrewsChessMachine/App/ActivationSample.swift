@@ -99,11 +99,7 @@ struct ActivationSample: Codable, Equatable, Sendable {
         var random = DCMRandomStreams(masterSeed: seed).generator(stream)
         var order = Array(games.indices)
         // Fisher-Yates through the stream (no defaulted generator).
-        if order.count > 1 {
-            for i in stride(from: order.count - 1, to: 0, by: -1) {
-                order.swapAt(i, random.nextBounded(i + 1))
-            }
-        }
+        order.stableShuffle(using: &random)
         var seen = Set<PositionKey>()
         var entries: [Entry] = []
         for index in order {

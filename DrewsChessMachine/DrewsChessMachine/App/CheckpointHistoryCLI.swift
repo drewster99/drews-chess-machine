@@ -103,7 +103,8 @@ enum CheckpointHistoryCLI {
             }
             say("describing \(paths.count) model files")
             let described = try paths.map { try CheckpointList.describe(fileAt: URL(fileURLWithPath: $0)) }
-            let list = try CheckpointList.make(source: probesURL.path, described: described)
+            try CheckpointList.requireOneLine(described.map { ($0.entry.path, $0.entry.trainerStep, $0.record) })
+            let list = try CheckpointList.make(source: probesURL.path, described: described.map(\.entry))
             let data = try list.encoded()
             _ = try FileSafety.publishNewFile(data, to: outURL)
             say("\(list.entries.count) checkpoints, \(list.modelIDs.count) model IDs, steps \(list.entries[0].trainerStep)"
@@ -136,6 +137,13 @@ enum CheckpointHistoryCLI {
         let phase: LRCyclePhase
         do {
             listed = try CheckpointList.read(at: try arguments.url(listFlag))
+            // A schema-1 list recorded no run IDs and was never checked to be
+            // one line: each listed file's header is (the files must exist).
+            if listed.list.entries.contains(where: { $0.lineageRunID == nil }) {
+                try CheckpointList.requireOneLine(try listed.list.entries.map { entry in
+                    (entry.path, entry.trainerStep, try CheckpointList.lineageRecord(fileAt: URL(fileURLWithPath: entry.path)))
+                })
+            }
         } catch {
             fail("error: \(listFlag): \(error.localizedDescription)", code: .listUnusable)
         }
@@ -153,7 +161,11 @@ enum CheckpointHistoryCLI {
         let outURL: URL
         do {
             outURL = try arguments.url(outFlag)
-            _ = try FileSafety.createNewDirectory(at: outURL)
+            // Refused now if taken; created only once the records have been
+            // read, so a failed read leaves nothing that blocks a retry.
+            guard try FileSafety.existingItem(at: outURL) == nil else {
+                throw CheckpointList.ListError.unreadable("\(outURL.path) exists; refusing to overwrite")
+            }
         } catch {
             fail("error: \(outFlag): \(error.localizedDescription)", code: .outputUnusable)
         }
@@ -212,6 +224,11 @@ enum CheckpointHistoryCLI {
         }
         guard let lastTop1 else {
             fail("error: the last checkpoint's record carries no top moves (needed for the move played instead)", code: .listUnusable)
+        }
+        do {
+            _ = try FileSafety.createNewDirectory(at: outURL)
+        } catch {
+            fail("error: \(outFlag): \(error.localizedDescription)", code: .outputUnusable)
         }
 
         // Per-puzzle trajectories.

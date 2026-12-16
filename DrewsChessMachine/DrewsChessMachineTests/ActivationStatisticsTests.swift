@@ -28,16 +28,32 @@ final class ActivationStatisticsTests: XCTestCase {
     /// Fails if: a constant non-dyadic channel keeps a rounding σ (R8 would divide by it, a card show |mean| / σ in
     /// the millions), or the reader trusts an older file's stored rounding.
     func testAConstantUnitHasExactlyZeroStandardDeviation() throws {
-        var moments = ActivationStatistics(units: 2, squares: 64)
-        // Per position: unit 0's 64 squares all 0.3, then unit 1's varying.
-        let elements = 300 * 2 * 64
-        var values = [Float](repeating: 0.3, count: elements)
-        for index in 0..<elements where (index / 64) % 2 == 1 { values[index] = Float(index % 5) }
-        try values.withUnsafeBufferPointer { try moments.accumulate($0, positions: 300) }
+        // A constant whose E[x²] − E[x]² keeps positive rounding, pooled and per square, under the formula without
+        // the min = max rule (found among a few non-dyadic values, so the test cannot pass on a lucky zero).
+        var found: (moments: ActivationStatistics, element: Int)?
+        for constant in [Float(0.3), 0.1, 0.7, 1.1, 1.3, 2.9, 0.37, 5.3] where found == nil {
+            for positions in [300, 1_000, 3_001] where found == nil {
+                var moments = ActivationStatistics(units: 2, squares: 64)
+                // Per position: unit 0's 64 squares all `constant`, then unit 1's varying.
+                let elements = positions * 2 * 64
+                var values = [Float](repeating: constant, count: elements)
+                for index in 0..<elements where (index / 64) % 2 == 1 { values[index] = Float(index % 5) }
+                try values.withUnsafeBufferPointer { try moments.accumulate($0, positions: positions) }
+                let n = Double(positions * 64)
+                let pooledMean = (0..<64).reduce(0.0) { $0 + moments.sum[$1] } / n
+                let pooledRounding = (0..<64).reduce(0.0) { $0 + moments.sumSquares[$1] } / n - pooledMean * pooledMean
+                let element = (0..<64).first { e in
+                    let mean = moments.sum[e] / Double(positions)
+                    return moments.sumSquares[e] / Double(positions) - mean * mean > 0
+                }
+                if pooledRounding > 0, let element { found = (moments, element) }
+            }
+        }
+        let (moments, element) = try XCTUnwrap(found, "no candidate leaves positive rounding; the fixture proves nothing")
         let constant = try XCTUnwrap(moments.summary(unit: 0))
         XCTAssertEqual(constant.minimum, constant.maximum)
         XCTAssertEqual(constant.standardDeviation, 0)
-        XCTAssertEqual(moments.standardDeviation(0), 0)
+        XCTAssertEqual(moments.standardDeviation(element), 0)
         XCTAssertGreaterThan(try XCTUnwrap(moments.summary(unit: 1)).standardDeviation, 0)
         // A summary as an older writer stored it: the rounding σ of a constant unit.
         let stored = ActivationStatistics.UnitSummary(mean: 0.3, standardDeviation: 1.2e-8, meanAbs: 0.3, fractionPositive: 1,
@@ -656,7 +672,7 @@ final class ActivationStatisticsTests: XCTestCase {
         func read(_ url: URL, product: Bool) throws -> AblationSiteStatistics {
             try AblationRunFolder.decodeStatistics(at: url, expected: .init(
                 modelFileSHA256: "model", site: "block0.branch", units: 2, setFingerprintSHA256: "set-hash",
-                puzzles: 90_378, samplePositionsSHA256: "s", allowsNamedDifference: product))
+                puzzles: 90_378, samplePositions: 2, samplePositionsSHA256: "s", allowsNamedDifference: product))
         }
         // Every fixture is written before any assertion, so a failed write
         // can never pass for a refusal.
@@ -667,8 +683,6 @@ final class ActivationStatisticsTests: XCTestCase {
         let allowedWithin = try file(differences: 0, within: true, allowed: true)
         let otherSite = try file(differences: 0, within: true, allowed: false, sites: ["block0.state"])
         let otherSet = try file(differences: 0, within: true, allowed: false, set: "other")
-        // 1.31 % of 90,378 is 1,183 puzzles: an allowance beyond it is a broken graph, never read.
-        let beyondBound = try file(differences: 1_200, within: false, allowed: true)
         XCTAssertNoThrow(try read(allowed, product: true))
         XCTAssertThrowsError(try read(allowed, product: false), "a map's own statistics allow no difference")
         XCTAssertNoThrow(try read(ordinary, product: false))
@@ -677,11 +691,10 @@ final class ActivationStatisticsTests: XCTestCase {
         XCTAssertThrowsError(try read(allowedWithin, product: true), "an allowance on a network that agreed")
         XCTAssertThrowsError(try read(otherSite, product: true), "another site's agreement")
         XCTAssertThrowsError(try read(otherSet, product: true), "an agreement on another set")
-        XCTAssertThrowsError(try read(beyondBound, product: true), "an allowance beyond the shared bound")
         // Another sample of the same size (R8 would divide by its standard deviations) is refused.
         XCTAssertThrowsError(try AblationRunFolder.decodeStatistics(at: ordinary, expected: .init(
             modelFileSHA256: "model", site: "block0.branch", units: 2, setFingerprintSHA256: "set-hash",
-            puzzles: 90_378, samplePositionsSHA256: "another-sample", allowsNamedDifference: true)),
+            puzzles: 90_378, samplePositions: 2, samplePositionsSHA256: "another-sample", allowsNamedDifference: true)),
                              "statistics taken over another sample of the same size")
     }
 

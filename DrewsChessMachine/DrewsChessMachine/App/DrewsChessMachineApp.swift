@@ -2028,6 +2028,12 @@ struct DrewsChessMachineApp: App {
             ))
             Darwin.exit(60)
         }
+        // Each flag once: a repeated one (two models given) would silently
+        // use the first and succeed.
+        if let repeated = allowedFlags.first(where: { flagName in rawArgs.filter { $0 == flagName }.count > 1 }) {
+            FileHandle.standardError.write(Data("error: \(repeated) given more than once\n".utf8))
+            Darwin.exit(60)
+        }
 
         func value(after f: String) -> String? {
             guard let idx = rawArgs.firstIndex(of: f) else { return nil }

@@ -112,7 +112,10 @@ enum AblationRunFolder {
     /// every unit kept (it splits fused bf16 work), so its passes would
     /// measure a slightly different network.
     static func intactOutsideTolerance(solveDifferences: Int, puzzles: Int) -> Bool {
-        solveDifferences * 1000 > puzzles
+        // A count whose thousandfold overflows (only a corrupted record holds
+        // one) is outside every tolerance, never a trap.
+        let (scaled, overflow) = solveDifferences.multipliedReportingOverflow(by: 1000)
+        return overflow || scaled > puzzles
     }
 
     // MARK: - Identities

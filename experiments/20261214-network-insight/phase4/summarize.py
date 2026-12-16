@@ -106,8 +106,11 @@ def pairs(folder):
     for (m, k), rs in sorted(by.items()):
         obs = exp = 0.0
         for r in rs:
+            # From the counts, which every category carries (a category under 30 puzzles has null rates, ST4);
+            # pooled over categories the counts are large again.
             for c in r["independence"]:
-                obs += c["observedLostRateAB"] * c["intactSolved"]; exp += c["expectedLostRateAB"] * c["intactSolved"]
+                n = c["intactSolved"]
+                obs += c["lostAB"]; exp += n * (1 - (1 - c["lostA"] / n) * (1 - c["lostB"] / n))
         print(f"| {m} | {k} | {obs:.0f} | {exp:.0f} | {obs / exp if exp else float('nan'):.3f} |")
     top = sorted((r for r in rows if r["kind"] != "null" and r.get("nll")), key=lambda r: -abs(r["nll"]["mean"]))[:8]
     print("\nLargest |mean I| (NLL) among chosen pairs:")

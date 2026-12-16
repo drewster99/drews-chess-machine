@@ -12,7 +12,7 @@ import Foundation
 /// mask there. Per chunk the network runs once with every unit kept and its
 /// taps' tensors are kept resident; every pass of the chunk then feeds them
 /// back and reads only the per-unit Σ|Δ| and ΣΔ². The downstream sites are
-/// those the run mapped: a site the map left out (a spatial map's hidden-unit
+/// those the run measured (a recorded pass): a site the map left out (a spatial map's hidden-unit
 /// sites, a partial channel map's heads) can get no R7 statistics, because
 /// the stats product needs the map's passes there for its replay check, so
 /// tapping it would make propagation demand a product that cannot be made.
@@ -57,8 +57,8 @@ enum PropagationCLI {
     }
 
     /// The sites a propagation network for `site` measures: every site of
-    /// the model with a unit tensor that the run mapped (`mapped`, by name)
-    /// and `site` reaches.
+    /// the model with a unit tensor that the run measured (`mapped`, by
+    /// name: the sites of its recorded passes) and `site` reaches.
     static func tapSites(of site: AblationSiteID, catalog: [AblationSiteID], mapped: Set<String>,
                          architecture: NetworkArchitecture) -> [AblationSiteID] {
         AblationSiteDataflow.downstreamSites(
@@ -74,6 +74,10 @@ enum PropagationCLI {
             of: request.stored, all: request.units, passesURL: request.runFolder.appendingPathComponent("passes"),
             rows: request.probes.count, classes: request.file.architecture.valueHeadClasses)
         for note in recorded.notes { say("note: \(note)") }
+        // Sites with a recorded pass: a site the manifest names but the map
+        // never measured has no pass for the stats product's replay check
+        // either, so it can get no statistics and is not tapped.
+        let measuredSites = Set(recorded.units.map(\.site.description))
         let indices = try AblationPropagation.stratifiedSample(categories: request.categories, count: request.puzzles)
         let sample = AblationPropagation.Sample(indices: indices, categories: request.categories)
         let probes = indices.map { request.probes[$0] }
@@ -91,12 +95,13 @@ enum PropagationCLI {
             let passes = recorded.units.filter { $0.site == site }.flatMap { unit in
                 unit.methods(request.stored.methods).map { (unit: unit, method: $0) }
             }
-            for tap in tapSites(of: site, catalog: request.catalog.map(\.id), mapped: Set(request.stored.siteNames),
+            for tap in tapSites(of: site, catalog: request.catalog.map(\.id), mapped: measuredSites,
                                 architecture: request.file.architecture)
             where sigmas[tap.description] == nil {
                 sigmas[tap.description] = try referenceSigma(site: tap.description, request: request)
             }
-            let measured = try measure(site: site, passes: passes, request: request, probes: probes, boards: boards,
+            let measured = try measure(site: site, passes: passes, measuredSites: measuredSites, request: request,
+                                       probes: probes, boards: boards,
                                        production: production, sample: sample, sigmas: sigmas, say: say)
             let data = try measured.encoded()
             try AblationRunFolder.publishAnalysisFolder(request.runFolder, product: .propagation)
@@ -131,13 +136,14 @@ enum PropagationCLI {
     /// One ablated site's file: its network's intact check, the scale of
     /// every downstream unit, the null pass and every recorded pass.
     private static func measure(site: AblationSiteID, passes: [(unit: AblationMapCLI.Unit, method: AblationMapCLI.Method)],
+                                measuredSites: Set<String>,
                                 request: Request, probes: [TacticalProbe], boards: [[Float]],
                                 production: AblationPassRecord, sample: AblationPropagation.Sample,
                                 sigmas: [String: [Double]], say: (String) -> Void) throws -> AblationPropagation.File {
         let architecture = request.file.architecture
         let encoding = architecture.inputEncoding
         let classes = architecture.valueHeadClasses
-        let taps = tapSites(of: site, catalog: request.catalog.map(\.id), mapped: Set(request.stored.siteNames),
+        let taps = tapSites(of: site, catalog: request.catalog.map(\.id), mapped: measuredSites,
                             architecture: architecture)
         let means: [Float]? = try passes.contains { $0.method == .mean }
             ? AblationRunFolder.readableMeans(site: site, runFolder: request.runFolder, run: request.stored).0 : nil

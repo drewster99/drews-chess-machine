@@ -64,8 +64,9 @@ enum ActivationStatsRun {
                 throw AblationRunFolder.FolderError.mismatch("\(source): the readback check is not \(site)'s on the run's set")
             }
             let within = !AblationRunFolder.intactOutsideTolerance(solveDifferences: solveDifferences, puzzles: puzzles)
-            let allowable = Self.allowable(solveDifferences: solveDifferences, puzzles: puzzles)
-            guard withinTolerance == within, !(within && differenceAllowed), !differenceAllowed || allowable,
+            // The 1.31 % bound (`allowable`) is the writer's: files written
+            // before it existed stay readable under their schema.
+            guard withinTolerance == within, !(within && differenceAllowed),
                   within || (differenceAllowed && allowsNamedDifference) else {
                 throw AblationRunFolder.FolderError.mismatch("\(source): \(site)'s readback network does not agree with "
                     + "production" + (allowsNamedDifference ? " and was not allowed to differ by name" : ""))

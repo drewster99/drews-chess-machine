@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Commands that read an existing `--ablation-map` run folder and add to it,
@@ -552,10 +553,14 @@ enum AblationIndexCLI {
             let folder = AblationRunFolder.analysisFolderURL(opened.folder, product: .means)
             var regenerated: [AblationRunFolder.SiteMeansRegeneration] = []
             for item in computed {
-                let name = "means.\(item.site).b\(BuildInfo.buildNumber).\(digest.prefix(12)).json"
-                let url = folder.appendingPathComponent(name)
-                try FileSafety.publishOrReplace(try JSONEncoder().encode(item.means), at: url,
-                                                inspectedIdentity: try FileSafety.existingItem(at: url)?.identity)
+                // Named by its own bytes (as the stats and propagation
+                // children are), so a regeneration never replaces the file an
+                // existing manifest names: an interrupted one leaves the
+                // published generation readable.
+                let data = try JSONEncoder().encode(item.means)
+                let name = "means.\(item.site).b\(BuildInfo.buildNumber)."
+                    + "\(AblationRunFolder.hex(SHA256.hash(data: data)).prefix(12)).json"
+                try AblationRunFolder.publishImmutableChild(data, at: folder.appendingPathComponent(name))
                 regenerated.append(AblationRunFolder.SiteMeansRegeneration(
                     site: item.site.description, file: name, build: BuildInfo.buildNumber, git: BuildInfo.gitHash,
                     legacy: item.legacy))

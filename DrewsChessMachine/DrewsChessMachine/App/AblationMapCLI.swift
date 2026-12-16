@@ -1006,7 +1006,8 @@ enum AblationMapCLI {
             _ = try AblationRunFolder.decodeStatistics(at: url, expected: AblationRunFolder.StatisticsExpectation(
                 modelFileSHA256: fileSHA256, site: site.description, units: nil,
                 setFingerprintSHA256: battery.testSet.fingerprintSHA256, puzzles: battery.testSet.probes.count,
-                samplePositionsSHA256: reference.positionsSHA256, allowsNamedDifference: false))
+                samplePositions: sample.count, samplePositionsSHA256: reference.positionsSHA256,
+                allowsNamedDifference: false))
         }
         guard !missing.isEmpty else { return }
         let chunk = ActivationStatsRun.defaultChunkPositions

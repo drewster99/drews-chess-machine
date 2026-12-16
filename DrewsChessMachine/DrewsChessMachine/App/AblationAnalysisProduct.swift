@@ -345,8 +345,8 @@ extension AblationRunFolder {
     /// with the legacy array (nil when the run holds none for the site).
     struct SiteMeansRegeneration: Codable, Equatable, Sendable {
         let site: String
-        /// The `SiteMeans` file in `analysis/means/`, unique to its build and
-        /// sample.
+        /// The `SiteMeans` file in `analysis/means/`, named by its build and
+        /// a digest of its bytes (earlier generations: of the sample).
         let file: String
         /// The build that reduced these means.
         let build: Int

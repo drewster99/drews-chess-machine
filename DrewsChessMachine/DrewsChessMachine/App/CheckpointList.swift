@@ -23,7 +23,9 @@ import Foundation
 /// consecutive states of one training line. A file without a lineage record is
 /// refused for the same reason (its run is unknowable). Schema 1 lists, written
 /// before the run ID was recorded, still read; their entries carry no run ID
-/// (`lineageRunID == nil`), and averaging checks each file's run itself.
+/// (`lineageRunID == nil`), so the history and averaging read each listed
+/// file's own header instead. Every list must also be one line of training
+/// (`requireOneLine`), checked when it is frozen.
 ///
 /// The list is written once (`--freeze-checkpoint-list`), and every later
 /// output names the list file's own SHA-256, so the probe records, histories,
@@ -57,6 +59,7 @@ struct CheckpointList: Sendable, Equatable {
         case noTrainerStep(path: String)
         case noLineageRunID(path: String)
         case mixedRuns(firstPath: String, firstRun: String, secondPath: String, secondRun: String)
+        case notOneLine(earlier: String, later: String)
         case unreadable(String)
         case notSorted(String)
         case fileChanged(path: String, listed: String, actual: String)
@@ -73,6 +76,9 @@ struct CheckpointList: Sendable, Equatable {
             case let .mixedRuns(firstPath, firstRun, secondPath, secondRun):
                 return "\(firstPath) is from run \(firstRun) and \(secondPath) from run \(secondRun); "
                     + "a list can only hold one run's checkpoints"
+            case let .notOneLine(earlier, later):
+                return "\(later) does not continue \(earlier)'s training (a sibling resume or branch of the same run); "
+                    + "a list holds one line of checkpoints"
             case .unreadable(let detail): return "checkpoint list unreadable: \(detail)"
             case .notSorted(let detail): return "checkpoint list is not in trainer-step order: \(detail)"
             case let .fileChanged(path, listed, actual):
@@ -99,19 +105,51 @@ struct CheckpointList: Sendable, Equatable {
         return CheckpointList(source: source, entries: sorted)
     }
 
-    /// One file's entry, from its header and its bytes.
-    static func describe(fileAt url: URL) throws -> Entry {
+    /// One file's entry, from its header and its bytes, with its lineage
+    /// record (for `requireOneLine`).
+    static func describe(fileAt url: URL) throws -> (entry: Entry, record: LineageRecord) {
         let description = try ModelDescription.describe(fileAt: url)
         guard let step = description.stepReading.trainerStep else { throw ListError.noTrainerStep(path: url.path) }
-        return Entry(path: url.path, sha256: try AblationRunFolder.fileSHA256(at: url),
-                     modelID: description.modelID, trainerStep: step,
-                     lineageRunID: try lineageRunID(of: description, path: url.path))
+        guard case .recorded(let record) = description.lineage else { throw ListError.noLineageRunID(path: url.path) }
+        let entry = Entry(path: url.path, sha256: try AblationRunFolder.fileSHA256(at: url),
+                          modelID: description.modelID, trainerStep: step, lineageRunID: record.run.lineageRunID)
+        return (entry, record)
+    }
+
+    /// The lineage record in the header of `url` (a listed file), or a
+    /// refusal naming it.
+    static func lineageRecord(fileAt url: URL) throws -> LineageRecord {
+        guard case .recorded(let record) = try ModelDescription.describe(fileAt: url).lineage else {
+            throw ListError.noLineageRunID(path: url.path)
+        }
+        return record
+    }
+
+    /// Refuses checkpoints that are not one line of training: each, in
+    /// trainer-step order, must continue the one before it
+    /// (`NegativeAdvantageAuditCLI.continues`, the one rule: the same
+    /// segment, or a later segment whose recorded history includes the
+    /// earlier file's segment at or past its step). One run ID is not enough:
+    /// two resumes from one file share the run ID but neither descends from
+    /// the other, and a history or average across them would mix two
+    /// trainings.
+    static func requireOneLine(_ files: [(path: String, step: Int, record: LineageRecord)]) throws {
+        let ordered = files.sorted { $0.step < $1.step }
+        for (earlier, later) in zip(ordered, ordered.dropFirst()) {
+            guard later.record.run.lineageRunID == earlier.record.run.lineageRunID else {
+                throw ListError.mixedRuns(firstPath: earlier.path, firstRun: earlier.record.run.lineageRunID,
+                                          secondPath: later.path, secondRun: later.record.run.lineageRunID)
+            }
+            guard NegativeAdvantageAuditCLI.continues(later.record, snapshot: earlier.record, snapshotStep: earlier.step,
+                                                      candidateStep: later.step) else {
+                throw ListError.notOneLine(earlier: earlier.path, later: later.path)
+            }
+        }
     }
 
     /// Refuses entries without a run ID or from more than one run, naming the
-    /// first offending file. Averaging also applies it to the files it loads,
-    /// whose own records decide when a schema-1 list recorded no run IDs.
-    static func requireOneRun(_ entries: [Entry]) throws {
+    /// first offending file.
+    private static func requireOneRun(_ entries: [Entry]) throws {
         guard let first = entries.first else { throw ListError.empty }
         guard let run = first.lineageRunID else { throw ListError.noLineageRunID(path: first.path) }
         for entry in entries {
@@ -120,12 +158,6 @@ struct CheckpointList: Sendable, Equatable {
                 throw ListError.mixedRuns(firstPath: first.path, firstRun: run, secondPath: entry.path, secondRun: entryRun)
             }
         }
-    }
-
-    /// The run a described file belongs to, or a refusal naming the file.
-    static func lineageRunID(of description: ModelDescription, path: String) throws -> String {
-        guard case .recorded(let record) = description.lineage else { throw ListError.noLineageRunID(path: path) }
-        return record.run.lineageRunID
     }
 
     var modelIDs: Set<String> { Set(entries.map(\.modelID)) }

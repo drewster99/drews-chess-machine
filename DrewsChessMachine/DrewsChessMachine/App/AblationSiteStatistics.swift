@@ -210,13 +210,15 @@ extension AblationRunFolder {
                 throw FolderError.manifest("\(own.path): the run records no model file hash to check it against")
             }
             guard let reference = run.manifest["reference_sample"] as? [String: Any],
-                  let referenceDigest = reference["positions_sha256"] as? String else {
+                  let referenceDigest = reference["positions_sha256"] as? String,
+                  let referencePositions = reference["used"] as? Int else {
                 throw FolderError.manifest("\(own.path): the run records no reference sample to check it against")
             }
             let manifest = manifestExpectation(run: run, site: site)
             return try decodeStatistics(at: own, expected: StatisticsExpectation(
                 modelFileSHA256: runFile, site: site, units: manifest.units, setFingerprintSHA256: manifest.set,
-                puzzles: manifest.puzzles, samplePositionsSHA256: referenceDigest, allowsNamedDifference: false))
+                puzzles: manifest.puzzles, samplePositions: referencePositions, samplePositionsSHA256: referenceDigest,
+                allowsNamedDifference: false))
         }
         guard let product = try analysisProduct(named: .stats, schema: StatsPayload.schema, payload: StatsPayload.self,
                                                 runFolder: runFolder, run: run),
@@ -229,7 +231,7 @@ extension AblationRunFolder {
         return try decodeStatistics(at: url, expected: StatisticsExpectation(
             modelFileSHA256: product.modelFileSHA256, site: site, units: manifest.units,
             setFingerprintSHA256: product.setFingerprintSHA256, puzzles: manifest.puzzles,
-            samplePositionsSHA256: sample.positionsSHA256, allowsNamedDifference: true))
+            samplePositions: sample.positions, samplePositionsSHA256: sample.positionsSHA256, allowsNamedDifference: true))
     }
 
     /// Site `site`'s quiet matches (A5), from the `stats` product; nil when
@@ -260,6 +262,9 @@ extension AblationRunFolder {
         /// have used.
         let setFingerprintSHA256: String?
         let puzzles: Int?
+        /// The sample's position count, which the file must state too (the
+        /// cards show it).
+        let samplePositions: Int
         /// The input-plane digest of the sample the file must have been taken
         /// over (`Sample.positionsSHA256`). The position count alone would
         /// accept another sample of the same size: R8 would then divide by
@@ -295,7 +300,8 @@ extension AblationRunFolder {
               statistics.weights.units.isEmpty || statistics.weights.units.count == units else {
             throw FolderError.mismatch("\(url.path) is not a whole statistics file of \(site)")
         }
-        guard statistics.sample.positionsSHA256 == expected.samplePositionsSHA256 else {
+        guard statistics.sample.positionsSHA256 == expected.samplePositionsSHA256,
+              statistics.sample.positions == expected.samplePositions else {
             throw FolderError.mismatch("\(url.path) was taken over another sample (positions SHA-256 "
                                        + "\(statistics.sample.positionsSHA256), not \(expected.samplePositionsSHA256))")
         }

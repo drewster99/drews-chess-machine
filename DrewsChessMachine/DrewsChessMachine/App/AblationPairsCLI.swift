@@ -150,18 +150,21 @@ enum AblationPairsCLI {
                 say("\(method.rawValue): \(chosen.pairs.filter { $0.kind != .null }.count) chosen pairs, "
                     + "\(chosen.pairs.filter { $0.kind == .null }.count) nulls, \(chosen.curves.count) curves")
             }
-            // The map's reference sample (schema-2 maps record it; schema 1 did not).
+            // The positions the map's mean passes were taken over: a schema-2
+            // map records their digest; a schema-1 map (maps 1-4) recorded
+            // only a recipe, whose digest its `means` product (regenerated and
+            // checked against the legacy means) records. Nil when neither
+            // exists; a zero-only plan needs none.
             let mapReference: String?
-            switch opened.stored.manifest["reference_sample"] {
-            case nil, is NSNull:
-                mapReference = nil
-            case let sample as [String: Any]:
-                guard let digest = sample["positions_sha256"] as? String else {
-                    throw AblationRunFolder.FolderError.manifest("the map's reference sample names no positions_sha256")
-                }
+            if let sample = opened.stored.manifest["reference_sample"] as? [String: Any],
+               let digest = sample["positions_sha256"] as? String {
                 mapReference = digest
-            default:
-                throw AblationRunFolder.FolderError.manifest("the map's reference_sample is not an object")
+            } else if let means = try AblationRunFolder.analysisProduct(
+                named: .means, schema: AblationRunFolder.MeansPayload.schema, payload: AblationRunFolder.MeansPayload.self,
+                runFolder: mapURL, run: opened.stored) {
+                mapReference = means.payload.positionsSHA256
+            } else {
+                mapReference = nil
             }
             let plan = AblationPairPlan(
                 schema: AblationPairPlan.currentSchema, mapRun: mapURL.path, modelPath: modelPath, modelFileSHA256: model.identity.fileSHA256,
@@ -171,7 +174,7 @@ enum AblationPairsCLI {
             if plan.needsMeans && mapReference == nil {
                 say("note: the map recorded no reference sample, so the mean arms' sample cannot be checked against it")
             }
-            _ = try FileSafety.writeNewFile(try plan.encoded(), at: outURL)
+            _ = try FileSafety.publishNewFile(try plan.encoded(), to: outURL)
             say("wrote \(outURL.path)")
         } catch {
             fail("error: \(error.localizedDescription)", code: .inputUnusable)
@@ -243,7 +246,7 @@ enum AblationPairsCLI {
                 say("note: the map recorded no reference sample; the mean arms use \(runReference ?? "-"), unchecked against it")
             }
         } catch {
-            fail("error: \(AblationMapCLI.referenceCorpusFlag): \(error.localizedDescription)", code: .inputUnusable)
+            fail("error: \(AblationMapCLI.referenceCorpusFlag): \(error.localizedDescription)", code: .setUnusable)
         }
         let unitsByName: [String: AblationMapCLI.Unit]
         do {
@@ -279,7 +282,14 @@ enum AblationPairsCLI {
                 outURL, resume: resume, manifest: manifest,
                 identityKeys: ["model_file_sha256", "pairs_file_sha256", "set", "reference_sample", "build", "chunk_positions"])
             let copy = outURL.appendingPathComponent("pairs.json")
-            if !resume { _ = try FileSafety.writeNewFile(planData, at: copy) }
+            // The run's copy of its plan, written whole or not at all; a
+            // resume finishes a copy an interrupted run never wrote and
+            // refuses one that is not the plan's bytes.
+            if try FileSafety.existingItem(at: copy) == nil {
+                _ = try FileSafety.publishNewFile(planData, to: copy)
+            } else if try Data(contentsOf: copy) != planData {
+                throw AblationRunFolder.FolderError.mismatch("\(copy.path) is not this plan")
+            }
         } catch {
             fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
         }

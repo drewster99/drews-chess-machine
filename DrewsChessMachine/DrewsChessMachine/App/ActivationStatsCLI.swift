@@ -730,6 +730,11 @@ enum ActivationStatsCLI {
         let kept = previous.flatMap { $0.modelFileSHA256 == model.identity.fileSHA256 ? $0.payload : nil }
         let base = kept ?? AblationRunFolder.StatsPayload(sample: nil, sites: [], quietMatches: [])
         let payload = base.merging(quiet: .init(site: site, file: name, build: BuildInfo.buildNumber))
+        let dropped = AblationRunFolder.droppedSites(previous: previous?.payload.allSites ?? [], next: payload.allSites)
+        if !dropped.isEmpty {
+            say("note: the stats product no longer lists \(dropped.joined(separator: ", ")): made from another model file "
+                + "than this one")
+        }
         guard let setFingerprint = (run.stored.manifest["set"] as? [String: Any])?["fingerprint_sha256"] as? String else {
             throw AblationRunFolder.FolderError.manifest("the run records no set fingerprint")
         }

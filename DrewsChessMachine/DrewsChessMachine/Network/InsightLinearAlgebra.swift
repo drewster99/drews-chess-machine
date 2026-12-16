@@ -282,22 +282,20 @@ enum DebiasedCKA {
 /// Pearson correlations between two sites' channels over one Gram matrix's
 /// rows, and the matching of channels by them (A8).
 enum ChannelCorrelation {
-    /// A column's centered sum of squares Σx² − (Σx)²/n at or below this
-    /// share of its raw Σx² is taken as 0 (a constant column). The Gram sums
-    /// are fp64 accumulations over up to millions of rows, so the
-    /// subtraction keeps rounding of order n·ε·Σx² (≈ 3e-10 at 1.3 M rows
-    /// in the worst case, far less typically) where the true value is 0; a
-    /// column varying by less than 1e-5 of its magnitude (σ/|x| below the
-    /// floor's square root) is below what a bf16 or fp32 activation resolves
-    /// anyway. Without it a channel constant on the test fold kept a few
-    /// rounding units of "variance" and got a finite, meaningless r.
-    static let relativeVarianceFloor = 1e-10
-
-    /// Column `column`'s centered sum of squares, 0 at or below the floor.
+    /// A column's centered sum of squares Σx² − (Σx)²/n is taken as 0 (a
+    /// constant column) at or below the rounding bound of computing it:
+    /// Σx² and (Σx)²/n are fp64 sums over n rows, each off by at most about
+    /// n·ε of Σx² (ε = `Double.ulpOfOne`; recursive summation, Higham), so
+    /// their difference carries up to 2·n·ε·Σx² where the true value is 0.
+    /// Without it a channel constant on the test fold kept a few rounding
+    /// units of "variance" and got a finite, meaningless r. The cost: a
+    /// column whose true spread is inside that bound (σ/|x| below
+    /// √(2nε), ≈ 2.4e-5 at 1.3 M rows) is indistinguishable from a constant
+    /// in these sums and is treated as one.
     static func centeredSumOfSquares(_ gram: GramSums, _ column: Int) -> Double {
         let raw = gram.entry(column, column)
         let centered = raw - gram.sum(column) * gram.sum(column) / gram.rows
-        return centered > relativeVarianceFloor * raw ? centered : 0
+        return centered > 2 * gram.rows * Double.ulpOfOne * raw ? centered : 0
     }
 
     /// `a.count × b.count`, row-major; entries with a constant channel are

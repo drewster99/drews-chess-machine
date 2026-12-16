@@ -65,7 +65,7 @@ enum ConceptProbe {
             guard let rows = groups[key], rows.count > 1 else { continue }
             for label in 0..<labelCount {
                 var order = rows
-                shuffle(&order, random: &random)
+                order.stableShuffle(using: &random)
                 for (destination, source) in zip(rows, order) {
                     out[destination * labelCount + label] = labels[source * labelCount + label]
                 }
@@ -84,21 +84,13 @@ enum ConceptProbe {
             guard rows.count > 1 else { continue }
             for label in 0..<labelCount {
                 var order = rows
-                shuffle(&order, random: &random)
+                order.stableShuffle(using: &random)
                 for (destination, source) in zip(rows, order) {
                     out[destination * labelCount + label] = labels[source * labelCount + label]
                 }
             }
         }
         return out
-    }
-
-    /// Fisher-Yates through `random` (no defaulted generator).
-    static func shuffle(_ values: inout [Int], random: inout DCMRandom) {
-        guard values.count > 1 else { return }
-        for i in stride(from: values.count - 1, to: 0, by: -1) {
-            values.swapAt(i, random.nextBounded(i + 1))
-        }
     }
 
     /// The scores of one probe on the test fold.
