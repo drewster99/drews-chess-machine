@@ -44,6 +44,7 @@ final class AblationBrowserModel {
         case checkpoints = "Checkpoints"
         case similarity = "Similarity"
         case board = "Board"
+        case network3D = "3D"
 
         var id: String { rawValue }
     }
@@ -86,6 +87,8 @@ final class AblationBrowserModel {
     let boardHeat = AblationBoardHeatModel()
     /// A11's unit card, puzzle cards and position microscope.
     let cards = AblationCardModel()
+    /// R9's 3D view of the network.
+    let network3D = Network3DTabModel()
 
     /// A pass's puzzles under a filter: the puzzles it loses and gains.
     struct PuzzleList: Equatable {

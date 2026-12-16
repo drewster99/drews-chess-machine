@@ -9,6 +9,10 @@ import Foundation
 struct AblationRunGlossary: Sendable {
     /// The run's sites, in run order.
     let entries: [AblationSiteGlossaryEntry]
+    /// Every site of the model, mapped by the run or not, in build order:
+    /// the whole network the 3D view draws (R9). Empty when there is no
+    /// glossary.
+    let networkEntries: [AblationSiteGlossaryEntry]
     /// The model's input planes (the input site's units).
     let inputPlanes: [InputPlane]
     /// Why there is no glossary, or nil when there is one.
@@ -34,17 +38,18 @@ struct AblationRunGlossary: Sendable {
             let (file, identity) = try AblationRunFolder.loadModel(at: url)
             try run.requireSameModel(identity)
             let runSites = Set(run.siteNames)
-            let sites = AblationSiteGlossary.sites(of: file.architecture).filter { runSites.contains($0.description) }
-            let missing = runSites.subtracting(sites.map(\.description))
+            let network = try AblationSiteGlossary.entries(for: AblationSiteGlossary.sites(of: file.architecture),
+                                                           architecture: file.architecture)
+            let missing = runSites.subtracting(network.map(\.site.description))
             guard missing.isEmpty else {
                 throw AblationRunFolder.FolderError.mismatch("the model has no site \(missing.sorted().joined(separator: ", "))")
             }
             return AblationRunGlossary(
-                entries: try AblationSiteGlossary.entries(for: sites, architecture: file.architecture),
+                entries: network.filter { runSites.contains($0.site.description) }, networkEntries: network,
                 inputPlanes: file.architecture.inputEncoding.planes, unavailableReason: nil,
                 runNotes: runNotes(folder: folder, run: run))
         } catch {
-            return AblationRunGlossary(entries: [], inputPlanes: [],
+            return AblationRunGlossary(entries: [], networkEntries: [], inputPlanes: [],
                                        unavailableReason: "Glossary unavailable: \(error.localizedDescription)", runNotes: [])
         }
     }

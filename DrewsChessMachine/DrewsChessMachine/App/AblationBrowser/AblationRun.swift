@@ -67,6 +67,19 @@ struct AblationRun: Sendable {
 
         var id: String { "\(unit).\(method)" }
         var deltaSolved: Int { solved - intactSolved }
+        /// A group's units: `members` as `units.jsonl` writes them, the
+        /// inclusive bounds `[first, last]` of the group's range
+        /// (`AblationMapCLI`); nil for a single unit or a whole site, and for
+        /// a pair that is no range (`hasMalformedMembers`).
+        var memberUnits: ClosedRange<Int>? {
+            guard let members, members.count == 2, members[0] >= 0, members[0] <= members[1] else { return nil }
+            return members[0]...members[1]
+        }
+        /// Whether `members` is present but not a `[first, last]` range.
+        var hasMalformedMembers: Bool { members != nil && memberUnits == nil }
+        /// The change in solve rate over all of the pass's puzzles: the map's
+        /// overall cost, the board heat's and the 3D view's one reading.
+        var deltaSolveRate: Double { Double(deltaSolved) / Double(puzzles) }
     }
 
     /// One pass's `breakdowns.jsonl` line.

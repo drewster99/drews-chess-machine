@@ -93,7 +93,7 @@ enum AblationExport {
     }
 
     @MainActor
-    private static func report(_ error: Error) {
+    static func report(_ error: Error) {
         let alert = NSAlert()
         alert.messageText = "Export failed"
         alert.informativeText = error.localizedDescription

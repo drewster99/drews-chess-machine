@@ -1,0 +1,357 @@
+import CoreGraphics
+import Foundation
+import Metal
+import MetalKit
+import simd
+
+/// The 3D view's Metal renderer (`NETWORK_INSIGHT_PLAN.md` R9): every
+/// instance of the scene in one instanced draw of a cube, into a colour
+/// attachment and an ID attachment (`Network3DShaders.metal`), so a click is
+/// one pixel read of the ID attachment, never a ray test against 191,680
+/// cubes.
+///
+/// It draws on demand (the view is paused and redrawn only when the camera,
+/// the instances or the size change): the GPU is shared with training runs,
+/// so an idle view costs nothing.
+///
+/// Command buffers here are render work, not MPSGraph work, so they do not go
+/// through `GPUSubmission` (an MPSGraph encode descriptor type). What is read
+/// back from the GPU — a pick, an exported image — is checked on its own
+/// command buffer's status and error, and a failure is reported, never read
+/// as a pixel. A failed display frame is logged (`[NETWORK-3D]`); the next
+/// redraw replaces it.
+@MainActor
+final class Network3DRenderer: NSObject, MTKViewDelegate {
+    enum RendererError: Error, LocalizedError {
+        case noDevice
+        case setup(String)
+        case gpu(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .noDevice: return "no Metal device"
+            case .setup(let detail): return "3D view setup failed: \(detail)"
+            case .gpu(let detail): return "3D view GPU work failed: \(detail)"
+            }
+        }
+    }
+
+    /// One offscreen frame: its colours (BGRA, 4 B per pixel, rows top to
+    /// bottom) and each pixel's instance (nil: background).
+    struct Frame: Sendable {
+        let width: Int
+        let height: Int
+        let bgra: [UInt8]
+        let instances: [UInt32]
+
+        /// The instance at pixel (`x`, `y`), or nil for the background or a
+        /// point outside the frame.
+        func instance(x: Int, y: Int) -> Int? {
+            guard (0..<width).contains(x), (0..<height).contains(y) else { return nil }
+            return Network3DRenderer.instance(stored: instances[y * width + x])
+        }
+
+        func image() throws -> CGImage {
+            let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+            guard let provider = CGDataProvider(data: Data(bgra) as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                                    bytesPerRow: width * 4, space: space,
+                                                    bitmapInfo: info, provider: provider, decode: nil, shouldInterpolate: false,
+                                                    intent: .defaultIntent) else {
+                throw RendererError.gpu("the frame did not form an image")
+            }
+            return image
+        }
+    }
+
+    /// The instance an ID-attachment value names: the shader writes
+    /// instance + 1, so 0 is the background. The one decoder of that value
+    /// (offscreen frames and live picks).
+    nonisolated static func instance(stored: UInt32) -> Int? {
+        stored == 0 ? nil : Int(stored - 1)
+    }
+
+    static let colourFormat: MTLPixelFormat = .bgra8Unorm
+    static let idFormat: MTLPixelFormat = .r32Uint
+    static let depthFormat: MTLPixelFormat = .depth32Float
+
+    let device: MTLDevice
+    private let queue: MTLCommandQueue
+    private let pipeline: MTLRenderPipelineState
+    private let depthState: MTLDepthStencilState
+    private var instanceBuffer: MTLBuffer?
+    private var instanceCount = 0
+    /// The display's ID attachment, sized to the drawable.
+    private var idTexture: MTLTexture?
+    /// The last display frame committed, and the last one whose command
+    /// buffer completed without error. A pick reads `idTexture` only when
+    /// they are the same frame: the attachment then holds that successful
+    /// draw, never a failed or superseded one.
+    private var committedFrame = 0
+    private var completedFrame = -1
+    /// The display frame's camera is fitted to its aspect at the next draw
+    /// (on open and on Reset view).
+    private var needsOverview = true
+    private let sceneMinimum: SIMD3<Float>
+    private let sceneMaximum: SIMD3<Float>
+
+    var camera: Network3DCamera
+    var sceneRadius: Float
+    var background = SIMD4<Float>(0, 0, 0, 1)
+    /// The view this renderer draws into (redrawn on every change).
+    weak var view: MTKView?
+
+    init(scene: Network3DSceneModel) throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw RendererError.noDevice }
+        guard let queue = device.makeCommandQueue() else { throw RendererError.setup("no command queue") }
+        queue.label = "Network3DRenderer"
+        let library: MTLLibrary
+        do {
+            library = try device.makeDefaultLibrary(bundle: Bundle(for: Network3DRenderer.self))
+        } catch {
+            throw RendererError.setup("the app's shader library: \(error.localizedDescription)")
+        }
+        guard let vertex = library.makeFunction(name: "network3DVertex"),
+              let fragment = library.makeFunction(name: "network3DFragment") else {
+            throw RendererError.setup("the shader library has no network3DVertex / network3DFragment")
+        }
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.label = "Network3D"
+        descriptor.vertexFunction = vertex
+        descriptor.fragmentFunction = fragment
+        descriptor.colorAttachments[0].pixelFormat = Self.colourFormat
+        descriptor.colorAttachments[1].pixelFormat = Self.idFormat
+        descriptor.depthAttachmentPixelFormat = Self.depthFormat
+        do {
+            pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+        } catch {
+            throw RendererError.setup("render pipeline: \(error.localizedDescription)")
+        }
+        let depth = MTLDepthStencilDescriptor()
+        depth.depthCompareFunction = .less
+        depth.isDepthWriteEnabled = true
+        guard let depthState = device.makeDepthStencilState(descriptor: depth) else { throw RendererError.setup("depth state") }
+        self.device = device
+        self.queue = queue
+        self.depthState = depthState
+        camera = .overview(minimum: scene.boundsMinimum, maximum: scene.boundsMaximum, aspect: 1)
+        sceneRadius = scene.boundsRadius
+        sceneMinimum = scene.boundsMinimum
+        sceneMaximum = scene.boundsMaximum
+        super.init()
+    }
+
+    /// Replaces every instance (one buffer upload) and redraws.
+    func setInstances(_ instances: [Network3DInstance]) throws {
+        guard !instances.isEmpty else {
+            instanceBuffer = nil
+            instanceCount = 0
+            redraw()
+            return
+        }
+        let length = instances.count * MemoryLayout<Network3DInstance>.stride
+        let made = instances.withUnsafeBytes { bytes -> MTLBuffer? in
+            guard let base = bytes.baseAddress else { return nil }
+            return device.makeBuffer(bytes: base, length: length, options: .storageModeShared)
+        }
+        guard let buffer = made else {
+            throw RendererError.setup("an instance buffer of \(length) B")
+        }
+        buffer.label = "Network3D instances"
+        instanceBuffer = buffer
+        instanceCount = instances.count
+        redraw()
+    }
+
+    func redraw() {
+        view?.needsDisplay = true
+    }
+
+    /// Fits the overview to the view at its next draw.
+    func resetCamera() {
+        needsOverview = true
+        redraw()
+    }
+
+    // MARK: - Drawing
+
+    private func encode(into commandBuffer: MTLCommandBuffer, colour: MTLTexture, ids: MTLTexture, depth: MTLTexture,
+                        width: Int, height: Int) throws {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = colour
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: Double(background.x), green: Double(background.y),
+                                                            blue: Double(background.z), alpha: 1)
+        pass.colorAttachments[1].texture = ids
+        pass.colorAttachments[1].loadAction = .clear
+        pass.colorAttachments[1].storeAction = .store
+        pass.colorAttachments[1].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.depthAttachment.texture = depth
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.storeAction = .dontCare
+        pass.depthAttachment.clearDepth = 1
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
+            throw RendererError.gpu("no render encoder")
+        }
+        encoder.label = "Network3D scene"
+        if let instanceBuffer, instanceCount > 0, width > 0, height > 0 {
+            var uniforms = camera.viewProjection(aspect: Float(width) / Float(height), sceneRadius: sceneRadius)
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setDepthStencilState(depthState)
+            encoder.setCullMode(.none)
+            encoder.setVertexBuffer(instanceBuffer, offset: 0, index: 0)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 36, instanceCount: instanceCount)
+        }
+        encoder.endEncoding()
+    }
+
+    private func texture(_ format: MTLPixelFormat, width: Int, height: Int, usage: MTLTextureUsage,
+                         storage: MTLStorageMode) throws -> MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
+        descriptor.usage = usage
+        descriptor.storageMode = storage
+        guard let texture = device.makeTexture(descriptor: descriptor) else {
+            throw RendererError.setup("a \(width) × \(height) \(format) texture")
+        }
+        return texture
+    }
+
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        idTexture = nil
+        redraw()
+    }
+
+    func draw(in view: MTKView) {
+        let width = Int(view.drawableSize.width), height = Int(view.drawableSize.height)
+        guard width > 0, height > 0 else { return }
+        view.clearColor = MTLClearColor(red: Double(background.x), green: Double(background.y), blue: Double(background.z), alpha: 1)
+        do {
+            if idTexture?.width != width || idTexture?.height != height {
+                idTexture = try texture(Self.idFormat, width: width, height: height, usage: [.renderTarget],
+                                        storage: .private)
+            }
+            guard let ids = idTexture, let drawable = view.currentDrawable, let depth = view.depthStencilTexture,
+                  let commandBuffer = queue.makeCommandBuffer() else { return }
+            if needsOverview {
+                camera = .overview(minimum: sceneMinimum, maximum: sceneMaximum, aspect: Float(width) / Float(height))
+                needsOverview = false
+            }
+            commandBuffer.label = "Network3D frame"
+            try encode(into: commandBuffer, colour: drawable.texture, ids: ids, depth: depth, width: width, height: height)
+            committedFrame += 1
+            let frame = committedFrame
+            commandBuffer.addCompletedHandler { [weak self] buffer in
+                let failure = buffer.status == .completed ? nil
+                    : (buffer.error?.localizedDescription ?? "status \(buffer.status.rawValue)")
+                Task { @MainActor in
+                    guard let self else { return }
+                    if let failure {
+                        SessionLogger.shared.log("[NETWORK-3D] a display frame failed: \(failure)")
+                    } else if frame > self.completedFrame {
+                        self.completedFrame = frame
+                    }
+                }
+            }
+            commandBuffer.present(drawable)
+            commandBuffer.commit()
+        } catch {
+            SessionLogger.shared.log("[NETWORK-3D] a display frame was not drawn: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Reading back
+
+    /// The instance under drawable pixel (`x`, `y`) of the frame on screen
+    /// (nil: background), delivered on the main actor. Fails when no frame
+    /// has been drawn since the last change, or when the read fails.
+    func pick(x: Int, y: Int, completion: @escaping @MainActor (Result<Int?, Error>) -> Void) {
+        guard let ids = idTexture, completedFrame == committedFrame else {
+            completion(.failure(RendererError.gpu("the frame on screen is still drawing (or its draw failed); click again")))
+            return
+        }
+        guard (0..<ids.width).contains(x), (0..<ids.height).contains(y) else {
+            completion(.success(nil))
+            return
+        }
+        guard let buffer = device.makeBuffer(length: 4, options: .storageModeShared),
+              let commandBuffer = queue.makeCommandBuffer(), let blit = commandBuffer.makeBlitCommandEncoder() else {
+            completion(.failure(RendererError.gpu("no pick buffer")))
+            return
+        }
+        commandBuffer.label = "Network3D pick"
+        // Queue order puts this after the frame that drew `ids`; a frame
+        // committed meanwhile makes the result stale (checked below).
+        let frame = committedFrame
+        blit.copy(from: ids, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: x, y: y, z: 0),
+                  sourceSize: MTLSize(width: 1, height: 1, depth: 1), to: buffer, destinationOffset: 0,
+                  destinationBytesPerRow: 4, destinationBytesPerImage: 4)
+        blit.endEncoding()
+        let readBuffer = SendableBuffer(buffer)
+        commandBuffer.addCompletedHandler { [weak self] finished in
+            let outcome: Result<Int?, Error>
+            if finished.status == .completed {
+                outcome = .success(Network3DRenderer.instance(stored: readBuffer.buffer.contents().load(as: UInt32.self)))
+            } else {
+                outcome = .failure(RendererError.gpu("pick read: \(finished.error?.localizedDescription ?? "status \(finished.status.rawValue)")"))
+            }
+            Task { @MainActor in
+                guard let self, self.committedFrame == frame else {
+                    completion(.failure(RendererError.gpu("the view changed during the click; click again")))
+                    return
+                }
+                completion(outcome)
+            }
+        }
+        commandBuffer.commit()
+    }
+
+    /// Draws the scene offscreen at `width` × `height` with the current
+    /// camera and instances (the PNG export and the picking tests read this
+    /// path, the display's own encoder).
+    func renderFrame(width: Int, height: Int) async throws -> Frame {
+        guard width > 0, height > 0 else { throw RendererError.gpu("an empty frame (\(width) × \(height))") }
+        let colour = try texture(Self.colourFormat, width: width, height: height, usage: [.renderTarget], storage: .private)
+        let ids = try texture(Self.idFormat, width: width, height: height, usage: [.renderTarget], storage: .private)
+        let depth = try texture(Self.depthFormat, width: width, height: height, usage: [.renderTarget], storage: .private)
+        let pixels = width * height
+        guard let colourBuffer = device.makeBuffer(length: pixels * 4, options: .storageModeShared),
+              let idBuffer = device.makeBuffer(length: pixels * 4, options: .storageModeShared),
+              let commandBuffer = queue.makeCommandBuffer() else {
+            throw RendererError.setup("frame buffers of \(pixels * 4) B")
+        }
+        commandBuffer.label = "Network3D offscreen frame"
+        try encode(into: commandBuffer, colour: colour, ids: ids, depth: depth, width: width, height: height)
+        guard let blit = commandBuffer.makeBlitCommandEncoder() else { throw RendererError.gpu("no blit encoder") }
+        for (texture, buffer) in [(colour, colourBuffer), (ids, idBuffer)] {
+            blit.copy(from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                      sourceSize: MTLSize(width: width, height: height, depth: 1), to: buffer, destinationOffset: 0,
+                      destinationBytesPerRow: width * 4, destinationBytesPerImage: pixels * 4)
+        }
+        blit.endEncoding()
+        let buffers = (SendableBuffer(colourBuffer), SendableBuffer(idBuffer))
+        return try await withCheckedThrowingContinuation { continuation in
+            commandBuffer.addCompletedHandler { finished in
+                guard finished.status == .completed else {
+                    continuation.resume(throwing: RendererError.gpu(
+                        "offscreen frame: \(finished.error?.localizedDescription ?? "status \(finished.status.rawValue)")"))
+                    return
+                }
+                let bgra = Array(UnsafeBufferPointer(start: buffers.0.buffer.contents().assumingMemoryBound(to: UInt8.self),
+                                                     count: pixels * 4))
+                let instances = Array(UnsafeBufferPointer(start: buffers.1.buffer.contents().assumingMemoryBound(to: UInt32.self),
+                                                          count: pixels))
+                continuation.resume(returning: Frame(width: width, height: height, bgra: bgra, instances: instances))
+            }
+            commandBuffer.commit()
+        }
+    }
+}
+
+/// A shared-storage buffer handed to a command buffer's completion handler,
+/// which reads it only after the GPU finished writing it.
+private struct SendableBuffer: @unchecked Sendable {
+    let buffer: MTLBuffer
+    init(_ buffer: MTLBuffer) { self.buffer = buffer }
+}

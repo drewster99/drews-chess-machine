@@ -4,10 +4,14 @@ import SwiftUI
 /// the system's orange and blue, which adapt to light and dark; the neutral
 /// is the window's separator tone.
 enum AblationBrowserStyle {
-    static let cost = Color(nsColor: .systemOrange)
-    static let gain = Color(nsColor: .systemBlue)
-    static let neutral = Color(nsColor: .quaternaryLabelColor)
-    static let selection = Color(nsColor: .labelColor)
+    static let costNS = NSColor.systemOrange
+    static let gainNS = NSColor.systemBlue
+    static let neutralNS = NSColor.quaternaryLabelColor
+    static let selectionNS = NSColor.labelColor
+    static let cost = Color(nsColor: costNS)
+    static let gain = Color(nsColor: gainNS)
+    static let neutral = Color(nsColor: neutralNS)
+    static let selection = Color(nsColor: selectionNS)
     /// Correlated and anticorrelated units in the similarity views (R2):
     /// their own pair, never cost and gain's.
     static let similarNS = NSColor.systemTeal
@@ -16,7 +20,8 @@ enum AblationBrowserStyle {
     static let dissimilar = Color(nsColor: dissimilarNS)
     /// How much a downstream unit moves when a unit is removed (R8): its own
     /// hue, never cost or gain's (the change has no sign).
-    static let propagation = Color(nsColor: .systemIndigo)
+    static let propagationNS = NSColor.systemIndigo
+    static let propagation = Color(nsColor: propagationNS)
     /// Saliency (A6): a square that supports the solution against the
     /// rival, and one that opposes it — their own pair, never cost and
     /// gain's (saliency is not an ablation's change in solves).
@@ -29,7 +34,15 @@ enum AblationBrowserStyle {
     /// A field without a producer (A11 cards).
     static let unavailable = Color(nsColor: .secondaryLabelColor)
     /// A constant downstream unit (|Δ| shown absolute, not per σ).
-    static let propagationConstant = Color(nsColor: .systemGray)
+    static let propagationConstantNS = NSColor.systemGray
+    static let propagationConstant = Color(nsColor: propagationConstantNS)
+    /// An activation statistic's sign in the 3D view (R7 values, R9): its
+    /// own pair, never cost and gain's (an activation is not a change in
+    /// solves). An unsigned statistic uses the positive hue.
+    static let activationPositiveNS = NSColor.systemYellow
+    static let activationNegativeNS = NSColor.systemCyan
+    /// The 3D view's background: the window's.
+    static let sceneBackgroundNS = NSColor.windowBackgroundColor
     /// Mean |Δ| / σ at full color: a change as large as the unit's own spread.
     static let propagationFullScale = 1.0
     /// |change in solve rate| at full color.

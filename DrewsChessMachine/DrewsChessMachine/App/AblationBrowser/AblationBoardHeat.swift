@@ -98,7 +98,7 @@ struct AblationBoardHeat: Sendable, Equatable {
         /// why there is no rate.
         func value(_ pass: AblationRun.Pass) -> (delta: Double?, counts: AblationSummary.SolveChanges?, text: String) {
             guard let side else {
-                let delta = Double(pass.deltaSolved) / Double(pass.puzzles)
+                let delta = pass.deltaSolveRate
                 let counts = AblationSummary.SolveChanges(lost: pass.lost, gained: pass.gained,
                                                           unchanged: pass.puzzles - pass.lost - pass.gained)
                 return (delta, counts, String(format: "%+.2f%% of %d puzzles", delta * 100, pass.puzzles))

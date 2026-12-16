@@ -202,6 +202,17 @@ enum AblationSpatialUnits {
     /// `.perSquare` planes on its squares: a broadcast or constant plane
     /// holds one number for the whole board and is left whole (F1; the
     /// network refuses a keep that cuts one, `ChessNetwork.addAblationFeeds`).
+    /// The units a cut without a channel removes at its squares: every unit,
+    /// except at the input site, where only the `.perSquare` planes are cut
+    /// (a broadcast or constant plane is one value for the whole board,
+    /// `InputPlane.Fill`). The one rule the mask and the 3D view's colouring,
+    /// selection and picking share. `planes` is the model's input planes
+    /// (read only at the input site).
+    static func unitsCutOnEveryChannel(site: AblationSiteID, unitCount: Int, planes: [InputPlane]) -> [Int] {
+        guard site == .inputPlanes else { return Array(0..<unitCount) }
+        return planes.indices.filter { $0 < unitCount && planes[$0].fill == .perSquare }
+    }
+
     static func keep(removing units: [AblationMapCLI.Unit], site: AblationSite,
                      encoding: InputEncoding) throws -> [Float] {
         let squaresPerUnit = ChessNetwork.boardSize * ChessNetwork.boardSize
@@ -220,14 +231,11 @@ enum AblationSpatialUnits {
                     throw AblationError.passFailed("\(unit.name): channel \(channel) is not a channel of \(site.id)")
                 }
                 channels = [channel]
-            } else if site.id == .inputPlanes {
-                let planes = encoding.planes
-                guard planes.count == site.unitCount else {
-                    throw AblationError.passFailed("the input site has \(site.unitCount) planes, \(encoding.rawValue) \(planes.count)")
-                }
-                channels = planes.indices.filter { planes[$0].fill == .perSquare }
             } else {
-                channels = Array(0..<site.unitCount)
+                guard site.id != .inputPlanes || encoding.planes.count == site.unitCount else {
+                    throw AblationError.passFailed("the input site has \(site.unitCount) planes, \(encoding.rawValue) \(encoding.planes.count)")
+                }
+                channels = unitsCutOnEveryChannel(site: site.id, unitCount: site.unitCount, planes: encoding.planes)
             }
             for channel in channels {
                 for square in cut.encoderSquares { keep[channel * squaresPerUnit + square] = 0 }
