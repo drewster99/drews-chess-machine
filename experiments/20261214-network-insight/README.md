@@ -902,7 +902,7 @@ ladder), `DCM-3107-ab0f73a1` (A9), `DCM-3111-b3d7ca81` (R8). Superseded rungs an
 failed, see below), 3098 (a flawed pilot control, stopped), 3105 (a propagation rung measured with two compiled
 graphs), 3107's R8 (no per-unit floor; same numbers as 3111's). Every GPU command ran under `phase8/run_gpu.sh` beside
 file-every-block (R-mxrv had finished) and the Lichess bot, none touched; no fault, slow buffer or watcher stop
-(`phase8/gpu-runs.txt`). file-every-block ran 0.84-1.02 steps/s during the commands against 0.90-1.01 before
+(`phase8/gpu-runs.txt`). file-every-block ran 0.77-1.02 steps/s during the commands against 0.90-1.01 before
 (`phase8/step-rates.txt`). Decisions and the six review rounds: `documentation/plans-active/insight-plan-notes.md` "Phase 8".
 
 ### What the three tools measure
@@ -927,7 +927,7 @@ file-every-block (R-mxrv had finished) and the Lichess bot, none touched; no fau
   whole site through the fill (the recipient's own values, the donor's on the patched squares), the baselines are
   self-patches, and the self-patch's difference from intact is reported as the rounding effect. The full-patch
   positive control is then exact: 0 difference at every rung and block.
-- **R8's floor.** A propagation pass that keeps every unit reads up to 0.0118 mean |Δ| against its own intact tensors.
+- **R8's floor.** A propagation pass that keeps every unit reads up to 0.0126 mean |Δ| against its own intact tensors.
   Deterministic (two kept passes agree bit for bit, against either of two intact buffers; `phase8/null-floor-diagnostic.txt`),
   0 at convolution outputs (`mid`, `branch`), non-zero at BN + activation and layer-norm outputs (`preact`, `state`):
   where the subtraction fuses into the producer's epilogue, x is compared unrounded against the bf16-rounded intact
@@ -984,8 +984,9 @@ allowance (≤ 1.31 %) and recorded per file.
 
 - **The structure shows in "resolved".** Removing one channel of a block's `state` resolves a change in about 1 % of
   the next `preact`'s channels: `preact` is a per-channel BN + activation of `state`, so exactly the removed channel
-  moves (1 of 128). A `mid` or `branch` channel resolves change in every channel of the next site (a convolution mixes
-  them).
+  moves (1 of 128). A `mid` channel resolves change in every channel of the next site (a convolution mixes them); a
+  `branch` channel in 77-94 % of the next `state`'s channels (the merge adds it to one channel and the layer norm
+  spreads it).
 - **Single channels of the residual stream reach the tower.** The largest single-unit effect at the tower is a state
   channel (block1.state ch015: relative L2 1.49 at the tower; block0.state ch103: 0.98), as large as removing a whole
   block branch (0.66-1.04 for blocks 0, 2, 3, 4). Mid and preact channels stay small at the tower (0.10-0.28).
@@ -994,8 +995,8 @@ allowance (≤ 1.31 %) and recorded per file.
 
 ### A9 on the large set (`Insight/patching-782000-DCM-3107-ab0f73a1/`, `phase8/a9-summary.*`)
 
-2,048 pairs from 4,096 drawn solved puzzles (58,570 legal removals scored, 8,588 flips); every flip confirmed when the
-pairs are scored together. Removed pieces: pawns 651, rooks 493, queens 383, bishops 319, knights 202. Restore = 1 is
+2,048 pairs from 4,096 drawn solved puzzles (58,570 legal removals scored, 8,588 flips); every selected pair's flip held
+when the 2,048 pairs were scored together. Removed pieces: pawns 651, rooks 493, queens 383, bishops 319, knights 202. Restore = 1 is
 full restoration; "pairs" are those whose flip holds on the block's own baselines.
 
 | Block | Pairs | RF radius | Full matched mean / median | Full unrelated mean / median | Region matched | Region unrelated | Removed square matched / unrelated | Best square matched / unrelated | Best square in region | Full ≥ 0.5 | Rounding effect (solve diff, max Δ) | Positive control (solve diff, max Δ) |

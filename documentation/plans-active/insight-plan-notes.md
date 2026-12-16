@@ -1049,3 +1049,8 @@ Declined: old files without `null_pass_mean_absolute` (the DCM-3111 re-run repla
 manifest lists none; no other product existed); two `PatchingTests` assertions that rely on the fp32 fixture's
 decisions and margins not depending on batch shape (true of the fixture; on bf16 the CLI reads each value at its own
 shape, which is what the assertions protect).
+
+Seventh review (`dbb8ced8`, code and README numbers): fixed in the next commit — the feeder caption said "no unit
+measured" when only the selected method had no pass (now names the method); README: step-rate range 0.77-1.02 (a
+22 s stopped rung read 0.77), the floor's maximum 0.0126 (the input site's network), the branch-channel statement
+(77-94 % of the next state's channels, not all), and "every selected pair's flip held" (not every flip).

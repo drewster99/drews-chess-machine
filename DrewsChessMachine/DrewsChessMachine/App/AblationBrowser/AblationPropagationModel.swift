@@ -160,7 +160,7 @@ final class AblationPropagationModel {
         }
         let unitName = "\(target.site) unit \(target.unit)"
         let measured = Self.measuredPasses(files, site: target.site, unit: target.unit, method: method)
-        feedersCaption = measured == 0 ? "No unit upstream of \(unitName) was measured."
+        feedersCaption = measured == 0 ? "No \(method) removal upstream of \(unitName) was measured."
             : found.isEmpty ? "No \(method) removal of the \(measured) measured changes \(unitName) above twice its floor."
             : "Units whose \(method) removal changes \(unitName) most (\(found.count) of \(measured) measured above twice its floor)."
     }
