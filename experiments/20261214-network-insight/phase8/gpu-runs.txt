@@ -36,3 +36,5 @@
 2026-12-16 08:04:21 start prop-pilot-stem-1024-DCM-3105-71ab9bf1: --ablation-analysis /Users/andrew/Library/Application Support/DrewsChessMachine/Ablation/map4-782k-large --ablation-set large --ablation-product propagation --ablation-sites stem --ablation-allow-readback-difference stem --ablation-chunk-positions 1024
   prop-pilot-stem-1024-DCM-3105-71ab9bf1: pid 86034, session log /Users/andrew/Library/Logs/DrewsChessMachine/dcm_log_20261216-080421.txt
 2026-12-16 08:04:43 end prop-pilot-stem-1024-DCM-3105-71ab9bf1 exit=143 seconds=22 peak_rss_bytes=1429225472 session_log=/Users/andrew/Library/Logs/DrewsChessMachine/dcm_log_20261216-080421.txt fault=none slow=none watcher_stop=none problem=none
+2026-12-16 08:06:47 start prop-pilot-stem-512-DCM-3107-ab0f73a1: --ablation-analysis /Users/andrew/Library/Application Support/DrewsChessMachine/Ablation/map4-782k-large --ablation-set large --ablation-product propagation --ablation-sites stem --ablation-allow-readback-difference stem --ablation-chunk-positions 512
+  prop-pilot-stem-512-DCM-3107-ab0f73a1: pid 87126, session log /Users/andrew/Library/Logs/DrewsChessMachine/dcm_log_20261216-080649.txt
