@@ -1,0 +1,6 @@
+DIAG dtype 2415919120 fillElements 8192
+DIAG base vs base2 policy 0.0 sites 0.0
+DIAG self vs base policy 0.26029944 x vs x 0.0
+DIAG keep1 fill=own vs base 0.0
+DIAG bytes 8388608 values 4194304
+DIAG sample [0.72265625, 0.6328125, 0.50390625, 0.72265625, 0.796875, 0.75390625, 0.48632812, 0.6953125] nonfinite 0

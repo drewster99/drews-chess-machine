@@ -966,12 +966,34 @@ maximum gives σ = 0, tested); a chunk whose resident intact tensors exceed 512 
 sample indices are re-hashed on read; the chunk is recorded per site file, not product-wide; the browser caption named
 the wrong σ.
 
-16. **Donor activations come from the injection network itself.** The first pilot rung (DCM-3090, chunk 512, block 2)
-    read donors with F3's readback networks: the injection network's intact pass agreed with production on all 90,378
-    puzzles, but a self-patch with those values moved 455 puzzles (max |Δ| 0.41): the readback network's bf16 tensor at
-    block2.state differs in the last bits from the one the injection network computes. The rung failed the intact rule
-    and the command stopped there (exit 124, as designed). Every injection pass now targets each site's unmasked tensor,
-    read or not, so the graph that reads a donor's values is the graph every patch runs; donors and recipients are read
-    from the network's own intact passes in the same chunk partition, and a region group's donor values at the group's
-    own shape. `testABF16SelfPatchWithTheNetworksOwnValuesIsExact` pins it on a bf16 fixture (bit-exact); on R-mxrv the
-    re-run ladder is the check. The DCM-3090 rung is kept as the failing evidence (`phase8/gpu-runs.txt`).
+16. **Donor activations come from the injection network itself, and every patch carries the whole site through the
+    fill.** The first pilot rung (DCM-3090, chunk 512, block 2) read donors with F3's readback networks: the injection
+    network's intact pass agreed with production on all 90,378 puzzles, but a self-patch moved 455 (max |Δ| 0.41). The
+    second (DCM-3093) read donors from the injection network's own intact passes and moved the same 455, 0.41. A
+    diagnostic on 512 wide-set positions (`phase8/rounding-diagnostic.txt`, a throwaway test, not committed) showed why:
+    the block-2 state read back is bit-identical across passes, feeding it back with every unit kept changes nothing,
+    and putting it back through the select (keep 0) moves the policy by up to 0.26. The read tensor is the bf16
+    rounding of a value the intact graph keeps unrounded inside its fused kernels; putting back the rounded value is a
+    different computation (the plan's review record RC19 expected a bf16 self-patch not to be bit-exact). So:
+    - every injection pass targets each site's unmasked tensor, read or not, and donors and recipients are read from
+      the network's own intact passes in the same chunk partition (a region group's at the group's own shape);
+    - every patching pass feeds the whole site through the fill (keep 0 everywhere): a patch on some squares is a fill
+      holding the donor's values there and the recipient's own elsewhere (`PatchingCLI.composite`), so all passes take
+      one path; the spatial keep stays in the network (F4b) but A9 does not need it;
+    - the baselines are the self-patches (Q, and P, with their own values through the fill); the self-patch's difference
+      from the intact pass is recorded as the rounding effect, never a gate; the positive control (Q's boards with P's
+      values everywhere against P's self-patch) must be exact up to `controlOutputTolerance` (1e-3) and the intact rule;
+    - a pair's flip must hold on each block's baselines (`flip_holds`) besides production (`flip_confirmed`).
+    `testABF16SelfPatchWithTheNetworksOwnValuesIsExact` pins the bit-exact self-patch on a bf16 fixture (whose fused
+    kernels keep no extra precision there); the R-mxrv ladder is the check of the composite path. DCM-3090's and
+    DCM-3093's failed rungs are kept as the evidence (`phase8/gpu-runs.txt`).
+
+Third review (`1ff69369`): fixed in the next commit — the region's unrelated donor at the group's shape too; the pilot
+gated by magnitude; the flip per block; the propagation chunk bound computed on the largest submission actually made;
+the injection readback bounded at 512 MB per chunk (`injectionNetwork(…, chunk:)`); the V-A9 test re-runs all 64
+squares of a Black-to-move pair for both donors by hand; the bf16 self-patch test also checks a different fill moves
+the outputs, and both heads finite. Declined: an aggregate "unrelated restores less on average" assertion (on the
+random fixture an unrelated full-board donor restores 0.987 on average: the fixture's two-move margin hardly depends on
+the board after block 0; "restores more" is taken as "closer to full restoration", per pair, ten times closer at least);
+σ = 0 where the stored σ rounds a nearly constant unit (65,535 equal values and one 1 ulp away) to 0 (then reported as an
+absolute change, the conservative side); the manifest schema change (no propagation product had been written).

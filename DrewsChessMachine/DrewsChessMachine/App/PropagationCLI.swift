@@ -138,7 +138,9 @@ enum PropagationCLI {
             throw AblationError.passFailed("site \(site) was not built")
         }
         let tapRecords = network.ablationPropagationTaps
-        let residentBytes = request.chunkPositions * tapRecords.reduce(0) { total, tap in
+        // The largest submission this run makes: the chunk, or the whole
+        // sample when that is smaller.
+        let residentBytes = min(request.chunkPositions, probes.count) * tapRecords.reduce(0) { total, tap in
             total + tap.elementsPerPosition * (tap.dataType == .float32 ? 4 : 2)
         }
         guard residentBytes <= AblationPropagation.maximumResidentBytes else {

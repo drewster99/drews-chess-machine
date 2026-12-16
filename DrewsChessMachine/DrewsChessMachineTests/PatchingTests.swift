@@ -173,10 +173,10 @@ final class PatchingTests: XCTestCase {
             donors: donors, selves: selves,
             radius: 8, chunk: 4, classes: arch.valueHeadClasses)
         XCTAssertEqual(measured.results.count, n)
-        XCTAssertEqual(measured.selfPatchSolveDifferences, 0)
+        XCTAssertEqual(measured.roundingEffectSolveDifferences, 0)
         XCTAssertEqual(measured.positiveSolveDifferences, 0)
-        XCTAssertLessThanOrEqual(measured.selfPatchMax, 1e-5)
-        XCTAssertLessThanOrEqual(measured.positiveMax, 1e-4)
+        XCTAssertLessThanOrEqual(measured.roundingEffectMax, 1e-5)
+        XCTAssertEqual(measured.positiveMax, 0, "the same values through the same graph")
         for (k, result) in measured.results.enumerated() {
             let full = try XCTUnwrap(result.fullMatched, "pair \(k)")
             XCTAssertEqual(full, 1, accuracy: 1e-3, "pair \(k)")
@@ -184,7 +184,8 @@ final class PatchingTests: XCTestCase {
             XCTAssertEqual(result.regionSquares.count, 64)
             XCTAssertEqual(result.squaresMatched.compactMap { $0 }.count, 64, "pair \(k)")
             // The matched donor restores the margin; another pair's donor on
-            // the same squares lands elsewhere.
+            // the same squares lands farther from full restoration (an
+            // overshoot past 1 is no restoration either).
             XCTAssertGreaterThan(abs(1 - (try XCTUnwrap(result.fullUnrelated))), 10 * abs(1 - full), "pair \(k)")
         }
         // The restore map is stored by board square: for a Black-to-move
@@ -192,26 +193,32 @@ final class PatchingTests: XCTestCase {
         // chunk) and find it at the flipped board square.
         let black = try XCTUnwrap(pairs.prefix(4).firstIndex { $0.probe.state.currentPlayer == .black })
         let siteRecord = try XCTUnwrap(network.ablationSites.first)
-        let donorValues = try XCTUnwrap(donors[site])
         let rows = Array(0..<4)
-        let fill = try network.makeResidentInjectionFill(
-            site: site, values: PatchingCLI.gather(donorValues, rows: rows, elements: siteRecord.fillElementCount), count: 4)
+        let width = siteRecord.fillElementCount
+        let own = PatchingCLI.gather(try XCTUnwrap(selves[site]), rows: rows, elements: width)
+        let matched = PatchingCLI.gather(try XCTUnwrap(donors[site]), rows: rows, elements: width)
+        let other = PatchingCLI.gather(try XCTUnwrap(donors[site]), rows: rows.map { unrelated[$0] }, elements: width)
         let chunkPlanes = recipientBoards.prefix(4).flatMap { $0 }
-        for encoderSquare in [3, 60] {
-            let keep = ActivationPatching.keep(patching: [encoderSquare], units: siteRecord.unitCount)
-            let result = try runBlocking {
-                try await network.evaluateInjectionPass(boards: chunkPlanes, count: 4, keeps: [site: keep], fills: [site: fill])
-            }
+        let everywhere = [site: [Float](repeating: 0, count: siteRecord.keepElementCount)]
+        func restoreByHand(_ donor: [Float], square: Int) throws -> Double {
+            let values = PatchingCLI.composite(base: own, donor: donor, squares: [square], units: siteRecord.unitCount)
+            let fill = try network.makeResidentInjectionFill(site: site, values: values, count: 4)
+            let result = try PatchingCLI.inject(network, boards: chunkPlanes, count: 4, keeps: everywhere, fills: [site: fill])
             let patched = result.policy.withUnsafeBufferPointer { buffer in
                 ActivationPatching.frozenMargin(
                     logits: UnsafeBufferPointer(rebasing: buffer[(black * ChessNetwork.policySize)..<((black + 1) * ChessNetwork.policySize)]),
                     accepted: pairs[black].accepted, rival: pairs[black].rival)
             }
-            let expected = try XCTUnwrap(ActivationPatching.restoreFraction(
+            return try XCTUnwrap(ActivationPatching.restoreFraction(
                 patched: patched, recipient: measured.results[black].marginRecipient, donor: measured.results[black].marginDonor))
+        }
+        for encoderSquare in 0..<64 {
             let boardSquare = ActivationPatching.boardSquare(encoder: encoderSquare, mover: .black)
             XCTAssertNotEqual(boardSquare, encoderSquare)
-            XCTAssertEqual(try XCTUnwrap(measured.results[black].squaresMatched[boardSquare]), expected, accuracy: 1e-9)
+            XCTAssertEqual(try XCTUnwrap(measured.results[black].squaresMatched[boardSquare]),
+                           try restoreByHand(matched, square: encoderSquare), accuracy: 1e-9)
+            XCTAssertEqual(try XCTUnwrap(measured.results[black].squaresUnrelated[boardSquare]),
+                           try restoreByHand(other, square: encoderSquare), accuracy: 1e-9)
         }
     }
 }

@@ -100,9 +100,18 @@ final class ActivationInjectionTests: XCTestCase {
             let patched = try PatchingCLI.inject(network, boards: boards.planes, count: boards.count,
                                                  keeps: [site: [Float](repeating: 0, count: siteRecord.keepElementCount)],
                                                  fills: [site: fill])
-            XCTAssertTrue(patched.policy.allSatisfy(\.isFinite))
+            XCTAssertTrue(patched.policy.allSatisfy(\.isFinite) && patched.valueProbs.allSatisfy(\.isFinite))
             XCTAssertEqual(patched.policy.map(\.bitPattern), intact.policy.map(\.bitPattern), "block \(block)")
             XCTAssertEqual(patched.valueProbs.map(\.bitPattern), intact.valueProbs.map(\.bitPattern), "block \(block)")
+            // The fill is read: other positions' values (rows rotated) change the outputs.
+            let values = try XCTUnwrap(own[site])
+            let perPosition = siteRecord.fillElementCount
+            let rotated = Array(values[perPosition...] + values[..<perPosition])
+            let other = try network.makeResidentInjectionFill(site: site, values: rotated, count: boards.count)
+            let moved = try PatchingCLI.inject(network, boards: boards.planes, count: boards.count,
+                                               keeps: [site: [Float](repeating: 0, count: siteRecord.keepElementCount)],
+                                               fills: [site: other])
+            XCTAssertGreaterThan(PatchingCLI.maxAbsDifference(moved.policy, intact.policy), 1e-3, "block \(block)")
         }
     }
 

@@ -237,6 +237,9 @@ struct PatchingSummary: Codable, Sendable {
 
     struct Block: Codable, Sendable {
         let block: Int
+        /// Confirmed pairs whose flip holds on this block's network (the
+        /// pairs every distribution below is over).
+        let pairs: Int
         let fullMatched: Distribution
         let fullUnrelated: Distribution
         let regionMatched: Distribution
@@ -255,7 +258,7 @@ struct PatchingSummary: Codable, Sendable {
         let controls: PatchingCLI.BlockControls
 
         enum CodingKeys: String, CodingKey {
-            case block, controls
+            case block, controls, pairs
             case fullMatched = "full_matched"
             case fullUnrelated = "full_unrelated"
             case regionMatched = "region_matched"
@@ -292,12 +295,14 @@ struct PatchingSummary: Codable, Sendable {
             categories[line.category, default: 0] += 1
         }
         let perBlock = controls.map { control in
-            let results = lines.compactMap { line in line.blocks.first { $0.block == control.block }.map { (line, $0) } }
+            let results = lines.compactMap { line in
+                line.blocks.first { $0.block == control.block && $0.flipHolds }.map { (line, $0) }
+            }
             func best(_ map: [Double?]) -> (square: Int, value: Double)? {
                 map.enumerated().compactMap { index, value in value.map { (index, $0) } }.max { $0.1 < $1.1 }
             }
             return Block(
-                block: control.block,
+                block: control.block, pairs: results.count,
                 fullMatched: Distribution(results.map(\.1.fullMatched)),
                 fullUnrelated: Distribution(results.map(\.1.fullUnrelated)),
                 regionMatched: Distribution(results.map(\.1.regionMatched)),
