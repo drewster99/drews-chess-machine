@@ -1,0 +1,31 @@
+[NEGADV] snapshot 20261210-1628-iEMZ at trainer step 782000 restored; filling the buffer
+[NEGADV] batch 0: 1986 of 4096 pushed down (66 s)
+[NEGADV] batch 1: 2027 of 4096 pushed down (88 s)
+[NEGADV] batch 2: 2022 of 4096 pushed down (111 s)
+[NEGADV] batch 3: 2092 of 4096 pushed down (133 s)
+[NEGADV] 20261201-mxrv-elite-unlik-latest-step800000.safetensors: plays 4138 of 8127 pushed-down moves
+[NEGADV] 20261201-mxrv-elite-unlik-latest-step850000.safetensors: plays 4042 of 8127 pushed-down moves
+[NEGADV] 20261201-mxrv-elite-unlik-latest-step900000.safetensors: plays 4115 of 8127 pushed-down moves
+[NEGADV] 20261201-mxrv-elite-unlik-latest-step950000.safetensors: plays 4094 of 8127 pushed-down moves
+[NEGADV] 20261201-mxrv-elite-unlik-latest-step980000.safetensors: plays 4093 of 8127 pushed-down moves
+[SF-LOSS] 9277 evaluations to run, 31 from the cache
+[SF-LOSS] 2061 evaluations to run, 2590 from the cache
+[NEGADV] done in 568 s: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/negadv-audit/DCM-3076-b470d873-782000
+      567.77 real      1773.61 user        20.92 sys
+          4120936448  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              544901  page reclaims
+                 170  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+               23534  voluntary context switches
+             1226978  involuntary context switches
+       2799361757546  instructions retired
+        456726813782  cycles elapsed
+          6635016680  peak memory footprint

@@ -1,0 +1,21 @@
+[NEGADV] snapshot 20261210-1628-iEMZ at trainer step 782000 restored; filling the buffer
+[NEGADV] batch 0: 1986 of 4096 pushed down (55 s)
+[NEGADV] done in 56 s: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/negadv-audit/DCM-3079-a8c73eb9-pilot-782000
+       56.77 real        54.79 user         0.78 sys
+          4431708160  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              287526  page reclaims
+                 275  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  62  voluntary context switches
+                4672  involuntary context switches
+       1160593954109  instructions retired
+        173620468582  cycles elapsed
+          4928442544  peak memory footprint

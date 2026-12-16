@@ -1,0 +1,29 @@
+[LENS] raw.block0: 4080 of 90378 solved (60 s)
+[LENS] tuned.block0: 8662 of 90378 solved (78 s)
+[LENS] raw.block1: 4754 of 90378 solved (95 s)
+[LENS] tuned.block1: 12720 of 90378 solved (115 s)
+[LENS] raw.block2: 9797 of 90378 solved (133 s)
+[LENS] tuned.block2: 17951 of 90378 solved (154 s)
+[LENS] raw.block3: 10284 of 90378 solved (176 s)
+[LENS] tuned.block3: 25685 of 90378 solved (194 s)
+[LENS] raw.block4: 50113 of 90378 solved (211 s)
+[LENS] tuned.block4: 50114 of 90378 solved (229 s)
+[LENS] done in 236 s: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/logit-lens/DCM-3065-84ca1bab-782000-chunk2048
+      235.73 real      1306.89 user        12.90 sys
+          1168375808  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1279820  page reclaims
+               30179  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 130  voluntary context switches
+             1328859  involuntary context switches
+       9817273084993  instructions retired
+       2516870446243  cycles elapsed
+          1641383808  peak memory footprint

@@ -1,0 +1,75 @@
+[ACTIVATION] 20261210-1628-iEMZ readback network stem (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (35 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block0.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (52 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block1.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (68 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block2.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (85 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block3.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (102 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block4.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (119 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network tower (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (136 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network value.fc1 (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (146 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network stem (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (33 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block0.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (50 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block1.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (67 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block2.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (84 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block3.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (101 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network block4.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (118 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network tower (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (134 s so far)
+[ACTIVATION] 20261210-1628-iEMZ readback network value.fc1 (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (144 s so far)
+[ACTIVATION] 512 / 20000 positions (356 s)
+[ACTIVATION] 1024 / 20000 positions (359 s)
+[ACTIVATION] 1536 / 20000 positions (362 s)
+[ACTIVATION] 2048 / 20000 positions (365 s)
+[ACTIVATION] 2560 / 20000 positions (367 s)
+[ACTIVATION] 3072 / 20000 positions (369 s)
+[ACTIVATION] 3584 / 20000 positions (372 s)
+[ACTIVATION] 4096 / 20000 positions (375 s)
+[ACTIVATION] 4608 / 20000 positions (378 s)
+[ACTIVATION] 5120 / 20000 positions (381 s)
+[ACTIVATION] 5632 / 20000 positions (383 s)
+[ACTIVATION] 6144 / 20000 positions (386 s)
+[ACTIVATION] 6656 / 20000 positions (388 s)
+[ACTIVATION] 7168 / 20000 positions (391 s)
+[ACTIVATION] 7680 / 20000 positions (394 s)
+[ACTIVATION] 8192 / 20000 positions (396 s)
+[ACTIVATION] 8704 / 20000 positions (399 s)
+[ACTIVATION] 9216 / 20000 positions (402 s)
+[ACTIVATION] 9728 / 20000 positions (404 s)
+[ACTIVATION] 10240 / 20000 positions (407 s)
+[ACTIVATION] 10752 / 20000 positions (409 s)
+[ACTIVATION] 11264 / 20000 positions (412 s)
+[ACTIVATION] 11776 / 20000 positions (415 s)
+[ACTIVATION] 12122 / 20000 positions (417 s)
+[ACTIVATION] 12634 / 20000 positions (420 s)
+[ACTIVATION] 13146 / 20000 positions (423 s)
+[ACTIVATION] 13658 / 20000 positions (426 s)
+[ACTIVATION] 14170 / 20000 positions (428 s)
+[ACTIVATION] 14682 / 20000 positions (431 s)
+[ACTIVATION] 15194 / 20000 positions (434 s)
+[ACTIVATION] 15706 / 20000 positions (437 s)
+[ACTIVATION] 16124 / 20000 positions (439 s)
+[ACTIVATION] 16636 / 20000 positions (442 s)
+[ACTIVATION] 17148 / 20000 positions (445 s)
+[ACTIVATION] 17660 / 20000 positions (447 s)
+[ACTIVATION] 18172 / 20000 positions (450 s)
+[ACTIVATION] 18684 / 20000 positions (453 s)
+[ACTIVATION] 19196 / 20000 positions (456 s)
+[ACTIVATION] 19708 / 20000 positions (458 s)
+[ACTIVATION] 20000 / 20000 positions (460 s)
+[ACTIVATION] done in 460 s: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/pair-stats/DCM-3076-b470d873-752000-762000
+      460.54 real      1182.41 user        18.03 sys
+          2818195456  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             4055941  page reclaims
+                 703  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 193  voluntary context switches
+              909787  involuntary context switches
+       9934808390648  instructions retired
+       2891820861933  cycles elapsed
+          5917970296  peak memory footprint

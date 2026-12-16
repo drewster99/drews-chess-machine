@@ -691,3 +691,165 @@ was not detected (now an exit at `source`), and `summarize_r6.py`'s Markdown del
   units (on request), re-checking phase 5's readback agreements at the readback chunk (decision 7).
 - The full test suite (not run unattended). Run this phase: `AblationSpatialUnitTests`, every `Ablation*` class,
   `BoardEncoderTests`, `ActivationStatisticsTests`, `QuietMatchTests`.
+
+
+## Phase 7 — Concept probes (A3, A4, A8, B6)
+
+### Decisions
+
+0. **Phase 6's open items first.** `--ablation-index` of map5 (161 records, 89,355 B of rows, 0.2 s) and map6 (3,945
+   records = 3,920 passes + 25 intact, 44,570,610 B of rows = 3,945 × 11,298, 155 s, 0.6 GB peak) from DCM-3057;
+   map 6's report (`scripts/dcm_ablation_report.py`, which handles spatial maps since phase 6) is
+   `experiments/20261214-network-insight/phase7/report-map6/`.
+1. **Files.** As planned (`App/ConceptProbeCLI.swift`, `App/LogitLensCLI.swift`, `App/RepresentationSimilarityCLI.swift`,
+   `App/NegativeAdvantageAuditCLI.swift`), plus the pure parts each tests: `App/ConceptProbe.swift`,
+   `App/RepresentationSimilarity.swift`, `App/NegativeAdvantageAudit.swift`, `Network/InsightLinearAlgebra.swift` (the
+   one Cholesky / ridge / Gram-sum / debiased-CKA / correlation / Hungarian implementation, hand-written: the app target
+   builds without `ACCELERATE_NEW_LAPACK`, under which every CLAPACK call warns) and `Network/LogitLensReadout.swift`.
+   Shared with earlier phases rather than copied: `SharpnessCLI.recordedParameters` / `loadGames` / `fillBuffer`,
+   `StockfishLossCLI.launchEngines`, `AblationMapCLI.scoredRecord`, `ChessMPSNetwork(analysisNetwork:)`,
+   `ActivationReadbackNetworks.read(site:)`, `ChessTrainer.applyDrawPenalty` and `advantageNormEpsilon` (the training
+   step now calls both).
+2. **A3: one pass per site, the probes fitted from that pass's own Gram matrices, checked against F3's.** The control
+   task needs Xᵀy for labels F3 never saw, so F3's second pass accumulates, per site and fold, a Gram matrix over F3's
+   own row builder for that site (constant, features, squared norm, the board labels) plus the control labels. Each
+   fold's matrix must equal the F3 statistics' on every shared column (relative 1e-9 of √(G_ii·G_jj); the replay
+   check), so the probes read exactly the values whose readback agreement F3 recorded; no fresh agreement pass is run.
+   Every probe (real and control) is then fitted from these matrices: train fold, λ from the 8-value grid
+   α · trace(Sxx)/p (α = 1e-6 … 10) chosen per label by validation error (ties: the larger λ), test fold scored.
+3. **A3: exact AUROC and average precision, not 1,024-bin histograms.** Sites are processed one at a time, so a site's
+   test-fold scores fit in memory (3,876 positions × 64 squares × 32 labels × 2 probes × 2 arrays, ≈ 127 MB Float);
+   ties are ranked as groups (AUROC: average ranks; AP: scikit-learn's thresholds). Binary labels are fitted by least
+   squares (logistic probes cannot be fitted from sums, plan A3) and scored by ranking.
+4. **A3 control task.** Square labels are permuted within (fold, encoder square, piece state), stream
+   `probe.concept_probe.control.0`, seed 7: each group keeps its values' multiset (the label's prevalence per square and
+   piece) and nothing else. The 13 piece-state labels are constant within such a group, so their control is the label
+   itself and their selectivity is 0 by construction (`control_is_label`). Position labels are permuted within fold.
+5. **A3 / A8 random twin = R-mxrv's own start model** (`20261201-041023-20261201-3-MxRV-manual.safetensors`, the
+   untrained network the run began from: same architecture, its real initialization), given its own F3 statistics
+   (`--activation-stats`) and probes; λ is tuned on its own validation fold by the same command.
+6. **A4 lens network.** `ChessNetwork(logitLens:)` builds the whole production graph and hands the tower-end BN block
+   i's state (after any Engram branch at that block) instead of the last block's; the later blocks are still built
+   (their weights load as in production) but nothing reads them, so the tail (tower-end BN and activation, feature-skip
+   fusion, both heads) is production's own and runs once. The raw lens at the last block is production's graph exactly
+   (0 puzzles, 0 NLL difference at every rung). The tuned map is a fp32 1×1 convolution from constants plus a bias,
+   cast back to the compute dtype. One λ per map (the summed validation error over the target channels).
+7. **A4 earlier checkpoints.** Raw lens at 100k, 250k, 400k, 550k, 700k (no F3 statistics there); tuned lens at 772,000
+   from its paired pass with 782,000 (the paired pass holds each model's own within-model products over the same
+   sample, so `--activation-stats-folder` accepts a paired folder and reads the model's role), and at 782,000 from F3.
+8. **A8 pairs.** "5 adjacent pairs (772k/782k, …)" taken at one LR cycle's spacing (10,000 steps): 732/742, 742/752,
+   752/762, 762/772, 772/782 thousand, sites stem, block0-4.state, tower, value.fc1 in both models, plus 782,000 against
+   its untrained start model (the random-network baseline). CKA uses all three folds' rows; matching fits on train and
+   scores on test (accepted at r ≥ 0.5); the margin is the A channel's best minus second-best train r.
+9. **B6.** Configured from the snapshot's lineage parameters, and refused when the record lacks any key the audit reads
+   (the loss form, smoothing, draw penalty, dropout, batch size, sampler constraints: a missing key would take today's
+   default, and the negative branch's default is the unlikelihood). Refused also: Engram models (the audit computes no
+   indices), dropout > 0 (its forward pass has none), other negative branches, the per-move smoothing form. The
+   positive branch uses the trainer's fixed-total smoothed target over all policy cells (the plan wrote the one-hot;
+   ε = 0 gives it); checked against MPSGraph's own autodiff of `HeadLossGraph`. Positions are the replay buffer's
+   boards, decoded White-to-move (`BoardEncoder.decodeSynthetic`, the trainer's own legal-mask path); their FENs for
+   Stockfish are those mirrored boards. The buffer is 400,000 positions from the corpus's first games (not the run's
+   buffer at 782,000, which no file holds). "Later" checkpoints must continue the snapshot (same lineage run; its own
+   segment at a higher step, or a record listing the snapshot's segment left at or after its step): 800k, 850k, 900k,
+   950k, 980k. Soundness (B1's loss against Stockfish's best ≤ 50 cp, depth 14, 4 engines, the shared cache) only for
+   moves a later checkpoint plays. The trainer digest covers masters, velocity, the working network (weights and BN
+   statistics), step clock and dropout state.
+10. **Pilot ladder (V-pilot).** Only the lens network is a new graph: 512 → 8,192 on the large set (DCM-3065, raw and
+    tuned, all 10 lenses + production per rung). The other commands run graphs already piloted: the per-site readback
+    networks at 512 (phase 5; A3's pass and the paired pass), production inference (phase 3), and the trainer's own
+    value-baseline and forward executables at the run's batch (B6, piloted by one batch first).
+11. **No new warnings.** The new CLI handlers were split until none crosses the 100 ms type-check warning (the project's
+    debug builds warn above 100 ms; under GPU load the same body measured 101-125 ms, so they were split again).
+
+### Data run
+
+12. **Ladder** (DCM-3065): 512-8,192 all clean, results identical at every rung, the raw lens at the last block equal
+    to production (0 puzzles, 0 NLL); 8,192 approved. **Runs** (DCM-3076 unless named): 782,000 probes (1,324 s; a
+    first run on DCM-3072, 1,396 s, gave the same numbers and is superseded); the twin's statistics (1,045 s) and probes
+    (1,415 s); five paired passes 732k→782k and 782k vs twin (450-495 s each); lenses at 782,000 (raw and tuned, from
+    F3), 100k-700k (raw), 772,000 (raw and tuned, from the 772/782 paired pass); B6 on DCM-3076 and again on DCM-3079
+    after the last fixes (identical to 1e-15). No fault, slow buffer or watcher stop on any. Results:
+    `experiments/20261214-network-insight/README.md` "Phase 7".
+13. **The twin's `block0.branch` readback differed from production on 118 of 90,378 puzzles** (outside the 90 allowed;
+    the other four branch sites 35-77, within), so its statistics allow it by name, as phase 5 allowed all five branch
+    sites on 782,000. The first twin attempt (DCM-3072) was refused at that check (exit 245) after a SIGINT I sent it
+    had no effect (the command does not handle SIGINT; it ran to its own refusal).
+14. **R-mxrv finished** (1,000,000 steps) overnight after the pipeline ended; `phase7/run_gpu.sh` then watches
+    file-every-block alone (a finished trainer's PID reads as an exited trainer, a fault).
+15. **Process.** (a) Four regression tests of the first review were shown failing by temporarily restoring the pre-fix
+    logic in the working tree (edits reverted exactly, `git diff` clean), since the archived pre-fix tree cannot run the
+    build-info script outside git. (b) The second review's fix commit message names a chunk flag that the first code
+    commit already held. (c) Commit messages carry no attribution lines (owner rule).
+
+### Independent review (Codex, `codex exec -s read-only`; every finding checked against the code)
+
+First review (`84ca1bab`):
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | B6 counted any same-encoding file as a "later" checkpoint | valid | lineage run and a higher recorded step required; tightened in round 2 |
+| 2 | B6 filled missing parameters with today's defaults (the negative branch's default is the unlikelihood) | valid | refused when any audit parameter is absent from the record |
+| 3 | A NaN test r (a channel constant on test) broke the whole A8 report's encoding | valid; test failed with the fix reverted | test r optional, JSON null |
+| 4 | Sites of different widths were skipped by matching | valid | rectangular assignment, both sides' unmatched channels |
+| 5 | An edited manifest's offsets could reach unchecked subscripts | valid | layouts validated against every Gram block on read (round 2: no overlap, fold rows) |
+| 6 | Unlikelihood gradient 0/0 when the other moves underflow | valid; test failed with the fix reverted | restricted softmax from its own log-sum-exp; losses from log-sum-exps |
+| 7 | A played move outside the decoded legal set was skipped, changing the share's population | valid | refused, named (none occurred) |
+| 8 | The trainer digest missed the working network of a mixed-precision model | valid | working weights and BN statistics in the digest |
+| 9 | Empty folds gave a successful report; `n > p + 1` guard | partly | every fold present and split as the statistics split it; the guard kept (it also protects λ → 0) |
+| 10 | Test scores copied on every append; histograms planned | partly | appended in place; exact ranking kept (decision 3) |
+| 11 | Lens check stricter than the intact rule; summary written before the check | valid | intact rule; summary only when it holds |
+| 12 | Themes under 30 puzzles got medians | valid | counts only (ST4) |
+| 13 | Stockfish cache folder could be a symbolic link; cache read inside the task | valid | must be a directory; read on the calling thread |
+| 14 | Margin read from the assigned partner | valid; test failed with the fix reverted | best minus second-best train r |
+| 15 | Average precision nil with positives only | valid; test failed with the fix reverted | 1 |
+| V | V-A3 / V-A4 / V-A8 / V-B6 coverage gaps | partly | added: validation error from rows, tuned-lens column lookup from written folders (single and paired), a bias-discriminating CKA fixture, MPSGraph autodiff of the trainer's loss terms against the audit's gradients, per-row advantages against a diagnostics step; declined: an end-to-end audit test (the CLI hashes the snapshot file and the trainer state before and after on every run and refuses a change) |
+
+Second review (`de03c390`): valid and fixed in `b470d873` — a sibling branch or rewind could pass as "later"
+(continuation now required: the snapshot's own segment at a higher step, or a record listing its segment left at or
+after its step; tested on R-mxrv's real records with a rewound copy); an edited manifest could point the test fold at the
+train fold's bytes (blocks must tile without overlap, one Gram block per fold whose observations are the fold's rows,
+checked against the constant column; tested); an edited site list could drop the input control (the statistics' sites
+must be the model's catalog); NaN validation R² in the lens summary (null); pushed-down rows selected by a gradient norm
+that can underflow (now by the branch weight; scaled norms; undefined share null); Stockfish bookkeeping inside the task
+(moved to the calling thread); layout width overflow (bounded before addition); A8 report wiring untested (a written
+paired folder now checks train fit / test acceptance). Declined again: 1,024-bin histograms (decision 3); a test running
+the concept-probe CLI end to end on a written three-fold fixture (left open; the fold logic is exercised by the replay
+check on every real run and the folds' digests are checked against the sample).
+
+Third review (`b470d873`): valid and fixed in the next commit — two folds' Gram blocks could swap offsets (disjoint,
+same size, hash unchanged) and two equal-width sites could swap layout names: the reader now requires the writer's
+blocks in the writer's order, each starting where the last ended and the last at the file's end, and layouts equal to
+the ones the site list and labels build (both tested: an offset pointed at another fold, two swapped, two names swapped);
+fold counts are checked for sign and overflow and must sum to the sample; a tiny unlikelihood gradient was lost to
+p − q ≈ 1 − 1 (now −q·P(outside), tested at logits −40 / 0); matching refuses empty train or test folds; the report test
+checks the reported CKA against the kernel oracle over all folds' rows; the lens test checks production's outputs are
+finite too. Declined: moving `StockfishLossCLI.evaluate`'s cache-part writes off the cooperative pool (phase 3's shared
+function, used the same way by B1; left for the owner); the trainer's finite −1e9 mask in the unlikelihood (identical to
+dropping the cells for any logit below ~1e8); an end-to-end audit test on a saved snapshot and the concept-probe CLI on a
+written fixture (open, as above).
+
+Fourth review (working tree after `b470d873`): valid and fixed in `a8c73eb9` — site widths reached the layout rebuild
+before their bounds (now checked first, with checked sums; an `Int.max` width is refused, tested); a paired site's
+`site` could be renamed apart from its name (the writer's `role:site` names required, tested); moments blocks' sizes and
+observations unchecked (now the site's size over the fold's positions); matching's row check counted positions for
+spatial sites (now the row kind's own rows, two at least); the positive branch lost a tiny gradient to p − t ≈ 1 − 1
+(played cell = minus the others, tested at logits 0 / −40); the feature-skip lens test now compares value probabilities
+and checks production finite; the report test's validation fold is matched differently from train. Declined: the
+Stockfish cache writes and the extreme-logit mask (as before).
+
+Fifth review (`a8c73eb9`): valid and fixed in `66103981` (reader only; no data command ran after it, so no new frozen
+build) — an extra model record of role A could authorize another checkpoint's tuned lens (the writer's exact roles,
+`[model]` or `[A, B]`, now required, tested), and the readback checks must list the sites in the site list's order.
+Declined: a fully consistent rename of sites across the site list, both layouts and the checks of an unhashed manifest
+(indistinguishable from a file written that way; the checks target inconsistent edits), and a 64-square report fixture
+(the spatial row kind is exercised by the tuned-lens tests on written folders).
+
+### Left for the owner
+
+- The full test suite (not run unattended). Run this phase: `ConceptProbeTests`, `LogitLensTests`,
+  `RepresentationSimilarityTests`, `NegativeAdvantageAuditTests`, every `Ablation*` class, `ActivationStatisticsTests`,
+  `QuietMatchTests`, `DropoutRNGStateTests`, `StockfishLossTests` (all passed here).
+- `StockfishLossCLI.evaluate` publishes cache parts synchronously inside its task group (phase 3's shared code, B1 and
+  B6), and an end-to-end test of `--concept-probes` / `--negadv-audit` on written fixtures.
+- Tuned lenses at 100k-700k need F3 statistics (or paired passes) of those checkpoints; only raw lenses were run there.
+- Browser views of the probe, lens and similarity outputs (A11 cards, phase 10) are not built yet.

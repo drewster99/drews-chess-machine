@@ -1,0 +1,19 @@
+[SIMILARITY] done in 6.4 s: /Users/andrew/cursor/drews-chess-machine/experiments/20261214-network-insight/phase7/similarity-782000-within.json
+        6.43 real         6.30 user         0.11 sys
+          1152352256  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               70724  page reclaims
+                  62  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   5  voluntary context switches
+                 661  involuntary context switches
+        109179422474  instructions retired
+         15361442667  cycles elapsed
+           624494032  peak memory footprint

@@ -757,3 +757,139 @@ phase6/step_rates.py r6                     # trainers' steps/s around each comm
 - Channel × rank / file units (on request only; 2,048 units per 128-channel site).
 - `--ablation-index` of maps 5 and 6 (needed by the browser's puzzle filter), the HTML report of map 6.
 - The full test suite.
+
+## Phase 7 — concept probes, logit lens, representation similarity, negative-advantage audit (2026-12-15/16)
+
+**Builds.** Code `84ca1bab`, review fixes `de03c390`, `b470d873`, `a8c73eb9`, `66103981` (reader only, after the last run); frozen `DCM-3065-84ca1bab` (lens
+ladder), `DCM-3072-de03c390` (a first 782,000 probe run, superseded), `DCM-3076-b470d873` (twin statistics and probes,
+782,000 probes, paired passes, lenses, a first B6 run), `DCM-3079-a8c73eb9` (B6, identical to DCM-3076's to 1e-15).
+Every GPU command ran under `phase7/run_gpu.sh` (watcher and stop rules) beside the live trainers and the Lichess bot,
+none touched; no fault, slow buffer or watcher stop on any command (`phase7/gpu-runs.txt`). R-mxrv finished its
+1,000,000 steps overnight; the last B6 run watched file-every-block alone. Trainer rates around each command:
+`phase7/step-rates.txt` (R-mxrv 0.88-0.96 steps/s before, 0.80-0.97 during, except one 95 s lens interval at 0.63;
+file-every-block 0.54-0.59 throughout).
+
+### Phase 6's open items
+
+`--ablation-index` of map5 (161 records, 0.2 s) and map6 (3,945 records, 44,570,610 B of rows, 155 s; DCM-3057), so
+the browser's filter works on both; map 6's report: `phase7/report-map6/` (`scripts/dcm_ablation_report.py`).
+
+### Pilot ladder (the lens network, the one new graph; large set, 10 lenses + production per rung, DCM-3065)
+
+| Chunk | Wall time | Peak RSS | Results | R-mxrv steps/s before / during | file-every-block |
+|---:|---:|---:|---|---|---|
+| 512 | 218 s | 1.0 GB | raw block 4 = production (50,113, 0 differ) | 0.954 / 0.802 | 0.559 / 0.594 |
+| 1,024 | 226 s | 1.1 GB | identical | 0.936 / 0.868 | 0.562 / 0.556 |
+| 2,048 | 237 s | 1.1 GB | identical | 0.932 / 0.866 | 0.565 / 0.553 |
+| 4,096 | 256 s | 1.1 GB | identical | 0.917 / 0.843 | 0.564 / 0.558 |
+| 8,192 | 251 s | 1.4 GB | identical | 0.895 / 0.886 | 0.561 / 0.553 |
+
+8,192 approved. Every other command reused a piloted graph (per-site readback networks at 512, production inference,
+the trainer's own forward executables; B6 ran one batch first).
+
+### A3 concept probes (`phase7/probes.md`; data `Insight/concept-probes/DCM-3076-b470d873-{782000,twin-step0}/`)
+
+Held-out sample (20,000 positions, phase 5), test fold 3,876 positions. Each fold's Gram matrix replayed F3's
+statistics bit for bit (max relative difference 0 on all 26 sites). The untrained twin (R-mxrv's start model) needed
+`block0.branch` allowed by name (118 of 90,378 puzzles; the other branch sites were within tolerance), as phase 5's
+trained statistics did for all five branch sites.
+
+Selected test AUROC, probe / control task / untrained twin:
+
+| site | opponent attacked-by (prev. 0.50) | mover king ring attacked (0.018) | opponent hanging (0.004) | checker (0.001) |
+|---|---|---|---|---|
+| input | 0.696 / 0.680 / 0.696 | 0.700 / 0.647 / 0.700 | 0.940 / 0.936 / 0.940 | 0.971 / 0.974 / 0.971 |
+| stem | 0.952 / 0.793 / 0.871 | 0.973 / 0.793 / 0.929 | 0.981 / 0.959 / 0.919 | 0.985 / 0.975 / 0.946 |
+| block1.state | 0.995 / 0.791 / 0.832 | 0.994 / 0.789 / 0.904 | 0.996 / 0.959 / 0.857 | 0.995 / 0.975 / 0.897 |
+| block4.state | 0.940 / 0.785 / 0.802 | 0.979 / 0.782 / 0.864 | 0.996 / 0.930 / 0.780 | 0.999 / 0.960 / 0.844 |
+| policy.pre | 0.868 / 0.763 / 0.771 | 0.919 / 0.762 / 0.830 | 0.970 / 0.868 / 0.711 | 0.995 / 0.894 / 0.789 |
+
+Position labels, test R² (in check: AUROC), probe / twin: in check: input 0.762, block1.state 0.965 / 0.794, block2.state
+onward 1.000 / 0.79; material balance: input 1.000, block1.state 0.947 / 0.259, block4.state 0.877 / 0.109,
+policy.pre 0.769 / 0.071; legal moves: input 0.491, block2.state 0.881 / 0.527, block4.state 0.882 / 0.485.
+
+- **The control task is the yardstick, not chance.** Square labels are so tied to the piece on the square that a probe
+  of the control (values permuted within square and piece) already reaches AUROC 0.76-0.98; selectivity is what moves.
+  At the input it is near 0 for everything (the planes hold the pieces, not the relations); by block1.state it is
+  0.2 for attacked squares and king-ring pressure and 0.02-0.04 for pins and hanging pieces.
+- **Relations are built in blocks 0-1 and partly given up later.** Attacked squares peak at block1.state (0.995) and
+  fall to 0.940 at block4.state and 0.868 at policy.pre; king-ring pressure the same way. Checking pieces and pins stay
+  near 0.997 to the last block.
+- **"In check" is exact from block 2 on** (AUROC 1.000), and material, linear in the planes, is kept less and less
+  linearly through the tower (R² 1.000 → 0.877 → 0.769 at the policy head's input).
+- **Training made the difference.** The untrained twin's probes are well below the trained ones everywhere after the
+  stem (its input row is the same planes), so the trained network's relational features are learned, not an artefact
+  of random convolutions.
+
+### A4 logit and tuned lens (`phase7/lens.md`; records `Insight/logit-lens/DCM-3076-b470d873-*/`)
+
+Large set, per block: solved, rank-1 share, median rank of the accepted move.
+
+| checkpoint | lens | block 0 | block 1 | block 2 | block 3 | block 4 = production |
+|---|---|---|---|---|---|---|
+| 100,000 | raw | 5,179 (0.057, 15) | 6,718 (0.074, 14) | 8,398 (0.093, 13) | 11,297 (0.125, 11) | 36,862 (0.408, 2) |
+| 400,000 | raw | 4,623 (0.051, 16) | 6,640 (0.073, 15) | 8,898 (0.098, 16) | 9,933 (0.110, 13) | 46,688 (0.517, 1) |
+| 700,000 | raw | 4,020 (0.044, 17) | 4,860 (0.054, 16) | 9,896 (0.109, 16) | 10,538 (0.117, 13) | 49,794 (0.551, 1) |
+| 772,000 | tuned | 8,817 (0.098, 15) | 12,631 (0.140, 13) | 17,138 (0.190, 9) | 25,557 (0.283, 4) | 49,498 (0.548, 1) |
+| 782,000 | raw | 4,080 (0.045, 17) | 4,754 (0.053, 16) | 9,797 (0.108, 16) | 10,284 (0.114, 13) | 50,113 (0.554, 1) |
+| 782,000 | tuned | 8,662 (0.096, 15) | 12,720 (0.141, 13) | 17,951 (0.199, 8) | 25,685 (0.284, 4) | 50,114 (0.554, 1) |
+
+The raw lens at the last block equals production at every checkpoint (0 puzzles, 0 NLL difference). Tuned fits
+(validation R² of the map onto block 4's state at 782,000): 0.606, 0.600, 0.629, 0.743.
+
+- **The answer is made in the last block.** Read through the production tail, blocks 0-3 solve 4-11 % of puzzles; the
+  last block takes it to 55 %. Even the tuned lens, which first maps a block onto the last block's coordinates, has the
+  median accepted move at rank 4 after block 3.
+- **Training moved the gain into block 4, not earlier.** From 100,000 to 782,000 production solves rose 36,862 → 50,113,
+  while the raw lens at blocks 0-3 stayed flat or fell (block 3: 11,297 → 10,284).
+- **Themes** (tuned lens, 782,000): pawn endgames reach median rank 1 at block 2, promotion and advanced pawns at block 3;
+  mate in 1, back-rank mate, fork, pin, skewer, hanging piece, opening and middlegame only at block 4; sacrifice, kingside
+  attack, deflection, discovered attack, mate in 2 and intermezzo stay at median rank 2-3 even after it.
+
+### A8 representation similarity (`phase7/similarity.md`, `phase7/similarity-*.json`)
+
+- **Within 782,000** (debiased linear CKA, (position, square) rows): consecutive states are similar (block0→1 0.904,
+  block1→2 0.906), block 3 is a break (0.740 to block 2), block4.state and the tower are nearly one representation
+  (0.945); value.conv resembles nothing upstream (≤ 0.35). In the untrained twin the stream changes smoothly instead
+  (0.89-0.94 between neighbouring states, stem to input 0.79 against the trained 0.32).
+- **Across one LR cycle (732k → 782k, five pairs 10,000 steps apart):** the trunk keeps its coordinates. CKA 0.987-0.999
+  at every trunk site, median diagonal test r 0.966-0.996, and every one of the 128 channels at every trunk site is
+  matched to itself (Hungarian on train, accepted at test r ≥ 0.5); value.fc1 is the least stable (CKA 0.93-0.97,
+  125-128 matched).
+- **Against the untrained start model:** CKA 0.42 at the stem falling to 0.13-0.16 at block4.state, the tower and
+  value.fc1; 36 stem channels keep their identity, 2 in block0.state, none deeper.
+
+### B6 negative-advantage audit (`phase7/negadv.md`; data `Insight/negadv-audit/DCM-3079-a8c73eb9-782000/`)
+
+R-mxrv's 782,000 trainer snapshot restored into the command's own trainer (file and trainer state unchanged after,
+checked), 4 batches of 4,096 drawn from the elite corpus with the run's sampler settings.
+
+- **The unlikelihood branch carries 27.8 % of the summed per-sample gradient norm at the logits.** 8,127 of 16,384
+  samples (49.6 %) have a negative advantage and are pushed down; mean normalized advantage −0.91, mean probability of
+  the pushed-down move 0.25.
+- **What is pushed down is mostly the move the network goes on to prefer, and sound.** Each later checkpoint (800k,
+  850k, 900k, 950k, 980k) ranks the pushed-down move first in 4,042-4,138 cases (≈ 50 %); 5,034 (62 %) are played by at
+  least one of them, and of those Stockfish (depth 14) finds 4,407 (87.5 %) within 50 cp of its best move. Captures
+  (1,705) and quiet moves (5,958) dominate; captures are played later more often (82 % vs 55 %).
+- Read with care: the positions come from the game record, so the "pushed-down" moves are moves strong players made in
+  games they went on to lose or draw; the audit shows the branch is not pushing on blunders, not that it harms.
+
+### Reproduce
+
+```
+DD=<scratch derived data>; xcodebuild build-for-testing … -derivedDataPath "$DD"   # code a8c73eb9 (or the build named per row)
+ditto "$DD/Build/Products/Debug/DrewsChessMachine.app" ~/Library/Application\ Support/DrewsChessMachine/FrozenBuilds/DCM-<N>-<git8>.app
+phase7/run_index.sh <DCM-3057 app>                       # maps 5-6 index
+scripts/dcm_ablation_report.py <Ablation/map6-782k-spatial-large> --out phase7/report-map6
+phase7/run_p7.sh <app> ladder                            # lens ladder 512 … 8,192
+TWIN_ALLOW="--activation-allow-readback-difference block0.branch" phase7/run_p7.sh <app> twin probes pairs lenses negadv
+<app>/Contents/MacOS/DrewsChessMachine --representation-similarity <statistics or pair folder> --similarity-out <file>
+phase7/summarize_p7.py ~/Library/Application\ Support/DrewsChessMachine/Insight DCM-3076-b470d873 DCM-3079-a8c73eb9
+phase7/step_rates.py > phase7/step-rates.txt
+```
+
+### Not done unattended
+
+- The full test suite.
+- An end-to-end test of `--concept-probes` on a written fixture and of `--negadv-audit` on a saved snapshot (both
+  check their inputs and isolation at run time).

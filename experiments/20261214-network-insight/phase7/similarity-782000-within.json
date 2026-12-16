@@ -1,0 +1,2148 @@
+{
+  "acceptance" : {
+    "low_variance_relative_floor" : 0.001,
+    "test_r" : 0.5
+  },
+  "build" : 3065,
+  "cka" : [
+    {
+      "a" : "input",
+      "b" : "input",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "stem",
+      "cka" : 0.32019932860893102,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block0.preact",
+      "cka" : 0.33842360306254293,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block0.mid",
+      "cka" : 0.24271048818848864,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block0.branch",
+      "cka" : 0.17863876289516595,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block0.state",
+      "cka" : 0.18562498498856658,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block1.preact",
+      "cka" : 0.25420135621016809,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block1.mid",
+      "cka" : 0.20290418997278289,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block1.branch",
+      "cka" : 0.11215461015316568,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block1.state",
+      "cka" : 0.15517087547518196,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block2.preact",
+      "cka" : 0.220357832536661,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block2.mid",
+      "cka" : 0.19157953824729287,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block2.branch",
+      "cka" : 0.15745455493660912,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block2.state",
+      "cka" : 0.16387921461612279,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block3.preact",
+      "cka" : 0.1987633666320355,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block3.mid",
+      "cka" : 0.1389474291092824,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block3.branch",
+      "cka" : 0.13324742724141109,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block3.state",
+      "cka" : 0.12582269025344739,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block4.preact",
+      "cka" : 0.17750263225557625,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block4.mid",
+      "cka" : 0.13450506858094832,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block4.branch",
+      "cka" : 0.12281428199080879,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "block4.state",
+      "cka" : 0.1290368503608248,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "tower",
+      "cka" : 0.15180518300251974,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "policy.pre",
+      "cka" : 0.09191157927617867,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "value.conv",
+      "cka" : 0.10476189401323827,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "input",
+      "b" : "value.fc1",
+      "cka" : 0.093265139752685633,
+      "rows" : "position"
+    },
+    {
+      "a" : "stem",
+      "b" : "stem",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block0.preact",
+      "cka" : 0.88084849594444337,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block0.mid",
+      "cka" : 0.71641524481759611,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block0.branch",
+      "cka" : 0.59690255707013162,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block0.state",
+      "cka" : 0.77611380063438129,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block1.preact",
+      "cka" : 0.75230662152370587,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block1.mid",
+      "cka" : 0.64399126081888891,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block1.branch",
+      "cka" : 0.52152901473239555,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block1.state",
+      "cka" : 0.69983307739955414,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block2.preact",
+      "cka" : 0.66826459474656252,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block2.mid",
+      "cka" : 0.4872388206665077,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block2.branch",
+      "cka" : 0.36858734276713934,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block2.state",
+      "cka" : 0.59743735898193584,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block3.preact",
+      "cka" : 0.57334047285389855,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block3.mid",
+      "cka" : 0.43602809123319519,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block3.branch",
+      "cka" : 0.44521537220695445,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block3.state",
+      "cka" : 0.57478026057969367,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block4.preact",
+      "cka" : 0.58376173523725761,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block4.mid",
+      "cka" : 0.48434065422376871,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block4.branch",
+      "cka" : 0.47921099608339263,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "block4.state",
+      "cka" : 0.54304183944884943,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "tower",
+      "cka" : 0.57277089350685517,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "policy.pre",
+      "cka" : 0.4016999539869846,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "value.conv",
+      "cka" : 0.24521672029536273,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "stem",
+      "b" : "value.fc1",
+      "cka" : 0.20744181403735223,
+      "rows" : "position"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block0.preact",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block0.mid",
+      "cka" : 0.72320919231746139,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block0.branch",
+      "cka" : 0.55038746786493642,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block0.state",
+      "cka" : 0.70408928003755045,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block1.preact",
+      "cka" : 0.78759921082980833,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block1.mid",
+      "cka" : 0.62291311480073652,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block1.branch",
+      "cka" : 0.48378078488319165,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block1.state",
+      "cka" : 0.64515223189175452,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block2.preact",
+      "cka" : 0.68043653997645581,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block2.mid",
+      "cka" : 0.47090023468285191,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block2.branch",
+      "cka" : 0.37422785390882934,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block2.state",
+      "cka" : 0.55594260035680421,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block3.preact",
+      "cka" : 0.57141104007045962,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block3.mid",
+      "cka" : 0.41840500976368911,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block3.branch",
+      "cka" : 0.42926597224291213,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block3.state",
+      "cka" : 0.53806437806345764,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block4.preact",
+      "cka" : 0.57125246090690218,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block4.mid",
+      "cka" : 0.47515113010056986,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block4.branch",
+      "cka" : 0.45016398414156744,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "block4.state",
+      "cka" : 0.51851057009808155,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "tower",
+      "cka" : 0.55224034238259523,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "policy.pre",
+      "cka" : 0.40375216060874936,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "value.conv",
+      "cka" : 0.2320839319580659,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.preact",
+      "b" : "value.fc1",
+      "cka" : 0.19435999371242985,
+      "rows" : "position"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block0.mid",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block0.branch",
+      "cka" : 0.67371004082794261,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block0.state",
+      "cka" : 0.70264072758292395,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block1.preact",
+      "cka" : 0.74135734846684809,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block1.mid",
+      "cka" : 0.66085644162440238,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block1.branch",
+      "cka" : 0.49173419120895229,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block1.state",
+      "cka" : 0.66140623855828673,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block2.preact",
+      "cka" : 0.6373180761999373,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block2.mid",
+      "cka" : 0.51576226291927441,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block2.branch",
+      "cka" : 0.35223749480999184,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block2.state",
+      "cka" : 0.57936291569032361,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block3.preact",
+      "cka" : 0.53974640629673654,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block3.mid",
+      "cka" : 0.45070922794164253,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block3.branch",
+      "cka" : 0.39527841093181199,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block3.state",
+      "cka" : 0.50766517771604835,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block4.preact",
+      "cka" : 0.53629635019299637,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block4.mid",
+      "cka" : 0.48792042880425279,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block4.branch",
+      "cka" : 0.3657938197657653,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "block4.state",
+      "cka" : 0.42844249341024937,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "tower",
+      "cka" : 0.46268732386397471,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "policy.pre",
+      "cka" : 0.29825305587143758,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "value.conv",
+      "cka" : 0.21843391897493691,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.mid",
+      "b" : "value.fc1",
+      "cka" : 0.26087961942393434,
+      "rows" : "position"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block0.branch",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block0.state",
+      "cka" : 0.67160385741052631,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block1.preact",
+      "cka" : 0.64931429161553977,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block1.mid",
+      "cka" : 0.5503237863362066,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block1.branch",
+      "cka" : 0.45255658164628898,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block1.state",
+      "cka" : 0.61855873657034877,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block2.preact",
+      "cka" : 0.54238807394290001,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block2.mid",
+      "cka" : 0.43535452970167721,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block2.branch",
+      "cka" : 0.33878264468730729,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block2.state",
+      "cka" : 0.54716937769230611,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block3.preact",
+      "cka" : 0.46561887035777894,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block3.mid",
+      "cka" : 0.38710214239237467,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block3.branch",
+      "cka" : 0.36373258901581823,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block3.state",
+      "cka" : 0.41559991186374018,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block4.preact",
+      "cka" : 0.45365116466992189,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block4.mid",
+      "cka" : 0.396459113352852,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block4.branch",
+      "cka" : 0.33174385187633149,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "block4.state",
+      "cka" : 0.38130573081317248,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "tower",
+      "cka" : 0.40945341913361888,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "policy.pre",
+      "cka" : 0.28001069171986392,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "value.conv",
+      "cka" : 0.18911807327183064,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.branch",
+      "b" : "value.fc1",
+      "cka" : 0.24975340393403614,
+      "rows" : "position"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block0.state",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block1.preact",
+      "cka" : 0.80597242804705027,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block1.mid",
+      "cka" : 0.62572096173197278,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block1.branch",
+      "cka" : 0.42348298859238237,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block1.state",
+      "cka" : 0.90426502117370378,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block2.preact",
+      "cka" : 0.70900784501387559,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block2.mid",
+      "cka" : 0.49506449087372695,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block2.branch",
+      "cka" : 0.33523391966522254,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block2.state",
+      "cka" : 0.82012144681114474,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block3.preact",
+      "cka" : 0.60198168413216924,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block3.mid",
+      "cka" : 0.43453091580291475,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block3.branch",
+      "cka" : 0.40242555291328125,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block3.state",
+      "cka" : 0.58308165235252463,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block4.preact",
+      "cka" : 0.60639035446478073,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block4.mid",
+      "cka" : 0.50112765444471541,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block4.branch",
+      "cka" : 0.57994692739923936,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "block4.state",
+      "cka" : 0.63178150506525921,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "tower",
+      "cka" : 0.64951612859871222,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "policy.pre",
+      "cka" : 0.53380086968833362,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "value.conv",
+      "cka" : 0.25057565398434334,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block0.state",
+      "b" : "value.fc1",
+      "cka" : 0.31466142106607387,
+      "rows" : "position"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block1.preact",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block1.mid",
+      "cka" : 0.71402054653774172,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block1.branch",
+      "cka" : 0.49433942548376897,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block1.state",
+      "cka" : 0.73513675130469114,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block2.preact",
+      "cka" : 0.78798899113255438,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block2.mid",
+      "cka" : 0.53769190484210327,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block2.branch",
+      "cka" : 0.3795160663444832,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block2.state",
+      "cka" : 0.6408196367580683,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block3.preact",
+      "cka" : 0.64103917817153433,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block3.mid",
+      "cka" : 0.47043452302458516,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block3.branch",
+      "cka" : 0.41978097059179292,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block3.state",
+      "cka" : 0.55530870772612551,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block4.preact",
+      "cka" : 0.60442816190225934,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block4.mid",
+      "cka" : 0.4814433277017543,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block4.branch",
+      "cka" : 0.44896305588504087,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "block4.state",
+      "cka" : 0.52724905326844185,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "tower",
+      "cka" : 0.55550061781941651,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "policy.pre",
+      "cka" : 0.42739066034332829,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "value.conv",
+      "cka" : 0.25824514141274041,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.preact",
+      "b" : "value.fc1",
+      "cka" : 0.27916136142533959,
+      "rows" : "position"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block1.mid",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block1.branch",
+      "cka" : 0.62490651145976228,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block1.state",
+      "cka" : 0.65174347804319721,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block2.preact",
+      "cka" : 0.67863765764199824,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block2.mid",
+      "cka" : 0.54717684134800915,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block2.branch",
+      "cka" : 0.39152308836906308,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block2.state",
+      "cka" : 0.53894235594244533,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block3.preact",
+      "cka" : 0.57015284705052394,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block3.mid",
+      "cka" : 0.46273028522219695,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block3.branch",
+      "cka" : 0.38953170005427468,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block3.state",
+      "cka" : 0.49587450872042677,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block4.preact",
+      "cka" : 0.53422820847099239,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block4.mid",
+      "cka" : 0.45399281390295215,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block4.branch",
+      "cka" : 0.34760292040413454,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "block4.state",
+      "cka" : 0.41358458824196936,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "tower",
+      "cka" : 0.44458696848776869,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "policy.pre",
+      "cka" : 0.2834846564693006,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "value.conv",
+      "cka" : 0.22375158204023099,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.mid",
+      "b" : "value.fc1",
+      "cka" : 0.30811634662542103,
+      "rows" : "position"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block1.branch",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block1.state",
+      "cka" : 0.53620031936069079,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block2.preact",
+      "cka" : 0.58919188063345818,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block2.mid",
+      "cka" : 0.44431270003477846,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block2.branch",
+      "cka" : 0.45427762404924144,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block2.state",
+      "cka" : 0.4174700119357751,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block3.preact",
+      "cka" : 0.47398250345191789,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block3.mid",
+      "cka" : 0.37715485689954287,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block3.branch",
+      "cka" : 0.41392372539447231,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block3.state",
+      "cka" : 0.41582081194114295,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block4.preact",
+      "cka" : 0.4574237523139611,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block4.mid",
+      "cka" : 0.39584596530269794,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block4.branch",
+      "cka" : 0.24646937353962337,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "block4.state",
+      "cka" : 0.29601824642132096,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "tower",
+      "cka" : 0.32134554997070969,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "policy.pre",
+      "cka" : 0.17925477468005627,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "value.conv",
+      "cka" : 0.177213297707979,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.branch",
+      "b" : "value.fc1",
+      "cka" : 0.28939837150573172,
+      "rows" : "position"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "block1.state",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "block2.preact",
+      "cka" : 0.76343856565563162,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "block2.mid",
+      "cka" : 0.51109918640325835,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "block2.branch",
+      "cka" : 0.37411705375264775,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "block2.state",
+      "cka" : 0.90579358051910541,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "block3.preact",
+      "cka" : 0.64492975836160404,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "block3.mid",
+      "cka" : 0.43237268886744895,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "block3.branch",
+      "cka" : 0.46673064186217622,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "block3.state",
+      "cka" : 0.68979881226219464,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "block4.preact",
+      "cka" : 0.65345650268226518,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "block4.mid",
+      "cka" : 0.50346978295023692,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "block4.branch",
+      "cka" : 0.55831460141012734,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "block4.state",
+      "cka" : 0.69210152537485403,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "tower",
+      "cka" : 0.68570129307078864,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "policy.pre",
+      "cka" : 0.56617435774615521,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "value.conv",
+      "cka" : 0.27237114718383504,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block1.state",
+      "b" : "value.fc1",
+      "cka" : 0.36500473031151753,
+      "rows" : "position"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "block2.preact",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "block2.mid",
+      "cka" : 0.59663622653315074,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "block2.branch",
+      "cka" : 0.45755221729261752,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "block2.state",
+      "cka" : 0.66940540082880462,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "block3.preact",
+      "cka" : 0.73169084824804609,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "block3.mid",
+      "cka" : 0.4916862488808515,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "block3.branch",
+      "cka" : 0.4710740147093902,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "block3.state",
+      "cka" : 0.59138825890915037,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "block4.preact",
+      "cka" : 0.6508205700309001,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "block4.mid",
+      "cka" : 0.4922377146259691,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "block4.branch",
+      "cka" : 0.43798295894224731,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "block4.state",
+      "cka" : 0.53086415965181433,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "tower",
+      "cka" : 0.55256167358907526,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "policy.pre",
+      "cka" : 0.42593113995559384,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "value.conv",
+      "cka" : 0.26919684436458774,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.preact",
+      "b" : "value.fc1",
+      "cka" : 0.31992907473438126,
+      "rows" : "position"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "block2.mid",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "block2.branch",
+      "cka" : 0.48962491416817799,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "block2.state",
+      "cka" : 0.50649661435714644,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "block3.preact",
+      "cka" : 0.60422399532856264,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "block3.mid",
+      "cka" : 0.50451135940512182,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "block3.branch",
+      "cka" : 0.41052410033882242,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "block3.state",
+      "cka" : 0.42537288525270162,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "block4.preact",
+      "cka" : 0.5382244509324019,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "block4.mid",
+      "cka" : 0.48160013502851434,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "block4.branch",
+      "cka" : 0.32488653776134724,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "block4.state",
+      "cka" : 0.34196964816168846,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "tower",
+      "cka" : 0.3872597783803654,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "policy.pre",
+      "cka" : 0.23514312823675204,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "value.conv",
+      "cka" : 0.22186813324608076,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.mid",
+      "b" : "value.fc1",
+      "cka" : 0.36706885687520824,
+      "rows" : "position"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "block2.branch",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "block2.state",
+      "cka" : 0.44905352649659735,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "block3.preact",
+      "cka" : 0.60016907601985892,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "block3.mid",
+      "cka" : 0.41302758647632354,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "block3.branch",
+      "cka" : 0.5187547282509295,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "block3.state",
+      "cka" : 0.40181715551667402,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "block4.preact",
+      "cka" : 0.52172627014181616,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "block4.mid",
+      "cka" : 0.4463008061246696,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "block4.branch",
+      "cka" : 0.27510330485451767,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "block4.state",
+      "cka" : 0.27145178767660472,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "tower",
+      "cka" : 0.3044739868968806,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "policy.pre",
+      "cka" : 0.16453151584627496,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "value.conv",
+      "cka" : 0.16480924407531322,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.branch",
+      "b" : "value.fc1",
+      "cka" : 0.30171412528400171,
+      "rows" : "position"
+    },
+    {
+      "a" : "block2.state",
+      "b" : "block2.state",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.state",
+      "b" : "block3.preact",
+      "cka" : 0.68639285388272675,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.state",
+      "b" : "block3.mid",
+      "cka" : 0.42091387656529589,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.state",
+      "b" : "block3.branch",
+      "cka" : 0.48302407307825312,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.state",
+      "b" : "block3.state",
+      "cka" : 0.74020295305848427,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.state",
+      "b" : "block4.preact",
+      "cka" : 0.66803083384228079,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.state",
+      "b" : "block4.mid",
+      "cka" : 0.47712624892252531,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.state",
+      "b" : "block4.branch",
+      "cka" : 0.59115324467625174,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.state",
+      "b" : "block4.state",
+      "cka" : 0.74791655421683423,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.state",
+      "b" : "tower",
+      "cka" : 0.72750089880563751,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.state",
+      "b" : "policy.pre",
+      "cka" : 0.60809448465619997,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.state",
+      "b" : "value.conv",
+      "cka" : 0.27479555557519075,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block2.state",
+      "b" : "value.fc1",
+      "cka" : 0.3847596940974759,
+      "rows" : "position"
+    },
+    {
+      "a" : "block3.preact",
+      "b" : "block3.preact",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.preact",
+      "b" : "block3.mid",
+      "cka" : 0.57205877858663479,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.preact",
+      "b" : "block3.branch",
+      "cka" : 0.51934524785271186,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.preact",
+      "b" : "block3.state",
+      "cka" : 0.59749716350159054,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.preact",
+      "b" : "block4.preact",
+      "cka" : 0.73850883524992661,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.preact",
+      "b" : "block4.mid",
+      "cka" : 0.5294626881295158,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.preact",
+      "b" : "block4.branch",
+      "cka" : 0.42509301926283194,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.preact",
+      "b" : "block4.state",
+      "cka" : 0.51169310194477924,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.preact",
+      "b" : "tower",
+      "cka" : 0.53856323075675971,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.preact",
+      "b" : "policy.pre",
+      "cka" : 0.40131679163116729,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.preact",
+      "b" : "value.conv",
+      "cka" : 0.27239206977767988,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.preact",
+      "b" : "value.fc1",
+      "cka" : 0.36451717161347219,
+      "rows" : "position"
+    },
+    {
+      "a" : "block3.mid",
+      "b" : "block3.mid",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.mid",
+      "b" : "block3.branch",
+      "cka" : 0.55466397789110233,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.mid",
+      "b" : "block3.state",
+      "cka" : 0.40732657796705574,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.mid",
+      "b" : "block4.preact",
+      "cka" : 0.57753051116777143,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.mid",
+      "b" : "block4.mid",
+      "cka" : 0.55450106984199043,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.mid",
+      "b" : "block4.branch",
+      "cka" : 0.34432888112905835,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.mid",
+      "b" : "block4.state",
+      "cka" : 0.32237185943587859,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.mid",
+      "b" : "tower",
+      "cka" : 0.36655060307470877,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.mid",
+      "b" : "policy.pre",
+      "cka" : 0.22658191122708018,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.mid",
+      "b" : "value.conv",
+      "cka" : 0.20505804414542808,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.mid",
+      "b" : "value.fc1",
+      "cka" : 0.35195697063929021,
+      "rows" : "position"
+    },
+    {
+      "a" : "block3.branch",
+      "b" : "block3.branch",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.branch",
+      "b" : "block3.state",
+      "cka" : 0.6323590665015616,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.branch",
+      "b" : "block4.preact",
+      "cka" : 0.70313754699908027,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.branch",
+      "b" : "block4.mid",
+      "cka" : 0.52252545112644599,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.branch",
+      "b" : "block4.branch",
+      "cka" : 0.3889597527115975,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.branch",
+      "b" : "block4.state",
+      "cka" : 0.48610586103998205,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.branch",
+      "b" : "tower",
+      "cka" : 0.48711333364550419,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.branch",
+      "b" : "policy.pre",
+      "cka" : 0.36408497232410425,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.branch",
+      "b" : "value.conv",
+      "cka" : 0.22683598603338206,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.branch",
+      "b" : "value.fc1",
+      "cka" : 0.33342709532628723,
+      "rows" : "position"
+    },
+    {
+      "a" : "block3.state",
+      "b" : "block3.state",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.state",
+      "b" : "block4.preact",
+      "cka" : 0.7285027029982496,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.state",
+      "b" : "block4.mid",
+      "cka" : 0.46996083400110378,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.state",
+      "b" : "block4.branch",
+      "cka" : 0.51016096278576417,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.state",
+      "b" : "block4.state",
+      "cka" : 0.78742995199435328,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.state",
+      "b" : "tower",
+      "cka" : 0.71707056663591218,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.state",
+      "b" : "policy.pre",
+      "cka" : 0.58936740320274739,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.state",
+      "b" : "value.conv",
+      "cka" : 0.27266854780534822,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block3.state",
+      "b" : "value.fc1",
+      "cka" : 0.40888648497913099,
+      "rows" : "position"
+    },
+    {
+      "a" : "block4.preact",
+      "b" : "block4.preact",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.preact",
+      "b" : "block4.mid",
+      "cka" : 0.63567703662457609,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.preact",
+      "b" : "block4.branch",
+      "cka" : 0.50941048316151594,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.preact",
+      "b" : "block4.state",
+      "cka" : 0.61688044843717926,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.preact",
+      "b" : "tower",
+      "cka" : 0.65034036700957587,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.preact",
+      "b" : "policy.pre",
+      "cka" : 0.47274409816503543,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.preact",
+      "b" : "value.conv",
+      "cka" : 0.3150386973105232,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.preact",
+      "b" : "value.fc1",
+      "cka" : 0.36301605959165872,
+      "rows" : "position"
+    },
+    {
+      "a" : "block4.mid",
+      "b" : "block4.mid",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.mid",
+      "b" : "block4.branch",
+      "cka" : 0.48394535127590116,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.mid",
+      "b" : "block4.state",
+      "cka" : 0.43518059559353295,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.mid",
+      "b" : "tower",
+      "cka" : 0.4921712883931168,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.mid",
+      "b" : "policy.pre",
+      "cka" : 0.31918189982991124,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.mid",
+      "b" : "value.conv",
+      "cka" : 0.22649364183186912,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.mid",
+      "b" : "value.fc1",
+      "cka" : 0.33417668974445719,
+      "rows" : "position"
+    },
+    {
+      "a" : "block4.branch",
+      "b" : "block4.branch",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.branch",
+      "b" : "block4.state",
+      "cka" : 0.788805656218313,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.branch",
+      "b" : "tower",
+      "cka" : 0.81314385651446641,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.branch",
+      "b" : "policy.pre",
+      "cka" : 0.69559098067078773,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.branch",
+      "b" : "value.conv",
+      "cka" : 0.23222145075940084,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.branch",
+      "b" : "value.fc1",
+      "cka" : 0.37193029289652374,
+      "rows" : "position"
+    },
+    {
+      "a" : "block4.state",
+      "b" : "block4.state",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.state",
+      "b" : "tower",
+      "cka" : 0.94451577496613193,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.state",
+      "b" : "policy.pre",
+      "cka" : 0.84510785225380713,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.state",
+      "b" : "value.conv",
+      "cka" : 0.28492971269991696,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "block4.state",
+      "b" : "value.fc1",
+      "cka" : 0.42242066736691958,
+      "rows" : "position"
+    },
+    {
+      "a" : "tower",
+      "b" : "tower",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "tower",
+      "b" : "policy.pre",
+      "cka" : 0.83636771609229188,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "tower",
+      "b" : "value.conv",
+      "cka" : 0.35315580082601128,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "tower",
+      "b" : "value.fc1",
+      "cka" : 0.44945275220365632,
+      "rows" : "position"
+    },
+    {
+      "a" : "policy.pre",
+      "b" : "policy.pre",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "policy.pre",
+      "b" : "value.conv",
+      "cka" : 0.25561702499748395,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "policy.pre",
+      "b" : "value.fc1",
+      "cka" : 0.20680040977989345,
+      "rows" : "position"
+    },
+    {
+      "a" : "value.conv",
+      "b" : "value.conv",
+      "cka" : 1,
+      "rows" : "position_square"
+    },
+    {
+      "a" : "value.conv",
+      "b" : "value.fc1",
+      "cka" : 0.74317058732061736,
+      "rows" : "position"
+    },
+    {
+      "a" : "value.fc1",
+      "b" : "value.fc1",
+      "cka" : 1,
+      "rows" : "position"
+    }
+  ],
+  "git" : "84ca1bab",
+  "kind" : "single",
+  "models" : [
+    {
+      "file_sha256" : "2f1e1efb2eeaa4084b3d491574933416f8ba69f864b543ae2b07ca9e3cb9be86",
+      "model_id" : "20261210-1628-iEMZ",
+      "path" : "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Models\/20261201-mxrv-elite-unlik-latest-step782000.safetensors",
+      "role" : "model"
+    }
+  ],
+  "readback_difference_allowed" : [
+    "block0.branch",
+    "block1.branch",
+    "block2.branch",
+    "block3.branch",
+    "block4.branch"
+  ],
+  "rows" : {
+    "position" : 20000,
+    "position_square" : 1280000
+  },
+  "sample" : {
+    "corpus_id" : "20261108-100629-lahw9i",
+    "positions" : 20000,
+    "sha256" : "5ce658a6bfaea0684bd1984ce2e13f92e2a89d391bc12d10a655b190dc7599de"
+  },
+  "schema" : 1,
+  "statistics" : {
+    "build" : 3045,
+    "data_sha256" : "d40f428e8d59a80267dd01df824210df531e1696955e319624bc4bb963cc4063",
+    "git" : "fef5d724",
+    "path" : "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Insight\/activation-stats\/DCM-3045-fef5d724-782000"
+  }
+}

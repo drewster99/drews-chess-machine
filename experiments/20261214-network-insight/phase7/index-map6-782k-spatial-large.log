@@ -1,0 +1,19 @@
+indexed 3945 records (3945 read, 0 reused) in 155.2 s: 44570610 bytes of rows, /Users/andrew/Library/Application Support/DrewsChessMachine/Ablation/map6-782k-spatial-large/index/solved.bits
+      157.77 real      1569.61 user        12.29 sys
+           659111936  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               44691  page reclaims
+                  66  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                6302  voluntary context switches
+             1646061  involuntary context switches
+       7593977027989  instructions retired
+       3304209743762  cycles elapsed
+           566691040  peak memory footprint

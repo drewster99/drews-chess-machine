@@ -1,0 +1,45 @@
+[ACTIVATION] 20261201-3-MxRV readback network input (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (27 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network stem (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (50 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block0.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (68 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block0.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (85 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block0.branch (chunk 512): 118 of 90378 puzzles change solved against production, max |ΔNLL| 0.0575 (102 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block0.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (119 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block1.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (136 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block1.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (153 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block1.branch (chunk 512): 77 of 90378 puzzles change solved against production, max |ΔNLL| 0.0448 (170 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block1.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (187 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block2.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (204 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block2.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (221 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block2.branch (chunk 512): 67 of 90378 puzzles change solved against production, max |ΔNLL| 0.0376 (238 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block2.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (255 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block3.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (272 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block3.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (288 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block3.branch (chunk 512): 45 of 90378 puzzles change solved against production, max |ΔNLL| 0.0322 (306 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block3.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (322 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block4.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (340 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block4.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (357 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block4.branch (chunk 512): 35 of 90378 puzzles change solved against production, max |ΔNLL| 0.032 (374 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block4.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (391 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network tower (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (408 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network policy.pre (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (420 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network value.conv (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (430 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network value.fc1 (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (440 s so far)
+error: the readback networks of block0.branch differ from production on more than one puzzle in a thousand; nothing was written
+      501.06 real      1505.62 user        22.51 sys
+          1854144512  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             5223089  page reclaims
+                 152  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  39  voluntary context switches
+             1303661  involuntary context switches
+      12550432098654  instructions retired
+       3738532460441  cycles elapsed
+          4651387376  peak memory footprint

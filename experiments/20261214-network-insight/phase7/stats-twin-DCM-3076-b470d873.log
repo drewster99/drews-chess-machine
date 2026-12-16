@@ -1,0 +1,86 @@
+[ACTIVATION] 20261201-3-MxRV readback network input (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (28 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network stem (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (45 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block0.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (62 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block0.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (79 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block0.branch (chunk 512): 118 of 90378 puzzles change solved against production, max |ΔNLL| 0.0575 (96 s so far) (outside tolerance; allowed by name)
+[ACTIVATION] 20261201-3-MxRV readback network block0.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (112 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block1.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (136 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block1.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (153 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block1.branch (chunk 512): 77 of 90378 puzzles change solved against production, max |ΔNLL| 0.0448 (170 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block1.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (192 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block2.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (212 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block2.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (232 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block2.branch (chunk 512): 67 of 90378 puzzles change solved against production, max |ΔNLL| 0.0376 (252 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block2.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (271 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block3.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (297 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block3.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (320 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block3.branch (chunk 512): 45 of 90378 puzzles change solved against production, max |ΔNLL| 0.0322 (340 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block3.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (359 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block4.preact (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (378 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block4.mid (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (396 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block4.branch (chunk 512): 35 of 90378 puzzles change solved against production, max |ΔNLL| 0.032 (415 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network block4.state (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (433 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network tower (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (451 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network policy.pre (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (464 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network value.conv (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (477 s so far)
+[ACTIVATION] 20261201-3-MxRV readback network value.fc1 (chunk 512): 0 of 90378 puzzles change solved against production, max |ΔNLL| 0 (490 s so far)
+[ACTIVATION] 20000 positions, 26 sites; Gram columns 3051 (position, square) and 3156 (position)
+[ACTIVATION] 512 / 20000 positions (583 s)
+[ACTIVATION] 1024 / 20000 positions (598 s)
+[ACTIVATION] 1536 / 20000 positions (613 s)
+[ACTIVATION] 2048 / 20000 positions (628 s)
+[ACTIVATION] 2560 / 20000 positions (641 s)
+[ACTIVATION] 3072 / 20000 positions (655 s)
+[ACTIVATION] 3584 / 20000 positions (669 s)
+[ACTIVATION] 4096 / 20000 positions (683 s)
+[ACTIVATION] 4608 / 20000 positions (698 s)
+[ACTIVATION] 5120 / 20000 positions (711 s)
+[ACTIVATION] 5632 / 20000 positions (727 s)
+[ACTIVATION] 6144 / 20000 positions (738 s)
+[ACTIVATION] 6656 / 20000 positions (748 s)
+[ACTIVATION] 7168 / 20000 positions (758 s)
+[ACTIVATION] 7680 / 20000 positions (770 s)
+[ACTIVATION] 8192 / 20000 positions (782 s)
+[ACTIVATION] 8704 / 20000 positions (793 s)
+[ACTIVATION] 9216 / 20000 positions (805 s)
+[ACTIVATION] 9728 / 20000 positions (817 s)
+[ACTIVATION] 10240 / 20000 positions (828 s)
+[ACTIVATION] 10752 / 20000 positions (840 s)
+[ACTIVATION] 11264 / 20000 positions (849 s)
+[ACTIVATION] 11776 / 20000 positions (860 s)
+[ACTIVATION] 12122 / 20000 positions (871 s)
+[ACTIVATION] 12634 / 20000 positions (880 s)
+[ACTIVATION] 13146 / 20000 positions (892 s)
+[ACTIVATION] 13658 / 20000 positions (904 s)
+[ACTIVATION] 14170 / 20000 positions (915 s)
+[ACTIVATION] 14682 / 20000 positions (927 s)
+[ACTIVATION] 15194 / 20000 positions (935 s)
+[ACTIVATION] 15706 / 20000 positions (946 s)
+[ACTIVATION] 16124 / 20000 positions (958 s)
+[ACTIVATION] 16636 / 20000 positions (968 s)
+[ACTIVATION] 17148 / 20000 positions (977 s)
+[ACTIVATION] 17660 / 20000 positions (989 s)
+[ACTIVATION] 18172 / 20000 positions (1002 s)
+[ACTIVATION] 18684 / 20000 positions (1011 s)
+[ACTIVATION] 19196 / 20000 positions (1021 s)
+[ACTIVATION] 19708 / 20000 positions (1033 s)
+[ACTIVATION] 20000 / 20000 positions (1038 s)
+[ACTIVATION] done in 1039 s: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/activation-stats/DCM-3076-b470d873-twin-step0
+     1040.74 real      2059.76 user        42.96 sys
+          2508537856  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             6749390  page reclaims
+                1035  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 304  voluntary context switches
+             1845913  involuntary context switches
+      14951739305818  instructions retired
+       4767308323828  cycles elapsed
+         10508769304  peak memory footprint

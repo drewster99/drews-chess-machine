@@ -1,0 +1,46 @@
+[CONCEPT] 20000 positions; labels and the control task (seed 7)
+[CONCEPT] input done (37 s; 180 s total)
+[CONCEPT] stem done (47 s; 227 s total)
+[CONCEPT] block0.preact done (46 s; 272 s total)
+[CONCEPT] block0.mid done (46 s; 318 s total)
+[CONCEPT] block0.branch done (48 s; 366 s total)
+[CONCEPT] block0.state done (50 s; 417 s total)
+[CONCEPT] block1.preact done (48 s; 465 s total)
+[CONCEPT] block1.mid done (53 s; 518 s total)
+[CONCEPT] block1.branch done (49 s; 567 s total)
+[CONCEPT] block1.state done (47 s; 614 s total)
+[CONCEPT] block2.preact done (46 s; 660 s total)
+[CONCEPT] block2.mid done (46 s; 706 s total)
+[CONCEPT] block2.branch done (46 s; 752 s total)
+[CONCEPT] block2.state done (49 s; 801 s total)
+[CONCEPT] block3.preact done (45 s; 846 s total)
+[CONCEPT] block3.mid done (46 s; 892 s total)
+[CONCEPT] block3.branch done (46 s; 938 s total)
+[CONCEPT] block3.state done (46 s; 984 s total)
+[CONCEPT] block4.preact done (47 s; 1031 s total)
+[CONCEPT] block4.mid done (45 s; 1077 s total)
+[CONCEPT] block4.branch done (52 s; 1129 s total)
+[CONCEPT] block4.state done (55 s; 1184 s total)
+[CONCEPT] tower done (53 s; 1236 s total)
+[CONCEPT] policy.pre done (45 s; 1281 s total)
+[CONCEPT] value.conv done (39 s; 1320 s total)
+[CONCEPT] value.fc1 done (3 s; 1323 s total)
+[CONCEPT] done in 1323 s: /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/concept-probes/DCM-3076-b470d873-782000
+     1323.29 real      1294.37 user         9.65 sys
+          2259779584  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1342975  page reclaims
+               30209  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  72  voluntary context switches
+              202935  involuntary context switches
+      21703440235482  instructions retired
+       3188383501133  cycles elapsed
+          7316673216  peak memory footprint
