@@ -53,6 +53,29 @@ final class AblationRunTests: XCTestCase {
         XCTAssertEqual(run.categoryDeltas(of: passes[0]), [nil, 0.05])
     }
 
+    /// Protects ST4 in the heat strip: a category cell under
+    /// `AblationSummary.minimumCellPuzzles` (stored `small`) is not coloured,
+    /// as the theme grids, profile and board heat leave it.
+    /// Fails if: `categoryDeltas` reads a small cell's rate.
+    func testASmallCategoryCellHasNoDelta() throws {
+        let url = try folder()
+        let manifest: [String: Any] = ["model_id": "m", "model_path": "/tmp/m.safetensors", "architecture": "a",
+                                       "build": 1, "set": ["id": "200", "puzzles": 100],
+                                       "sites": [["id": "stem", "units": 1]], "methods": ["zero"]]
+        try JSONSerialization.data(withJSONObject: manifest).write(to: url.appendingPathComponent("manifest.json"))
+        try write([pass("stem.ch000", site: "stem", index: 0, method: "zero", solved: 45)], to: url.appendingPathComponent("units.jsonl"))
+        var small = cell("category", "lichessPin", -0.2)
+        small["puzzles"] = 12
+        small["small"] = true
+        small["q"] = NSNull()
+        try write([["unit": "stem.ch000", "method": "zero", "cells": [cell("category", "lichessFork", -0.1), small]]],
+                  to: url.appendingPathComponent("breakdowns.jsonl"))
+        let run = try AblationRun.load(folder: url)
+        let pass = try XCTUnwrap(run.passes.first)
+        XCTAssertEqual(run.categories, ["lichessFork", "lichessPin"])
+        XCTAssertEqual(run.categoryDeltas(of: pass), [-0.1, nil])
+    }
+
     func testAFolderWithoutAManifestIsRefusedByName() throws {
         let url = try folder()
         XCTAssertThrowsError(try AblationRun.load(folder: url)) { error in

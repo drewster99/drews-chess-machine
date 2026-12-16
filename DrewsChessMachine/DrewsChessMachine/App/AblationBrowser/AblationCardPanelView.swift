@@ -16,7 +16,7 @@ struct AblationCardPanelView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close the card")
-            AblationCardSheetView(card: model.cards.open, model: model, run: run)
+            AblationCardFrameView(card: model.cards.open, model: model, run: run)
                 .background(AblationBrowserStyle.cardBackground)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .padding(28)

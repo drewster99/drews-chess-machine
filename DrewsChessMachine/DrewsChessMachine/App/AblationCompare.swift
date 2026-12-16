@@ -127,8 +127,8 @@ enum AblationCompare {
 
     /// The scope of comparing run `a` with run `b` (same puzzle set
     /// required): unit passes when both model files are the runs' own
-    /// (`StoredRun.requireSameModel`) and share a lineage run ID (exact
-    /// resumes inherit it); whole-network outcomes otherwise. Reads and
+    /// (`StoredRun.requireSameModel`) and are one file or share a lineage
+    /// run ID (exact resumes inherit it); whole-network outcomes otherwise. Reads and
     /// hashes both model files: call off the main actor.
     static func scope(runA: URL, runB: URL) throws -> Scope {
         let a = try runIdentity(runA), b = try runIdentity(runB)
@@ -138,12 +138,19 @@ enum AblationCompare {
         // Both runs mapped the same model (the same recorded hash): its own
         // units pair, whatever its file is now.
         if let modelA = a.modelHash, modelA == b.modelHash { return .units }
-        let lineageA: String, lineageB: String
+        let modelA: (fileSHA256: String, lineage: String?), modelB: (fileSHA256: String, lineage: String?)
         do {
-            lineageA = try lineageRunID(of: a)
-            lineageB = try lineageRunID(of: b)
+            modelA = try model(of: a)
+            modelB = try model(of: b)
         } catch {
             return .wholeNetworkOnly("the lineage cannot be checked: \(error.localizedDescription)")
+        }
+        // The same file under two manifest schemas (a content hash and a
+        // file hash never compare): one model, its own units.
+        if modelA.fileSHA256 == modelB.fileSHA256 { return .units }
+        guard let lineageA = modelA.lineage, let lineageB = modelB.lineage else {
+            let unrecorded = [(a, modelA), (b, modelB)].filter { $0.1.lineage == nil }.map(\.0.modelFile)
+            return .wholeNetworkOnly("the lineage cannot be checked: \(unrecorded.joined(separator: ", ")) records no lineage")
         }
         guard lineageA == lineageB else {
             return .wholeNetworkOnly("the models are of different lineages (\(lineageA), \(lineageB))")
@@ -180,15 +187,12 @@ enum AblationCompare {
         return RunIdentity(run: run, modelFile: path, modelHash: modelHash, setFingerprint: fingerprint, puzzles: puzzles)
     }
 
-    /// The lineage run ID of a run's model file, which must still be the
-    /// run's.
-    private static func lineageRunID(of identity: RunIdentity) throws -> String {
+    /// A run's model file, which must still be the run's: its SHA-256 and
+    /// its lineage run ID (nil when it records none).
+    private static func model(of identity: RunIdentity) throws -> (fileSHA256: String, lineage: String?) {
         let (file, modelIdentity) = try AblationRunFolder.loadModel(at: URL(fileURLWithPath: identity.modelFile))
         try identity.run.requireSameModel(modelIdentity)
-        guard let record = file.safetensorsProvenance?.lineage.record else {
-            throw AblationRunFolder.FolderError.mismatch("\(identity.modelFile) records no lineage")
-        }
-        return record.run.lineageRunID
+        return (modelIdentity.fileSHA256, file.safetensorsProvenance?.lineage.record?.run.lineageRunID)
     }
 
     /// A pass record of a run folder (`passes/<file>`), validated against

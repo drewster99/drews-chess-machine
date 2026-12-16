@@ -91,6 +91,7 @@ enum PositionMicroscope {
         /// `weights`: a model file's tensors (trainables, BN statistics, …).
         /// `tuned`: each block's tuned map, or nil with why there are none.
         init(architecture: NetworkArchitecture, weights: [[Float]], tuned: Result<[Int: LogitLensReadout.Map], Error>) throws {
+            try Self.requireReadable(architecture)
             self.architecture = architecture
             production = try SaliencyCLI.productionNetwork(architecture: architecture, weights: weights)
             production.network.commandQueue.label = "PositionMicroscope.production"
@@ -125,6 +126,16 @@ enum PositionMicroscope {
             }
             self.lenses = lenses
             lensNotes = notes
+        }
+
+        /// Refuses a model the microscope cannot read: the scorer and the
+        /// saliency target read three-way W/D/L, as the saliency and
+        /// head-agreement commands require. Checked before any work.
+        static func requireReadable(_ architecture: NetworkArchitecture) throws {
+            guard architecture.valueHeadStyle == .wdlSoftmax else {
+                throw MicroscopeError.refused("the microscope reads W/D/L value heads only; this model's is "
+                    + "\(architecture.valueHeadStyle.rawValue)")
+            }
         }
 
         /// Evaluates `state` (no history) for `selected`, or production's top
@@ -226,15 +237,29 @@ enum PositionMicroscope {
 
     /// The engine of a run's model: the file at the manifest's path, refused
     /// unless it is still the run's (`AblationLivePass.loadRunModel`); tuned
-    /// lenses from the model's F3 statistics (`statistics`, found by the
-    /// card sources for the model's file SHA-256 `modelFileSHA256`).
-    static func engine(runFolder: URL, modelFileSHA256: String, statistics: AblationInsightProducts.Lookup<URL>) throws -> Engine {
+    /// lenses from the model's F3 statistics (`statistics`: the card sources'
+    /// `tunedLensStatistics`, the ones the model's lens product was fitted
+    /// from, for the model's file SHA-256 `modelFileSHA256`).
+    static func engine(runFolder: URL, modelFileSHA256: String,
+                       statistics: AblationInsightProducts.Lookup<AblationInsightProducts.StatisticsSource>) throws -> Engine {
         let (file, _) = try AblationLivePass.loadRunModel(runFolder: runFolder)
+        // Refused before the tuned lenses are fitted (the slow part).
+        try Engine.requireReadable(file.architecture)
         let tuned: Result<[Int: LogitLensReadout.Map], Error>
         switch statistics {
         case .found(let located):
             tuned = Result {
-                try LogitLensCLI.tunedLenses(statsURL: located.folder, fileSHA256: modelFileSHA256, arch: file.architecture).fits
+                // The folder must still hold the data it was chosen for (the
+                // lens product's, or discovery's): a folder replaced since
+                // would fit another tuned lens than the card's ranks used.
+                let source = located.value
+                let manifestURL = source.folder.appendingPathComponent(ActivationStatsFile.manifestName)
+                let manifest = try JSONDecoder().decode(ActivationStatsFile.Manifest.self, from: Data(contentsOf: manifestURL))
+                guard manifest.dataSHA256 == source.dataSHA256 else {
+                    throw MicroscopeError.refused("\(source.folder.path) now holds other statistics (data "
+                        + "\(manifest.dataSHA256.prefix(12))…, chosen \(source.dataSHA256.prefix(12))…)")
+                }
+                return try LogitLensCLI.tunedLenses(statsURL: source.folder, fileSHA256: modelFileSHA256, arch: file.architecture).fits
                     .mapValues(\.map)
             }
         case .notAvailable(let reason):
@@ -275,7 +300,12 @@ enum PositionMicroscopeEditing {
                          enPassantSquare: nil, halfmoveClock: state.halfmoveClock)
     }
 
-    /// Why `state` is no position a game could hold, or nil.
+    /// Why `state` is no position a game could hold, or nil. A pasted FEN is
+    /// checked as an edited board is kept: castling rights only with their
+    /// king and rook at home, an en-passant square only behind a pawn that
+    /// just moved two squares, with the halfmove clock that move reset (the
+    /// encoder's castling, en-passant and clock planes would otherwise
+    /// describe an impossible position).
     static func problem(_ state: GameState) -> String? {
         for color in [PieceColor.white, .black] {
             let kings = state.board.filter { $0 == Piece(type: .king, color: color) }.count
@@ -283,6 +313,35 @@ enum PositionMicroscopeEditing {
         }
         let backRanks = Array(0..<8) + Array(56..<64)
         guard !backRanks.contains(where: { state.board[$0]?.type == .pawn }) else { return "a pawn stands on the first or last rank" }
+        func holds(_ square: Int, _ type: PieceType, _ color: PieceColor) -> Bool {
+            state.board[square] == Piece(type: type, color: color)
+        }
+        // Board squares: row 0 = rank 8 (a8 = 0, e8 = 4, h8 = 7), row 7 = rank 1 (a1 = 56, e1 = 60, h1 = 63).
+        let rights: [(held: Bool, name: String, king: Int, rook: Int, color: PieceColor)] = [
+            (state.whiteKingsideCastle, "K", 60, 63, .white), (state.whiteQueensideCastle, "Q", 60, 56, .white),
+            (state.blackKingsideCastle, "k", 4, 7, .black), (state.blackQueensideCastle, "q", 4, 0, .black),
+        ]
+        for right in rights where right.held && !(holds(right.king, .king, right.color) && holds(right.rook, .rook, right.color)) {
+            return "castling right \(right.name) without its king and rook on their starting squares"
+        }
+        if let target = state.enPassantSquare {
+            // The pawn that moved two squares stands in front of the target
+            // (from the mover's side), and the target and the square it left
+            // are empty.
+            let mover = state.currentPlayer
+            let targetRow = mover == .white ? 2 : 5
+            let pawnRow = mover == .white ? 3 : 4
+            let originRow = mover == .white ? 1 : 6
+            guard (0..<8).contains(target.col), target.row == targetRow,
+                  holds(pawnRow * 8 + target.col, .pawn, mover.opposite),
+                  state.board[target.row * 8 + target.col] == nil, state.board[originRow * 8 + target.col] == nil else {
+                return "en-passant square \(BoardEncoder.squareName(target.row * 8 + target.col)) follows no pawn's two-square move"
+            }
+            // That pawn move just reset the halfmove clock.
+            guard state.halfmoveClock == 0 else {
+                return "an en-passant square with halfmove clock \(state.halfmoveClock): the pawn move it follows resets it to 0"
+            }
+        }
         guard !MoveGenerator.isInCheck(state, color: state.currentPlayer.opposite) else {
             return "the side not to move is in check"
         }

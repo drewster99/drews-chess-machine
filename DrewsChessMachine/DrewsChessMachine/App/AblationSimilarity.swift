@@ -186,12 +186,16 @@ enum AblationSimilarity {
         guard n > 0, length >= 2, blockSize > 0 else {
             throw SimilarityError.invalid("\(n) units of \(length) puzzles (block \(blockSize))")
         }
+        // Created exclusively (`FileSafety.createNewFile`: never an existing
+        // file or a link), reopened for reading and writing only after its
+        // identity is proven the same, and removed only while it still is.
         let scratch = scratchFolder.appendingPathComponent("similarity-\(UUID().uuidString).f32")
-        guard FileManager.default.createFile(atPath: scratch.path, contents: nil) else {
-            throw SimilarityError.invalid("cannot create the scratch file \(scratch.path)")
+        let created = try FileSafety.createNewFile(at: scratch)
+        do { try created.handle.close() } catch {
+            SessionLogger.shared.log("[SIMILARITY] closing the new scratch file: \(error.localizedDescription)")
         }
         defer {
-            do { try FileManager.default.removeItem(at: scratch) } catch {
+            do { try FileSafety.removeOwnedItem(at: scratch, identity: created.identity) } catch {
                 SessionLogger.shared.log("[SIMILARITY] could not remove the scratch file \(scratch.path): \(error.localizedDescription)")
             }
         }
@@ -200,6 +204,9 @@ enum AblationSimilarity {
             do { try handle.close() } catch {
                 SessionLogger.shared.log("[SIMILARITY] closing the scratch file: \(error.localizedDescription)")
             }
+        }
+        guard try FileSafety.identity(ofOpenFileDescriptor: handle.fileDescriptor, path: scratch.path) == created.identity else {
+            throw SimilarityError.invalid("the scratch file \(scratch.path) was replaced after it was created")
         }
 
         // Every unit's standardized ranks, staged in unit order. A unit with
@@ -605,6 +612,60 @@ extension AblationSimilarity {
         var data = Data(capacity: rows.count * 4)
         for row in rows { withUnsafeBytes(of: UInt32(row).littleEndian) { data.append(contentsOf: $0) } }
         return AblationRunFolder.hex(SHA256.hash(data: data))
+    }
+
+    /// What a run's similarity file must describe: the method and subset its
+    /// name says, the run's set, the subset's puzzle rows and the run's model
+    /// file.
+    struct Expectation: Sendable {
+        let method: String
+        let subset: PuzzleSubset
+        let setFingerprintSHA256: String
+        let puzzleRows: [Int]
+        let modelFileSHA256: String
+    }
+
+    /// Why `header` is not the file `expected` describes (another method,
+    /// subset, set, puzzle rows or model: an internally valid file restored
+    /// under another name), or nil when it is.
+    static func mismatch(of header: Header, expected: Expectation) -> String? {
+        var differences: [String] = []
+        if header.method != expected.method { differences.append("method \(header.method), not \(expected.method)") }
+        if header.subset != expected.subset {
+            differences.append("puzzle subset \(header.subset.rawValue), not \(expected.subset.rawValue)")
+        }
+        if header.setFingerprintSHA256 != expected.setFingerprintSHA256 { differences.append("another puzzle set") }
+        if header.puzzles != expected.puzzleRows.count || header.puzzleRowsSHA256 != rowsDigest(expected.puzzleRows) {
+            differences.append("other puzzle rows (\(header.puzzles), not \(expected.puzzleRows.count))")
+        }
+        if header.modelFileSHA256 != expected.modelFileSHA256 {
+            differences.append("model file \(header.modelFileSHA256.map { "\($0.prefix(12))…" } ?? "unrecorded"), "
+                + "not \(expected.modelFileSHA256.prefix(12))…")
+        }
+        return differences.isEmpty ? nil : differences.joined(separator: "; ")
+    }
+
+    /// What differs between the records `header` was computed from and
+    /// `method`'s records in `passesFolder` now: a record whose trailer
+    /// changed or that is gone (a pass re-run since), and a unit recorded
+    /// since that the file lacks (a widened map: its neighbours and
+    /// baselines leave the new unit out). Empty when the file is current.
+    static func staleRecords(of header: Header, method: AblationMapCLI.Method, passesFolder: URL) throws -> [String] {
+        var stale: [String] = []
+        let suffix = ".\(method.rawValue).bin"
+        let listed = Set(header.records.map(\.file))
+        let current = try FileManager.default.contentsOfDirectory(atPath: passesFolder.path)
+            .filter { $0.hasSuffix(suffix) && !$0.hasPrefix("intact") }
+        for file in current.sorted() where !listed.contains(file) { stale.append("\(file) (recorded since)") }
+        for record in header.records {
+            let url = passesFolder.appendingPathComponent(record.file)
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                stale.append("\(record.file) (gone)")
+                continue
+            }
+            if try AblationRunIndex.trailer(ofRecordAt: url) != record.sha256 { stale.append("\(record.file) (changed)") }
+        }
+        return stale
     }
 
     static func fileURL(runFolder: URL, method: AblationMapCLI.Method, subset: PuzzleSubset) -> URL {

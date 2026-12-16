@@ -39,7 +39,8 @@ final class AblationPropagationModel {
     /// The downstream unit the feeder list is for (`site`, unit index).
     private(set) var selectedTarget: (site: String, unit: Int)?
     private(set) var feeders: [Feeder] = []
-    private(set) var feedersCaption = "Click a cell to list the units whose removal changes it most."
+    private(set) var feedersCaption = AblationPropagationModel.feedersPrompt
+    nonisolated static let feedersPrompt = "Click a cell to list the units whose removal changes it most."
     private var pass: AblationRun.Pass?
     private var requested = false
     let runFolder: URL
@@ -147,6 +148,9 @@ final class AblationPropagationModel {
     private func presentFeeders() {
         guard case .loaded(let files) = state, let target = selectedTarget, let method = pass?.method else {
             feeders = []
+            // The caption describes the list shown: none now.
+            feedersCaption = selectedTarget != nil && pass == nil
+                ? "Select a unit to list the units whose removal by its method changes the clicked cell." : Self.feedersPrompt
             return
         }
         let found = Self.feeders(files, site: target.site, unit: target.unit, method: method)

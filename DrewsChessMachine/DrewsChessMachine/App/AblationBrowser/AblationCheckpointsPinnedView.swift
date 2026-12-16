@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The raster row last clicked, and its puzzle card in the open run (found
-/// by Lichess id: the history and the run may hold different sets).
+/// by Lichess ID across sets, by set name only on the same set).
 struct AblationCheckpointsPinnedView: View {
     let model: AblationCheckpointHistoryModel
     let browser: AblationBrowserModel
@@ -20,7 +20,8 @@ struct AblationCheckpointsPinnedView: View {
 
     private func open() {
         guard let pinned = model.pinned else { return }
-        browser.openPuzzleCard(lichessID: pinned.id, historyIndex: pinned.index)
+        browser.openPuzzleCard(historyRowID: pinned.id, historyIndex: pinned.index,
+                               historySetFingerprintSHA256: pinned.setFingerprintSHA256)
     }
 
     static func caption(_ id: String?) -> String {

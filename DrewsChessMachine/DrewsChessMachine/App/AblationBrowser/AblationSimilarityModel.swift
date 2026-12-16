@@ -78,16 +78,12 @@ final class AblationSimilarityModel {
             state = .failed("unknown method \(method)")
             return
         }
-        let url = AblationSimilarity.fileURL(runFolder: runFolder, method: parsed, subset: .all)
-        Task.detached(priority: .userInitiated) {
-            let result: Result<AblationSimilarity.File, Error>
-            if FileManager.default.fileExists(atPath: url.path) {
-                result = Result { try AblationSimilarity.read(at: url) }
-            } else {
-                result = .failure(AblationSimilarity.SimilarityError.invalid(
-                    "no \(url.lastPathComponent) in this run (run --ablation-similarity on it)"))
-            }
-            await MainActor.run { [weak self] in
+        let folder = runFolder
+        // A GCD queue, never the cooperative pool: the read hashes and
+        // expands the whole file (hundreds of MB on map 4).
+        Self.queue.async { [weak self] in
+            let result = Result { try Self.read(runFolder: folder, method: parsed) }
+            Task { @MainActor in
                 guard let self, self.generation == requested else { return }
                 switch result {
                 case .success(let file): self.state = .loaded(file)
@@ -95,6 +91,51 @@ final class AblationSimilarityModel {
                 }
             }
         }
+    }
+
+    private static let queue = DispatchQueue(label: "AblationSimilarityModel.load", qos: .userInitiated)
+
+    /// The run's `similarity/<method>.bin`, refused unless it is this run's:
+    /// that method on every puzzle of the run's set and model
+    /// (`AblationSimilarity.mismatch`), computed from the records the run
+    /// holds now (`AblationSimilarity.staleRecords`). A file of another
+    /// method, subset or run restored under the name is never shown beside
+    /// this run's profiles. Synchronous file work.
+    nonisolated static func read(runFolder: URL, method: AblationMapCLI.Method) throws -> AblationSimilarity.File {
+        let url = AblationSimilarity.fileURL(runFolder: runFolder, method: method, subset: .all)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw AblationSimilarity.SimilarityError.invalid("no \(url.lastPathComponent) in this run (run --ablation-similarity on it)")
+        }
+        let file = try AblationSimilarity.read(at: url)
+        let stored = try AblationRunFolder.readStoredRun(runFolder)
+        guard let set = stored.manifest["set"] as? [String: Any], let fingerprint = set["fingerprint_sha256"] as? String,
+              let puzzles = set["puzzles"] as? Int, puzzles > 0 else {
+            throw AblationRunFolder.FolderError.manifest("the run's manifest names no set fingerprint and positive puzzle count")
+        }
+        // The rows are built only for a file of the run's size (a manifest's
+        // count is never trusted to size an array on its own).
+        guard file.header.puzzles == puzzles else {
+            throw AblationSimilarity.SimilarityError.invalid("\(url.lastPathComponent) covers \(file.header.puzzles) puzzles; "
+                + "the run's set has \(puzzles)")
+        }
+        // A schema-2 map records its model file's SHA-256; a schema-1 map's
+        // model is identified from the file itself (still the run's).
+        let modelFileSHA256 = try (stored.manifest["model_file_sha256"] as? String)
+            ?? AblationRunModel.read(runFolder: runFolder).fileSHA256
+        let expected = AblationSimilarity.Expectation(method: method.rawValue, subset: .all, setFingerprintSHA256: fingerprint,
+                                                      puzzleRows: Array(0..<puzzles), modelFileSHA256: modelFileSHA256)
+        if let mismatch = AblationSimilarity.mismatch(of: file.header, expected: expected) {
+            throw AblationSimilarity.SimilarityError.invalid("\(url.lastPathComponent) is not this run's \(method.rawValue) "
+                + "similarity on its whole set: \(mismatch)")
+        }
+        let stale = try AblationSimilarity.staleRecords(of: file.header, method: method,
+                                                        passesFolder: runFolder.appendingPathComponent("passes"))
+        guard stale.isEmpty else {
+            throw AblationSimilarity.SimilarityError.invalid("\(url.lastPathComponent) was computed from records that changed since "
+                + "(\(stale.count): \(stale.prefix(3).joined(separator: ", "))\(stale.count > 3 ? ", …" : "")); "
+                + "run --ablation-similarity again")
+        }
+        return file
     }
 
     /// The selected unit's neighbours and same-channel rows; profiles from
@@ -131,17 +172,18 @@ final class AblationSimilarityModel {
         }
         let baseline = file.baseline(entry.space, residualized: residualized)
         let profile = Self.profile(run.breakdowns["\(unit).\(method)"]?.cells)
-        func row(_ other: Int, r: Float) -> Row {
+        func row(_ other: Int, r: Float, percentile: Double) -> Row {
             let name = file.header.units[other].name
-            return Row(unit: name, r: r, percentile: AblationSimilarity.percentile(r, in: baseline),
+            return Row(unit: name, r: r, percentile: percentile,
                        profileR: AblationSimilarity.profileCorrelation(
                            profile, Self.profile(run.breakdowns["\(name).\(method)"]?.cells)))
         }
+        // A neighbour's percentile is the one `neighbours` computed.
         let neighbours = AblationSimilarity.neighbours(of: index, in: file, residualized: residualized, limit: limit)
-            .map { row($0.unit, r: $0.r) }
+            .map { row($0.unit, r: $0.r, percentile: $0.percentile) }
         let sameChannel = AblationSimilarity.sameChannelAcrossBlocks(index, in: file).compactMap { other -> Row? in
             let r = residualized ? file.residual(index, other) : file.raw(index, other)
-            return r.isFinite ? row(other, r: r) : nil
+            return r.isFinite ? row(other, r: r, percentile: AblationSimilarity.percentile(r, in: baseline)) : nil
         }
         return (neighbours, sameChannel, note)
     }

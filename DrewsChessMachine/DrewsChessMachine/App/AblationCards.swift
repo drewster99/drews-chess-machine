@@ -171,9 +171,13 @@ struct AblationCardSources: Sendable {
         do {
             let puzzles = try AblationRunFolder.PuzzleIndex.read(at: AblationRunFolder.puzzlesURL(run.folder))
             let stored = try AblationRunFolder.readStoredRun(run.folder)
+            // The breakdown fingerprint of the rows read, as the index loader
+            // computes it (`AblationFilterIndex.load`), never the file's own
+            // claim: rows of another breakdown under this header are refused.
+            let breakdown = puzzles.puzzles.map { AblationSummary.Puzzle(category: $0.category, rating: $0.rating, tags: $0.tags) }
             _ = try stored.requireSameSet(AblationRunFolder.SetIdentity(
                 id: puzzles.setID, fingerprintSHA256: puzzles.setFingerprintSHA256, puzzles: puzzles.puzzles.count,
-                breakdownFingerprintSHA256: puzzles.breakdownFingerprintSHA256))
+                breakdownFingerprintSHA256: AblationRunFolder.breakdownFingerprint(breakdown)))
             return .value(puzzles.puzzles)
         } catch {
             return .notAvailable("the run's puzzles cannot be read (\(error.localizedDescription))")
@@ -340,6 +344,9 @@ struct AblationUnitCard: Sendable, Equatable {
         case .loading: return .loading
         case .absent(let reason), .failed(let reason): return .notAvailable(reason)
         case .loaded(let file):
+            // The browser's unit models still hold the previous selection's
+            // site until they read this one's: never its numbers.
+            guard file.site == pass.site else { return .loading }
             guard let unit = pass.index, file.summaries.indices.contains(unit) else {
                 return .notAvailable("\(pass.unit) is a whole site, a group or a spatial cut: statistics are per unit")
             }
@@ -353,6 +360,7 @@ struct AblationUnitCard: Sendable, Equatable {
         case .loading: return .loading
         case .absent(let reason), .failed(let reason): return .notAvailable(reason)
         case .loaded(let file):
+            guard file.site == pass.site else { return .loading }
             guard let unit = pass.index else { return .notAvailable("\(pass.unit) is not a single channel: cards are per channel") }
             let cards = AblationUnitStatisticsModel.cards(in: file, unit: unit)
             guard let first = cards.first else { return .notAvailable("the site's quiet-match file holds no card of channel \(unit)") }
@@ -375,9 +383,11 @@ struct AblationUnitCard: Sendable, Equatable {
             guard !selection.neighbours.isEmpty else {
                 return .notAvailable(selection.note ?? "\(pass.unit) has no defined neighbour")
             }
+            // `percentile` is already 0…100 (`AblationSimilarity.percentile`),
+            // shown as the detail view shows it.
             var rows = selection.neighbours.map { row in
-                AblationStatRow(label: row.unit, value: String(format: "%@ r %+.3f, percentile %.1f", residualized ? "residualized" : "raw",
-                                                               row.r, row.percentile * 100)
+                AblationStatRow(label: row.unit, value: String(format: "%@ r %+.3f, percentile %.1f%%", residualized ? "residualized" : "raw",
+                                                               row.r, row.percentile)
                     + (row.profileR.map { String(format: ", tag-profile r %+.2f", $0) } ?? ""))
             }
             if let note = selection.note { rows.insert(AblationStatRow(label: "Note", value: note), at: 0) }
@@ -430,6 +440,10 @@ struct AblationUnitCard: Sendable, Equatable {
             ($0.selectivity ?? -.infinity, $1.label) > ($1.selectivity ?? -.infinity, $0.label)
         }
         var rows = [AblationStatRow(label: "Source", value: located.provenance)]
+        if located.value.manifest.readbackDifferenceAllowed.contains(pass.site) {
+            rows.append(AblationStatRow(label: "Readback", value: "\(pass.site)'s F3 readback network differed from production beyond "
+                + "the tolerance (allowed by name): the probes read the site as computed, while that network's outputs moved"))
+        }
         rows += probes.prefix(probeCount).map { probe in
             let magnitude = abs(probe.weights[unit])
             let rank = probe.weights.filter { abs($0) > magnitude }.count + 1
@@ -676,8 +690,8 @@ struct AblationPuzzleCard: Sendable, Equatable {
             return ([], [], .notAvailable(""))
         }
         let history = located.value
-        guard let row = history.puzzle(entry.index, id: entry.id) else {
-            return ([], [], .notAvailable("the history's row \(entry.index) is not puzzle \(entry.id ?? "?")"))
+        guard let row = history.puzzle(entry) else {
+            return ([], [], .notAvailable("the history's row \(entry.index) is not puzzle \(HistoryProduct.rowID(of: entry))"))
         }
         let ranks = history.ranks(puzzle: entry.index)
         let own = history.data.steps.firstIndex(of: history.subjectStep).map { Int(ranks[$0]) }

@@ -23,9 +23,11 @@ enum AblationThemeTables {
         var isSpecialist: Bool { contrast?.flagged ?? false }
     }
 
-    /// The profile of one pass: every theme (category, tag, rating band)
-    /// with at least `minimumCellPuzzles` puzzles, in the grid's group order
-    /// (categories first).
+    /// The profile of one pass: every theme (category, side to move, tag,
+    /// rating band) with at least `minimumCellPuzzles` puzzles: categories,
+    /// then the sides to move, then tags and bands in the grid's group order.
+    /// Every kind the summaries store and flag is listed, so a specialist
+    /// shown elsewhere (`Pass.specialists`) is never missing here.
     static func profile(cells: [AblationSummary.Cell], contrasts: [AblationSummary.Contrast]) -> [ProfileRow] {
         let contrastOf = Dictionary(contrasts.map { (AblationTheme(kind: $0.kind, key: $0.key), $0) }) { first, _ in first }
         let rows = cells.filter { !$0.small }.map { cell -> ProfileRow in
@@ -35,9 +37,10 @@ enum AblationThemeTables {
                               contrast: contrastOf[theme])
         }
         let categories = rows.filter { $0.theme.kind == AblationSummary.Kind.category }.sorted { $0.theme < $1.theme }
+        let sides = rows.filter { $0.theme.kind == AblationSummary.Kind.sideToMove }.sorted { $0.theme < $1.theme }
         let ordered = AblationThemeGroup.columns(rows.map(\.theme)).flatMap(\.themes)
         let byTheme = Dictionary(uniqueKeysWithValues: rows.map { ($0.theme, $0) })
-        return categories + ordered.compactMap { byTheme[$0] }
+        return categories + sides + ordered.compactMap { byTheme[$0] }
     }
 
     static func profileTable(_ rows: [ProfileRow]) -> AblationExport.Table {
@@ -132,15 +135,23 @@ enum AblationThemeTables {
         return AblationExport.Table(
             header: header,
             rows: passes.map { pass in
-                var row = [pass.unit, pass.method, "\(pass.puzzles)", "\(pass.intactSolved)", "\(pass.solved)", "\(pass.deltaSolved)",
-                           "\(pass.lost)", "\(pass.gained)", number(pass.mcnemarP), pass.deltaPElo.map(number) ?? "",
-                           pass.deltaPEloInterval.map { number($0.low) } ?? "", pass.deltaPEloInterval.map { number($0.high) } ?? "",
-                           number(pass.meanDeltaNLL), number(pass.meanDeltaNLLInterval.low), number(pass.meanDeltaNLLInterval.high),
-                           number(pass.value.meanDelta), number(pass.value.meanAbsoluteDelta), number(pass.value.wilcoxonP),
-                           pass.specialists.map { "\($0.kind) \($0.key) \(number($0.contrast))" }.joined(separator: "; ")]
+                var row = passRow(pass)
                 if let filteredDeltas { row.append(filteredDeltas[pass.id].map(number) ?? "") }
                 return row
             })
+    }
+
+    /// One pass's columns of `passesTable` (built in parts: one literal of
+    /// every column type-checks for seconds).
+    private static func passRow(_ pass: AblationRun.Pass) -> [String] {
+        let counts: [String] = [pass.unit, pass.method, "\(pass.puzzles)", "\(pass.intactSolved)", "\(pass.solved)",
+                                "\(pass.deltaSolved)", "\(pass.lost)", "\(pass.gained)", number(pass.mcnemarP)]
+        let pElo: [String] = [pass.deltaPElo.map(number) ?? "", pass.deltaPEloInterval.map { number($0.low) } ?? "",
+                              pass.deltaPEloInterval.map { number($0.high) } ?? ""]
+        let nll: [String] = [number(pass.meanDeltaNLL), number(pass.meanDeltaNLLInterval.low), number(pass.meanDeltaNLLInterval.high)]
+        let value: [String] = [number(pass.value.meanDelta), number(pass.value.meanAbsoluteDelta), number(pass.value.wilcoxonP)]
+        let specialists = pass.specialists.map { "\($0.kind) \($0.key) \(number($0.contrast))" }.joined(separator: "; ")
+        return counts + pElo + nll + value + [specialists]
     }
 
     static func compareTable(_ result: AblationCompare.Result, puzzles: [AblationRunFolder.IndexedPuzzle]?) -> AblationExport.Table {

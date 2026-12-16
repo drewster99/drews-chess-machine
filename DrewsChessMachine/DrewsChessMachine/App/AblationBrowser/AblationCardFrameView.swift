@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The open A11 card: the unit card, a puzzle card or the position
 /// microscope, with a Close button (none open: empty).
-struct AblationCardSheetView: View {
+struct AblationCardFrameView: View {
     let card: AblationCardModel.Card?
     let model: AblationBrowserModel
     let run: AblationRun

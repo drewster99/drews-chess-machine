@@ -72,7 +72,10 @@ final class AblationCardModel {
     /// The run puzzles at this position (the state the network reads); one
     /// puzzle's card holds the puzzle-only fields.
     private(set) var matchingPuzzles: [AblationRunFolder.IndexedPuzzle] = []
-    private var engine: PositionMicroscope.Engine?
+    /// The microscope's engine, built once and touched only on
+    /// `microscopeQueue`: an evaluation queued while the first build runs
+    /// finds it there instead of building a second set of networks.
+    private let engine = MicroscopeEngineSlot()
     /// Increases with every board change, selection change and evaluation
     /// start, so only the latest request's result is ever shown.
     private var requestGeneration = 0
@@ -164,12 +167,19 @@ final class AblationCardModel {
         applyFEN()
     }
 
+    /// The legal moves (UCI, sorted) of a usable position; none for a board
+    /// `PositionMicroscopeEditing.problem` refuses (move generation assumes
+    /// one king of each side).
     nonisolated static func legalMoves(of state: GameState) -> [String] {
-        MoveGenerator.legalMoves(for: state).map(\.uci).sorted()
+        guard PositionMicroscopeEditing.problem(state) == nil else { return [] }
+        return MoveGenerator.legalMoves(for: state).map(\.uci).sorted()
     }
 
     private func setBoard(_ state: GameState) {
         board = state
+        // The board shown is this one: an earlier FEN's refusal no longer
+        // describes it (and would hide the board's own problem).
+        fenProblem = nil
         legalMoves = Self.legalMoves(of: state)
         fenText = FENParser.fen(from: state)
         selectedMove = nil
@@ -219,23 +229,29 @@ final class AblationCardModel {
         requestGeneration += 1
         let generation = requestGeneration
         microscope = .running
-        let existing = engine
+        let slot = engine
         let folder = run.folder
         Self.microscopeQueue.async { [weak self] in
-            let outcome = Result { () -> (PositionMicroscope.Engine, PositionMicroscope.Reading) in
-                let engine = try existing ?? PositionMicroscope.engine(runFolder: folder, modelFileSHA256: model.fileSHA256,
-                                                                      statistics: products.activationStatistics)
-                return (engine, try engine.evaluate(state, selected: selected, category: category))
+            let outcome = Result { () -> PositionMicroscope.Reading in
+                let engine = try slot.engine ?? PositionMicroscope.engine(runFolder: folder, modelFileSHA256: model.fileSHA256,
+                                                                         statistics: products.tunedLensStatistics)
+                slot.engine = engine
+                return try engine.evaluate(state, selected: selected, category: category)
             }
             Task { @MainActor in
-                guard let self else { return }
-                if case .success(let built) = outcome { self.engine = built.0 }
-                guard self.requestGeneration == generation else { return }
+                guard let self, self.requestGeneration == generation else { return }
                 switch outcome {
-                case .success(let built): self.microscope = .done(built.1)
+                case .success(let reading): self.microscope = .done(reading)
                 case .failure(let error): self.microscope = .failed(error.localizedDescription)
                 }
             }
         }
     }
+}
+
+/// The microscope's built engine. Read and written only on
+/// `AblationCardModel.microscopeQueue` (serial), which orders every access;
+/// that confinement is what makes it Sendable.
+final class MicroscopeEngineSlot: @unchecked Sendable {
+    var engine: PositionMicroscope.Engine?
 }

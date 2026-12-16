@@ -168,6 +168,8 @@ final class AblationBrowserModel {
                     if run.passes.contains(where: { $0.spatial != nil && $0.method == AblationMapCLI.Method.mean.rawValue }) {
                         self.method = AblationMapCLI.Method.mean.rawValue
                     }
+                    // Compare's method picker lists the run's methods only.
+                    self.compare.method = self.method
                     self.filter.use(method: self.method, passes: run.filterPasses(method: self.method))
                     self.boardHeat.use(run: run, method: self.method)
                     // The first site after the input planes; `gridSites` refreshes the grid.
@@ -376,11 +378,14 @@ final class AblationBrowserModel {
     /// Why the last link to a card found no puzzle, or nil.
     private(set) var cardLinkProblem: String?
 
-    /// Opens the run's card of the Lichess puzzle `lichessID`: the run's row
-    /// `historyIndex` when it holds that puzzle (same set), else the row
-    /// holding it. Reads the run's puzzles (the cards' sources) on the first
+    /// Opens the run's card of the puzzle a history row names
+    /// (`historyRowID`, `HistoryProduct.rowID`): the run's row `historyIndex`
+    /// when it holds that puzzle, else the row holding it. A Lichess ID names
+    /// one puzzle in any set; a puzzle without one is named by its set name,
+    /// which matches only when the history's set is the run's
+    /// (`historySetFingerprintSHA256`). Reads the run's puzzles (the cards' sources) on the first
     /// request; a run whose puzzles cannot be read says why.
-    func openPuzzleCard(lichessID: String, historyIndex: Int) {
+    func openPuzzleCard(historyRowID: String, historyIndex: Int, historySetFingerprintSHA256: String?) {
         guard let run else { return }
         guard let sources = cards.loadedSources else {
             cards.loadSourcesIfNeeded(run: run, index: filter.index)
@@ -391,9 +396,13 @@ final class AblationBrowserModel {
             cardLinkProblem = sources.puzzles.reason
             return
         }
-        guard let row = sources.puzzle(historyIndex).flatMap({ $0.id == lichessID ? $0.index : nil })
-                ?? puzzles.first(where: { $0.id == lichessID })?.index else {
-            cardLinkProblem = "The open run has no puzzle \(lichessID)."
+        let sameSet = historySetFingerprintSHA256 != nil && historySetFingerprintSHA256 == run.manifest.set.fingerprintSHA256
+        let names = { (puzzle: AblationRunFolder.IndexedPuzzle) in
+            HistoryProduct.names(puzzle, rowID: historyRowID, sameSet: sameSet)
+        }
+        guard let row = sources.puzzle(historyIndex).flatMap({ names($0) ? $0.index : nil })
+                ?? puzzles.first(where: names)?.index else {
+            cardLinkProblem = "The open run has no puzzle \(historyRowID)."
             return
         }
         cardLinkProblem = nil

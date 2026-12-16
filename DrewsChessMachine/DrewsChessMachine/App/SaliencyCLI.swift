@@ -287,7 +287,7 @@ enum SaliencyCLI {
                 InputGradientNetwork.relativeError(gradient: $0, finiteDifference: $1)
             }.sorted()
             guard !errors.isEmpty else { return [:] }
-            return ["median": errors[errors.count / 2], "p99": errors[min(errors.count - 1, errors.count * 99 / 100)],
+            return ["median": AblationPropagation.median(errors), "p99": errors[min(errors.count - 1, errors.count * 99 / 100)],
                     "max": errors[errors.count - 1]]
         }
     }
@@ -303,10 +303,14 @@ enum SaliencyCLI {
         var timing: [String: Any] {
             let wall = times.map(\.wallSeconds).sorted()
             let gpu = times.compactMap(\.gpuMilliseconds).sorted()
-            let gpuMedian: Any = gpu.isEmpty ? NSNull() : gpu[gpu.count / 2]
+            // Medians by the one definition (the mean of the two middle
+            // values for an even count); none is null, never 0.
+            let gpuMedian: Any = gpu.isEmpty ? NSNull() : AblationPropagation.median(gpu)
             let gpuMax: Any = gpu.last.map { $0 as Any } ?? NSNull()
+            let wallMedian: Any = wall.isEmpty ? NSNull() : AblationPropagation.median(wall)
+            let wallMax: Any = wall.last.map { $0 as Any } ?? NSNull()
             return ["submissions": times.count,
-                    "wall_seconds_median": wall.isEmpty ? 0 : wall[wall.count / 2], "wall_seconds_max": wall.last ?? 0,
+                    "wall_seconds_median": wallMedian, "wall_seconds_max": wallMax,
                     "gpu_ms_median": gpuMedian, "gpu_ms_max": gpuMax, "gpu_ms_missing": times.count - gpu.count]
         }
     }
@@ -621,7 +625,7 @@ enum SaliencyCLI {
         let summary = SaliencySummary.make(targets: targets, trained: trained, random: random,
                                            productionFrozen: targets.map { Double(productionFrozen[$0.puzzleIndex]) },
                                            productionSolved: targets.map { productionSolved[$0.puzzleIndex] == 1 },
-                                           themes: targets.map { battery.puzzleMetadata[$0.probe.name]?.allThemes ?? [] },
+                                           themes: targets.map { battery.puzzleMetadata[$0.probe.name]?.themeTags ?? [] },
                                            encoding: encoding, trunkOnly: InputGradientNetwork.trunkOnly(arch))
         do {
             var jsonl = Data()
@@ -629,7 +633,7 @@ enum SaliencyCLI {
                 let metadata = battery.puzzleMetadata[target.probe.name]
                 let line = SaliencySummary.puzzleLine(target: target, trained: trained[k], random: random[k],
                                                       productionFrozen: Double(productionFrozen[target.puzzleIndex]),
-                                                      themes: metadata?.allThemes ?? [], rating: metadata?.rating,
+                                                      themes: metadata?.themeTags ?? [], rating: metadata?.rating,
                                                       encoding: encoding)
                 jsonl.append(try ProbeModelCLI.encodeLine(line))
                 jsonl.append(0x0A)

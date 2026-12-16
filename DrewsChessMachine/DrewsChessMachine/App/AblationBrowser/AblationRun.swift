@@ -184,10 +184,11 @@ struct AblationRun: Sendable {
     }
 
     /// Each pass's change in solve rate per category, in `categories` order
-    /// (nil where the pass has no puzzles of that category).
+    /// (nil where the pass has no puzzles of that category, or fewer than
+    /// `AblationSummary.minimumCellPuzzles`: ST4, as every theme view).
     func categoryDeltas(of pass: Pass) -> [Double?] {
         let cells = breakdowns[pass.id]?.cells ?? []
-        let byKey = Dictionary(uniqueKeysWithValues: cells.filter { $0.kind == "category" }.map { ($0.key, $0.deltaSolveRate) })
+        let byKey = Dictionary(uniqueKeysWithValues: cells.filter { $0.kind == "category" && !$0.small }.map { ($0.key, $0.deltaSolveRate) })
         return categories.map { byKey[$0] }
     }
 
@@ -229,18 +230,38 @@ struct AblationRunModel: Sendable, Equatable {
     /// missing, or it is no longer the run's. Synchronous file work (the whole
     /// file is read and hashed).
     static func read(runFolder: URL) throws -> AblationRunModel {
+        var files = ModelFiles()
+        return try read(runFolder: runFolder, files: &files)
+    }
+
+    /// Model files identified once per path (`read(runFolder:files:)`): maps
+    /// of one model each check against the same reading.
+    struct ModelFiles {
+        fileprivate var identified: [String: (identity: AblationRunFolder.ModelIdentity, description: ModelDescription)] = [:]
+    }
+
+    /// `read(runFolder:)`, reading (and hashing) each model file once across
+    /// calls sharing `files`; each run's own check (`requireSameModel`) still
+    /// runs against its manifest.
+    static func read(runFolder: URL, files: inout ModelFiles) throws -> AblationRunModel {
         let run = try AblationRunFolder.readStoredRun(runFolder)
         guard let path = run.manifest["model_path"] as? String else { throw AblationRunFolder.FolderError.manifest("no model_path") }
         let url = URL(fileURLWithPath: path)
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw AblationRunFolder.FolderError.mismatch("the run's model file \(path) is missing")
         }
-        let (_, identity) = try AblationRunFolder.loadModel(at: url)
-        try run.requireSameModel(identity)
-        let description = try ModelDescription.describe(fileAt: url)
-        return AblationRunModel(fileSHA256: identity.fileSHA256, modelID: identity.modelID,
-                                lineageRunID: description.lineage.record?.run.lineageRunID,
-                                trainerStep: description.stepReading.trainerStep, path: path)
+        let model: (identity: AblationRunFolder.ModelIdentity, description: ModelDescription)
+        if let known = files.identified[path] {
+            model = known
+        } else {
+            let (_, identity) = try AblationRunFolder.loadModel(at: url)
+            model = (identity, try ModelDescription.describe(fileAt: url))
+            files.identified[path] = model
+        }
+        try run.requireSameModel(model.identity)
+        return AblationRunModel(fileSHA256: model.identity.fileSHA256, modelID: model.identity.modelID,
+                                lineageRunID: model.description.lineage.record?.run.lineageRunID,
+                                trainerStep: model.description.stepReading.trainerStep, path: path)
     }
 }
 
@@ -310,6 +331,7 @@ struct AblationRunLineage: Sendable {
         // Lineage by model path, from the header alone (cheap); the whole
         // file is hashed only for a model of this lineage.
         var lineageOfPath: [String: String?] = [:]
+        var modelFiles = AblationRunModel.ModelFiles()
         var members: [Member] = []
         for folder in siblings {
             do {
@@ -322,7 +344,7 @@ struct AblationRunLineage: Sendable {
                     lineageOfPath[path] = try ModelDescription.describe(fileAt: URL(fileURLWithPath: path)).lineage.record?.run.lineageRunID
                 }
                 guard let lineage = lineageOfPath[path] ?? nil, lineage == model.lineageRunID else { continue }
-                let memberModel = try AblationRunModel.read(runFolder: folder)
+                let memberModel = try AblationRunModel.read(runFolder: folder, files: &modelFiles)
                 let (manifest, passes) = try AblationRun.loadPasses(folder: folder)
                 members.append(Member(folder: folder, model: memberModel, setID: manifest.set.id,
                                       setFingerprintSHA256: manifest.set.fingerprintSHA256, puzzles: manifest.set.puzzles,

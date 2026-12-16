@@ -57,13 +57,17 @@ final class AblationCardTests: XCTestCase {
                                           rating: 1500, encoding: .basic30)
     }
 
-    private func writeSaliency(in root: URL, name: String, build: Int, model: String, set: String, mark: Double) throws {
+    private func writeSaliency(in root: URL, name: String, build: Int, model: String, set: String, mark: Double,
+                               schema: Int = SaliencyCLI.schema, sanityPassed: Bool = true) throws {
         let url = root.appendingPathComponent(name)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
-        try writeJSON(["build": build, "git": "g", "model_file_sha256": model, "set_fingerprint_sha256": set, "puzzles": 1,
-                       "trunk_only": false, "occlusion": "the square's per-square planes zeroed"],
+        try writeJSON(["schema": schema, "build": build, "git": "g", "model_file_sha256": model, "set_fingerprint_sha256": set,
+                       "puzzles": 1, "trunk_only": false, "occlusion": "the square's per-square planes zeroed"],
                       to: url.appendingPathComponent("manifest.json"))
         try writeLines([try saliencyLine(index: 3, mark: mark)], to: url.appendingPathComponent("puzzles.jsonl"))
+        // The three verdicts as `SaliencySummary` writes them.
+        try writeJSON(["sanity_check": ["passed": sanityPassed], "finite_difference": ["passed": true],
+                       "fp32_vs_production": ["within_bound": true]], to: url.appendingPathComponent("summary.json"))
     }
 
     private let subject = AblationInsightProducts.Subject(modelFileSHA256: "aaaa", modelID: "m", trainerStep: 100, setID: "s",
@@ -111,8 +115,9 @@ final class AblationCardTests: XCTestCase {
         let root = try folder()
         try writeSaliency(in: root, name: "short", build: 12, model: "aaaa", set: "ffff", mark: 0.2)
         try writeSaliency(in: root, name: "older", build: 11, model: "aaaa", set: "ffff", mark: 0.1)
-        try writeJSON(["build": 12, "git": "g", "model_file_sha256": "aaaa", "set_fingerprint_sha256": "ffff", "puzzles": 2,
-                       "trunk_only": false, "occlusion": "x"], to: root.appendingPathComponent("short/manifest.json"))
+        try writeJSON(["schema": SaliencyCLI.schema, "build": 12, "git": "g", "model_file_sha256": "aaaa",
+                       "set_fingerprint_sha256": "ffff", "puzzles": 2, "trunk_only": false, "occlusion": "x"],
+                      to: root.appendingPathComponent("short/manifest.json"))
         let products = AblationInsightProducts.discover(root: root, subject: subject)
         guard case .notAvailable(let reason) = products.saliency else { return XCTFail("a short file must be refused") }
         XCTAssertTrue(reason.contains("1 puzzles; its manifest says 2"), reason)
@@ -142,7 +147,8 @@ final class AblationCardTests: XCTestCase {
         let root = try folder()
         let url = root.appendingPathComponent("probes")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
-        try writeJSON(["kind": "concept_probes", "build": 7, "git": "g", "model": ["file_sha256": "aaaa", "model_id": "m", "path": "/p"]],
+        try writeJSON(["schema": ConceptProbeCLI.schema, "kind": "concept_probes", "build": 7, "git": "g",
+                       "model": ["file_sha256": "aaaa", "model_id": "m", "path": "/p"], "readback_difference_allowed": [String]()],
                       to: url.appendingPathComponent("manifest.json"))
         let sites: [[String: Any]] = [
             ["site": "stem", "units": 2, "squares": 64, "square_labels": [probe("empty", weights: [0.5, -1])],
@@ -166,22 +172,37 @@ final class AblationCardTests: XCTestCase {
 
     /// A lens folder: its summary (the command's keys) and the records it
     /// lists, each `rows` rows.
-    private func writeLens(in root: URL, name: String, build: Int, lenses: [[String: Any]], rows: Int) throws {
+    /// A lens folder: its summary (the command's keys, each record's
+    /// statistics by the command's `recordSummary`) and the records it lists,
+    /// each `rows` rows, the right move's logit `logit` (rank 1 above 0).
+    private func writeLens(in root: URL, name: String, build: Int, lenses: [[String: Any]], rows: Int,
+                           schema: Int = LogitLensCLI.schema) throws {
         let url = root.appendingPathComponent(name)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
-        try writeJSON(["schema": 1, "kind": "logit_lens", "build": build, "git": "g", "blocks": 2,
+        let record = try lensRecord(rows: rows, logit: 0)
+        let statistics = LogitLensCLI.recordSummary(record)
+        try writeJSON(["schema": schema, "kind": "logit_lens", "build": build, "git": "g", "blocks": 2,
                        "model": ["file_sha256": "aaaa", "model_id": "m", "path": "/p"],
-                       "set": ["label": "s", "fingerprint_sha256": "ffff", "puzzles": rows], "lenses": lenses],
+                       "set": ["label": "s", "fingerprint_sha256": "ffff", "puzzles": rows],
+                       "lenses": lenses.map { $0.merging(statistics) { own, _ in own } }, "production": statistics],
                       to: url.appendingPathComponent("summary.json"))
-        let state = try FENParser.parse("r3k2r/ppp2ppp/2n5/3pp3/3PP3/2N5/PPP2PPP/R3K2R w KQkq - 0 1")
-        let accepted = try XCTUnwrap(LichessProbeData.parseUCI("c3d5"))
-        let probes = (0..<rows).map { TacticalProbe(name: "p\($0)", shortDescription: "p", category: .lichessFork, state: state, acceptable: [accepted]) }
-        var record = AblationPassRecord(classes: 3)
-        try record.append(probes: probes[...], policy: [Float](repeating: 0, count: rows * ChessNetwork.policySize),
-                          valueProbs: [Float](repeating: 1.0 / 3, count: rows * 3))
         for file in ["production"] + lenses.compactMap({ $0["name"] as? String }) {
             try AblationMapCLI.writeRecord(record, to: url.appendingPathComponent("\(file).bin"))
         }
+    }
+
+    /// A record of `rows` copies of one puzzle whose right move (c3d5) has
+    /// logit `logit` and every other move 0.
+    private func lensRecord(rows: Int, logit: Float) throws -> AblationPassRecord {
+        let state = try FENParser.parse("r3k2r/ppp2ppp/2n5/3pp3/3PP3/2N5/PPP2PPP/R3K2R w KQkq - 0 1")
+        let accepted = try XCTUnwrap(LichessProbeData.parseUCI("c3d5"))
+        let probes = (0..<rows).map { TacticalProbe(name: "p\($0)", shortDescription: "p", category: .lichessFork, state: state, acceptable: [accepted]) }
+        var policy = [Float](repeating: 0, count: rows * ChessNetwork.policySize)
+        let right = PolicyEncoding.policyIndex(accepted, currentPlayer: .white)
+        for row in 0..<rows { policy[row * ChessNetwork.policySize + right] = logit }
+        var record = AblationPassRecord(classes: 3)
+        try record.append(probes: probes[...], policy: policy, valueProbs: [Float](repeating: 1.0 / 3, count: rows * 3))
+        return record
     }
 
     /// Protects: a newest lens folder whose lens list is malformed (a block
@@ -288,15 +309,28 @@ final class AblationCardTests: XCTestCase {
     }
 
     /// `states` as the run's `puzzles.json` (the app's own writer), each
-    /// accepting c3d5 (the set file's first move here).
-    private func writePuzzles(_ states: [GameState], in runFolder: URL, fingerprint: String) throws {
+    /// accepting c3d5 (the set file's first move here). The header's and the
+    /// run manifest's breakdown fingerprint are the rows' own
+    /// (`AblationRunFolder.breakdownFingerprint`), or both `claimedBreakdown`.
+    private func writePuzzles(_ states: [GameState], in runFolder: URL, fingerprint: String,
+                              claimedBreakdown: String? = nil) throws {
         let accepted = try XCTUnwrap(LichessProbeData.parseUCI("c3d5"))
         let probes = states.enumerated().map { k, state in
             TacticalProbe(name: "p\(k)", shortDescription: "p", category: .lichessFork, state: state, acceptable: [accepted])
         }
-        let index = AblationRunFolder.PuzzleIndex(probes: probes, metadata: [:], set: AblationRunFolder.SetIdentity(
-            id: "s", fingerprintSHA256: fingerprint, puzzles: states.count, breakdownFingerprintSHA256: "bbbb"))
-        try index.encoded().write(to: AblationRunFolder.puzzlesURL(runFolder))
+        func index(_ breakdown: String) -> AblationRunFolder.PuzzleIndex {
+            AblationRunFolder.PuzzleIndex(probes: probes, metadata: [:], set: AblationRunFolder.SetIdentity(
+                id: "s", fingerprintSHA256: fingerprint, puzzles: states.count, breakdownFingerprintSHA256: breakdown))
+        }
+        let rows = index("").puzzles.map { AblationSummary.Puzzle(category: $0.category, rating: $0.rating, tags: $0.tags) }
+        let breakdown = claimedBreakdown ?? AblationRunFolder.breakdownFingerprint(rows)
+        try index(breakdown).encoded().write(to: AblationRunFolder.puzzlesURL(runFolder))
+        let manifestURL = runFolder.appendingPathComponent("manifest.json")
+        var manifest = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any])
+        var set = try XCTUnwrap(manifest["set"] as? [String: Any])
+        set["breakdown_fingerprint_sha256"] = breakdown
+        manifest["set"] = set
+        try writeJSON(manifest, to: manifestURL)
     }
 
     /// Protects: `puzzles.json` read without the index is refused unless it
@@ -356,6 +390,186 @@ final class AblationCardTests: XCTestCase {
         XCTAssertEqual(rejected.last?.value, "accepts e2e4; the selected move is not an accepted answer")
         guard case .notAvailable(let ambiguous) = fields("e2e4", [puzzle, other]).1 else { return XCTFail("two puzzles are named") }
         XCTAssertTrue(ambiguous.contains("2 puzzles of this run (7, 9)"), ambiguous)
+    }
+
+    /// Protects: `puzzles.json` read without the index is refused when its
+    /// rows are another breakdown than the run's, whatever its header claims
+    /// (the fingerprint is computed from the rows, as the index loader does).
+    /// Fails if: the card trusts the header's breakdown fingerprint.
+    func testPuzzlesWhoseRowsAreAnotherBreakdownAreRefused() throws {
+        let run = try bareRun(puzzles: 1)
+        try writePuzzles([try FENParser.parse("r3k2r/ppp2ppp/2n5/3pp3/3PP3/2N5/PPP2PPP/R3K2R w KQkq - 0 1")], in: run.folder,
+                         fingerprint: "ffff", claimedBreakdown: "bbbb")
+        let sources = AblationCardSources.load(run: run, index: nil, insightRoot: try folder("AblationCardTests-insight"))
+        let reason = try XCTUnwrap(sources.puzzles.reason, "rows of another breakdown under the run's header")
+        XCTAssertTrue(reason.contains("breakdown fingerprint"), reason)
+    }
+
+    // MARK: - Products of another run or a failed check
+
+    /// Protects: a unit card's neighbour shows the percentile the
+    /// similarity functions computed (0…100), as the detail view shows it.
+    /// Fails if: the card scales it again (99.5 shown as 9950).
+    func testANeighboursPercentileIsShownAsTheDetailShowsIt() throws {
+        let run = try bareRun()
+        let pass = try XCTUnwrap(run.passes.first)
+        let unit = { (name: String, index: Int) in
+            AblationSimilarity.Header.Unit(name: name, site: "stem", space: .policy, defined: true, residualDefined: true,
+                                           index: index, lost: 1, gained: 1)
+        }
+        let header = AblationSimilarity.Header(
+            schema: AblationSimilarity.schema, method: "zero", subset: .all, puzzles: 100, puzzleRowsSHA256: "",
+            setFingerprintSHA256: "ffff", modelFileSHA256: "aaaa", build: 1, git: "g",
+            units: [unit("stem.ch000", 0), unit("stem.ch001", 1)], sites: [.init(site: "stem", coordinateGroup: nil)],
+            components: [], baselines: [.init(space: .policy, raw: [0, 1], residual: [0, 1])], clusters: [], records: [])
+        let file = AblationSimilarity.File(header: header, raw: [1, 0.5, 0.5, 1], residual: [1, 0.5, 0.5, 1])
+        guard case .rows(let rows) = AblationUnitCard.similarityField(.loaded(file, residualized: true), run: run, pass: pass) else {
+            return XCTFail("a defined neighbour is listed")
+        }
+        let row = try XCTUnwrap(rows.first { $0.label == "stem.ch001" })
+        XCTAssertTrue(row.value.contains("percentile 50.0%"), row.value)
+    }
+
+    /// Protects: the unit card's theme section lists every flagged contrast
+    /// the summaries store, a side-to-move specialist included (the Ablation
+    /// section and overall stats list it).
+    /// Fails if: the profile keeps only categories, tags and rating bands.
+    func testASideToMoveSpecialistIsInTheThemeProfile() throws {
+        let bare = try bareRun()
+        let cell: [String: Any] = ["kind": AblationSummary.Kind.sideToMove, "key": "white", "puzzles": 60, "intactSolved": 30,
+                                   "solved": 20, "lost": 10, "gained": 0, "deltaSolveRate": -10.0 / 60, "mcnemarP": 0.002,
+                                   "meanDeltaNLL": 0.1, "small": false, "q": 0.01, "flagged": true]
+        let contrast: [String: Any] = ["kind": AblationSummary.Kind.sideToMove, "key": "white", "contrast": -0.15, "p": 0.001,
+                                       "q": 0.01, "flagged": true]
+        try writeLines([["unit": "stem.ch000", "method": "zero", "cells": [cell], "contrasts": [contrast]]],
+                       to: bare.folder.appendingPathComponent("breakdowns.jsonl"))
+        let run = try AblationRun.load(folder: bare.folder)
+        guard case .rows(let rows) = AblationUnitCard.themesField(run: run, pass: try XCTUnwrap(run.passes.first)) else {
+            return XCTFail("contrasts are recorded")
+        }
+        XCTAssertTrue(rows[0].value.hasSuffix("1 specialist"), rows[0].value)
+        XCTAssertTrue(rows.contains { $0.label == "white to move" }, "\(rows.map(\.label))")
+    }
+
+    /// Protects: a probe of a site whose F3 readback network differed from
+    /// production (allowed by name) says so on the card, as the R7 rows say
+    /// it for the same condition.
+    /// Fails if: the card drops the manifest's `readback_difference_allowed`.
+    func testAProbeSiteWhoseReadbackDifferedSaysSo() throws {
+        let root = try folder()
+        let url = root.appendingPathComponent("probes")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        try writeJSON(["schema": ConceptProbeCLI.schema, "kind": "concept_probes", "build": 7, "git": "g",
+                       "model": ["file_sha256": "aaaa", "model_id": "m", "path": "/p"], "readback_difference_allowed": ["stem"]],
+                      to: url.appendingPathComponent("manifest.json"))
+        try writeJSON(["sites": [["site": "stem", "units": 2, "squares": 64, "square_labels": [probe("empty", weights: [0.5, -1])],
+                                  "position_labels": [probe("in_check", weights: [1, 2])]]]],
+                      to: url.appendingPathComponent("probes.json"))
+        let products = AblationInsightProducts.discover(root: root, subject: subject)
+        let run = try bareRun()
+        guard case .rows(let rows) = AblationUnitCard.probesField(pass: try XCTUnwrap(run.passes.first), products: .value(products)) else {
+            return XCTFail("the probes cover stem")
+        }
+        XCTAssertTrue(rows.contains { $0.label == "Readback" && $0.value.contains("beyond the tolerance") }, "\(rows.map(\.label))")
+    }
+
+
+    /// Protects: a saliency run whose own checks failed (the command writes
+    /// its files, then exits 164) is never shown: an older passing run of the
+    /// same model and set is read, and the failed one named as refused.
+    /// Fails if: discovery reads only the manifest and maps, so the newer
+    /// failed run wins by build.
+    func testASaliencyRunWhoseChecksFailedIsRefused() throws {
+        let root = try folder()
+        try writeSaliency(in: root, name: "a-passing", build: 10, model: "aaaa", set: "ffff", mark: 0.1)
+        try writeSaliency(in: root, name: "b-failed", build: 12, model: "aaaa", set: "ffff", mark: 0.9, sanityPassed: false)
+        let located = try XCTUnwrap(AblationInsightProducts.discover(root: root, subject: subject).saliency.located)
+        XCTAssertEqual(located.folder.lastPathComponent, "a-passing")
+        XCTAssertEqual(located.value.lines[3]?.trained.edits[35], 0.1)
+        XCTAssertTrue(located.provenance.contains("b-failed") && located.provenance.contains("sanity check"), located.provenance)
+    }
+
+    /// Protects: a product of a schema this build does not read (or none) is
+    /// refused and named, never shown under the old reading of its keys.
+    /// Fails if: the readers ignore `schema` (the newer schema-2 lens would
+    /// be read as schema 1).
+    func testAProductOfAnotherSchemaIsRefused() throws {
+        let root = try folder()
+        try writeLens(in: root, name: "a-old", build: 10, lenses: [["name": "raw.block1", "kind": "raw", "block": 1]], rows: 10)
+        try writeLens(in: root, name: "b-new", build: 12, lenses: [["name": "raw.block1", "kind": "raw", "block": 1]], rows: 10,
+                      schema: LogitLensCLI.schema + 1)
+        let located = try XCTUnwrap(AblationInsightProducts.discover(root: root, subject: subject).logitLens.located)
+        XCTAssertEqual(located.folder.lastPathComponent, "a-old")
+        XCTAssertTrue(located.provenance.contains("b-new: schema \(LogitLensCLI.schema + 1)"), located.provenance)
+    }
+
+    /// Protects: a lens record restored from another run under a lens's name
+    /// (an intact file of the same row count) is refused: each record must be
+    /// the one `summary.json` describes.
+    /// Fails if: the reader checks only the record's own checksum and rows,
+    /// so the other run's ranks are shown as this lens's.
+    func testALensRecordOfAnotherRunIsRefused() throws {
+        let root = try folder()
+        try writeLens(in: root, name: "lens", build: 10, lenses: [["name": "raw.block1", "kind": "raw", "block": 1]], rows: 10)
+        // The right move under every other legal move: ranks and NLL differ.
+        let substituted = root.appendingPathComponent("lens/raw.block1.bin")
+        try FileManager.default.removeItem(at: substituted)
+        try AblationMapCLI.writeRecord(try lensRecord(rows: 10, logit: -5), to: substituted)
+        guard case .notAvailable(let reason) = AblationInsightProducts.discover(root: root, subject: subject).logitLens else {
+            return XCTFail("another run's record must be refused")
+        }
+        XCTAssertTrue(reason.contains("raw.block1.bin is not the record summary.json describes"), reason)
+    }
+
+    /// Protects: a history row names a puzzle without Lichess metadata by
+    /// its name in the set, as `--checkpoint-history` writes it, so the card
+    /// and the Checkpoints tab's link find it.
+    /// Fails if: the card compares the history's ID with the run's optional
+    /// Lichess ID (nil never equals the written name).
+    func testAHistoryRowOfAPuzzleWithoutALichessIDIsFound() {
+        let puzzle = { (id: String?) in
+            AblationRunFolder.IndexedPuzzle(index: 0, id: id, name: "p0", fen: "f", accepted: ["e2e4"], rating: nil,
+                                            category: "lichessFork", tags: [])
+        }
+        let row = CheckpointHistoryData.Puzzle(index: 0, id: "p0", rating: nil, category: "lichessFork", firstSolvedStep: 1000,
+                                               lastSolvedStep: 1000, flips: 1, classes: [])
+        let history = HistoryProduct(data: CheckpointHistoryData(folder: URL(fileURLWithPath: "/h"), steps: [1000], puzzles: [row],
+                                                                 raster: [1], setFingerprintSHA256: "ffff"), subjectStep: 1000)
+        XCTAssertEqual(HistoryProduct.rowID(of: puzzle(nil)), "p0")
+        XCTAssertEqual(history.puzzle(puzzle(nil)), row)
+        XCTAssertNil(history.puzzle(puzzle("abcde")), "a row naming another puzzle is refused")
+        // The Checkpoints tab's link: a set name names a puzzle only on the
+        // history's own set; a Lichess ID in any set.
+        XCTAssertTrue(HistoryProduct.names(puzzle(nil), rowID: "p0", sameSet: true))
+        XCTAssertFalse(HistoryProduct.names(puzzle(nil), rowID: "p0", sameSet: false), "another set's p0 is another puzzle")
+        XCTAssertTrue(HistoryProduct.names(puzzle("abcde"), rowID: "abcde", sameSet: false))
+        XCTAssertFalse(HistoryProduct.names(puzzle("abcde"), rowID: "p0", sameSet: true), "a Lichess puzzle is named by its ID")
+    }
+
+    /// Protects: the microscope's tuned lens comes from the statistics the
+    /// chosen lens product recorded fitting from (refused by name when they
+    /// are gone or hold other data), and from discovery only when no lens
+    /// product recorded any.
+    /// Fails if: the microscope uses discovery's choice beside a lens that
+    /// names its own source.
+    func testTheTunedLensStatisticsAreTheLensProductsOwn() throws {
+        let root = try folder()
+        try writeLens(in: root, name: "lens", build: 10, lenses: [["name": "raw.block1", "kind": "raw", "block": 1]], rows: 10)
+        let discovered = AblationInsightProducts.Lookup<AblationInsightProducts.StatisticsSource>.notAvailable("discovery's")
+        let plain = AblationInsightProducts.discover(root: root, subject: subject)
+        XCTAssertNil(plain.logitLens.located?.value.summary.statistics)
+        guard case .notAvailable("discovery's") = AblationInsightProducts.tunedLensSource(lens: plain.logitLens, discovered: discovered) else {
+            return XCTFail("a lens without tuned statistics leaves discovery's")
+        }
+        let summaryURL = root.appendingPathComponent("lens/summary.json")
+        var summary = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: summaryURL)) as? [String: Any])
+        summary["statistics"] = ["path": root.appendingPathComponent("gone").path, "data_sha256": "dddd"]
+        try writeJSON(summary, to: summaryURL)
+        let products = AblationInsightProducts.discover(root: root, subject: subject)
+        guard case .notAvailable(let reason) = products.tunedLensStatistics else {
+            return XCTFail("the lens's own statistics are gone")
+        }
+        XCTAssertTrue(reason.contains("was fitted from") && reason.contains("gone"), reason)
     }
 
     // MARK: - Editing
@@ -486,6 +700,11 @@ final class AblationCardTests: XCTestCase {
         XCTAssertEqual(products.probeRecord.located?.folder.lastPathComponent, "probe-records")
         XCTAssertEqual(products.history.located?.folder.lastPathComponent, "history-rmxrv")
         XCTAssertEqual(products.activationStatistics.located?.folder.lastPathComponent, "DCM-3045-fef5d724-782000")
+        // The microscope's tuned lens: the statistics the lens product names.
+        let lensStatistics = try XCTUnwrap(products.logitLens.located?.value.summary.statistics)
+        XCTAssertEqual(products.tunedLensStatistics.located?.folder.path, URL(fileURLWithPath: lensStatistics.path).path)
+        XCTAssertEqual(try AblationSimilarityModel.read(runFolder: map4, method: .zero).header.method, "zero",
+                       "map 4's similarity file is its own and current")
         try checkPuzzleCard(run: run, sources: sources, products: products)
         try checkUnitCard(run: run, sources: sources, products: products)
     }
@@ -557,6 +776,10 @@ final class AblationCardTests: XCTestCase {
                                          similarity: .loaded(similarity, residualized: true), propagation: .loaded(propagation),
                                          sources: sources)
         XCTAssertEqual(card.sections[2].field, .rows(AblationUnitStatisticsModel.rows(statistics, unit: 11)))
+        // The unit models still holding this site's file while another
+        // site's pass is shown: its fields wait, never show these numbers.
+        let elsewhere = try XCTUnwrap(run.passes.first { $0.site != pass.site && $0.index == 11 && $0.method == "zero" })
+        XCTAssertEqual(AblationUnitCard.statisticsField(.loaded(statistics), pass: elsewhere), .loading)
         guard case .rows(let neighbours) = card.sections[4].field else { return XCTFail("map 4 has similarity") }
         let selection = AblationSimilarityModel.selection(unit: pass.unit, in: similarity, method: "zero", run: run,
                                                           residualized: true, limit: AblationUnitCard.neighbourCount)

@@ -219,4 +219,126 @@ final class AblationSimilarityTests: XCTestCase {
         XCTAssertFalse(m.residualDefined[1])
         XCTAssertTrue(m.residual[1].isNaN)
     }
+
+    // MARK: - A run's file
+
+    /// A two-unit header of `method` on `subset` over `rows`, set "f",
+    /// model "m", naming `records`.
+    private func header(method: String = "zero", subset: AblationSimilarity.PuzzleSubset = .all, rows: [Int] = Array(0..<10),
+                        model: String? = "m", records: [AblationSimilarity.Header.Record] = []) -> AblationSimilarity.Header {
+        AblationSimilarity.Header(
+            schema: AblationSimilarity.schema, method: method, subset: subset, puzzles: rows.count,
+            puzzleRowsSHA256: AblationSimilarity.rowsDigest(rows), setFingerprintSHA256: "f", modelFileSHA256: model, build: 1,
+            git: "g", units: ["stem.ch000", "stem.ch001"].enumerated().map {
+                .init(name: $1, site: "stem", space: .policy, defined: true, residualDefined: true, index: $0, lost: 0, gained: 0)
+            }, sites: [.init(site: "stem", coordinateGroup: nil)], components: [], baselines: [], clusters: [], records: records)
+    }
+
+    private func write(_ header: AblationSimilarity.Header, to url: URL) throws {
+        let matrices = AblationSimilarity.Matrices(units: [], lost: [], gained: [], defined: [], residualDefined: [],
+                                                   raw: [1, 0.5, 0.5, 1], residual: [1, 0.5, 0.5, 1], components: [:])
+        try AblationSimilarity.encode(header: header, matrices: matrices).write(to: url)
+    }
+
+    /// Protects: a run's similarity file is read only when its header is the
+    /// file its name says on this run — method, subset, set, puzzle rows and
+    /// model — so an internally valid file restored under another name is
+    /// never shown beside the run's own profiles.
+    /// Fails if: any of the five is not compared.
+    func testAFileOfAnotherMethodSubsetOrModelIsNotTheRunsFile() {
+        let expected = AblationSimilarity.Expectation(method: "zero", subset: .all, setFingerprintSHA256: "f",
+                                                      puzzleRows: Array(0..<10), modelFileSHA256: "m")
+        XCTAssertNil(AblationSimilarity.mismatch(of: header(), expected: expected))
+        let otherSet = AblationSimilarity.Expectation(method: "zero", subset: .all, setFingerprintSHA256: "g",
+                                                      puzzleRows: Array(0..<10), modelFileSHA256: "m")
+        XCTAssertEqual(AblationSimilarity.mismatch(of: header(), expected: otherSet), "another puzzle set")
+        let others: [(AblationSimilarity.Header, String)] = [
+            (header(method: "mean"), "method mean"), (header(subset: .selection), "puzzle subset selection"),
+            (header(rows: Array(0..<5)), "other puzzle rows"), (header(rows: Array(1..<11)), "other puzzle rows"),
+            (header(model: "other"), "model file other"), (header(model: nil), "model file unrecorded"),
+        ]
+        for (other, named) in others {
+            let mismatch = AblationSimilarity.mismatch(of: other, expected: expected)
+            XCTAssertTrue(mismatch?.contains(named) == true, "\(named): \(mismatch ?? "accepted")")
+        }
+    }
+
+    /// Protects: the browser refuses its run's similarity file when it is
+    /// another method's (restored under `zero.bin`), another size's, or was
+    /// computed from records that changed since, are gone, or leave out a
+    /// unit recorded since (a widened map), naming why.
+    /// Fails if: the browser reads any internally valid file at the name, or
+    /// checks only the records the file lists.
+    func testTheBrowserReadsOnlyTheRunsOwnCurrentFile() throws {
+        let run = try scratch()
+        try JSONSerialization.data(withJSONObject: [
+            "schema": 2, "model_id": "m", "model_path": "/nonexistent.safetensors", "model_file_sha256": "m", "architecture": "a",
+            "build": 1, "methods": ["zero"], "set": ["id": "s", "puzzles": 10, "fingerprint_sha256": "f"],
+            "sites": [["id": "stem", "units": 2]], "units": ["stem.ch000", "stem.ch001"]] as [String: Any])
+            .write(to: run.appendingPathComponent("manifest.json"))
+        let passes = run.appendingPathComponent("passes")
+        try FileManager.default.createDirectory(at: passes, withIntermediateDirectories: false)
+        // Each unit's record (any bytes: the trailer is the last 32) and the
+        // site's intact record.
+        var records: [AblationSimilarity.Header.Record] = []
+        for (k, file) in ["stem.ch000.zero.bin", "stem.ch001.zero.bin", "intact.stem.bin"].enumerated() {
+            let url = passes.appendingPathComponent(file)
+            try Data((0..<64).map { UInt8(($0 + k) % 256) }).write(to: url)
+            records.append(.init(file: file, sha256: try AblationRunIndex.trailer(ofRecordAt: url)))
+        }
+        let recordURL = passes.appendingPathComponent("stem.ch000.zero.bin")
+        let folder = run.appendingPathComponent("similarity")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let url = AblationSimilarity.fileURL(runFolder: run, method: .zero, subset: .all)
+
+        try write(header(records: records), to: url)
+        XCTAssertEqual(try AblationSimilarityModel.read(runFolder: run, method: .zero).header.method, "zero")
+
+        try write(header(rows: Array(0..<5), records: records), to: url)
+        XCTAssertThrowsError(try AblationSimilarityModel.read(runFolder: run, method: .zero)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("covers 5 puzzles"), error.localizedDescription)
+        }
+
+        try write(header(method: "mean", records: records), to: url)
+        XCTAssertThrowsError(try AblationSimilarityModel.read(runFolder: run, method: .zero)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("method mean, not zero"), error.localizedDescription)
+        }
+
+        try write(header(records: records), to: url)
+        let widened = passes.appendingPathComponent("stem.ch002.zero.bin")
+        try Data(repeating: 7, count: 64).write(to: widened)
+        XCTAssertThrowsError(try AblationSimilarityModel.read(runFolder: run, method: .zero)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("stem.ch002.zero.bin (recorded since)"), error.localizedDescription)
+        }
+        try FileManager.default.removeItem(at: widened)
+        try Data(repeating: 9, count: 64).write(to: passes.appendingPathComponent("stem.ch002.mean.bin"))
+        XCTAssertEqual(try AblationSimilarity.staleRecords(of: header(records: records), method: .zero, passesFolder: passes), [],
+                       "another method's record is not this file's")
+        try Data((0..<64).map { UInt8(63 - $0) }).write(to: recordURL)
+        XCTAssertThrowsError(try AblationSimilarityModel.read(runFolder: run, method: .zero)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("stem.ch000.zero.bin (changed)"), error.localizedDescription)
+        }
+        try FileManager.default.removeItem(at: recordURL)
+        XCTAssertEqual(try AblationSimilarity.staleRecords(of: header(records: records), method: .zero, passesFolder: passes),
+                       ["stem.ch000.zero.bin (gone)"])
+    }
+
+    /// Protects: publishing a map's similarity file refuses a `similarity`
+    /// that is not a folder (a link into another run's folder), so a
+    /// recompute holding this run's lock never replaces another run's file.
+    /// Fails if: any existing parent is accepted.
+    func testPublishingRefusesASimilarityFolderThatIsALink() throws {
+        let runA = try scratch(), runB = try scratch()
+        let target = runB.appendingPathComponent("similarity")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+        try write(header(), to: target.appendingPathComponent("zero.bin"))
+        let before = try Data(contentsOf: target.appendingPathComponent("zero.bin"))
+        try FileManager.default.createSymbolicLink(at: runA.appendingPathComponent("similarity"), withDestinationURL: target)
+        XCTAssertThrowsError(try AblationSimilarityCLI.publish(Data([1, 2, 3]),
+                                                               at: AblationSimilarity.fileURL(runFolder: runA, method: .zero, subset: .all))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("not a folder"), error.localizedDescription)
+        }
+        XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("zero.bin")), before, "run B's file is untouched")
+    }
 }
+

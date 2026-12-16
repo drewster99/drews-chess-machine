@@ -111,4 +111,41 @@ final class PositionMicroscopeTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(occlusion.values[square]), margin(0) - margin(1 + square), accuracy: 1e-9, "square \(square)")
         }
     }
+
+    /// Protects: a model whose value head is not W/D/L is refused before any
+    /// network is built, by name, as the saliency and head-agreement commands
+    /// refuse it.
+    /// Fails if: the engine builds its networks and fails later on
+    /// misshaped outputs (or reads a scalar value as W/D/L).
+    func testAScalarValueHeadIsRefusedBeforeBuilding() {
+        var arch = AblationInterventionFixtures.architecture
+        arch.valueHeadStyle = .scalarTanh
+        XCTAssertThrowsError(try PositionMicroscope.Engine(architecture: arch, weights: [], tuned: .success([:]))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("W/D/L value heads only"), error.localizedDescription)
+        }
+    }
+
+    /// Protects: a pasted position is checked as an edited board is kept:
+    /// castling rights only with their king and rook at home, an en-passant
+    /// square only behind a pawn's two-square move; a board without a king
+    /// lists no moves (move generation assumes one king a side).
+    /// Fails if: such a FEN is evaluated (the encoder's castling or
+    /// en-passant planes would describe an impossible position), or the move
+    /// picker lists moves of a kingless board.
+    func testAPastedPositionNoGameCouldHoldIsRefused() throws {
+        func problem(_ fen: String) throws -> String? { PositionMicroscopeEditing.problem(try FENParser.parse(fen)) }
+        XCTAssertNil(try problem("r3k2r/pppppppp/8/8/4P3/8/PPPP1PPP/R3K2R b KQkq e3 0 1"))
+        XCTAssertEqual(try problem("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R4K1R w KQkq - 0 1"),
+                       "castling right K without its king and rook on their starting squares")
+        XCTAssertEqual(try problem("r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R b KQkq e3 0 1"),
+                       "en-passant square e3 follows no pawn's two-square move")
+        XCTAssertEqual(try problem("r3k2r/pppppppp/8/8/4P3/8/PPPP1PPP/R3K2R w KQkq e3 0 1"),
+                       "en-passant square e3 follows no pawn's two-square move", "the mover's own pawn moved")
+        XCTAssertEqual(try problem("r3k2r/pppppppp/8/8/4P3/8/PPPP1PPP/R3K2R b KQkq e3 7 1"),
+                       "an en-passant square with halfmove clock 7: the pawn move it follows resets it to 0")
+        let kingless = try FENParser.parse("r6r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQ - 0 1")
+        XCTAssertNotNil(PositionMicroscopeEditing.problem(kingless))
+        XCTAssertEqual(AblationCardModel.legalMoves(of: kingless), [])
+    }
 }
+

@@ -164,14 +164,18 @@ final class AblationUnitStatisticsModel {
         let s = file.summaries[unit]
         let w = file.weights.units.indices.contains(unit) ? file.weights.units[unit] : nil
         func number(_ value: Double?) -> String { value.map { String(format: "%+.4f", $0) } ?? "—" }
+        // σ as R8 reads it (`UnitSummary.exactStandardDeviation`): 0 for a
+        // unit whose every observation was equal, whatever rounding the
+        // stored σ kept.
+        let sigma = s.exactStandardDeviation
         let offset: String
-        if s.standardDeviation > 0 {
-            offset = String(format: "%.2f", abs(s.mean) / s.standardDeviation)
+        if sigma > 0 {
+            offset = String(format: "%.2f", abs(s.mean) / sigma)
         } else {
             offset = s.mean == 0 ? "— (always 0)" : "∞ (constant)"
         }
         return [
-            AblationStatRow(label: "Mean / std", value: "\(number(s.mean)) / \(number(s.standardDeviation))  (|mean| / std \(offset))"),
+            AblationStatRow(label: "Mean / std", value: "\(number(s.mean)) / \(number(sigma))  (|mean| / std \(offset))"),
             AblationStatRow(label: "Mean |x|, > 0", value: "\(number(s.meanAbs)), \(String(format: "%.1f%%", s.fractionPositive * 100))"),
             AblationStatRow(label: "Min / max", value: "\(number(s.minimum)) / \(number(s.maximum))"),
             AblationStatRow(label: "Spatial std", value: file.squares > 1 ? number(s.spatialStandardDeviation) : "— (no squares)"),

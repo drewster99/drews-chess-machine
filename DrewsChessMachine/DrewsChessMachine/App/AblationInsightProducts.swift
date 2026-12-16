@@ -47,13 +47,22 @@ struct AblationInsightProducts: Sendable {
         let build: Int
         let value: Value
         let notChosen: [URL]
+        /// Folders of the subject refused before choosing ("folder: why"):
+        /// an unsupported schema, a run whose own checks failed.
+        var refused: [String] = []
+        /// Folders of the kind that could not be identified ("folder: why"):
+        /// possibly the subject's (a newer product this build cannot
+        /// decode), so they are named beside the one read.
+        var unreadable: [String] = []
 
-        /// "folder (build N)", and the folders of the same model and set not
+        /// "folder (build N)", the folders of the same model and set not
         /// read (an older build, an equal build later by path, or a
-        /// less-preferred form).
+        /// less-preferred form), and those refused.
         var provenance: String {
             "\(folder.lastPathComponent) (build \(build))"
                 + (notChosen.isEmpty ? "" : "; not read: " + notChosen.map(\.lastPathComponent).joined(separator: ", "))
+                + (refused.isEmpty ? "" : "; refused: " + refused.joined(separator: "; "))
+                + (unreadable.isEmpty ? "" : "; unreadable: " + unreadable.joined(separator: "; "))
         }
     }
 
@@ -96,8 +105,23 @@ struct AblationInsightProducts: Sendable {
     /// A1: a checkpoint history of the set whose checkpoint list holds the
     /// model file.
     let history: Lookup<HistoryProduct>
-    /// F3 statistics of the model (`kind` single), the tuned lens's source.
-    let activationStatistics: Lookup<URL>
+    /// F3 statistics: the folder and the data its manifest names
+    /// (`data_sha256`), so a reader can refuse a folder whose data changed
+    /// after it was chosen.
+    struct StatisticsSource: Sendable, Equatable {
+        let folder: URL
+        let dataSHA256: String
+    }
+
+    /// F3 statistics holding the model (`kind` single preferred), found by
+    /// discovery.
+    let activationStatistics: Lookup<StatisticsSource>
+    /// The statistics the microscope fits its tuned lens from: the ones the
+    /// chosen lens product (A4) recorded fitting from, so the microscope's
+    /// tuned lens is the one the puzzle card's ranks came from; discovery's
+    /// (`activationStatistics`) only when no lens product of the subject
+    /// recorded any.
+    let tunedLensStatistics: Lookup<StatisticsSource>
 
     /// `~/Library/Application Support/DrewsChessMachine/Insight`.
     static var defaultRoot: URL {
@@ -109,18 +133,50 @@ struct AblationInsightProducts: Sendable {
     /// (the chosen products are read whole): call off the main actor.
     static func discover(root: URL, subject: Subject) -> AblationInsightProducts {
         let (folders, unlisted) = candidateFolders(root: root)
+        func lookup<Value: Sendable>(_ name: String, perPuzzle: Bool,
+                                     identify: (URL, Subject) throws -> Candidate?) -> Lookup<Value> {
+            choose(name, perPuzzle: perPuzzle, folders, subject, unlisted: unlisted, identify: identify)
+        }
+        let logitLens: Lookup<LogitLensProduct> = lookup("logit lens (A4)", perPuzzle: true, identify: LogitLensProduct.identify)
+        let statistics: Lookup<StatisticsSource> = lookup("F3 statistics", perPuzzle: false, identify: identifyStatistics)
         return AblationInsightProducts(
             unlistedFolders: unlisted,
             root: root, subject: subject,
-            conceptProbes: choose("concept probes (A3)", perPuzzle: false, folders, subject, identify: ConceptProbeProduct.identify),
-            logitLens: choose("logit lens (A4)", perPuzzle: true, folders, subject, identify: LogitLensProduct.identify),
-            saliency: choose("saliency (A6)", perPuzzle: true, folders, subject, identify: SaliencyProduct.identify),
-            headAgreement: choose("head agreement (A7)", perPuzzle: true, folders, subject, identify: HeadAgreementProduct.identify),
+            conceptProbes: lookup("concept probes (A3)", perPuzzle: false, identify: ConceptProbeProduct.identify),
+            logitLens: logitLens,
+            saliency: lookup("saliency (A6)", perPuzzle: true, identify: SaliencyProduct.identify),
+            headAgreement: lookup("head agreement (A7)", perPuzzle: true, identify: HeadAgreementProduct.identify),
             probeRecord: subject.trainerStep == nil
                 ? .notAvailable("the model file's trainer step is unknown, and it names the probe record")
-                : choose("probe record (F2)", perPuzzle: true, folders, subject, identify: ProbeRecordProduct.identify),
-            history: choose("checkpoint history (A1)", perPuzzle: true, folders, subject, identify: HistoryProduct.identify),
-            activationStatistics: choose("F3 statistics", perPuzzle: false, folders, subject, identify: identifyStatistics))
+                : lookup("probe record (F2)", perPuzzle: true, identify: ProbeRecordProduct.identify),
+            history: lookup("checkpoint history (A1)", perPuzzle: true, identify: HistoryProduct.identify),
+            activationStatistics: statistics,
+            tunedLensStatistics: tunedLensSource(lens: logitLens, discovered: statistics))
+    }
+
+    /// The tuned lens's statistics: the folder the chosen lens product
+    /// recorded (`summary.json`'s `statistics`), refused unless it still
+    /// holds the data it recorded (its manifest's `data_sha256`); the
+    /// discovered statistics only when no lens product recorded a source.
+    static func tunedLensSource(lens: Lookup<LogitLensProduct>, discovered: Lookup<StatisticsSource>) -> Lookup<StatisticsSource> {
+        guard let located = lens.located, let recorded = located.value.summary.statistics else { return discovered }
+        let folder = URL(fileURLWithPath: recorded.path, isDirectory: true)
+        let source = "the statistics the lens (\(located.folder.lastPathComponent)) was fitted from, \(recorded.path),"
+        do {
+            let manifestURL = folder.appendingPathComponent(ActivationStatsFile.manifestName)
+            guard FileManager.default.fileExists(atPath: manifestURL.path) else {
+                return .notAvailable("\(source) are gone")
+            }
+            let manifest = try JSONDecoder().decode(ActivationStatsFile.Manifest.self, from: Data(contentsOf: manifestURL))
+            guard manifest.dataSHA256 == recorded.dataSHA256 else {
+                return .notAvailable("\(source) now hold other data (\(manifest.dataSHA256.prefix(12))…, recorded "
+                    + "\(recorded.dataSHA256.prefix(12))…)")
+            }
+            return .found(Located(folder: folder, build: manifest.build,
+                                  value: StatisticsSource(folder: folder, dataSHA256: recorded.dataSHA256), notChosen: []))
+        } catch {
+            return .notAvailable("\(source) are unreadable: \(error.localizedDescription)")
+        }
     }
 
     /// Every directory one and two levels below `root`, sorted by path, and
@@ -156,28 +212,50 @@ struct AblationInsightProducts: Sendable {
         /// Orders candidates before the build: a kind's preferred form (F3's
         /// single-model statistics over a paired pass) wins at any build.
         var preference = 0
+        /// Why this product of the subject is never shown (a schema this
+        /// build does not read, a run whose own checks failed): it is listed
+        /// as refused and never chosen, so an older valid one is read.
+        var refusal: String?
         let read: () throws -> Any
 
-        init(build: Int, describesSubject: Bool, preference: Int = 0, read: @escaping () throws -> Any) {
+        init(build: Int, describesSubject: Bool, preference: Int = 0, refusal: String? = nil,
+             read: @escaping () throws -> Any) {
             self.build = build
             self.describesSubject = describesSubject
             self.preference = preference
+            self.refusal = refusal
             self.read = read
         }
+    }
+
+    /// Why a product's `schema` is not the one its command writes now
+    /// (`current`), or nil when it is: a missing or other schema may order
+    /// squares, signs or fields otherwise under the same keys.
+    static func schemaRefusal(_ object: [String: Any], current: Int) -> String? {
+        guard let schema = object["schema"] as? Int else { return "it records no schema (this build reads \(current))" }
+        return schema == current ? nil : "schema \(schema) (this build reads \(current))"
     }
 
     /// The newest-build folder of a kind that describes `subject`, read; or
     /// why there is none. A chosen folder that fails to read is reported, not
     /// replaced by an older one: the newest is the one the card claims to
-    /// show.
+    /// show. A refused folder (`Candidate.refusal`) is never chosen and is
+    /// named; `unlisted` folders (not listable, so possibly holding one) are
+    /// named when nothing is found.
     static func choose<Value: Sendable>(_ name: String, perPuzzle: Bool, _ folders: [URL], _ subject: Subject,
+                                        unlisted: [String] = [],
                                         identify: (URL, Subject) throws -> Candidate?) -> Lookup<Value> {
         var matches: [(folder: URL, candidate: Candidate)] = []
         var unreadable: [String] = []
+        var refused: [String] = []
         for folder in folders {
             do {
                 guard let candidate = try identify(folder, subject), candidate.describesSubject else { continue }
-                matches.append((folder, candidate))
+                if let refusal = candidate.refusal {
+                    refused.append("\(folder.lastPathComponent): \(refusal)")
+                } else {
+                    matches.append((folder, candidate))
+                }
             } catch {
                 unreadable.append("\(folder.lastPathComponent): \(error.localizedDescription)")
             }
@@ -190,7 +268,9 @@ struct AblationInsightProducts: Sendable {
             return x.build != y.build ? x.build > y.build : a.offset < b.offset
         }.map(\.element)
         guard let chosen = ordered.first else {
-            let skipped = unreadable.isEmpty ? "" : " (unreadable: \(unreadable.joined(separator: "; ")))"
+            let skipped = (unreadable.isEmpty ? "" : " (unreadable: \(unreadable.joined(separator: "; ")))")
+                + (refused.isEmpty ? "" : " (refused: \(refused.joined(separator: "; ")))")
+                + (unlisted.isEmpty ? "" : " (folders that could not be listed: \(unlisted.joined(separator: "; ")))")
             return .notAvailable("no \(name) of model \(subject.modelID) (file \(subject.modelFileSHA256.prefix(12))…)"
                 + (perPuzzle ? " on set \(subject.setID)" : "") + " in the Insight folder" + skipped)
         }
@@ -199,7 +279,7 @@ struct AblationInsightProducts: Sendable {
                 return .notAvailable("\(chosen.folder.path) read as another kind of product")
             }
             return .found(Located(folder: chosen.folder, build: chosen.candidate.build, value: value,
-                                  notChosen: ordered.dropFirst().map(\.folder)))
+                                  notChosen: ordered.dropFirst().map(\.folder), refused: refused, unreadable: unreadable))
         } catch {
             return .notAvailable("\(chosen.folder.path) is unreadable: \(error.localizedDescription)")
         }
@@ -222,7 +302,7 @@ struct AblationInsightProducts: Sendable {
             guard FileManager.default.fileExists(atPath: folder.appendingPathComponent(ActivationStatsFile.dataName).path) else {
                 throw ProductError.unreadable("\(folder.path) has no \(ActivationStatsFile.dataName)")
             }
-            return folder
+            return StatisticsSource(folder: folder, dataSHA256: manifest.dataSHA256)
         }
     }
 
@@ -281,6 +361,17 @@ struct ConceptProbeProduct: Sendable {
         let build: Int
         let git: String
         let model: InsightProductModel
+        /// Sites whose F3 readback network differed from production beyond
+        /// the tolerance and were accepted by name
+        /// (`--activation-allow-readback-difference`): their probes read
+        /// the site as computed, while that network's outputs moved. A card
+        /// showing such a site's probes says so.
+        let readbackDifferenceAllowed: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case kind, build, git, model
+            case readbackDifferenceAllowed = "readback_difference_allowed"
+        }
     }
 
     struct Probe: Decodable, Sendable, Equatable {
@@ -337,11 +428,13 @@ struct ConceptProbeProduct: Sendable {
 
     static func identify(folder: URL, subject: AblationInsightProducts.Subject) throws -> AblationInsightProducts.Candidate? {
         let manifestURL = folder.appendingPathComponent("manifest.json")
-        guard FileManager.default.fileExists(atPath: manifestURL.path),
-              try AblationInsightProducts.jsonObject(at: manifestURL)["kind"] as? String == "concept_probes" else { return nil }
+        guard FileManager.default.fileExists(atPath: manifestURL.path) else { return nil }
+        let object = try AblationInsightProducts.jsonObject(at: manifestURL)
+        guard object["kind"] as? String == "concept_probes" else { return nil }
         let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifestURL))
         return AblationInsightProducts.Candidate(build: manifest.build,
-                                                 describesSubject: manifest.model.fileSHA256 == subject.modelFileSHA256) {
+                                                 describesSubject: manifest.model.fileSHA256 == subject.modelFileSHA256,
+                                                 refusal: AblationInsightProducts.schemaRefusal(object, current: ConceptProbeCLI.schema)) {
             try read(manifest: manifest, probesURL: try AblationInsightProducts.requireFile("probes.json", in: folder))
         }
     }
@@ -377,10 +470,54 @@ struct LogitLensProduct: Sendable {
             }
         }
 
+        /// A record's summary as the command wrote it
+        /// (`LogitLensCLI.recordSummary`): the reader recomputes it from the
+        /// record it reads, so a record of another run restored under a
+        /// lens's name is refused.
+        struct RecordStatistics: Decodable, Sendable {
+            let solved: Int
+            let medianRank: Double
+            let meanRank: Double
+            let rankOneFraction: Double
+            let meanNLL: Double
+
+            enum CodingKeys: String, CodingKey {
+                case solved
+                case medianRank = "median_rank"
+                case meanRank = "mean_rank"
+                case rankOneFraction = "rank_one_fraction"
+                case meanNLL = "mean_nll"
+            }
+        }
+
         struct Lens: Decodable, Sendable {
             let name: String
             let kind: String
             let block: Int
+            let statistics: RecordStatistics
+
+            enum CodingKeys: String, CodingKey { case name, kind, block }
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                name = try container.decode(String.self, forKey: .name)
+                kind = try container.decode(String.self, forKey: .kind)
+                block = try container.decode(Int.self, forKey: .block)
+                statistics = try RecordStatistics(from: decoder)
+            }
+        }
+
+        /// The F3 statistics the tuned lenses were fitted from
+        /// (`LogitLensCLI.tunedLenses`'s reference); nil when no tuned lens
+        /// was built.
+        struct StatisticsSource: Decodable, Sendable {
+            let path: String
+            let dataSHA256: String
+
+            enum CodingKeys: String, CodingKey {
+                case path
+                case dataSHA256 = "data_sha256"
+            }
         }
 
         let kind: String
@@ -389,6 +526,8 @@ struct LogitLensProduct: Sendable {
         let model: InsightProductModel
         let set: SetRef
         let lenses: [Lens]
+        let production: RecordStatistics
+        let statistics: StatisticsSource?
     }
 
     /// What identifies a lens folder: decoded before choosing, so a newest
@@ -412,7 +551,8 @@ struct LogitLensProduct: Sendable {
         let identity = try JSONDecoder().decode(Identity.self, from: Data(contentsOf: url))
         let matches = identity.model.fileSHA256 == subject.modelFileSHA256
             && identity.set.fingerprintSHA256 == subject.setFingerprintSHA256 && identity.set.puzzles == subject.puzzles
-        return AblationInsightProducts.Candidate(build: identity.build, describesSubject: matches) {
+        return AblationInsightProducts.Candidate(build: identity.build, describesSubject: matches,
+                                                 refusal: AblationInsightProducts.schemaRefusal(object, current: LogitLensCLI.schema)) {
             try read(folder: folder, summary: try JSONDecoder().decode(Summary.self, from: Data(contentsOf: url)))
         }
     }
@@ -432,17 +572,37 @@ struct LogitLensProduct: Sendable {
                     "summary.json: lens \(lens.name) (\(lens.kind), block \(lens.block)) is not a distinct lens of the \(summary.blocks) blocks")
             }
         }
-        func record(_ name: String) throws -> AblationPassRecord {
+        func record(_ name: String, statistics: Summary.RecordStatistics) throws -> AblationPassRecord {
             let record = try AblationPassRecord(decoding: Data(contentsOf: folder.appendingPathComponent("\(name).bin")))
             guard record.rank.count == summary.set.puzzles else {
                 throw AblationInsightProducts.ProductError.unreadable(
                     "\(name).bin holds \(record.rank.count) rows; the summary's set has \(summary.set.puzzles)")
             }
+            guard describes(record, statistics) else {
+                throw AblationInsightProducts.ProductError.unreadable(
+                    "\(name).bin is not the record summary.json describes (its solved count, ranks or NLL differ)")
+            }
             return record
         }
         var records: [String: AblationPassRecord] = [:]
-        for lens in summary.lenses { records[lens.name] = try record(lens.name) }
-        return LogitLensProduct(summary: summary, production: try record("production"), records: records)
+        for lens in summary.lenses { records[lens.name] = try record(lens.name, statistics: lens.statistics) }
+        return LogitLensProduct(summary: summary, production: try record("production", statistics: summary.production),
+                                records: records)
+    }
+
+    /// Whether `statistics` (written by the command) are `record`'s, recomputed
+    /// by the command's own summary (`LogitLensCLI.recordSummary`): the
+    /// solved count exactly, the means to a relative 1e-12 (the JSON text of
+    /// a Double).
+    static func describes(_ record: AblationPassRecord, _ statistics: Summary.RecordStatistics) -> Bool {
+        let own = LogitLensCLI.recordSummary(record)
+        func close(_ key: String, _ written: Double) -> Bool {
+            guard let value = (own[key] as? Double) ?? (own[key] as? Int).map(Double.init) else { return false }
+            return abs(value - written) <= 1e-12 * max(1, abs(value))
+        }
+        return own["solved"] as? Int == statistics.solved && close("median_rank", statistics.medianRank)
+            && close("mean_rank", statistics.meanRank) && close("rank_one_fraction", statistics.rankOneFraction)
+            && close("mean_nll", statistics.meanNLL)
     }
 
     /// One block's ranks of the right move at a puzzle: raw and tuned (nil
@@ -476,6 +636,7 @@ struct SaliencyProduct: Sendable {
         let git: String
         let modelFileSHA256: String
         let setFingerprintSHA256: String
+        /// Puzzles the run measured (its sample of the missed ones).
         let puzzles: Int
         let trunkOnly: Bool
 
@@ -530,14 +691,40 @@ struct SaliencyProduct: Sendable {
 
     static func identify(folder: URL, subject: AblationInsightProducts.Subject) throws -> AblationInsightProducts.Candidate? {
         let manifestURL = folder.appendingPathComponent("manifest.json")
-        guard FileManager.default.fileExists(atPath: manifestURL.path),
-              try AblationInsightProducts.jsonObject(at: manifestURL)["occlusion"] != nil else { return nil }
+        guard FileManager.default.fileExists(atPath: manifestURL.path) else { return nil }
+        let object = try AblationInsightProducts.jsonObject(at: manifestURL)
+        guard object["occlusion"] != nil else { return nil }
         let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifestURL))
         let matches = manifest.modelFileSHA256 == subject.modelFileSHA256 && manifest.setFingerprintSHA256 == subject.setFingerprintSHA256
-        return AblationInsightProducts.Candidate(build: manifest.build, describesSubject: matches) {
+        var refusal: String?
+        if matches {
+            refusal = try AblationInsightProducts.schemaRefusal(object, current: SaliencyCLI.schema) ?? checksRefusal(folder: folder)
+        }
+        return AblationInsightProducts.Candidate(build: manifest.build, describesSubject: matches, refusal: refusal) {
             try read(manifest: manifest, linesURL: try AblationInsightProducts.requireFile("puzzles.jsonl", in: folder),
                      puzzles: subject.puzzles)
         }
+    }
+
+    /// Why a run's maps may not be shown: the command writes its files
+    /// before it checks them (exit 164, "results written"), so a run whose
+    /// sanity check, plane check or fp32 bound failed (`summary.json`) is
+    /// refused, never preferred over a passing one. Nil when all three held.
+    static func checksRefusal(folder: URL) throws -> String? {
+        let summaryURL = folder.appendingPathComponent("summary.json")
+        guard FileManager.default.fileExists(atPath: summaryURL.path) else {
+            return "it has no summary.json (the verdicts of its own checks)"
+        }
+        let summary = try AblationInsightProducts.jsonObject(at: summaryURL)
+        let checks: [(name: String, value: Bool?)] = [
+            ("random-weight sanity check", (summary["sanity_check"] as? [String: Any])?["passed"] as? Bool),
+            ("halfmove-clock plane check", (summary["finite_difference"] as? [String: Any])?["passed"] as? Bool),
+            ("fp32 bound against production", (summary["fp32_vs_production"] as? [String: Any])?["within_bound"] as? Bool),
+        ]
+        let unrecorded = checks.filter { $0.value == nil }.map(\.name)
+        guard unrecorded.isEmpty else { return "summary.json records no verdict of the \(unrecorded.joined(separator: ", "))" }
+        let failed = checks.filter { $0.value == false }.map(\.name)
+        return failed.isEmpty ? nil : "its own checks failed (\(failed.joined(separator: ", ")))"
     }
 
     static func read(manifest: Manifest, linesURL: URL, puzzles: Int) throws -> SaliencyProduct {
@@ -614,11 +801,13 @@ struct HeadAgreementProduct: Sendable {
 
     static func identify(folder: URL, subject: AblationInsightProducts.Subject) throws -> AblationInsightProducts.Candidate? {
         let manifestURL = folder.appendingPathComponent("manifest.json")
-        guard FileManager.default.fileExists(atPath: manifestURL.path),
-              try AblationInsightProducts.jsonObject(at: manifestURL)["right_move"] != nil else { return nil }
+        guard FileManager.default.fileExists(atPath: manifestURL.path) else { return nil }
+        let object = try AblationInsightProducts.jsonObject(at: manifestURL)
+        guard object["right_move"] != nil else { return nil }
         let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifestURL))
         let matches = manifest.modelFileSHA256 == subject.modelFileSHA256 && manifest.setFingerprintSHA256 == subject.setFingerprintSHA256
-        return AblationInsightProducts.Candidate(build: manifest.build, describesSubject: matches) {
+        return AblationInsightProducts.Candidate(build: manifest.build, describesSubject: matches,
+                                                 refusal: AblationInsightProducts.schemaRefusal(object, current: HeadAgreementCLI.schema)) {
             let linesURL = try AblationInsightProducts.requireFile("children.jsonl", in: folder)
             // The summary's miss count: a truncated file would read missing
             // puzzles as outside the run's coverage.
@@ -736,11 +925,27 @@ struct HistoryProduct: Sendable {
         }
     }
 
-    /// The history's row of `puzzle` (the set's index): refused (nil) when
-    /// the row's puzzle ID differs from `puzzleID`.
-    func puzzle(_ puzzle: Int, id puzzleID: String?) -> CheckpointHistoryData.Puzzle? {
-        guard data.puzzles.indices.contains(puzzle), data.puzzles[puzzle].id == puzzleID else { return nil }
-        return data.puzzles[puzzle]
+    /// The ID a history row names a run puzzle by: its Lichess ID, else its
+    /// name in the set (`--checkpoint-history` writes `id` as the puzzle's
+    /// metadata ID, falling back to the probe's name).
+    static func rowID(of puzzle: AblationRunFolder.IndexedPuzzle) -> String {
+        puzzle.id ?? puzzle.name
+    }
+
+    /// Whether a history row named `rowID` names run puzzle `puzzle`: by its
+    /// Lichess ID in any set; by its set name (a puzzle without metadata)
+    /// only when the history is of the run's set (`sameSet`) — another set
+    /// may hold another puzzle of the same name.
+    static func names(_ puzzle: AblationRunFolder.IndexedPuzzle, rowID: String, sameSet: Bool) -> Bool {
+        if let id = puzzle.id { return id == rowID }
+        return sameSet && puzzle.name == rowID
+    }
+
+    /// The history's row of run puzzle `entry` (by its set index): refused
+    /// (nil) when the row names another puzzle (`rowID`).
+    func puzzle(_ entry: AblationRunFolder.IndexedPuzzle) -> CheckpointHistoryData.Puzzle? {
+        guard data.puzzles.indices.contains(entry.index), data.puzzles[entry.index].id == Self.rowID(of: entry) else { return nil }
+        return data.puzzles[entry.index]
     }
 
     /// The right move's rank at every checkpoint of `puzzle` (255 = 255 or

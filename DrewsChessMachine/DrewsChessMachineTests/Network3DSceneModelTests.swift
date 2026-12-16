@@ -453,4 +453,32 @@ final class Network3DSceneModelTests: XCTestCase {
             }
         }
     }
+
+    /// Protects: from the default (overview) view a channel's board tile
+    /// reads as the Board tab draws a board — file a (encoder column 0) on
+    /// the left, the tensor's row 0 on top — and channels and hidden units
+    /// count left to right.
+    /// Fails if: the cards' z axis runs toward the viewer's left (every tile
+    /// a mirror image, channel 0 on the right), or rows are flipped.
+    func testTheOverviewShowsTilesUnmirroredAndUnitsLeftToRight() throws {
+        let scene = try Self.scene(Self.mxrv())
+        let (width, height) = (1600, 900)
+        let camera = Network3DCamera.overview(minimum: scene.boundsMinimum, maximum: scene.boundsMaximum,
+                                              aspect: Float(width) / Float(height))
+        func pixel(_ site: AblationSiteID, unit: Int, square: Int?) throws -> SIMD2<Float> {
+            let slab = try slab(scene, site)
+            let instance = try XCTUnwrap(scene.instance(of: .init(slab: slab.index, unit: unit, square: square)))
+            return try XCTUnwrap(camera.pixel(of: scene.positions[instance], width: width, height: height,
+                                              sceneRadius: scene.boundsRadius))
+        }
+        let state = AblationSiteID.blockState(block: 2)
+        XCTAssertLessThan(try pixel(state, unit: 0, square: 0).x, try pixel(state, unit: 0, square: 7).x,
+                          "file a left of file h")
+        XCTAssertLessThan(try pixel(state, unit: 0, square: 0).y, try pixel(state, unit: 0, square: 56).y,
+                          "row 0 above row 7")
+        XCTAssertLessThan(try pixel(state, unit: 0, square: 0).x, try pixel(state, unit: 1, square: 0).x,
+                          "channel 0 left of channel 1")
+        XCTAssertLessThan(try pixel(.valueFC1, unit: 0, square: nil).x, try pixel(.valueFC1, unit: 1, square: nil).x,
+                          "hidden unit 0 left of unit 1")
+    }
 }

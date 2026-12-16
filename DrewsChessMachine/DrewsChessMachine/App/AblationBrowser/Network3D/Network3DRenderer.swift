@@ -103,6 +103,10 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
     private var presentedSubmission = -1
     /// Display draws that failed or were dropped in a row (`drawFailed`).
     private var consecutiveFailures = 0
+    /// The last submission counted as failed: a draw can fail twice (its
+    /// command buffer's error, then its frame never presented), and counts
+    /// once against the retries.
+    private var lastFailedSubmission = -1
     static let maximumDrawRetries = 3
     /// Whether the camera is the automatic overview (refitted to the view's
     /// aspect at the next draw, and again on every resize) rather than one
@@ -339,10 +343,14 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
     /// submission). The latest one is drawn again, at most
     /// `maximumDrawRetries` times in a row, so a transient failure does not
     /// leave the on-demand view unreadable; an older submission's failure
-    /// needs no retry (a newer draw replaces it).
+    /// needs no retry (a newer draw replaces it), and a submission's second
+    /// report of the same failure none either.
     private func drawFailed(number: Int?, reason: String) {
         SessionLogger.shared.log("[NETWORK-3D] a display frame failed: \(reason)")
-        if let number, number != latestSubmission?.number { return }
+        if let number {
+            guard number == latestSubmission?.number, number != lastFailedSubmission else { return }
+            lastFailedSubmission = number
+        }
         consecutiveFailures += 1
         if consecutiveFailures <= Self.maximumDrawRetries { redraw() }
     }

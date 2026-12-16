@@ -111,10 +111,16 @@ enum AblationSimilarityCLI {
     }
 
     /// Publishes `data` at `url` (folder created when missing); an existing
-    /// file is replaced only when it reads as a similarity file.
-    private static func publish(_ data: Data, at url: URL) throws {
+    /// file is replaced only when it reads as a similarity file. An existing
+    /// `similarity` that is not a folder (a symbolic link into another run's
+    /// folder) is refused: the run's lock covers this run only.
+    static func publish(_ data: Data, at url: URL) throws {
         let folder = url.deletingLastPathComponent()
-        if try FileSafety.existingItem(at: folder) == nil {
+        if let existing = try FileSafety.existingItem(at: folder) {
+            guard existing.kind == .directory else {
+                throw AblationRunFolder.FolderError.mismatch("\(folder.path) is a \(existing.kind), not a folder")
+            }
+        } else {
             _ = try FileSafety.createNewDirectory(at: folder)
         }
         let existing = try FileSafety.existingItem(at: url)

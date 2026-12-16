@@ -136,7 +136,6 @@ struct Network3DSceneModel: Sendable {
     /// The model's input planes: which of them a square cut removes.
     let inputPlanes: [InputPlane]
 
-    var boundsCentre: SIMD3<Float> { (boundsMinimum + boundsMaximum) / 2 }
     var boundsRadius: Float { simd_length(boundsMaximum - boundsMinimum) / 2 }
 
     /// The scene of `entries` (a model's sites in build order, the glossary's
@@ -228,13 +227,19 @@ struct Network3DSceneModel: Sendable {
 
     /// The centre of `unit`'s element at `square` (nil on a hidden-unit
     /// site) in `slab`.
+    ///
+    /// Columns run toward −z: the overview looks at the cards' +x faces
+    /// (`Network3DCamera.overview`, eye on the +x, +z side), where −z is to
+    /// the viewer's right. So a tile reads as the Board tab draws a board —
+    /// file a (tensor column 0) on the left — and channels and hidden units
+    /// count left to right.
     static func position(slab: Slab, unit: Int, square: Int?) -> SIMD3<Float> {
         guard let square else {
-            return slab.centre + SIMD3(0, 0, Float(unit) - Float(slab.units - 1) / 2)
+            return slab.centre + SIMD3(0, 0, Float(slab.units - 1) / 2 - Float(unit))
         }
         let size = extent(kind: slab.kind, units: slab.units, columns: slab.tileColumns)
         let board = ChessNetwork.boardSize
-        let z = Float((unit % slab.tileColumns) * tilePitch + square % board) - (size.z - 1) / 2
+        let z = (size.z - 1) / 2 - Float((unit % slab.tileColumns) * tilePitch + square % board)
         let y = (size.y - 1) / 2 - Float((unit / slab.tileColumns) * tilePitch + square / board)
         return slab.centre + SIMD3(0, y, z)
     }

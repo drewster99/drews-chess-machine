@@ -125,8 +125,6 @@ final class Network3DTabModel {
     /// Whether the frame on screen is the current request's (clicks and
     /// export are enabled only then).
     var frameIsCurrent: Bool { published?.generation == generation }
-    /// The quantity of the frame on screen (the export's file name).
-    var publishedQuantity: Network3DQuantity? { published?.quantity }
 
     private weak var browser: AblationBrowserModel?
     private var statistics: StatisticsState = .notLoaded
@@ -296,7 +294,7 @@ final class Network3DTabModel {
         let requested = generation
         latestRequest.withLock { $0 = requested }
         computing = true
-        if case .statistic = quantity, case .notLoaded = statistics { loadStatistics(run: run) }
+        if case .statistic = quantity, case .notLoaded = statistics { loadStatistics(run: run, scene: scene) }
         var loadedStatistics: [String: AblationSiteStatistics] = [:]
         var statisticsNotes: [String] = []
         if case .statistic = quantity {
@@ -423,10 +421,14 @@ final class Network3DTabModel {
         return Output(instances: instances, values: values, caption: caption, notes: notes + inputs.statisticsProblems)
     }
 
-    private func loadStatistics(run: AblationRun) {
+    /// R7's files of every run site the scene draws: a site without a unit
+    /// tensor (a whole SE module, `hasUnitTensor`) has no statistics and is
+    /// not counted as missing them.
+    private func loadStatistics(run: AblationRun, scene: Network3DSceneModel) {
         statistics = .loading
         let folder = run.folder
-        let sites = run.manifest.sites.map(\.id)
+        let drawn = Set(scene.slabs.map(\.site.description))
+        let sites = run.manifest.sites.map(\.id).filter(drawn.contains)
         Self.queue.async { [weak self] in
             var files: [String: AblationSiteStatistics] = [:]
             var problems: [String] = []

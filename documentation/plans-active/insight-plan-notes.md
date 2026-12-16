@@ -1542,3 +1542,81 @@ Codex 2-4, 7-10, 13, 15, 19, 20 (`unlistedFolders`); agy 1, 2, 6, 7, 12, 13, 15,
 the part-B items of 22-25. Part A changes part B should adopt: read σ through `UnitSummary.exactStandardDeviation`
 (`AblationUnitStatisticsModel`, the unit card); group themes by `PuzzleMetadata.themeTags` (`SaliencyCLI`, two places);
 `AblationSimilarityCLI`'s existing `similarity` directory must be checked as a directory (Codex 10).
+
+## Final review — part B (2026-12-16)
+
+Scope: the findings whose fix lives in `App/AblationBrowser/**` (incl. `Network3D/`), `AblationCards`,
+`AblationInsightProducts`, `PositionMicroscope*`, `AblationSimilarity*`, `Saliency*`, `AblationCompare*` and their
+tests. Each finding was checked against the code; verdicts below (C = Codex, A = agy, F = fresh Claude).
+
+### Fixed
+
+| Finding | Verdict and fix |
+|---|---|
+| A1 / C19 | Real: the unit card printed the neighbour percentile × 100 (99.5 % read 9950). The card shows the producer's 0…100 value as the detail does; the browser keeps the percentile `neighbours` computed instead of recomputing it. A1's NaN sub-claim: not a bug (every caller passes a finite r). |
+| A2 | Real: from the overview (eye on the +x, +z side) +z runs to the viewer's left, so every 8×8 tile was mirrored (file a on the right) and channels / hidden units counted right to left. `Network3DSceneModel.position` now runs columns toward −z. Picking is by instance ID, unaffected. |
+| C2 / A6 | Real: a saliency run that wrote its maps and then failed its own checks (exit 164) could be chosen over a passing run by build. Discovery reads `summary.json`'s three verdicts; a failed (or verdict-less) run is refused, named in the provenance, and an older passing run is read. |
+| C3 | Real: a lens record of another run restored under a lens's name passed every check. Each record is now bound to the statistics `summary.json` wrote for it (`LogitLensCLI.recordSummary` recomputed from the record read: solved count exactly, median / mean rank, rank-1 share and mean NLL to 1e-12). |
+| C4 (browser side) | Real: the browser read any intact similarity file at `similarity/<method>.bin`. `AblationSimilarityModel.read` refuses a file whose method, subset, set, puzzle rows or model differ from the run's (`AblationSimilarity.mismatch`) or whose source records changed since (`AblationSimilarity.staleRecords`). |
+| C7 / A16.6 | Real: the microscope picked F3 statistics by its own rule, not the ones the lens product fitted from. `AblationInsightProducts.tunedLensStatistics` is the lens product's recorded `statistics` folder (refused by name when gone or holding other data, checked again when the engine fits); discovery's only when no lens recorded one. |
+| C8 | Real: the unit card dropped `readback_difference_allowed`. The concept-probe manifest's list is decoded and a probed site in it carries a "Readback" row. |
+| C9 | Real: page / row changes published before the new bitmap, so a click could open another puzzle. The image is published with the rows it draws (`DrawnPage`); clicks and hover read those rows. |
+| C10 | Real: an existing `similarity` link was followed into another run. `AblationSimilarityCLI.publish` refuses anything but a folder there. |
+| C13 | Real: A3 / A4 / A6 / A7 readers ignored `schema`. A product whose schema is missing or not the command's current one is refused and named (`Candidate.refusal`); older valid products are still read. |
+| C15 / F2 / A19.1-2 | Real: checkpoint history and similarity reads, sorts and renders ran in `Task.detached`. Both use a serial GCD queue and hop back with `Task { @MainActor }`; a render queued behind a newer one is skipped; a row-order change renders once (the double render on `page = 0` is gone). |
+| C20 (cards) | Real: `unlistedFolders` was never shown. A product not found names the folders that could not be listed. (`ProbeRecordStore.Publication` is part A's.) |
+| A7 | Real: a unit card opened on another site showed the previous site's R7 / A5 numbers until the models reloaded. Both fields read as loading unless the file's `site` is the pass's. |
+| A11 (browser) | Real: the statistics rows divided by the fp64 rounding residue of a constant unit's σ. They read σ through part A's `UnitSummary.exactStandardDeviation`, R8's rule. |
+| A12 | Real: the theme profile dropped `side_to_move` cells and contrasts, so a side-to-move specialist listed in the Ablation section vanished under Themes. The profile lists categories, sides to move, then tags and bands. |
+| A13 | Real: a history names a metadata-less puzzle by its set name; the card and the Checkpoints link compared the run's nil Lichess ID. One rule, `HistoryProduct.rowID` (ID, else name); the Checkpoints link matches a name only on the history's own set (`HistoryProduct.names`). |
+| A15.1 | Real: Compare's method stayed "zero" on a mean-only run. It follows the browser's method when the run opens. |
+| A16.1-2, 16.4-5 | Real: a kingless board listed generated moves (none now for a refused board); a stale FEN error hid the board's own problem (cleared on every board change); a scalar-tanh model built every network before failing (refused first, by name); an edit during the first engine build let a second Evaluate build a second engine set (the engine lives on the serial microscope queue, so the queued evaluation finds it). |
+| A16.3 | Real, fixed differently: normalizing a pasted FEN would drop a puzzle's real en-passant square, so `PositionMicroscopeEditing.problem` refuses castling rights without king and rook at home and an en-passant square behind no two-square pawn move or with a nonzero halfmove clock. |
+| A18 (similarity) | Real: the scratch file used `createFile` / `removeItem`. It is created exclusively (`FileSafety.createNewFile`), reopened only after its identity is proven, and removed with `removeOwnedItem`. Other A18 bullets are part A's. |
+| A20 (3D) | Real: the 3D tab counted whole-SE sites (no unit tensor) as missing statistics. Only sites the scene draws are loaded. |
+| A21 (strip) | Real: the heat strip coloured small category cells. `categoryDeltas` leaves cells under the minimum out (ST4). The report script is part A's. |
+| A22 | Real: one failed display draw could be counted twice (completion and presentation) — counted once now; the feeders caption stayed stale when the list emptied — reset; Compare missed the same-model path across schema-1 / schema-2 manifests of one file — compares the model files' SHA-256 before lineage; the cards trusted `puzzles.json`'s breakdown fingerprint — computed from the rows. Lineage loader: the nil-lineage caching claim is wrong (optional promotion caches it), but each member re-hashed a shared model file — model files are now identified once per load (`AblationRunModel.ModelFiles`). |
+| A23 / F4 (mine) | Real: `PositionMicroscopeSquareButton` copied `BoardEncoder.squareName` (uses it now); the saliency pilot report took upper-middle medians and 0 for none (uses `AblationPropagation.median`, null for none; every caller in `SaliencyCLI` / `SaliencySummary` passes a non-empty list). Saliency groups themes by part A's `PuzzleMetadata.themeTags`. |
+| A24 / A25 (mine) | Dead `boundsCentre` and `publishedQuantity` removed; `AblationCardSheetView` renamed `AblationCardFrameView` (an overlay, not a sheet). |
+
+### Not a bug, or kept on purpose
+
+| Finding | Why |
+|---|---|
+| A15.2 | Compare's button is disabled while comparing, so two requests never overlap; a field edited during a run gets the existing "form changed" message. |
+| A19.2 (cluster image) | One site's channels (≤ a few hundred): ≤ 65 k pixels on the main actor. |
+| A22 (`HistoryProduct` list path) | A moved `checkpoints.json` is refused by name; recording per-checkpoint hashes in `history.json` is a producer change (part A). |
+| A22 (`--saliency-out` early) | The output folder is created after the inputs are read and before an hour of GPU work, so an unusable path fails early; the error names the folder. |
+| A24 (`Frame.instances`, `Camera.pixel`, `SceneModel.instance(of:)`) | Pure inverse / projection of the production layout and the one offscreen readout of the ID attachment picking reads (14 MB once per export); moving them into the tests would copy the layout rule. Left for the owner. |
+| A24 (`AblationCardTests` folder names) | The real-data test pins which product this Mac's data must choose; a newer product that changes the choice should fail it. |
+| A25 (file count) | One View per file is the project rule. |
+
+### Deferred, and left for part A or the owner
+
+1. A24: no test of `AblationCompare.scope`'s same-file path across schemas — it needs a pre-lineage model file, which the encoder no longer writes. No `Network3DTabModel` state-machine tests (on-screen checks remain the owner's).
+2. Regression tests were not shown failing on the old code: swapping the old sources back in for one build was refused by the permission system. Each test's "Fails if" names the regression it catches.
+3. Type-check warnings: `AblationCheckpointHistoryModel.read` and `AblationExemplarsView` were split (a quiet build showed
+   them); builds beside part A's and the training run show 100-200 ms warnings on untouched browser views that a quiet
+   build does not, so none was chased.
+4. For part A: C4's pair chooser should also refuse stale source records (`AblationSimilarity.staleRecords` is shared); A9 — `LogitLensCLI.tunedLenses` (A4 and the microscope) should validate the statistics' readback agreements as `ConceptProbeCLI` does; C3 would be stronger with each lens binary's SHA-256 in `summary.json`.
+
+### Review of part B's fixes (Codex, `codex exec -s read-only`; each finding checked)
+
+
+| # | Finding | Verdict |
+|---|---|---|
+| 1 | A manifest puzzle count sized the similarity rows unchecked (−1 traps) | valid: a non-positive count is refused and the file's count must equal the run's before rows are built |
+| 2 | A widened map accepted its old similarity file | valid: `staleRecords` also names the method's records the file lacks ("recorded since") |
+| 3 | The microscope re-read the lens's statistics folder without its digest | valid: the lookups carry the folder's `data_sha256` (`StatisticsSource`); the engine refuses a folder holding other data |
+| 4 | A newest lens with a mismatched record hides an older valid one | not changed: the existing rule (a chosen folder that fails to read is reported, never replaced by an older one) |
+| 5 | A set-name history link could open another set's puzzle of the same name | valid: a name links only when the history's set (`history.json`) is the run's; Lichess IDs link across sets (`HistoryProduct.names`) |
+| 6 | A folder that fails to decode vanished from a found product's provenance | valid: unreadable folders of the kind are named beside the one read; a saliency run without `summary.json` is refused, not unreadable |
+| 7 | An en-passant square with a nonzero halfmove clock was accepted | valid: refused |
+| 8 | A scalar head was refused only after the tuned lenses were fitted | valid: `Engine.requireReadable` runs before fitting |
+| 9 | The mismatch test never varied the set | valid: added |
+
+### Tests
+
+New: `AblationCardTests` (percentile, side-to-move profile, readback qualification, failed saliency checks, schema refusal, substituted lens record, metadata-less history row, the tuned lens's source, puzzles of another breakdown; real data: the stats-site guard, the tuned-lens source and map 4's similarity file), `AblationSimilarityTests` (mismatch, the browser's own-file read and stale records, the linked folder), `AblationRunTests` (small category cell), `Network3DSceneModelTests` (unmirrored overview), `PositionMicroscopeTests` (scalar head, impossible pasted positions). Fixtures updated where the contract changed: products carry `schema` and the saliency verdicts, lens summaries carry each record's statistics, `puzzles.json` fixtures carry their rows' breakdown fingerprint.
+
+Run: every class touched plus every `Ablation*`, `Network3D*`, `PositionMicroscope`, `Saliency` and `CheckpointHistory` class — 25 classes, 221 tests, 0 failures, 0 skipped (map 4 real-data test included). Full suite not run.

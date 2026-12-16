@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import Foundation
 import Observation
+import os
 
 /// A `--checkpoint-history` output folder as the browser's Checkpoints tab
 /// reads it (`documentation/plans-active/NETWORK_INSIGHT_PLAN.md`, A1): the
@@ -34,6 +35,11 @@ struct CheckpointHistoryData: Sendable {
     /// Row-major by puzzle: `raster[puzzle * steps.count + checkpoint]` is the
     /// right move's rank there (255 = 255 or worse).
     let raster: [UInt8]
+    /// The set's fingerprint (`history.json`'s `set`); nil when the folder
+    /// has no `history.json`. A row named by a puzzle's set name rather than
+    /// a Lichess ID (`HistoryProduct.rowID`) links to a run's puzzle only on
+    /// this same set.
+    let setFingerprintSHA256: String?
 
     static func read(folder: URL) throws -> CheckpointHistoryData {
         guard let header = try JSONSerialization.jsonObject(
@@ -61,38 +67,63 @@ struct CheckpointHistoryData: Sendable {
         guard AblationRunFolder.hex(SHA256.hash(data: puzzlesData)) == puzzlesDigest else {
             throw ReadError.unreadable("puzzles.jsonl's SHA-256 is not the one raster.json names (another history's?)")
         }
-        let text = String(decoding: puzzlesData, as: UTF8.self)
-        var puzzles: [Puzzle] = []
-        puzzles.reserveCapacity(puzzleCount)
-        for line in text.split(separator: "\n") where !line.isEmpty {
-            guard let object = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-                  let index = object["index"] as? Int, let id = object["id"] as? String,
-                  let category = object["category"] as? String, let flips = object["flips"] as? Int,
-                  let classNames = object["classes"] as? [String] else {
-                throw ReadError.unreadable("a line of puzzles.jsonl lacks index, id, category, flips or classes")
-            }
-            var classes: CheckpointHistory.Classes = []
-            for name in classNames {
-                guard let match = CheckpointHistory.Classes.all.first(where: { $0.1 == name }) else {
-                    throw ReadError.unreadable("unknown class \(name)")
-                }
-                classes.insert(match.0)
-            }
-            puzzles.append(Puzzle(index: index, id: id, rating: object["rating"] as? Int, category: category,
-                                  firstSolvedStep: object["first_solved_step"] as? Int,
-                                  lastSolvedStep: object["last_solved_step"] as? Int, flips: flips, classes: classes))
-        }
+        let puzzles = try lines(puzzlesData, count: puzzleCount)
         guard puzzles.count == puzzleCount, puzzles.enumerated().allSatisfy({ $0.offset == $0.element.index }) else {
             throw ReadError.unreadable("puzzles.jsonl holds \(puzzles.count) puzzles in some other order; raster.json says \(puzzleCount)")
         }
-        return CheckpointHistoryData(folder: folder, steps: steps, puzzles: puzzles, raster: [UInt8](raster))
+        return CheckpointHistoryData(folder: folder, steps: steps, puzzles: puzzles, raster: [UInt8](raster),
+                                     setFingerprintSHA256: try setFingerprint(folder: folder))
+    }
+
+    /// Each line of `puzzles.jsonl`, in file order.
+    private static func lines(_ data: Data, count: Int) throws -> [Puzzle] {
+        var puzzles: [Puzzle] = []
+        puzzles.reserveCapacity(count)
+        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") where !line.isEmpty {
+            puzzles.append(try puzzle(line))
+        }
+        return puzzles
+    }
+
+    private static func puzzle(_ line: Substring) throws -> Puzzle {
+        guard let object = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+              let index = object["index"] as? Int, let id = object["id"] as? String,
+              let category = object["category"] as? String, let flips = object["flips"] as? Int,
+              let classNames = object["classes"] as? [String] else {
+            throw ReadError.unreadable("a line of puzzles.jsonl lacks index, id, category, flips or classes")
+        }
+        var classes: CheckpointHistory.Classes = []
+        for name in classNames {
+            guard let match = CheckpointHistory.Classes.all.first(where: { $0.1 == name }) else {
+                throw ReadError.unreadable("unknown class \(name)")
+            }
+            classes.insert(match.0)
+        }
+        return Puzzle(index: index, id: id, rating: object["rating"] as? Int, category: category,
+                      firstSolvedStep: object["first_solved_step"] as? Int,
+                      lastSolvedStep: object["last_solved_step"] as? Int, flips: flips, classes: classes)
+    }
+
+    /// `history.json`'s set fingerprint, or nil when there is no
+    /// `history.json`; a file without one is refused.
+    private static func setFingerprint(folder: URL) throws -> String? {
+        let url = folder.appendingPathComponent("history.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard let header = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any],
+              let set = header["set"] as? [String: Any], let fingerprint = set["fingerprint_sha256"] as? String else {
+            throw ReadError.unreadable("\(url.path) names no set fingerprint")
+        }
+        return fingerprint
     }
 }
 
 /// The Checkpoints tab's state: the history shown, its row order and class
 /// filter, the page of rows drawn, and the drawn raster image. The rows and
-/// the image are computed off the main actor and published only if the
-/// choices that asked for them are still the current ones.
+/// the image are computed on a GCD queue (never the cooperative pool: the
+/// read hashes the whole raster) and published only if the choices that
+/// asked for them are still the current ones. The image is published with
+/// the rows it draws (`DrawnPage`), so a click or hover always names the
+/// puzzle drawn under the pointer, even while a new page is rendering.
 @MainActor
 @Observable
 final class AblationCheckpointHistoryModel {
@@ -111,6 +142,18 @@ final class AblationCheckpointHistoryModel {
         case failed(String)
     }
 
+    /// One drawn page: the image and the puzzle (history index) of each of
+    /// its pixel rows, top to bottom.
+    struct DrawnPage {
+        let image: CGImage
+        let puzzles: [Int]
+
+        /// The puzzle drawn at pixel row `y`, or nil outside the image.
+        func puzzle(atPixelRow y: Int) -> Int? {
+            puzzles.indices.contains(y) ? puzzles[y] : nil
+        }
+    }
+
     /// Rows drawn per page (one pixel row each).
     nonisolated static let pageRows = 2_000
     /// Pixels shared out by trainer step; each checkpoint adds one more.
@@ -123,12 +166,17 @@ final class AblationCheckpointHistoryModel {
     var page = 0 { didSet { if page != oldValue { refreshImage() } } }
     /// Puzzle indices in display order, after the class filter.
     private(set) var rows: [Int] = []
-    private(set) var image: CGImage?
+    /// The page on screen; nil while none is drawn.
+    private(set) var drawn: DrawnPage?
+    var image: CGImage? { drawn?.image }
     /// The puzzle and checkpoint under the pointer, when it is over the raster.
     private(set) var hovered: String?
     /// Increases with every load, so work started for an earlier history is
     /// never published over a later one.
     private var generation = 0
+    /// Increases with every render request; a render queued behind a newer
+    /// one is skipped before it draws.
+    nonisolated private let latestRender = OSAllocatedUnfairLock(initialState: 0)
 
     var pageCount: Int { max(1, (rows.count + Self.pageRows - 1) / Self.pageRows) }
 
@@ -136,6 +184,8 @@ final class AblationCheckpointHistoryModel {
         if case .loaded(let data) = state { return data }
         return nil
     }
+
+    private static let queue = DispatchQueue(label: "AblationCheckpointHistoryModel", qos: .userInitiated)
 
     /// Ask for a history folder, then read it.
     func chooseFolder() {
@@ -153,16 +203,15 @@ final class AblationCheckpointHistoryModel {
         let requested = generation
         state = .loading
         rows = []
-        image = nil
+        drawn = nil
         pinned = nil
-        Task.detached(priority: .userInitiated) {
+        Self.queue.async { [weak self] in
             let result = Result { try CheckpointHistoryData.read(folder: folder) }
-            await MainActor.run { [weak self] in
+            Task { @MainActor in
                 guard let self, self.generation == requested else { return }
                 switch result {
                 case .success(let data):
                     self.state = .loaded(data)
-                    self.page = 0
                     self.refreshRows()
                 case .failure(let error):
                     self.state = .failed(error.localizedDescription)
@@ -178,13 +227,14 @@ final class AblationCheckpointHistoryModel {
     private func refreshRows() {
         guard let history else { return }
         let order = self.order, filter = self.classFilter, requested = generation
-        Task.detached(priority: .userInitiated) {
+        Self.queue.async { [weak self] in
             let rows = Self.rows(history, order: order, filter: filter)
-            await MainActor.run { [weak self] in
+            Task { @MainActor in
                 guard let self, self.generation == requested, self.order == order, self.classFilter == filter else { return }
                 self.rows = rows
-                self.page = 0
-                self.refreshImage()
+                // One render per new row order: page 0's (a page change
+                // renders it through `page`'s observer).
+                if self.page != 0 { self.page = 0 } else { self.refreshImage() }
             }
         }
     }
@@ -192,11 +242,17 @@ final class AblationCheckpointHistoryModel {
     private func refreshImage() {
         guard let history else { return }
         let rows = self.rows, page = self.page, requested = generation
-        Task.detached(priority: .userInitiated) {
-            let image = Self.render(history, rows: rows, page: page)
-            await MainActor.run { [weak self] in
+        let render = latestRender.withLock { latest -> Int in
+            latest += 1
+            return latest
+        }
+        let latestRender = self.latestRender
+        Self.queue.async { [weak self] in
+            guard latestRender.withLock({ $0 }) == render else { return }
+            let drawn = Self.render(history, rows: rows, page: page)
+            Task { @MainActor in
                 guard let self, self.generation == requested, self.rows == rows, self.page == page else { return }
-                self.image = image
+                self.drawn = drawn
             }
         }
     }
@@ -239,34 +295,34 @@ final class AblationCheckpointHistoryModel {
         return low
     }
 
-    /// The puzzle a click on the raster picked (its history index and
-    /// Lichess id), for its puzzle card (A11); nil until a click.
-    private(set) var pinned: (index: Int, id: String)?
+    /// The puzzle a click on the raster picked (its history index, its row
+    /// ID and the history's set), for its puzzle card (A11); nil until a
+    /// click.
+    private(set) var pinned: (index: Int, id: String, setFingerprintSHA256: String?)?
 
-    /// Picks the puzzle at a clicked point of the current page's image.
+    /// Picks the puzzle drawn at a clicked point of the image on screen.
     func pin(at point: CGPoint) {
-        guard let history else { return }
-        let row = page * Self.pageRows + Int(point.y)
-        guard row >= 0, row < rows.count else { return }
-        let puzzle = history.puzzles[rows[row]]
-        pinned = (puzzle.index, puzzle.id)
+        guard let history, let puzzle = drawn?.puzzle(atPixelRow: Int(point.y)) else { return }
+        let entry = history.puzzles[puzzle]
+        pinned = (entry.index, entry.id, history.setFingerprintSHA256)
     }
 
-    /// The hover text for a point of the current page's image.
+    /// The hover text for a point of the image on screen.
     func hover(at point: CGPoint?) {
-        guard let point, let history else { hovered = nil; return }
-        let row = page * Self.pageRows + Int(point.y)
-        guard row >= 0, row < rows.count, point.x >= 0 else { hovered = nil; return }
+        guard let point, let history, point.x >= 0, let puzzle = drawn?.puzzle(atPixelRow: Int(point.y)) else {
+            hovered = nil
+            return
+        }
         let k = Self.checkpoint(atPixel: Int(point.x), starts: Self.columnStarts(steps: history.steps))
-        let puzzle = history.puzzles[rows[row]]
-        let rank = history.raster[rows[row] * history.steps.count + k]
-        hovered = "puzzle \(puzzle.id) (\(puzzle.category), rating \(puzzle.rating.map(String.init) ?? "none"), "
-            + "\(puzzle.classes.names.joined(separator: ", "))) at step \(history.steps[k]): rank \(rank == 255 ? "255 or worse" : String(rank))"
+        let entry = history.puzzles[puzzle]
+        let rank = history.raster[puzzle * history.steps.count + k]
+        hovered = "puzzle \(entry.id) (\(entry.category), rating \(entry.rating.map(String.init) ?? "none"), "
+            + "\(entry.classes.names.joined(separator: ", "))) at step \(history.steps[k]): rank \(rank == 255 ? "255 or worse" : String(rank))"
     }
 
     /// One page of rows as an RGBA image: solved (rank 1) dark, ranks 2-5 a
     /// middle tone, worse ranks lighter the worse they are.
-    nonisolated static func render(_ history: CheckpointHistoryData, rows: [Int], page: Int) -> CGImage? {
+    nonisolated static func render(_ history: CheckpointHistoryData, rows: [Int], page: Int) -> DrawnPage? {
         let pageRows = Array(rows.dropFirst(page * pageRows).prefix(pageRows))
         guard !pageRows.isEmpty else { return nil }
         let width = rasterWidth(steps: history.steps), height = pageRows.count
@@ -283,10 +339,12 @@ final class AblationCheckpointHistoryModel {
             }
         }
         let data = Data(pixels) as CFData
-        guard let provider = CGDataProvider(data: data) else { return nil }
-        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        guard let provider = CGDataProvider(data: data),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return nil }
+        return DrawnPage(image: image, puzzles: pageRows)
     }
 }
 
