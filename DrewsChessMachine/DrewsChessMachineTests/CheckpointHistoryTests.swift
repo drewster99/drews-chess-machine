@@ -44,12 +44,14 @@ final class CheckpointHistoryTests: XCTestCase {
     /// Fails if: the list is sorted by file name (step1000 before step765) or a duplicate step is kept.
     func testCheckpointListSortsByTrainerStepAndRefusesARepeatedStep() throws {
         let entries = [("a-step1000", 1_000), ("a-step765", 765), ("b-step106140", 106_140), ("a-step2000", 2_000)].map {
-            CheckpointList.Entry(path: "/m/\($0.0).safetensors", sha256: $0.0, modelID: String($0.0.prefix(1)), trainerStep: $0.1)
+            CheckpointList.Entry(path: "/m/\($0.0).safetensors", sha256: $0.0, modelID: String($0.0.prefix(1)), trainerStep: $0.1,
+                                 lineageRunID: "run-a")
         }
         let list = try CheckpointList.make(source: "test", described: entries)
         XCTAssertEqual(list.entries.map(\.trainerStep), [765, 1_000, 2_000, 106_140])
         XCTAssertEqual(list.modelIDs, ["a", "b"])
-        let duplicate = entries + [CheckpointList.Entry(path: "/m/c.safetensors", sha256: "c", modelID: "c", trainerStep: 2_000)]
+        let duplicate = entries + [CheckpointList.Entry(path: "/m/c.safetensors", sha256: "c", modelID: "c", trainerStep: 2_000,
+                                                                   lineageRunID: "run-a")]
         XCTAssertThrowsError(try CheckpointList.make(source: "test", described: duplicate)) { error in
             XCTAssertEqual(error as? CheckpointList.ListError,
                            .duplicateStep(step: 2_000, first: "/m/a-step2000.safetensors", second: "/m/c.safetensors"))
@@ -59,6 +61,43 @@ final class CheckpointHistoryTests: XCTestCase {
         addTeardownBlock { try FileManager.default.removeItem(at: url) }
         try list.encoded().write(to: url)
         XCTAssertEqual(try CheckpointList.read(at: url).list, list)
+    }
+
+    /// Protects: a list holds one training run's checkpoints. Steps alone cannot tell two runs apart, so run A at
+    /// 1,000 and run B at 2,000 would otherwise freeze into one list whose history and averages mix the runs.
+    /// Fails if: `make` or `read` accepts two run IDs, or a file without one; or a schema-1 list stops reading.
+    func testCheckpointListRefusesFilesOfTwoRunsOrWithoutARun() throws {
+        let a = CheckpointList.Entry(path: "/m/a.safetensors", sha256: "a", modelID: "a", trainerStep: 1_000, lineageRunID: "run-a")
+        let b = CheckpointList.Entry(path: "/m/b.safetensors", sha256: "b", modelID: "b", trainerStep: 2_000, lineageRunID: "run-b")
+        let unrecorded = CheckpointList.Entry(path: "/m/u.safetensors", sha256: "u", modelID: "u", trainerStep: 3_000,
+                                              lineageRunID: nil)
+        XCTAssertThrowsError(try CheckpointList.make(source: "test", described: [a, b])) { error in
+            XCTAssertEqual(error as? CheckpointList.ListError, .mixedRuns(firstPath: "/m/a.safetensors", firstRun: "run-a",
+                                                                         secondPath: "/m/b.safetensors", secondRun: "run-b"))
+        }
+        XCTAssertThrowsError(try CheckpointList.make(source: "test", described: [a, unrecorded])) { error in
+            XCTAssertEqual(error as? CheckpointList.ListError, .noLineageRunID(path: "/m/u.safetensors"))
+        }
+        // A schema-2 file holding two runs (written by hand) is refused on read.
+        func write(schema: Int, entries: [[String: Any]]) throws -> URL {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("list-\(UUID().uuidString).json")
+            addTeardownBlock { try FileManager.default.removeItem(at: url) }
+            let object: [String: Any] = ["schema": schema, "source": "test", "entries": entries]
+            try JSONSerialization.data(withJSONObject: object).write(to: url)
+            return url
+        }
+        func row(_ entry: CheckpointList.Entry, run: Bool) -> [String: Any] {
+            var row: [String: Any] = ["path": entry.path, "sha256": entry.sha256, "model_id": entry.modelID,
+                                      "trainer_step": entry.trainerStep]
+            if run, let id = entry.lineageRunID { row["lineage_run_id"] = id }
+            return row
+        }
+        XCTAssertThrowsError(try CheckpointList.read(at: try write(schema: 2, entries: [row(a, run: true), row(b, run: true)])))
+        XCTAssertThrowsError(try CheckpointList.read(at: try write(schema: 2, entries: [row(a, run: true), row(b, run: false)])))
+        // A schema-1 list (no run IDs) still reads; one carrying a run ID is not schema 1.
+        let legacy = try CheckpointList.read(at: try write(schema: 1, entries: [row(a, run: false), row(b, run: false)])).list
+        XCTAssertEqual(legacy.entries.map(\.lineageRunID), [nil, nil])
+        XCTAssertThrowsError(try CheckpointList.read(at: try write(schema: 1, entries: [row(a, run: true), row(b, run: false)])))
     }
 
     /// Protects: the committed frozen list of R-mxrv's checkpoints is the one every phase-3 product names: its digest,
@@ -195,6 +234,33 @@ final class CheckpointHistoryTests: XCTestCase {
         XCTAssertEqual(try FailureAtlas.playedInstead(played: try m("h1d5"), right: try m("a1a3"), labels: labels), .captureInsteadOfQuiet)
         XCTAssertEqual(try FailureAtlas.playedInstead(played: try m("a1a8"), right: try m("e2f3"), labels: labels), .checkInsteadOfQuiet)
         XCTAssertEqual(try FailureAtlas.playedInstead(played: try m("a1d1"), right: try m("h1d1"), labels: labels), .wrongPieceSameTarget)
+    }
+
+    /// Protects: each played-instead label means what its name says: "wrong square" needs another destination, and
+    /// "instead of quiet" a right move with no move type.
+    /// Fails if: a promotion to another piece on the right square is called a wrong square, or a capture or check
+    /// played instead of a checking or capturing solution is called "instead of quiet".
+    func testPlayedInsteadLabelsNeedAnotherSquareOrAQuietRightMove() throws {
+        let promoting = try BoardConceptLabels(try FENParser.parse("4k3/P7/8/3p4/8/8/4K3/R6Q w - - 0 1"))
+        func p(_ uci: String) throws -> ChessMove { try XCTUnwrap(ChessMove.parseUCI(uci, legal: promoting.legalMoves)) }
+        XCTAssertEqual(try FailureAtlas.playedInstead(played: try p("a7a8n"), right: try p("a7a8q"), labels: promoting), .other)
+        let labels = try BoardConceptLabels(try FENParser.parse("4k3/8/8/3p4/8/8/4K3/R6Q w - - 0 1"))
+        func m(_ uci: String) throws -> ChessMove { try XCTUnwrap(ChessMove.parseUCI(uci, legal: labels.legalMoves)) }
+        XCTAssertEqual(try labels.moveTypes(try m("a1a8")), .check)
+        XCTAssertEqual(try labels.moveTypes(try m("h1d5")), .capture)
+        XCTAssertEqual(try FailureAtlas.playedInstead(played: try m("h1d5"), right: try m("a1a8"), labels: labels), .other,
+                       "a capture played instead of a checking solution")
+        XCTAssertEqual(try FailureAtlas.playedInstead(played: try m("a1a8"), right: try m("h1d5"), labels: labels), .other,
+                       "a check played instead of a capturing solution")
+    }
+
+    /// Protects: points whose own and nearest other cluster are both copies of them score 0, not NaN.
+    /// Fails if: the silhouette divides 0 by 0 (one NaN makes every later k lose to k = 2 in `chooseK`).
+    func testSilhouetteOfDuplicatePointsIsZeroNotNaN() {
+        let distances = [[Double]](repeating: [0, 0, 0, 0], count: 4)
+        let score = FailureAtlas.silhouette(distances: distances, assignment: [0, 0, 1, 1], k: 2)
+        XCTAssertFalse(score.isNaN)
+        XCTAssertEqual(score, 0)
     }
 
     // MARK: - Dynamics (B5)

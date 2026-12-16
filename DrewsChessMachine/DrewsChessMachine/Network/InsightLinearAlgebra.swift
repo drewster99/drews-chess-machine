@@ -282,24 +282,45 @@ enum DebiasedCKA {
 /// Pearson correlations between two sites' channels over one Gram matrix's
 /// rows, and the matching of channels by them (A8).
 enum ChannelCorrelation {
-    /// `a.count × b.count`, row-major; nil entries (a constant channel) are NaN.
+    /// A column's centered sum of squares Σx² − (Σx)²/n at or below this
+    /// share of its raw Σx² is taken as 0 (a constant column). The Gram sums
+    /// are fp64 accumulations over up to millions of rows, so the
+    /// subtraction keeps rounding of order n·ε·Σx² (≈ 3e-10 at 1.3 M rows
+    /// in the worst case, far less typically) where the true value is 0; a
+    /// column varying by less than 1e-5 of its magnitude (σ/|x| below the
+    /// floor's square root) is below what a bf16 or fp32 activation resolves
+    /// anyway. Without it a channel constant on the test fold kept a few
+    /// rounding units of "variance" and got a finite, meaningless r.
+    static let relativeVarianceFloor = 1e-10
+
+    /// Column `column`'s centered sum of squares, 0 at or below the floor.
+    static func centeredSumOfSquares(_ gram: GramSums, _ column: Int) -> Double {
+        let raw = gram.entry(column, column)
+        let centered = raw - gram.sum(column) * gram.sum(column) / gram.rows
+        return centered > relativeVarianceFloor * raw ? centered : 0
+    }
+
+    /// `a.count × b.count`, row-major; entries with a constant channel are
+    /// NaN. Each r is clamped to [−1, 1]: rounding in the centered sums can
+    /// push a near-perfect correlation just past ±1.
     static func matrix(_ gram: GramSums, _ a: [Int], _ b: [Int]) -> [Double] {
         let cross = gram.centered(a, b)
-        let varianceA = a.map { max(gram.entry($0, $0) - gram.sum($0) * gram.sum($0) / gram.rows, 0) }
-        let varianceB = b.map { max(gram.entry($0, $0) - gram.sum($0) * gram.sum($0) / gram.rows, 0) }
+        let varianceA = a.map { centeredSumOfSquares(gram, $0) }
+        let varianceB = b.map { centeredSumOfSquares(gram, $0) }
         var out = cross
         for i in a.indices {
             for j in b.indices {
                 let scale = (varianceA[i] * varianceB[j]).squareRoot()
-                out[i * b.count + j] = scale > 0 ? cross[i * b.count + j] / scale : .nan
+                out[i * b.count + j] = scale > 0 ? min(1, max(-1, cross[i * b.count + j] / scale)) : .nan
             }
         }
         return out
     }
 
-    /// Each column's standard deviation over the Gram matrix's rows.
+    /// Each column's standard deviation over the Gram matrix's rows (0 for a
+    /// constant column, by the same floor as `matrix`).
     static func standardDeviations(_ gram: GramSums, _ columns: [Int]) -> [Double] {
-        columns.map { (max(gram.entry($0, $0) - gram.sum($0) * gram.sum($0) / gram.rows, 0) / gram.rows).squareRoot() }
+        columns.map { (centeredSumOfSquares(gram, $0) / gram.rows).squareRoot() }
     }
 
     /// The channels kept for matching: σ at least `relativeFloor` × the

@@ -85,13 +85,6 @@ enum ProbeRecordStore {
         }
     }
 
-    /// What publishing found.
-    enum Publication: Equatable {
-        case written
-        /// The same model file, set and build already have a complete record.
-        case alreadyPresent
-    }
-
     /// Whether a complete record of `companion`'s probe (same model file, set,
     /// build and checkpoint list) is already in `folder`; throws when
     /// something else is there under its names. A record without its
@@ -115,9 +108,12 @@ enum ProbeRecordStore {
 
     /// Publishes `record` and then its companion (the companion's
     /// `recordSHA256` is the record's checksum trailer). A record already
-    /// there with exactly these bytes' checksum (its companion's write was
-    /// interrupted) is kept and only the companion is written; any other
-    /// record there is refused.
+    /// there with exactly these bytes (its companion's write was interrupted)
+    /// is kept and only the companion is written; any other record there is
+    /// refused. The whole bytes are compared, not the stored trailer: an
+    /// orphan whose payload was damaged but whose trailer survived would
+    /// otherwise be certified by a new companion, and only a later reader
+    /// recomputing the checksum would refuse it.
     static func publish(_ record: AblationPassRecord, companion: Companion, setLabel: String, in folder: URL) throws {
         let data = record.encoded()
         guard AblationRunFolder.hex(data.suffix(SHA256.byteCount)) == companion.recordSHA256 else {
@@ -129,8 +125,9 @@ enum ProbeRecordStore {
         let url = recordURL(folder: folder, modelID: companion.modelID, trainerStep: companion.trainerStep, setLabel: setLabel)
         if FileManager.default.fileExists(atPath: url.path) {
             let existing = try Data(contentsOf: url)
-            guard AblationRunFolder.hex(existing.suffix(SHA256.byteCount)) == companion.recordSHA256 else {
-                throw StoreError.mismatch("\(url.path) holds another record and has no companion; remove it to rewrite")
+            guard existing == data else {
+                throw StoreError.mismatch("\(url.path) holds other bytes than this record and has no companion; "
+                                          + "remove it to rewrite")
             }
         } else {
             _ = try FileSafety.publishNewFile(data, to: url)

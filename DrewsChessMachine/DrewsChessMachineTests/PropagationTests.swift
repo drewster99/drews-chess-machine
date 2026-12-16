@@ -100,13 +100,15 @@ final class PropagationTests: XCTestCase {
         let site = try XCTUnwrap(network.ablationSites.first)
         let intact = try await network.evaluatePropagationIntact(boards: boards.planes, count: boards.count)
         let kept = try await network.evaluatePropagationPass(boards: boards.planes, count: boards.count, feeds: [:], intact: intact)
-        for sums in kept.absoluteChangeSums.values { XCTAssertEqual(sums.max(), 0) }
+        for sums in kept.absoluteChangeSums.values { XCTAssertTrue(sums.allSatisfy { $0 == 0 }, "every sum exactly 0, none NaN") }
         let removed = try await network.evaluatePropagationPass(
             boards: boards.planes, count: boards.count,
             feeds: [.valueConv: .init(keep: [Float](repeating: 0, count: site.keepElementCount),
                                       fill: [Float](repeating: 0, count: site.fillElementCount))], intact: intact)
-        XCTAssertEqual(removed.absoluteChangeSums[.policyIntermediate]?.max(), 0)
-        XCTAssertGreaterThan(removed.absoluteChangeSums[.valueFC1]?.max() ?? 0, 0)
+        XCTAssertEqual(removed.absoluteChangeSums[.policyIntermediate]?.allSatisfy { $0 == 0 }, true)
+        let changed = try XCTUnwrap(removed.absoluteChangeSums[.valueFC1])
+        XCTAssertTrue(changed.allSatisfy(\.isFinite), "Array.max() can drop a NaN")
+        XCTAssertGreaterThan(changed.max() ?? 0, 0)
     }
 
     /// Protects: the constant rule in its three cases: σ = 0 in a site whose
@@ -115,6 +117,21 @@ final class PropagationTests: XCTestCase {
     /// NaN.
     /// Fails if: the floor is dropped (a zero median makes σ = 0 relative,
     /// dividing by 0), or the comparison is strict on the wrong side.
+    /// Protects: propagation taps only sites the run mapped. A spatial map never maps `value.fc1`, and the stats
+    /// product refuses an unmapped site, so a tap there would demand statistics that cannot be made.
+    /// Fails if: an unmapped downstream site is tapped, or a mapped one is dropped.
+    func testPropagationTapsOnlyMappedSites() {
+        let arch = Fixtures.architecture
+        let catalog: [AblationSiteID] = [.stem, .blockState(block: 0), .blockState(block: 1), .policyIntermediate, .valueFC1]
+        let all = Set(catalog.map(\.description))
+        let everything = PropagationCLI.tapSites(of: .stem, catalog: catalog, mapped: all, architecture: arch)
+        XCTAssertTrue(everything.contains(.valueFC1))
+        let withoutHidden = PropagationCLI.tapSites(of: .stem, catalog: catalog, mapped: all.subtracting(["value.fc1"]),
+                                                    architecture: arch)
+        XCTAssertFalse(withoutHidden.contains(.valueFC1))
+        XCTAssertEqual(Set(withoutHidden), Set(everything).subtracting([.valueFC1]))
+    }
+
     func testTheConstantRuleInItsThreeCases() {
         XCTAssertEqual(AblationPropagation.change(meanAbsolute: 0.5, sigma: 0, siteMedianSigma: 2), .constant(absolute: 0.5))
         XCTAssertEqual(AblationPropagation.change(meanAbsolute: 0.5, sigma: 0, siteMedianSigma: 0), .constant(absolute: 0.5))
@@ -159,7 +176,8 @@ final class PropagationTests: XCTestCase {
         XCTAssertFalse(AblationPropagation.resolved(meanAbsolute: 0, floor: 0))
         let header = AblationPropagation.Header(
             schema: AblationPropagation.schema, site: "stem", build: 1, git: "x", modelFileSHA256: "m", sampleIndicesSHA256: "s",
-            puzzles: 1, chunkPositions: 1, agreement: nil,
+            puzzles: 1, chunkPositions: 1,
+            agreement: .init(puzzles: 1, solveDifferences: 0, maxNLLDifference: 0, withinTolerance: true, differenceAllowed: false),
             taps: [.init(site: "tower", units: 2, squares: 1, sigma: [1, 1], medianSigma: 1, intactMeanSquareTotal: 1,
                          nullPassMaxMeanAbsolute: 0, nullPassMeanAbsolute: [0])],
             passes: [])
@@ -201,14 +219,17 @@ final class PropagationTests: XCTestCase {
 
     /// Protects: a corrupted file is an error, never a trap or a silent
     /// value: a header whose unit count would overflow the size arithmetic,
-    /// a negative mean square, a NaN mean |Δ|.
+    /// a negative mean square, a NaN mean |Δ|, a network agreement that is
+    /// missing, contradicts its counts or failed beyond its allowance.
     /// Fails if: sizes are multiplied before they are bounded (an `Int.max`
     /// unit count traps), or values are accepted unchecked.
     func testACorruptedPropagationFileIsRefused() throws {
-        func header(units: Int) -> AblationPropagation.Header {
+        func header(units: Int, agreement: AblationPropagation.Agreement? = .init(
+            puzzles: 1, solveDifferences: 0, maxNLLDifference: 0, withinTolerance: true, differenceAllowed: false))
+            -> AblationPropagation.Header {
             AblationPropagation.Header(
                 schema: AblationPropagation.schema, site: "stem", build: 1, git: "x", modelFileSHA256: "m", sampleIndicesSHA256: "s",
-                puzzles: 1, chunkPositions: 1, agreement: nil,
+                puzzles: 1, chunkPositions: 1, agreement: agreement,
                 taps: [.init(site: "tower", units: units, squares: 1, sigma: [1], medianSigma: 1, intactMeanSquareTotal: 1,
                              nullPassMaxMeanAbsolute: 0, nullPassMeanAbsolute: [0])],
                 passes: [.init(unit: "stem.ch000", method: "zero")])
@@ -217,6 +238,14 @@ final class PropagationTests: XCTestCase {
         XCTAssertNoThrow(try AblationPropagation.File(header: header(units: 1), values: [0.5, 0.25]))
         XCTAssertThrowsError(try AblationPropagation.File(header: header(units: 1), values: [0.5, -0.25]))
         XCTAssertThrowsError(try AblationPropagation.File(header: header(units: 1), values: [.nan, 0.25]))
+        // The network's agreement is checked on read: missing, contradicting its counts, or failing unallowed.
+        XCTAssertThrowsError(try AblationPropagation.File(header: header(units: 1, agreement: nil), values: [0.5, 0.25]))
+        XCTAssertThrowsError(try AblationPropagation.File(header: header(units: 1, agreement: .init(
+            puzzles: 1, solveDifferences: 1, maxNLLDifference: 0, withinTolerance: true, differenceAllowed: false)),
+                                                          values: [0.5, 0.25]), "a within flag its counts contradict")
+        XCTAssertThrowsError(try AblationPropagation.File(header: header(units: 1, agreement: .init(
+            puzzles: 1, solveDifferences: 1, maxNLLDifference: 0, withinTolerance: false, differenceAllowed: true)),
+                                                          values: [0.5, 0.25]), "an allowance beyond the bound")
     }
 
     /// Protects: the sample is stratified by category (each category's share

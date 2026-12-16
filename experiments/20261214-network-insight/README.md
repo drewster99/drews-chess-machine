@@ -1215,7 +1215,7 @@ phase9/step_rates.py > phase9/step-rates.txt
 ## Phase 10 — cards: unit card, puzzle card, position microscope (A11) (2026-12-16)
 
 **Builds.** Code `77173571` and the second review's fixes (next commit); no data command and no frozen build (the phase lists
-none). Decisions and both review rounds: `documentation/plans-active/insight-plan-notes.md` "Phase 10".
+none). Decisions and the three review rounds: `documentation/plans-active/insight-plan-notes.md` "Phase 10".
 
 ### What the cards are
 

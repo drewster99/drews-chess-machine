@@ -91,7 +91,7 @@ extension AblationRunFolder {
                 return IndexedPuzzle(
                     index: index, id: meta?.id, name: probe.name, fen: meta?.fen ?? FENParser.fen(from: probe.state),
                     accepted: probe.acceptable.map(\.uci).sorted(), rating: meta?.rating,
-                    category: probe.category.rawValue, tags: Set(meta?.allThemes ?? []).sorted())
+                    category: probe.category.rawValue, tags: (meta?.themeTags ?? []).sorted())
             }
         }
 

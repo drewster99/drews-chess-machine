@@ -606,6 +606,8 @@ enum AblationRunFolder {
         if leftover != nil {
             SessionLogger.shared.log("[ABLATION] replacing \(url.path), left by an interrupted pass")
         }
-        _ = try FileSafety.replaceRegularFile(data, at: url, expectedIdentity: leftover?.identity)
+        // Exactly the file inspected, or a new one when there was none: a
+        // file that appeared since is refused, never overwritten.
+        _ = try FileSafety.publishOrReplace(data, at: url, inspectedIdentity: leftover?.identity)
     }
 }

@@ -3,7 +3,8 @@ import Foundation
 
 /// A frozen, ordered list of one lineage's checkpoints
 /// (`documentation/plans-active/NETWORK_INSIGHT_PLAN.md`, A1 / A2): each file's
-/// path, SHA-256, `model_id` and trainer step, sorted by trainer step.
+/// path, SHA-256, `model_id`, trainer step and lineage run ID, sorted by
+/// trainer step.
 ///
 /// Model ID and step come from the file's header through `ModelDescription`
 /// (the lineage record and `ModelFileStepReading`, what `--describe-model`
@@ -14,23 +15,39 @@ import Foundation
 /// would not. Two files at one trainer step are refused, naming both: a
 /// history can only have one state per step.
 ///
+/// Every file must carry the same lineage run ID (`LineageRecord.Run`, minted
+/// when a run starts and inherited by every exact resume). Steps alone cannot
+/// tell two runs apart: a probe log holding run A at 100,000 and run B at
+/// 101,000 would otherwise freeze into one list, the history would count their
+/// differences as learning and forgetting, and averaging would treat them as
+/// consecutive states of one training line. A file without a lineage record is
+/// refused for the same reason (its run is unknowable). Schema 1 lists, written
+/// before the run ID was recorded, still read; their entries carry no run ID
+/// (`lineageRunID == nil`), and averaging checks each file's run itself.
+///
 /// The list is written once (`--freeze-checkpoint-list`), and every later
 /// output names the list file's own SHA-256, so the probe records, histories,
 /// losses and averages built from it say which list they used; a record of a
 /// file missing from the list is refused (`entry(forModelFileSHA256:)`).
 struct CheckpointList: Sendable, Equatable {
-    static let schema = 1
+    /// The schema this build writes. Schema 1 (no run IDs) is still read.
+    static let schema = 2
+    static let readableSchemas: Set<Int> = [1, 2]
 
     struct Entry: Codable, Sendable, Equatable {
         let path: String
         let sha256: String
         let modelID: String
         let trainerStep: Int
+        /// The file's lineage run ID; nil only in a schema-1 list, which did
+        /// not record it.
+        let lineageRunID: String?
 
         enum CodingKeys: String, CodingKey {
             case path, sha256
             case modelID = "model_id"
             case trainerStep = "trainer_step"
+            case lineageRunID = "lineage_run_id"
         }
     }
 
@@ -38,6 +55,8 @@ struct CheckpointList: Sendable, Equatable {
         case empty
         case duplicateStep(step: Int, first: String, second: String)
         case noTrainerStep(path: String)
+        case noLineageRunID(path: String)
+        case mixedRuns(firstPath: String, firstRun: String, secondPath: String, secondRun: String)
         case unreadable(String)
         case notSorted(String)
         case fileChanged(path: String, listed: String, actual: String)
@@ -49,6 +68,11 @@ struct CheckpointList: Sendable, Equatable {
             case let .duplicateStep(step, first, second):
                 return "trainer step \(step) is held by two files: \(first) and \(second)"
             case .noTrainerStep(let path): return "\(path) records no trainer step"
+            case .noLineageRunID(let path):
+                return "\(path) records no lineage run ID; a list can only hold one run's checkpoints"
+            case let .mixedRuns(firstPath, firstRun, secondPath, secondRun):
+                return "\(firstPath) is from run \(firstRun) and \(secondPath) from run \(secondRun); "
+                    + "a list can only hold one run's checkpoints"
             case .unreadable(let detail): return "checkpoint list unreadable: \(detail)"
             case .notSorted(let detail): return "checkpoint list is not in trainer-step order: \(detail)"
             case let .fileChanged(path, listed, actual):
@@ -63,10 +87,11 @@ struct CheckpointList: Sendable, Equatable {
     let entries: [Entry]
 
     /// The list `described` checkpoints make, sorted by trainer step.
-    /// Refuses an empty list, a file without a trainer step and two files at
-    /// one step.
+    /// Refuses an empty list, a file without a trainer step, a file without a
+    /// lineage run ID, files of two runs and two files at one step.
     static func make(source: String, described: [Entry]) throws -> CheckpointList {
         guard !described.isEmpty else { throw ListError.empty }
+        try requireOneRun(described)
         let sorted = described.sorted { $0.trainerStep < $1.trainerStep }
         for (a, b) in zip(sorted, sorted.dropFirst()) where a.trainerStep == b.trainerStep {
             throw ListError.duplicateStep(step: a.trainerStep, first: a.path, second: b.path)
@@ -79,7 +104,28 @@ struct CheckpointList: Sendable, Equatable {
         let description = try ModelDescription.describe(fileAt: url)
         guard let step = description.stepReading.trainerStep else { throw ListError.noTrainerStep(path: url.path) }
         return Entry(path: url.path, sha256: try AblationRunFolder.fileSHA256(at: url),
-                     modelID: description.modelID, trainerStep: step)
+                     modelID: description.modelID, trainerStep: step,
+                     lineageRunID: try lineageRunID(of: description, path: url.path))
+    }
+
+    /// Refuses entries without a run ID or from more than one run, naming the
+    /// first offending file. Averaging also applies it to the files it loads,
+    /// whose own records decide when a schema-1 list recorded no run IDs.
+    static func requireOneRun(_ entries: [Entry]) throws {
+        guard let first = entries.first else { throw ListError.empty }
+        guard let run = first.lineageRunID else { throw ListError.noLineageRunID(path: first.path) }
+        for entry in entries {
+            guard let entryRun = entry.lineageRunID else { throw ListError.noLineageRunID(path: entry.path) }
+            guard entryRun == run else {
+                throw ListError.mixedRuns(firstPath: first.path, firstRun: run, secondPath: entry.path, secondRun: entryRun)
+            }
+        }
+    }
+
+    /// The run a described file belongs to, or a refusal naming the file.
+    static func lineageRunID(of description: ModelDescription, path: String) throws -> String {
+        guard case .recorded(let record) = description.lineage else { throw ListError.noLineageRunID(path: path) }
+        return record.run.lineageRunID
     }
 
     var modelIDs: Set<String> { Set(entries.map(\.modelID)) }
@@ -107,14 +153,23 @@ struct CheckpointList: Sendable, Equatable {
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw ListError.unreadable("\(url.path) is not a JSON object")
         }
-        guard object["schema"] as? Int == schema else {
-            throw ListError.unreadable("\(url.path): schema \(String(describing: object["schema"])), expected \(schema)")
+        guard let listSchema = object["schema"] as? Int, readableSchemas.contains(listSchema) else {
+            throw ListError.unreadable("\(url.path): schema \(String(describing: object["schema"])), "
+                                       + "expected one of \(readableSchemas.sorted())")
         }
         guard let source = object["source"] as? String, let raw = object["entries"] else {
             throw ListError.unreadable("\(url.path) has no source or entries")
         }
         let entries = try JSONDecoder().decode([Entry].self, from: JSONSerialization.data(withJSONObject: raw))
         guard !entries.isEmpty else { throw ListError.empty }
+        if listSchema == 1 {
+            if let recorded = entries.first(where: { $0.lineageRunID != nil }) {
+                throw ListError.unreadable("\(url.path): a schema-1 list records no run IDs, but \(recorded.path) has one")
+            }
+        } else {
+            // A schema-2 list is only ever written by `make`, one run throughout.
+            try requireOneRun(entries)
+        }
         for (a, b) in zip(entries, entries.dropFirst()) where a.trainerStep >= b.trainerStep {
             throw ListError.notSorted("\(a.path) (\(a.trainerStep)) before \(b.path) (\(b.trainerStep))")
         }

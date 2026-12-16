@@ -111,20 +111,20 @@ final class HeadAgreementTests: XCTestCase {
         // White Qd1 takes a pawn on d5 defended by the pawn on e6: a sacrifice.
         let defended = try FENParser.parse("4k3/8/4p3/3p4/8/8/8/3QK3 w - - 0 1")
         let qxd5 = try XCTUnwrap(MoveGenerator.legalMoves(for: defended).first { $0.uci == "d1d5" })
-        XCTAssertEqual(HeadAgreement.moveType(qxd5, in: defended), .sacrifice)
+        XCTAssertEqual(try HeadAgreement.moveType(qxd5, in: defended), .sacrifice)
         // The same capture with nothing defending: a capture.
         let free = try FENParser.parse("4k3/8/8/3p4/8/8/8/3QK3 w - - 0 1")
         let freeCapture = try XCTUnwrap(MoveGenerator.legalMoves(for: free).first { $0.uci == "d1d5" })
-        XCTAssertEqual(HeadAgreement.moveType(freeCapture, in: free), .capture)
+        XCTAssertEqual(try HeadAgreement.moveType(freeCapture, in: free), .capture)
         // A safe check and a quiet move.
         let check = try XCTUnwrap(MoveGenerator.legalMoves(for: free).first { $0.uci == "d1a4" })
-        XCTAssertEqual(HeadAgreement.moveType(check, in: free), .check)
+        XCTAssertEqual(try HeadAgreement.moveType(check, in: free), .check)
         let quiet = try XCTUnwrap(MoveGenerator.legalMoves(for: free).first { $0.uci == "e1f2" })
-        XCTAssertEqual(HeadAgreement.moveType(quiet, in: free), .quiet)
+        XCTAssertEqual(try HeadAgreement.moveType(quiet, in: free), .quiet)
         // A quiet promotion in reply takes nothing: the 1-ply count is of captures.
         let promotion = try FENParser.parse("4k3/8/8/8/8/8/1p6/4K2R w - - 0 1")
         let rookLift = try XCTUnwrap(MoveGenerator.legalMoves(for: promotion).first { $0.uci == "h1h4" })
-        XCTAssertEqual(HeadAgreement.moveType(rookLift, in: promotion), .quiet)
+        XCTAssertEqual(try HeadAgreement.moveType(rookLift, in: promotion), .quiet)
         // En passant gains a pawn.
         let passant = try FENParser.parse("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1")
         let exd6 = try XCTUnwrap(MoveGenerator.legalMoves(for: passant).first { $0.uci == "e5d6" })

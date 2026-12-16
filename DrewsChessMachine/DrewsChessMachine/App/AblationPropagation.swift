@@ -33,10 +33,12 @@ enum AblationPropagation {
     /// contention": a chunk's readback stays ≤ 512 MB); a larger chunk is
     /// refused per network, never run.
     static let maximumResidentBytes = 512 * 1_024 * 1_024
-    /// The largest share of the sample's puzzles a propagation network
-    /// allowed to differ by name may change: twice phase 5's worst allowed
-    /// readback network (591 of 90,378, 0.65 %), so an allowance covers the
-    /// bf16 fusion effect, never a broken graph.
+    /// The largest share of the puzzles a network allowed to differ by name
+    /// may change, for every named readback allowance (propagation networks,
+    /// and F3 / R7 / A5's readback networks through
+    /// `ActivationStatsRun.Agreement.allowable`): twice phase 5's worst
+    /// allowed readback network (591 of 90,378, 0.65 %), so an allowance
+    /// covers the bf16 fusion effect, never a broken graph.
     static let maximumAllowedDifferenceFraction = 0.0131
 
     // MARK: - Sample
@@ -155,7 +157,7 @@ enum AblationPropagation {
     /// stored σ (E[x²] − E[x]² in fp64) can keep ~1e-8 of rounding there,
     /// which a zero site median would turn into a huge ratio.
     static func referenceSigma(_ summary: ActivationStatistics.UnitSummary) -> Double {
-        summary.minimum == summary.maximum ? 0 : summary.standardDeviation
+        summary.exactStandardDeviation
     }
 
     /// A change is resolved above this multiple of its unit's null-pass
@@ -238,6 +240,25 @@ enum AblationPropagation {
             case withinTolerance = "within_tolerance"
             case differenceAllowed = "difference_allowed"
         }
+
+        /// Refuses an agreement over another puzzle count than its file's,
+        /// whose flags contradict its counts, or that neither agreed with
+        /// production nor was allowed to differ within
+        /// `maximumAllowedDifferenceFraction`: the rule the writer applied,
+        /// re-checked on read so an edited or foreign file is never shown.
+        func validate(puzzles expectedPuzzles: Int) throws {
+            guard puzzles == expectedPuzzles, puzzles > 0, (0...puzzles).contains(solveDifferences),
+                  maxNLLDifference.isFinite, maxNLLDifference >= 0 else {
+                throw PropagationError.file("the network's agreement covers \(puzzles) puzzles with \(solveDifferences) "
+                    + "changes, not the file's \(expectedPuzzles)")
+            }
+            let within = !AblationRunFolder.intactOutsideTolerance(solveDifferences: solveDifferences, puzzles: puzzles)
+            let allowable = Double(solveDifferences) <= maximumAllowedDifferenceFraction * Double(puzzles)
+            guard withinTolerance == within, !(within && differenceAllowed), within || (differenceAllowed && allowable) else {
+                throw PropagationError.file("the network's agreement with production (\(solveDifferences) of \(puzzles) "
+                    + "puzzles change solved) is neither within tolerance nor allowed")
+            }
+        }
     }
 
     struct Header: Codable, Equatable, Sendable {
@@ -295,6 +316,17 @@ enum AblationPropagation {
                     throw PropagationError.file("tap \(tap.site): \(tap.sigma.count) σ for \(tap.units) units × \(tap.squares), "
                         + "or a scale out of range")
                 }
+            }
+            // A network ran exactly when there is something downstream.
+            switch (header.agreement, header.taps.isEmpty) {
+            case (nil, true):
+                break
+            case (let agreement?, false):
+                try agreement.validate(puzzles: header.puzzles)
+            case (nil, false):
+                throw PropagationError.file("taps without the network's agreement with production")
+            case (.some, true):
+                throw PropagationError.file("an agreement without taps (no network runs for a site with none)")
             }
             guard header.taps.count <= 4_096, header.passes.count <= Self.maximumPasses,
                   values.count == header.passes.count * header.valuesPerPass else {
@@ -446,18 +478,10 @@ extension AblationRunFolder {
         "\(site).b\(build).\(hex(SHA256.hash(data: contents)).prefix(12)).prop"
     }
 
-    /// The propagation of units of `site` in the run, or nil when the run
-    /// holds none for it: the one reader (browser and tests). Refuses a file
-    /// of another model or sample than the manifest's.
-    static func propagationFile(site: String, runFolder: URL, run: StoredRun) throws -> AblationPropagation.File? {
-        guard let product = try analysisProduct(named: .propagation, schema: PropagationPayload.schema,
-                                                payload: PropagationPayload.self, runFolder: runFolder, run: run),
-              let entry = product.payload.sites.first(where: { $0.site == site }) else { return nil }
-        return try propagationFile(entry, product: product, runFolder: runFolder)
-    }
-
     /// Every propagation file of the run, by site, all read under one
-    /// manifest (the browser's "what feeds this unit" reads them all).
+    /// manifest: the one reader (the browser's "what feeds this unit" and the
+    /// 3D view read them all). Refuses a file of another model or sample
+    /// than the manifest's.
     static func propagationFiles(runFolder: URL, run: StoredRun) throws -> [String: AblationPropagation.File] {
         guard let product = try analysisProduct(named: .propagation, schema: PropagationPayload.schema,
                                                 payload: PropagationPayload.self, runFolder: runFolder, run: run) else {

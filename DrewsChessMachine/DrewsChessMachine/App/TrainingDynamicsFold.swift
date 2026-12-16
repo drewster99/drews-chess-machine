@@ -112,8 +112,4 @@ enum TrainingDynamicsFold {
     static func intValue(after marker: String, in line: Substring) -> Int? {
         field(after: marker, in: line).flatMap { Int($0) }
     }
-
-    static func doubleValue(after marker: String, in line: Substring) -> Double? {
-        field(after: marker, in: line).flatMap { Double($0) }
-    }
 }

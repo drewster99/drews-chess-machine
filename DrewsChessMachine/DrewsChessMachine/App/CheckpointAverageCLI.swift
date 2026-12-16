@@ -109,11 +109,23 @@ enum CheckpointAverageCLI {
                 try CheckpointList.requireUnchanged(entry, actualSHA256: identity.fileSHA256)
                 sources.append((entry, file))
             }
+            // One training run only, whatever the list's schema: a schema-1
+            // list recorded no run IDs, so each file's own record decides.
+            try CheckpointList.requireOneRun(sources.map { source in
+                CheckpointList.Entry(path: source.entry.path, sha256: source.entry.sha256, modelID: source.entry.modelID,
+                                     trainerStep: source.entry.trainerStep,
+                                     lineageRunID: source.file.safetensorsProvenance?.lineage.record?.run.lineageRunID)
+            })
         } catch {
             fail("error: sources: \(error.localizedDescription)", code: .sourcesUnusable)
         }
         guard let newest = sources.last else { fail("error: no sources", code: .usage) }
         let architecture = newest.file.architecture
+        // The derivation names the newest source's own format, as
+        // `ModelDerivation` does, never this build's.
+        guard let newestFormatVersion = newest.file.architectureFormat?.formatVersion else {
+            fail("error: \(newest.entry.path) records no architecture format", code: .sourcesUnusable)
+        }
         guard sources.allSatisfy({ $0.file.architecture == architecture }) else {
             fail("error: the sources' architectures differ; only one architecture can be averaged", code: .sourcesUnusable)
         }
@@ -164,7 +176,7 @@ enum CheckpointAverageCLI {
             arguments["batch_norm_layers"] = String(calibrated.layers)
             let derivation = ModelDerivation.DerivationRecord(
                 modelID: modelID, parentModelID: parent.modelID, sourceFile: URL(fileURLWithPath: newest.entry.path).lastPathComponent,
-                sourceSHA256: newest.entry.sha256, sourceFormatVersion: ArchitectureFormat.currentVersion,
+                sourceSHA256: newest.entry.sha256, sourceFormatVersion: newestFormatVersion,
                 createdAtUnix: createdAtUnix, build: "\(BuildInfo.buildNumber) (\(BuildInfo.gitHash)\(BuildInfo.gitDirty ? "*" : ""))",
                 operations: [ModelDerivation.OperationRecord(operation: creator, arguments: arguments,
                                                              changedArchitectureFields: [], rewrittenTensors: [])])

@@ -201,15 +201,21 @@ enum ActivationStatsCLI {
 
     /// The puzzle set the readback check runs on (default: large).
     private static func openBattery(_ arguments: InsightCLIArguments) -> ProbeModelCLI.ProbeBattery {
-        do {
-            let set: AblationMapCLI.PuzzleSet
-            switch (arguments.values[AblationMapCLI.setFlag], arguments.values[ProbeModelCLI.setFileFlag]) {
-            case (nil, nil): set = .large
-            case (let name?, nil): set = try AblationIndexCLI.bundledOrLarge(name)
-            case (nil, let path?): set = .file(path)
-            case (.some, .some):
-                fail("error: \(AblationMapCLI.setFlag) and \(ProbeModelCLI.setFileFlag) are exclusive", code: .usage)
+        let set: AblationMapCLI.PuzzleSet
+        switch (arguments.values[AblationMapCLI.setFlag], arguments.values[ProbeModelCLI.setFileFlag]) {
+        case (nil, nil): set = .large
+        case (let name?, nil):
+            // A set name that is not one is a usage error, not an unusable set.
+            do {
+                set = try AblationIndexCLI.bundledOrLarge(name)
+            } catch {
+                fail("error: \(error.localizedDescription)", code: .usage)
             }
+        case (nil, let path?): set = .file(path)
+        case (.some, .some):
+            fail("error: \(AblationMapCLI.setFlag) and \(ProbeModelCLI.setFileFlag) are exclusive", code: .usage)
+        }
+        do {
             return try AblationMapCLI.openBattery(for: set)
         } catch {
             fail("error: puzzle set: \(error.localizedDescription)", code: .setUnusable)
@@ -224,6 +230,13 @@ enum ActivationStatsCLI {
         -> (ActivationReadbackNetworks, [ActivationStatsRun.Agreement]) {
         do {
             let networks = try ActivationReadbackNetworks(file: model.file, sites: sites, label: label)
+            // An allowance naming no site this command reads (a typo) would
+            // silently allow nothing; refuse it.
+            let unknown = allowed.subtracting(networks.sites.map(\.id.description))
+            guard unknown.isEmpty else {
+                fail("error: \(allowDifferenceFlag) names \(unknown.sorted().joined(separator: ", ")), not a site this command "
+                     + "reads", code: .usage)
+            }
             let start = Date()
             let agreements = try networks.agreements(battery: battery, chunk: chunk, allowingDifferenceAt: allowed) { agreement in
                 say(String(format: "%@ readback network %@ (chunk %d): %d of %d puzzles change solved against production, "
@@ -235,7 +248,9 @@ enum ActivationStatsCLI {
             let refused = agreements.filter { !$0.accepted }.flatMap(\.sites)
             guard refused.isEmpty else {
                 fail("error: the readback networks of \(refused.joined(separator: ", ")) differ from production on more "
-                     + "than one puzzle in a thousand; nothing was written", code: .readbackDisagrees)
+                     + "than one puzzle in a thousand, not allowed by name or beyond the "
+                     + "\(AblationPropagation.maximumAllowedDifferenceFraction) an allowance may cover; nothing was written",
+                     code: .readbackDisagrees)
             }
             return (networks, agreements)
         } catch {

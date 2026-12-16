@@ -150,10 +150,27 @@ enum AblationPairsCLI {
                 say("\(method.rawValue): \(chosen.pairs.filter { $0.kind != .null }.count) chosen pairs, "
                     + "\(chosen.pairs.filter { $0.kind == .null }.count) nulls, \(chosen.curves.count) curves")
             }
+            // The map's reference sample (schema-2 maps record it; schema 1 did not).
+            let mapReference: String?
+            switch opened.stored.manifest["reference_sample"] {
+            case nil, is NSNull:
+                mapReference = nil
+            case let sample as [String: Any]:
+                guard let digest = sample["positions_sha256"] as? String else {
+                    throw AblationRunFolder.FolderError.manifest("the map's reference sample names no positions_sha256")
+                }
+                mapReference = digest
+            default:
+                throw AblationRunFolder.FolderError.manifest("the map's reference_sample is not an object")
+            }
             let plan = AblationPairPlan(
                 schema: AblationPairPlan.currentSchema, mapRun: mapURL.path, modelPath: modelPath, modelFileSHA256: model.identity.fileSHA256,
                 setID: setID, setFingerprintSHA256: opened.puzzles.setFingerprintSHA256, puzzles: opened.puzzles.puzzles.count,
-                split: AblationPuzzleHalf.rule, seed: seed, similaritySHA256: digests, pairs: pairs, curves: curves)
+                split: AblationPuzzleHalf.rule, seed: seed, similaritySHA256: digests,
+                mapReferencePositionsSHA256: mapReference, pairs: pairs, curves: curves)
+            if plan.needsMeans && mapReference == nil {
+                say("note: the map recorded no reference sample, so the mean arms' sample cannot be checked against it")
+            }
             _ = try FileSafety.writeNewFile(try plan.encoded(), at: outURL)
             say("wrote \(outURL.path)")
         } catch {
@@ -188,7 +205,7 @@ enum AblationPairsCLI {
             referencePositions = try arguments.positiveInt(AblationMapCLI.referencePositionsFlag,
                                                            defaultValue: AblationMapCLI.defaultReferencePositions)
             resume = arguments.switches.contains(AblationMapCLI.resumeFlag)
-            chunkPositions = try arguments.positiveInt(AblationInterventionRun.chunkFlag,
+            chunkPositions = try arguments.chunkPositions(AblationInterventionRun.chunkFlag,
                                                        defaultValue: ProbeModelCLI.forwardChunkPositions)
         } catch {
             fail("error: \(error.localizedDescription)", code: .usage)
@@ -201,9 +218,7 @@ enum AblationPairsCLI {
         } catch {
             fail("error: \(planURL.path): \(error.localizedDescription)", code: .inputUnusable)
         }
-        let needsMeans = plan.pairs.contains { $0.method == AblationMapCLI.Method.mean.rawValue }
-            || plan.curves.contains { $0.method == AblationMapCLI.Method.mean.rawValue }
-        if needsMeans && referenceCorpus == nil {
+        if plan.needsMeans && referenceCorpus == nil {
             fail("error: the plan has mean-ablation arms: \(AblationMapCLI.referenceCorpusFlag) is required", code: .usage)
         }
         let made: (inputs: AblationInterventionRun.Inputs, battery: ProbeModelCLI.ProbeBattery, reference: [String: Any]?)
@@ -221,6 +236,14 @@ enum AblationPairsCLI {
         }
         guard made.battery.testSet.fingerprintSHA256 == plan.setFingerprintSHA256, inputs.probes.count == plan.puzzles else {
             fail("error: the puzzle set is not the one the pairs were chosen on", code: .setUnusable)
+        }
+        do {
+            let runReference = made.reference?["positions_sha256"] as? String
+            if try plan.checkReferenceSample(runPositionsSHA256: runReference) == .mapUnrecorded {
+                say("note: the map recorded no reference sample; the mean arms use \(runReference ?? "-"), unchecked against it")
+            }
+        } catch {
+            fail("error: \(AblationMapCLI.referenceCorpusFlag): \(error.localizedDescription)", code: .inputUnusable)
         }
         let unitsByName: [String: AblationMapCLI.Unit]
         do {

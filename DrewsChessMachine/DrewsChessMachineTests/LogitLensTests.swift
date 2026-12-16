@@ -155,8 +155,10 @@ final class LogitLensTests: XCTestCase {
     /// Protects: the CLI's tuned-lens fitting (`tunedLenses`) reads the right
     /// columns from a statistics folder, single-model or paired (the model's
     /// own role): the last block's map onto itself is the identity, an earlier
-    /// block's is not, and a folder of another model is refused. Fails if the
-    /// column lookup picked another site, the other model's role, or `.tower`.
+    /// block's is not, and a folder of another model, or holding a site whose
+    /// readback check failed, is refused. Fails if the column lookup picked
+    /// another site, the other model's role, or `.tower`, or a failed readback
+    /// check is read.
     func testTunedLensesReadTheModelsOwnColumns() async throws {
         try Fixtures.requireMetal()
         let arch = Fixtures.architecture
@@ -182,6 +184,13 @@ final class LogitLensTests: XCTestCase {
             XCTAssertEqual(reference["target_site"] as? String, "block1.state")
             XCTAssertThrowsError(try LogitLensCLI.tunedLenses(statsURL: folder, fileSHA256: "another", arch: arch))
         }
+        // A folder holding a site whose readback network disagreed with production (and was not allowed to) is
+        // refused by the one reader every consumer uses, the lens and the microscope included.
+        let disagreeing = try InsightStatisticsFixtures.write(
+            kind: "single", sites: ["block0.state", "block1.state"].map { .init(name: $0, units: 16, squares: 64) },
+            values: Dictionary(uniqueKeysWithValues: ActivationSample.Fold.allCases.map { ($0, values) }),
+            count: boards.count, models: [("model", "fixture")], disagreeingSites: ["block0.state"], testCase: self)
+        XCTAssertThrowsError(try LogitLensCLI.tunedLenses(statsURL: disagreeing, fileSHA256: "fixture", arch: arch))
     }
 
     /// Protects: the tuned lens's target is the last block's state, which on

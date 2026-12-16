@@ -55,6 +55,18 @@ struct InsightCLIArguments {
         return value
     }
 
+    /// Positions per GPU submission: 1…`ProbeModelCLI.forwardChunkPositions`,
+    /// or `defaultValue` when the flag is absent. Checked here, with the other
+    /// usage errors, so an out-of-range chunk exits with the command's usage
+    /// status rather than after its inputs are loaded.
+    func chunkPositions(_ flag: String, defaultValue: Int) throws -> Int {
+        let value = try positiveInt(flag, defaultValue: defaultValue)
+        guard value <= ProbeModelCLI.forwardChunkPositions else {
+            throw UsageError(message: "\(flag) takes 1…\(ProbeModelCLI.forwardChunkPositions), got \(value)")
+        }
+        return value
+    }
+
     /// A comma-separated list of whole numbers.
     func intList(_ flag: String) throws -> [Int] {
         let raw = try required(flag)

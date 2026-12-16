@@ -55,29 +55,6 @@ enum NegativeAdvantageAudit {
         return target.map { $0 / total }
     }
 
-    /// The positive branch's loss term (unweighted): CE(t, softmax(z)).
-    static func positiveLoss(logits: [Float], legal: [Int], played: Int, epsilon: Double) -> Double {
-        // log p from the log-sum-exp, finite where p itself underflows.
-        let normalizer = logSumExp(logits.map(Double.init))
-        let t = positiveTarget(cells: logits.count, legal: legal, played: played, epsilon: epsilon)
-        return zip(t, logits).reduce(0.0) { $1.0 > 0 ? $0 - $1.0 * (Double($1.1) - normalizer) : $0 }
-    }
-
-    /// The unlikelihood term (unweighted): −log Σ_{legal j ≠ played} p_j =
-    /// logsumexp(z) − logsumexp(z over the other legal moves), as the graph
-    /// computes it (two log-sum-exps, finite even when the other moves'
-    /// probabilities underflow); 0 with a single legal move.
-    static func unlikelihoodLoss(logits: [Float], legal: [Int], played: Int) -> Double {
-        let others = legal.filter { $0 != played }
-        guard !others.isEmpty else { return 0 }
-        return logSumExp(logits.map(Double.init)) - logSumExp(others.map { Double(logits[$0]) })
-    }
-
-    static func logSumExp(_ values: [Double]) -> Double {
-        guard let top = values.max() else { return -.infinity }
-        return top + log(values.reduce(0.0) { $0 + exp($1 - top) })
-    }
-
     /// The softmax restricted to `cells` (its own maximum subtracted), as a
     /// map from cell to probability.
     static func restrictedSoftmax(_ logits: [Float], cells: [Int]) -> [Int: Double] {

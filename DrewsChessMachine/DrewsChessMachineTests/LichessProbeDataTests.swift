@@ -200,4 +200,15 @@ final class LichessProbeDataTests: XCTestCase {
     func testParseUCIRejectsBadPromotion() {
         XCTAssertNil(LichessProbeData.parseUCI("a7a8x"))
     }
+
+    /// Protects: one theme-membership rule for every insight product: `all_themes` once per tag, never the raw theme.
+    /// Fails if: a repeated tag counts a puzzle twice in one group, or a puzzle with no `all_themes` joins its raw
+    /// theme's group in one product but not another.
+    func testThemeTagsAreTheDistinctAllThemes() {
+        func metadata(_ all: [String]?) -> LichessProbeData.PuzzleMetadata {
+            LichessProbeData.PuzzleMetadata(id: "p", theme: "fork", rating: 1500, fen: "", bestMoveUci: "e2e4", allThemes: all)
+        }
+        XCTAssertEqual(metadata(["fork", "pin", "fork"]).themeTags, ["fork", "pin"])
+        XCTAssertEqual(metadata(nil).themeTags, [])
+    }
 }

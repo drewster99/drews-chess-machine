@@ -168,7 +168,7 @@ enum AblationAffineCLI {
             referencePositions = try arguments.positiveInt(AblationMapCLI.referencePositionsFlag,
                                                            defaultValue: AblationMapCLI.defaultReferencePositions)
             resume = arguments.switches.contains(AblationMapCLI.resumeFlag)
-            chunkPositions = try arguments.positiveInt(AblationInterventionRun.chunkFlag,
+            chunkPositions = try arguments.chunkPositions(AblationInterventionRun.chunkFlag,
                                                        defaultValue: ProbeModelCLI.forwardChunkPositions)
         } catch {
             fail("error: \(error.localizedDescription)", code: .usage)

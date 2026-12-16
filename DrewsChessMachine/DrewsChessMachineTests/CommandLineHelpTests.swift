@@ -36,6 +36,28 @@ final class CommandLineHelpTests: XCTestCase {
         XCTAssertNil(CommandLineHelp.request(in: ["--helpme", "-help", "--h"]))
     }
 
+    /// A process exit status is 8 bits: `exit(264)` reaches the shell as 8,
+    /// which another command already uses. Three commands once documented (and
+    /// returned) 260–285; every status the help text names must fit in 0…255.
+    func testEveryDocumentedExitStatusFitsInEightBits() throws {
+        let collapsed = CommandLineHelp.usageText
+            .replacingOccurrences(of: #"\n\s+"#, with: " ", options: .regularExpression)
+        let sentence = try NSRegularExpression(pattern: #"\b[Ee]xit(?:s| status:?)? (\d[^.]*)"#)
+        let number = try NSRegularExpression(pattern: #"(?<![\d,.])(\d+)(?![\d,])"#)
+        let text = collapsed as NSString
+        var documented: [Int] = []
+        for match in sentence.matches(in: collapsed, range: NSRange(location: 0, length: text.length)) {
+            let clause = text.substring(with: match.range(at: 1)) as NSString
+            for found in number.matches(in: clause as String, range: NSRange(location: 0, length: clause.length)) {
+                let digits = clause.substring(with: found.range(at: 1))
+                let value = try XCTUnwrap(Int(digits))
+                documented.append(value)
+            }
+        }
+        XCTAssertFalse(documented.isEmpty, "the scan must find the documented statuses")
+        XCTAssertEqual(documented.filter { $0 > 255 }, [], "an exit status above 255 wraps modulo 256")
+    }
+
     func testUsageTextDocumentsBothHelpSpellings() {
         let usageLines = CommandLineHelp.usageText.split(separator: "\n")
         XCTAssertTrue(usageLines.contains { $0.contains("--help, -h") },

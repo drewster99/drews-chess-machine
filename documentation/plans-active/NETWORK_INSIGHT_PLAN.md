@@ -1,7 +1,7 @@
 # Network insight tools: ablation browser second release and interpretability analyses
 
 Owner requests 2026-12-13 / 2026-12-14. Builds on `NETWORK_ABLATION_MAP_PLAN.md` (the ablation map, its run
-folders and the first browser). Status: **planned, revision 3** (2026-12-14; owner: do every item the owner asked
+folders and the first browser). Status: **implemented, revision 3** (phases 1-11 done 2026-12-16, see the phase table; planned 2026-12-14; owner: do every item the owner asked
 for, plus every analysis all three idea lists proposed, folding them together where they overlap); implementation
 starts after the first release's review fixes land, unattended, phase by phase, by agents that read only this plan
 (see "Running unattended").
@@ -325,7 +325,7 @@ build"), and that guard stays. So new products never resume the map.
 - **Lock and publication** as F0: the run folder's `.lock` is held for the whole command, and every file is
   published through `FileSafety`.
 - **One reader.** `AblationRunFolder` gains `analysisProduct(named:)`, the only reader of `analysis/`, used by the
-  browser and the report.
+  browser and the CLI products (the HTML report, as built, reads only the run's own files).
 
 ### F1 Board labels (phase 3)
 

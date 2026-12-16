@@ -169,19 +169,45 @@ extension AblationRunFolder {
         }
     }
 
-    /// The stored zero-method unit passes a replay re-runs for one site: the
-    /// first, middle and last of the site's recorded zero passes by unit
-    /// name (zero needs no means, so the check does not depend on legacy
-    /// means). Fewer when the site holds fewer.
-    static func replayUnits(site: AblationSiteID, all: [AblationMapCLI.Unit], passesURL: URL) -> [AblationMapCLI.Unit] {
+    /// The sites an earlier product generation listed (`previous`) that the
+    /// new one (`next`) no longer does. A generation over another sample or
+    /// model file starts its product afresh (the means, statistics and
+    /// propagation `merging` rules); the command says which sites that
+    /// dropped, whose files stay on disk but are no longer reachable, rather
+    /// than leaving the manifest to lose them unannounced.
+    static func droppedSites(previous: [String], next: [String]) -> [String] {
+        Set(previous).subtracting(next).sorted()
+    }
+
+    /// The stored unit passes of `method` a replay re-runs for one site: the
+    /// first, middle and last of the site's recorded passes by unit name.
+    /// Fewer when the site holds fewer.
+    static func replayUnits(site: AblationSiteID, all: [AblationMapCLI.Unit], passesURL: URL,
+                            method: AblationMapCLI.Method) -> [AblationMapCLI.Unit] {
         let recorded = all.filter { unit in
             unit.site == site
-                && FileManager.default.fileExists(atPath: recordURL(passesURL, unit: unit.name, method: .zero).path)
+                && FileManager.default.fileExists(atPath: recordURL(passesURL, unit: unit.name, method: method).path)
         }.sorted { $0.name < $1.name }
         guard !recorded.isEmpty else { return [] }
         let picks = [0, recorded.count / 2, recorded.count - 1]
         var seen = Set<Int>()
         return picks.filter { seen.insert($0).inserted }.map { recorded[$0] }
+    }
+
+    /// The method a replay of `site` re-runs and its passes: zero when the
+    /// site holds zero passes (zero needs no means, so the check never
+    /// depends on legacy means); else, on a run of the current schema, mean
+    /// (a mean-only map), whose means are the run's own (`readableMeans`). A
+    /// schema-1 mean-only site has nothing a replay can re-run: its means are
+    /// the legacy arrays, and the regenerated ones need the replay first.
+    /// Nil when nothing can be replayed.
+    static func replayPasses(site: AblationSiteID, all: [AblationMapCLI.Unit], passesURL: URL,
+                             run: StoredRun) -> (method: AblationMapCLI.Method, units: [AblationMapCLI.Unit])? {
+        let zero = replayUnits(site: site, all: all, passesURL: passesURL, method: .zero)
+        if !zero.isEmpty { return (.zero, zero) }
+        guard run.schema == currentSchema else { return nil }
+        let mean = replayUnits(site: site, all: all, passesURL: passesURL, method: .mean)
+        return mean.isEmpty ? nil : (.mean, mean)
     }
 
     // MARK: - Means regenerated from a recipe

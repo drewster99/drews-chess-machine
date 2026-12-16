@@ -127,20 +127,36 @@ struct BoardConceptLabels: Sendable {
     /// one fact SAN does not spell out (a pawn capturing onto an empty
     /// square). Throws for a move that is not legal here.
     func moveTypes(_ move: ChessMove) throws -> MoveTypes {
+        try Self.moveTypes(move, in: state, legalMoves: legalMoves)
+    }
+
+    /// `move`'s types in `state`, whose legal moves are `legalMoves` (SAN's
+    /// disambiguation needs them): the one move-type rule, for callers that
+    /// need only this and not a position's other labels (head agreement,
+    /// A7). Capture is `isCapture`, the board fact SAN's "x" spells.
+    static func moveTypes(_ move: ChessMove, in state: GameState, legalMoves: [ChessMove]) throws -> MoveTypes {
         let san = try SANFormatter.san(for: move, in: state, legalMoves: legalMoves)
         var types: MoveTypes = []
-        if san.contains("x") { types.insert(.capture) }
+        let captures = isCapture(move, in: state)
+        if captures { types.insert(.capture) }
         if san.hasSuffix("+") || san.hasSuffix("#") { types.insert(.check) }
         if san.hasPrefix("O-O") { types.insert(.castling) }
         if let promotion = move.promotion {
             types.insert(.promotion)
             if promotion != .queen { types.insert(.underpromotion) }
         }
-        if state.board[move.fromRow * 8 + move.fromCol]?.type == .pawn, move.fromCol != move.toCol,
-           state.board[move.toRow * 8 + move.toCol] == nil {
-            types.insert(.enPassant)
-        }
+        if captures, state.board[move.toRow * 8 + move.toCol] == nil { types.insert(.enPassant) }
         return types
+    }
+
+    /// Whether `move` captures in `state`: a piece stands on its target, or a
+    /// pawn moves diagonally onto an empty square (en passant). The one
+    /// capture test: move types, and head agreement's count of the
+    /// opponent's best reply capture.
+    static func isCapture(_ move: ChessMove, in state: GameState) -> Bool {
+        if state.board[move.toRow * 8 + move.toCol] != nil { return true }
+        guard let piece = state.board[move.fromRow * 8 + move.fromCol] else { return false }
+        return piece.type == .pawn && move.fromCol != move.toCol
     }
 
     /// The position after `move` is checkmate, stalemate or neither.

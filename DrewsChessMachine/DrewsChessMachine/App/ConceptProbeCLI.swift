@@ -29,8 +29,8 @@ import Foundation
 /// chosen, the validation errors of the grid, test metrics of the probe and of
 /// its control, selectivity, the weights and intercept).
 ///
-/// Exit status: 0 done; 260 usage; 261 model, sample or statistics
-/// unusable; 262 output unusable; 263 a pass failed; 264 the replay check
+/// Exit status: 0 done; 145 usage; 146 model, sample or statistics
+/// unusable; 147 output unusable; 148 a pass failed; 149 the replay check
 /// failed.
 enum ConceptProbeCLI {
     static let flag = "--concept-probes"
@@ -42,11 +42,11 @@ enum ConceptProbeCLI {
     static let controlStreamName = "concept_probe.control"
 
     private enum ExitCode: Int32 {
-        case usage = 260
-        case inputUnusable = 261
-        case outputUnusable = 262
-        case passFailed = 263
-        case replayFailed = 264
+        case usage = 145
+        case inputUnusable = 146
+        case outputUnusable = 147
+        case passFailed = 148
+        case replayFailed = 149
     }
 
     private static func fail(_ message: String, code: ExitCode) -> Never {
@@ -200,14 +200,8 @@ enum ConceptProbeCLI {
             guard (1...8_192).contains(manifest.chunkPositions) else {
                 throw ActivationStatistics.StatisticsError.shape("\(statsURL.path) records chunk \(manifest.chunkPositions)")
             }
-            // Every site's readback agreement, as the statistics recorded it.
-            for site in manifest.sites {
-                guard let agreement = manifest.agreements.first(where: { $0.sites == [site.site] }) else {
-                    throw ActivationStatistics.StatisticsError.shape("\(statsURL.path) records no readback check of \(site.site)")
-                }
-                try agreement.validate(site: site.site, puzzles: nil, setFingerprintSHA256: nil, allowsNamedDifference: true,
-                                       source: statsURL.path)
-            }
+            // Every site's readback agreement was validated by
+            // `ActivationStatsFile.read`, the one place it is checked.
             return Inputs(file: file, identity: identity, sampleSHA256: sampleSHA256, positions: positions, stored: stored)
         }
     }

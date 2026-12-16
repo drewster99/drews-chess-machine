@@ -7,6 +7,24 @@ import XCTest
 /// audit computes is the training step's on the same batch; the audit's
 /// forward passes leave the snapshot trainer's state unchanged.
 final class NegativeAdvantageAuditTests: XCTestCase {
+    /// The positive branch's loss term (unweighted): CE(t, softmax(z)), the
+    /// oracle whose central differences the analytic gradient must match.
+    /// log p from the log-sum-exp, finite where p itself underflows.
+    private static func positiveLoss(logits: [Float], legal: [Int], played: Int, epsilon: Double) -> Double {
+        let normalizer = PolicyMargin.logSumExp(logits.map(Double.init))
+        let t = NegativeAdvantageAudit.positiveTarget(cells: logits.count, legal: legal, played: played, epsilon: epsilon)
+        return zip(t, logits).reduce(0.0) { $1.0 > 0 ? $0 - $1.0 * (Double($1.1) - normalizer) : $0 }
+    }
+
+    /// The unlikelihood term (unweighted): −log Σ_{legal j ≠ played} p_j =
+    /// logsumexp(z) − logsumexp(z over the other legal moves), as the graph
+    /// computes it; 0 with a single legal move.
+    private static func unlikelihoodLoss(logits: [Float], legal: [Int], played: Int) -> Double {
+        let others = legal.filter { $0 != played }
+        guard !others.isEmpty else { return 0 }
+        return PolicyMargin.logSumExp(logits.map(Double.init)) - PolicyMargin.logSumExp(others.map { Double(logits[$0]) })
+    }
+
     /// Protects: the gradients at the logits of the positive branch
     /// (fixed-total smoothed CE) and of the unlikelihood branch equal central
     /// finite differences of the two loss terms, within 1e-4, for a positive
@@ -27,10 +45,10 @@ final class NegativeAdvantageAuditTests: XCTestCase {
                 up[cell] += Float(h)
                 down[cell] -= Float(h)
                 let step = Double(up[cell]) - Double(down[cell])
-                let positive = max(0, advantage) * (NegativeAdvantageAudit.positiveLoss(logits: up, legal: legal, played: played, epsilon: epsilon)
-                    - NegativeAdvantageAudit.positiveLoss(logits: down, legal: legal, played: played, epsilon: epsilon)) / step
-                let negative = max(0, -advantage) * (NegativeAdvantageAudit.unlikelihoodLoss(logits: up, legal: legal, played: played)
-                    - NegativeAdvantageAudit.unlikelihoodLoss(logits: down, legal: legal, played: played)) / step
+                let positive = max(0, advantage) * (Self.positiveLoss(logits: up, legal: legal, played: played, epsilon: epsilon)
+                    - Self.positiveLoss(logits: down, legal: legal, played: played, epsilon: epsilon)) / step
+                let negative = max(0, -advantage) * (Self.unlikelihoodLoss(logits: up, legal: legal, played: played)
+                    - Self.unlikelihoodLoss(logits: down, legal: legal, played: played)) / step
                 XCTAssertEqual(analytic.positive[cell], positive, accuracy: 1e-4, "positive, cell \(cell), A \(advantage)")
                 XCTAssertEqual(analytic.negative[cell], negative, accuracy: 1e-4, "negative, cell \(cell), A \(advantage)")
             }
@@ -89,9 +107,9 @@ final class NegativeAdvantageAuditTests: XCTestCase {
             XCTAssertEqual(negativeAudit[cell], Double(graphNegative[cell]), accuracy: 1e-5, "negative, cell \(cell)")
         }
         let graphLosses = try [positive, unlikelihood].map { ChessNetwork.readFloatsFP32(from: try XCTUnwrap(results[$0]), count: 1)[0] }
-        XCTAssertEqual(NegativeAdvantageAudit.positiveLoss(logits: logits, legal: legal, played: played, epsilon: Double(epsilon)),
+        XCTAssertEqual(Self.positiveLoss(logits: logits, legal: legal, played: played, epsilon: Double(epsilon)),
                        Double(graphLosses[0]), accuracy: 1e-4)
-        XCTAssertEqual(NegativeAdvantageAudit.unlikelihoodLoss(logits: logits, legal: legal, played: played),
+        XCTAssertEqual(Self.unlikelihoodLoss(logits: logits, legal: legal, played: played),
                        Double(graphLosses[1]), accuracy: 1e-4)
     }
 
@@ -109,7 +127,7 @@ final class NegativeAdvantageAuditTests: XCTestCase {
         XCTAssertEqual(gradients.negative[0], 1, accuracy: 1e-12)
         XCTAssertEqual(gradients.negative[1], -q1, accuracy: 1e-12)
         XCTAssertEqual(gradients.negative[2], -q2, accuracy: 1e-12)
-        XCTAssertEqual(NegativeAdvantageAudit.unlikelihoodLoss(logits: logits, legal: [0, 1, 2], played: 0),
+        XCTAssertEqual(Self.unlikelihoodLoss(logits: logits, legal: [0, 1, 2], played: 0),
                        1_000 - log(1 + exp(-1.0)), accuracy: 1e-9)
     }
 

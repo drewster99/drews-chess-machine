@@ -94,6 +94,17 @@ enum LichessProbeData {
         /// fingerprint, so adding it changed no set's identity; the ablation
         /// map's per-tag breakdown reads it.
         let allThemes: [String]?
+
+        /// The puzzle's theme tags as every insight product groups by them:
+        /// `allThemes` with repeats dropped (first appearance kept), empty
+        /// when the file has none. The one membership rule, so a puzzle is in
+        /// the same theme groups, once each, in the map (R1), the lens (A4),
+        /// saliency (A6), head agreement (A7) and Stockfish loss (B1); the
+        /// raw `theme` string is never a fallback.
+        var themeTags: [String] {
+            var seen: Set<String> = []
+            return (allThemes ?? []).filter { seen.insert($0).inserted }
+        }
     }
 
     /// One parsed set file: the set with its identity, and per-puzzle

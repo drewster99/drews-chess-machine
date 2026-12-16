@@ -128,4 +128,23 @@ final class StockfishLossTests: XCTestCase {
         let otherHash = StockfishLoss.EngineIdentity(binarySHA256: "abc", idName: "SF", depth: 12, threads: 1, hashMB: 128, multiPV: 1)
         XCTAssertTrue(try StockfishLoss.loadCache(folder: folder, engine: otherHash).isEmpty)
     }
+
+    /// Protects: a loss group under the 30-puzzle minimum shows its counts only (ST4), like every other insight product.
+    /// Fails if: a mean or median is written for a group of ten puzzles, or the rule hides a group's statistics at 30.
+    func testSmallLossGroupsShowCountsOnly() throws {
+        var groups = StockfishLossCLI.LossGroups()
+        for k in 0..<AblationSummary.minimumCellPuzzles {
+            groups.add(keys: k < 10 ? ["all", "tag:equality"] : ["all"], loss: 40, mateMissed: false, solved: true)
+        }
+        let object = groups.jsonObject
+        let small = try XCTUnwrap(object["tag:equality"] as? [String: Any])
+        XCTAssertEqual(small["n"] as? Int, 10)
+        XCTAssertNil(small["mean_capped_loss"])
+        XCTAssertNil(small["median_loss"])
+        XCTAssertNotNil(small["statistics"])
+        let all = try XCTUnwrap(object["all"] as? [String: Any])
+        XCTAssertEqual(all["n"] as? Int, AblationSummary.minimumCellPuzzles)
+        XCTAssertEqual(all["mean_capped_loss"] as? Double, Double(StockfishLoss.cappedLoss(40)))
+        XCTAssertEqual(all["median_loss"] as? Double, 40)
+    }
 }

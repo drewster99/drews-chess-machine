@@ -79,24 +79,13 @@ enum AblationIndexCLI {
         guard isIndex != rawArgs.contains(analysisFlag) else {
             throw AblationMapCLI.UsageError(message: "\(indexFlag) and \(analysisFlag) are exclusive")
         }
-        var values: [String: String] = [:]
-        var index = 0
         let accepted: Set<String> = isIndex
             ? [indexFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag]
             : [analysisFlag, productFlag, sitesFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag,
                allowReadbackDifferenceFlag, PropagationCLI.puzzlesFlag, AblationInterventionRun.chunkFlag]
-        while index < rawArgs.count {
-            let token = rawArgs[index]
-            guard accepted.contains(token) else {
-                throw AblationMapCLI.UsageError(message: "\(isIndex ? indexFlag : analysisFlag) does not accept '\(token)'")
-            }
-            guard values[token] == nil else { throw AblationMapCLI.UsageError(message: "\(token) given more than once") }
-            guard index + 1 < rawArgs.count, !rawArgs[index + 1].hasPrefix("--") else {
-                throw AblationMapCLI.UsageError(message: "\(token) requires a value")
-            }
-            values[token] = rawArgs[index + 1]
-            index += 2
-        }
+        // The insight commands' one flag parser: every token a flag of the
+        // command, each once, each followed by its value.
+        let values = try InsightCLIArguments(rawArgs, command: isIndex ? indexFlag : analysisFlag, valueFlags: accepted).values
         var set: AblationMapCLI.PuzzleSet?
         switch (values[AblationMapCLI.setFlag], values[ProbeModelCLI.setFileFlag]) {
         case (nil, nil): set = nil
@@ -110,7 +99,7 @@ enum AblationIndexCLI {
             command = .index
         } else {
             guard let productName = values[productFlag] else {
-                throw AblationMapCLI.UsageError(message: "\(analysisFlag) requires \(productFlag) replay|means|stats")
+                throw AblationMapCLI.UsageError(message: "\(analysisFlag) requires \(productFlag) replay|means|stats|propagation")
             }
             guard let product = AblationRunFolder.AnalysisProductName(rawValue: productName) else {
                 throw AblationMapCLI.UsageError(message: "\(productFlag) is replay, means, stats or propagation, got '\(productName)'")
@@ -418,7 +407,8 @@ enum AblationIndexCLI {
         }
     }
 
-    /// Re-runs each site's intact pass and three stored zero passes,
+    /// Re-runs each site's intact pass and three stored unit passes (zero,
+    /// or mean on a mean-only map; `replayPasses`),
     /// compares them with the stored rows, and records the result in the
     /// `replay` product (refusals included).
     @MainActor
@@ -450,10 +440,17 @@ enum AblationIndexCLI {
                 let intact = try AblationMapCLI.runPass(network: network, probes: probes, boards: boards, feeds: [:],
                                                         classes: classes, chunk: chunk)
                 comparisons.append(try .compare(record: intactName, stored: storedIntact, replayed: intact))
-                for unit in AblationRunFolder.replayUnits(site: site, all: model.units, passesURL: passesURL) {
-                    let url = AblationRunFolder.recordURL(passesURL, unit: unit.name, method: .zero)
+                guard let replayed = AblationRunFolder.replayPasses(site: site, all: model.units, passesURL: passesURL,
+                                                                    run: opened.stored) else {
+                    throw AblationError.passFailed("\(site) holds no stored pass this build can replay (no zero pass, and "
+                        + "no mean pass with the run's own means)")
+                }
+                let means = replayed.method == .mean
+                    ? try AblationRunFolder.readableMeans(site: site, runFolder: opened.folder, run: opened.stored).0 : nil
+                for unit in replayed.units {
+                    let url = AblationRunFolder.recordURL(passesURL, unit: unit.name, method: replayed.method)
                     let stored = try AblationPassRecord.read(at: url, rows: probes.count, classes: classes)
-                    let feed = try AblationMapCLI.passFeed(for: unit, method: .zero, site: siteRecord, means: nil,
+                    let feed = try AblationMapCLI.passFeed(for: unit, method: replayed.method, site: siteRecord, means: means,
                                                            encoding: encoding)
                     let replayed = try AblationMapCLI.runPass(
                         network: network, probes: probes, boards: boards, feeds: [site: feed], classes: classes,
@@ -566,9 +563,21 @@ enum AblationIndexCLI {
             let fresh = AblationRunFolder.MeansPayload(corpusID: recipe.corpusID, positions: recipe.positions,
                                                        sampleSeed: String(recipe.sampleSeed), positionsSHA256: digest, sites: [])
             // Earlier sites stay only when they were reduced over the same
-            // positions.
-            let base = previous.map(\.payload).flatMap { $0.positionsSHA256 == digest ? $0 : nil } ?? fresh
+            // positions by the same model file: a schema-1 run accepts a
+            // header-only edit of its model (same weights, another file
+            // hash), and a kept site's file would then name the old file hash
+            // under a manifest naming the new one, refused by every read.
+            let base = previous.flatMap { product in
+                product.modelFileSHA256 == model.identity.fileSHA256 && product.payload.positionsSHA256 == digest
+                    ? product.payload : nil
+            } ?? fresh
             let payload = base.merging(regenerated)
+            let dropped = AblationRunFolder.droppedSites(previous: previous?.payload.sites.map(\.site) ?? [],
+                                                         next: payload.sites.map(\.site))
+            if !dropped.isEmpty {
+                say("note: the means product no longer lists \(dropped.joined(separator: ", ")): reduced over another sample "
+                    + "or model file than this generation's")
+            }
             try AblationRunFolder.publishAnalysisProduct(
                 makeProduct(.means, schema: AblationRunFolder.MeansPayload.schema, opened: opened, model: model,
                             sites: payload.sites.map(\.site), payload: payload),
@@ -650,6 +659,14 @@ enum AblationIndexCLI {
             let kept = previous.flatMap { $0.modelFileSHA256 == model.identity.fileSHA256 ? $0.payload : nil }
             let base = kept ?? AblationRunFolder.StatsPayload(sample: nil, sites: [], quietMatches: [])
             let payload = base.merging(sites: written, sample: sampleRef)
+            let dropped = AblationRunFolder.droppedSites(previous: previous?.payload.sites.map(\.site) ?? [],
+                                                         next: payload.sites.map(\.site))
+                + AblationRunFolder.droppedSites(previous: previous?.payload.quietMatches.map { "\($0.site) (quiet matches)" } ?? [],
+                                                 next: payload.quietMatches.map { "\($0.site) (quiet matches)" })
+            if !dropped.isEmpty {
+                say("note: the stats product no longer lists \(dropped.joined(separator: ", ")): taken over another sample "
+                    + "or model file than this generation's")
+            }
             try AblationRunFolder.publishAnalysisProduct(
                 makeProduct(.stats, schema: AblationRunFolder.StatsPayload.schema, opened: opened, model: model,
                             sites: payload.allSites, payload: payload),
@@ -680,6 +697,8 @@ enum AblationIndexCLI {
                 makeProduct(.propagation, schema: AblationRunFolder.PropagationPayload.schema, opened: opened, model: model,
                             sites: payload.sites.map(\.site), payload: payload)
             }, say: say)
+        } catch let disagreement as PropagationCLI.NetworkDisagrees {
+            fail("error: propagation: \(disagreement.localizedDescription)", code: .readbackDisagrees)
         } catch {
             fail("error: propagation: \(error.localizedDescription)", code: .passFailed)
         }

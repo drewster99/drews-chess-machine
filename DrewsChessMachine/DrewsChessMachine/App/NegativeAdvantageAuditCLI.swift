@@ -40,9 +40,9 @@ import os
 /// pass cannot show a later model winning with the move, so no outcome is
 /// inferred.
 ///
-/// Exit status: 0 done; 280 usage; 281 model, corpus or later checkpoint
-/// unusable; 282 output unusable; 283 a pass failed; 284 the snapshot changed;
-/// 285 engine failure.
+/// Exit status: 0 done; 104 usage; 105 model, corpus or later checkpoint
+/// unusable; 106 output unusable; 107 a pass failed; 108 the snapshot changed;
+/// 109 engine failure.
 enum NegativeAdvantageAuditCLI {
     static let flag = "--negadv-audit"
     static let corpusFlag = "--negadv-corpus"
@@ -59,12 +59,12 @@ enum NegativeAdvantageAuditCLI {
     static let schema = 1
 
     private enum ExitCode: Int32 {
-        case usage = 280
-        case inputUnusable = 281
-        case outputUnusable = 282
-        case passFailed = 283
-        case snapshotChanged = 284
-        case engineFailed = 285
+        case usage = 104
+        case inputUnusable = 105
+        case outputUnusable = 106
+        case passFailed = 107
+        case snapshotChanged = 108
+        case engineFailed = 109
     }
 
     private static func fail(_ message: String, code: ExitCode) -> Never {
@@ -116,6 +116,11 @@ enum NegativeAdvantageAuditCLI {
         let startGame: Int
         let laterURLs: [URL]
         let corpusArgument: String
+        /// B1's search depth and engine count (with `--stockfish`), parsed
+        /// with the other flags so a bad value is a usage error before the
+        /// GPU audit, never after it.
+        let stockfishDepth: Int
+        let stockfishEngines: Int
 
         static func parse(_ rawArgs: [String]) throws -> Options {
             let arguments = try InsightCLIArguments(rawArgs, command: flag, valueFlags: [
@@ -142,7 +147,12 @@ enum NegativeAdvantageAuditCLI {
             return Options(arguments: arguments, modelURL: try arguments.url(flag), outURL: try arguments.url(outFlag), seed: seed,
                            batches: try arguments.positiveInt(batchesFlag, defaultValue: defaultBatches),
                            bufferPositions: try arguments.positiveInt(bufferPositionsFlag, defaultValue: defaultBufferPositions),
-                           startGame: startGame, laterURLs: laterURLs, corpusArgument: try arguments.required(corpusFlag))
+                           startGame: startGame, laterURLs: laterURLs, corpusArgument: try arguments.required(corpusFlag),
+                           stockfishDepth: try arguments.positiveInt(StockfishLossCLI.depthFlag,
+                                                                     defaultValue: StockfishLossCLI.defaultDepth),
+                           stockfishEngines: min(try arguments.positiveInt(StockfishLossCLI.enginesFlag,
+                                                                           defaultValue: StockfishLossCLI.maximumEngines),
+                                                 StockfishLossCLI.maximumEngines))
         }
     }
 
@@ -224,7 +234,7 @@ enum NegativeAdvantageAuditCLI {
         } catch {
             fail("error: \(error.localizedDescription)", code: .usage)
         }
-        let arguments = options.arguments, modelURL = options.modelURL, outURL = options.outURL, seed = options.seed
+        let modelURL = options.modelURL, outURL = options.outURL, seed = options.seed
         let batches = options.batches
         let laterURLs = options.laterURLs, corpusArgument = options.corpusArgument
         guard let corpusDirectory = DrewsChessMachineApp.resolveCorpusDirectory(corpusArgument) else {
@@ -308,7 +318,7 @@ enum NegativeAdvantageAuditCLI {
         // Soundness of the moves a later checkpoint plays (B1's rules).
         let soundLoss: [Int: Int], engineReport: Any
         do {
-            (soundLoss, engineReport) = try soundLosses(arguments: arguments, pushed: pushed, playedLater: playedLater)
+            (soundLoss, engineReport) = try soundLosses(options: options, pushed: pushed, playedLater: playedLater)
         } catch {
             fail("error: Stockfish: \(error.localizedDescription)", code: .engineFailed)
         }
@@ -418,13 +428,12 @@ enum NegativeAdvantageAuditCLI {
 
     /// With `--stockfish`, B1's loss of each pushed-down move a later
     /// checkpoint plays (by index into `pushed`), and the engine's record.
-    static func soundLosses(arguments: InsightCLIArguments, pushed: [Pushed], playedLater: [Bool]) throws
+    static func soundLosses(options: Options, pushed: [Pushed], playedLater: [Bool]) throws
         -> (losses: [Int: Int], engine: Any) {
-        guard let engine = arguments.optionalURL(StockfishLossCLI.engineFlag),
-              let cache = arguments.optionalURL(StockfishLossCLI.cacheFlag) else { return ([:], NSNull()) }
-        let depth = try arguments.positiveInt(StockfishLossCLI.depthFlag, defaultValue: StockfishLossCLI.defaultDepth)
-        let count = min(try arguments.positiveInt(StockfishLossCLI.enginesFlag, defaultValue: StockfishLossCLI.maximumEngines),
-                        StockfishLossCLI.maximumEngines)
+        guard let engine = options.arguments.optionalURL(StockfishLossCLI.engineFlag),
+              let cache = options.arguments.optionalURL(StockfishLossCLI.cacheFlag) else { return ([:], NSNull()) }
+        let depth = options.stockfishDepth
+        let count = options.stockfishEngines
         let targets = pushed.indices.filter { playedLater[$0] }
         let evaluated = try soundness(of: targets.map { pushed[$0] }, engineURL: engine.resolvingSymlinksInPath(),
                                       cacheFolder: cache, depth: depth, engines: count)
@@ -533,7 +542,7 @@ enum NegativeAdvantageAuditCLI {
             pushed.append(Pushed(batch: batch, index: index, planes: planes, state: state, legal: legal, move: move,
                                  rawAdvantage: advantage.raw[index], normalizedAdvantage: normalized,
                                  playedProbability: NegativeAdvantageAudit.softmax(rowLogits)[played],
-                                 negativeGradientNorm: gNegative, moveTypes: moveTypeNames(types), phase: labels.phaseLabel))
+                                 negativeGradientNorm: gNegative, moveTypes: types.names, phase: labels.phaseLabel))
         }
         let total = positiveNorm + negativeNorm
         let row: [String: Any] = ["batch": batch, "positions": count, "pushed_down": pushed.count,
@@ -586,17 +595,6 @@ enum NegativeAdvantageAuditCLI {
                     "played_later": group.plays, "evaluated": group.evaluated, "sound": group.sound]
         }
         return (rows, summary)
-    }
-
-    static func moveTypeNames(_ types: BoardConceptLabels.MoveTypes) -> [String] {
-        var names: [String] = []
-        if types.contains(.capture) { names.append("capture") }
-        if types.contains(.check) { names.append("check") }
-        if types.contains(.promotion) { names.append("promotion") }
-        if types.contains(.underpromotion) { names.append("underpromotion") }
-        if types.contains(.castling) { names.append("castling") }
-        if types.contains(.enPassant) { names.append("en_passant") }
-        return names.isEmpty ? ["quiet"] : names
     }
 
     /// One batch drawn by the buffer's sampler, with the trainer's draw

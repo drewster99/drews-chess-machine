@@ -11,9 +11,14 @@ import Foundation
 /// propagation tap on each downstream site (`AblationPropagationTap`), never a
 /// mask there. Per chunk the network runs once with every unit kept and its
 /// taps' tensors are kept resident; every pass of the chunk then feeds them
-/// back and reads only the per-unit Σ|Δ| and ΣΔ². Each downstream unit's σ is
-/// its reference σ from R7's statistics of the run (`--ablation-product
-/// stats`), which must exist for every downstream site. The network's intact outputs
+/// back and reads only the per-unit Σ|Δ| and ΣΔ². The downstream sites are
+/// those the run mapped: a site the map left out (a spatial map's hidden-unit
+/// sites, a partial channel map's heads) can get no R7 statistics, because
+/// the stats product needs the map's passes there for its replay check, so
+/// tapping it would make propagation demand a product that cannot be made.
+/// Each downstream unit's σ is its reference σ from R7's statistics of the
+/// run (`--ablation-product stats`), which must exist for every downstream
+/// site. The network's intact outputs
 /// must agree with production inference on the sample under the map's intact
 /// rule (a multi-site network's own check, F4a), and a pass keeping every unit
 /// is measured too: its largest mean |Δ| per tap is recorded (0 when the
@@ -23,6 +28,14 @@ import Foundation
 /// on this build, holding the run folder's lock.
 enum PropagationCLI {
     static let puzzlesFlag = "--propagation-puzzles"
+
+    /// A site's propagation network disagrees with production beyond what
+    /// it may (the stats product's readback-disagreement refusal, so the
+    /// command exits with the same status for both).
+    struct NetworkDisagrees: Error, LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
 
     struct Request {
         let runFolder: URL
@@ -44,10 +57,13 @@ enum PropagationCLI {
     }
 
     /// The sites a propagation network for `site` measures: every site of
-    /// the model with a unit tensor that `site` reaches.
-    static func tapSites(of site: AblationSiteID, catalog: [AblationSite], architecture: NetworkArchitecture) -> [AblationSiteID] {
-        AblationSiteDataflow.downstreamSites(of: site, among: catalog.map(\.id).filter(\.hasUnitTensor),
-                                             architecture: architecture)
+    /// the model with a unit tensor that the run mapped (`mapped`, by name)
+    /// and `site` reaches.
+    static func tapSites(of site: AblationSiteID, catalog: [AblationSiteID], mapped: Set<String>,
+                         architecture: NetworkArchitecture) -> [AblationSiteID] {
+        AblationSiteDataflow.downstreamSites(
+            of: site, among: catalog.filter { $0.hasUnitTensor && mapped.contains($0.description) },
+            architecture: architecture)
     }
 
     /// Measures every named site and publishes each site's file and the
@@ -75,7 +91,8 @@ enum PropagationCLI {
             let passes = recorded.units.filter { $0.site == site }.flatMap { unit in
                 unit.methods(request.stored.methods).map { (unit: unit, method: $0) }
             }
-            for tap in tapSites(of: site, catalog: request.catalog, architecture: request.file.architecture)
+            for tap in tapSites(of: site, catalog: request.catalog.map(\.id), mapped: Set(request.stored.siteNames),
+                                architecture: request.file.architecture)
             where sigmas[tap.description] == nil {
                 sigmas[tap.description] = try referenceSigma(site: tap.description, request: request)
             }
@@ -96,6 +113,12 @@ enum PropagationCLI {
                 taps: measured.header.taps.count, chunkPositions: request.chunkPositions)
             let payload = (kept ?? AblationRunFolder.PropagationPayload(sample: sample, sites: []))
                 .merging([entry], sample: sample)
+            let dropped = AblationRunFolder.droppedSites(previous: previous?.payload.sites.map(\.site) ?? [],
+                                                         next: payload.sites.map(\.site))
+            if !dropped.isEmpty {
+                say("note: the propagation product no longer lists \(dropped.joined(separator: ", ")): measured over "
+                    + "another sample or model file than this run's (their files stay, unlisted)")
+            }
             try AblationRunFolder.publishAnalysisProduct(makeProduct(payload), name: .propagation,
                                                          runFolder: request.runFolder, previousIdentity: previousIdentity)
             let floor = measured.header.taps.map(\.nullPassMaxMeanAbsolute).max() ?? 0
@@ -114,11 +137,12 @@ enum PropagationCLI {
         let architecture = request.file.architecture
         let encoding = architecture.inputEncoding
         let classes = architecture.valueHeadClasses
-        let taps = tapSites(of: site, catalog: request.catalog, architecture: architecture)
+        let taps = tapSites(of: site, catalog: request.catalog.map(\.id), mapped: Set(request.stored.siteNames),
+                            architecture: architecture)
         let means: [Float]? = try passes.contains { $0.method == .mean }
             ? AblationRunFolder.readableMeans(site: site, runFolder: request.runFolder, run: request.stored).0 : nil
         guard !taps.isEmpty else {
-            // Nothing downstream (value.fc1): the file lists the passes and no
+            // Nothing mapped downstream (value.fc1): the file lists the passes and no
             // tap; there is nothing to measure, so no network runs.
             let header = AblationPropagation.Header(
                 schema: AblationPropagation.schema, site: site.description, build: BuildInfo.buildNumber,
@@ -193,7 +217,7 @@ enum PropagationCLI {
         let allowed = !within && request.allowDifference.contains(site.description)
             && Double(differences) <= AblationPropagation.maximumAllowedDifferenceFraction * Double(probes.count)
         guard within || allowed else {
-            throw AblationError.passFailed("the propagation network of \(site) differs from production on \(differences) of "
+            throw NetworkDisagrees(message: "the propagation network of \(site) differs from production on \(differences) of "
                 + "\(probes.count) puzzles (more than one in a thousand" + (request.allowDifference.contains(site.description)
                     ? ", and above the allowed \(AblationPropagation.maximumAllowedDifferenceFraction)" : ", not allowed by name") + ")")
         }

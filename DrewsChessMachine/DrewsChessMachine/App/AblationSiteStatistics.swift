@@ -209,20 +209,27 @@ extension AblationRunFolder {
             guard let runFile = run.manifest["model_file_sha256"] as? String else {
                 throw FolderError.manifest("\(own.path): the run records no model file hash to check it against")
             }
+            guard let reference = run.manifest["reference_sample"] as? [String: Any],
+                  let referenceDigest = reference["positions_sha256"] as? String else {
+                throw FolderError.manifest("\(own.path): the run records no reference sample to check it against")
+            }
             let manifest = manifestExpectation(run: run, site: site)
             return try decodeStatistics(at: own, expected: StatisticsExpectation(
                 modelFileSHA256: runFile, site: site, units: manifest.units, setFingerprintSHA256: manifest.set,
-                puzzles: manifest.puzzles, samplePositions: nil, allowsNamedDifference: false))
+                puzzles: manifest.puzzles, samplePositionsSHA256: referenceDigest, allowsNamedDifference: false))
         }
         guard let product = try analysisProduct(named: .stats, schema: StatsPayload.schema, payload: StatsPayload.self,
                                                 runFolder: runFolder, run: run),
               let entry = product.payload.sites.first(where: { $0.site == site }) else { return nil }
         let url = analysisFolderURL(runFolder, product: .stats).appendingPathComponent(entry.file)
+        guard let sample = product.payload.sample else {
+            throw FolderError.manifest("the stats product lists \(site) but names no sample")
+        }
         let manifest = manifestExpectation(run: run, site: site)
         return try decodeStatistics(at: url, expected: StatisticsExpectation(
             modelFileSHA256: product.modelFileSHA256, site: site, units: manifest.units,
             setFingerprintSHA256: product.setFingerprintSHA256, puzzles: manifest.puzzles,
-            samplePositions: product.payload.sample?.positions, allowsNamedDifference: true))
+            samplePositionsSHA256: sample.positionsSHA256, allowsNamedDifference: true))
     }
 
     /// Site `site`'s quiet matches (A5), from the `stats` product; nil when
@@ -253,8 +260,11 @@ extension AblationRunFolder {
         /// have used.
         let setFingerprintSHA256: String?
         let puzzles: Int?
-        /// The sample's position count, when the caller knows it.
-        let samplePositions: Int?
+        /// The input-plane digest of the sample the file must have been taken
+        /// over (`Sample.positionsSHA256`). The position count alone would
+        /// accept another sample of the same size: R8 would then divide by
+        /// the wrong standard deviations.
+        let samplePositionsSHA256: String
         /// A product may hold a site whose network was allowed to differ by
         /// name; a map's own files never do (`--ablation-stats` allows none).
         let allowsNamedDifference: Bool
@@ -285,8 +295,9 @@ extension AblationRunFolder {
               statistics.weights.units.isEmpty || statistics.weights.units.count == units else {
             throw FolderError.mismatch("\(url.path) is not a whole statistics file of \(site)")
         }
-        guard statistics.sample.positions == expected.samplePositions ?? statistics.sample.positions else {
-            throw FolderError.mismatch("\(url.path) was taken over \(statistics.sample.positions) positions, not the run's sample")
+        guard statistics.sample.positionsSHA256 == expected.samplePositionsSHA256 else {
+            throw FolderError.mismatch("\(url.path) was taken over another sample (positions SHA-256 "
+                                       + "\(statistics.sample.positionsSHA256), not \(expected.samplePositionsSHA256))")
         }
         try statistics.readback.validate(site: site, puzzles: expected.puzzles, setFingerprintSHA256: expected.setFingerprintSHA256,
                                          allowsNamedDifference: expected.allowsNamedDifference, source: url.path)

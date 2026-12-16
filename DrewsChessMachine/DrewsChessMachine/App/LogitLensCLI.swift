@@ -26,8 +26,8 @@ import Foundation
 /// last block against production (must be none: it is production's graph),
 /// and per theme the first depth whose median rank is 1.
 ///
-/// Exit status: 0 done; 270 usage; 271 model, set or statistics unusable;
-/// 272 output unusable; 273 a pass failed; 274 the last block's raw lens
+/// Exit status: 0 done; 165 usage; 166 model, set or statistics unusable;
+/// 167 output unusable; 168 a pass failed; 169 the last block's raw lens
 /// differs from production.
 enum LogitLensCLI {
     static let flag = "--logit-lens"
@@ -38,11 +38,11 @@ enum LogitLensCLI {
     static let schema = 1
 
     private enum ExitCode: Int32 {
-        case usage = 270
-        case inputUnusable = 271
-        case outputUnusable = 272
-        case passFailed = 273
-        case lastBlockDiffers = 274
+        case usage = 165
+        case inputUnusable = 166
+        case outputUnusable = 167
+        case passFailed = 168
+        case lastBlockDiffers = 169
     }
 
     private static func fail(_ message: String, code: ExitCode) -> Never {
@@ -380,12 +380,10 @@ enum LogitLensCLI {
                 "mean_nll": record.nll.isEmpty ? 0 : record.nll.reduce(0.0) { $0 + Double($1) } / Double(record.nll.count)]
     }
 
-    /// Each puzzle's theme tags (the set's `all_themes`, else its theme).
+    /// Each puzzle's theme tags (`PuzzleMetadata.themeTags`, the rule every
+    /// insight product groups by).
     static func puzzleThemes(_ battery: ProbeModelCLI.ProbeBattery) -> [[String]] {
-        battery.testSet.probes.map { probe in
-            guard let metadata = battery.puzzleMetadata[probe.name] else { return [] }
-            return metadata.allThemes ?? metadata.theme.split(separator: " ").map(String.init)
-        }
+        battery.testSet.probes.map { battery.puzzleMetadata[$0.name]?.themeTags ?? [] }
     }
 
     /// Per theme: puzzles, the median rank at each depth, and the first

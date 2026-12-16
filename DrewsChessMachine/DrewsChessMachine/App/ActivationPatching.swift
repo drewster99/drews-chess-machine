@@ -35,11 +35,8 @@ enum ActivationPatching {
             case pieceColor = "piece_color"
         }
 
-        /// The square's name (`e4`).
-        var squareName: String {
-            let files = Array("abcdefgh")
-            return "\(files[square % 8])\(8 - square / 8)"
-        }
+        /// The square's name (`e4`, `BoardEncoder.squareName`).
+        var squareName: String { BoardEncoder.squareName(square) }
     }
 
     /// A candidate Q of one puzzle.

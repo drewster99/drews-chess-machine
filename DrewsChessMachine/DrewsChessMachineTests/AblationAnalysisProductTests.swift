@@ -139,12 +139,41 @@ final class AblationAnalysisProductTests: XCTestCase {
         for unit in units where unit.index != 3 {
             try record(rows: 4) { _ in true }.encoded().write(to: AblationRunFolder.recordURL(passes, unit: unit.name, method: .zero))
         }
-        XCTAssertEqual(AblationRunFolder.replayUnits(site: .stem, all: units, passesURL: passes).map(\.name),
+        XCTAssertEqual(AblationRunFolder.replayUnits(site: .stem, all: units, passesURL: passes, method: .zero).map(\.name),
                        ["stem.ch000", "stem.ch002", "stem.ch004"])
         try FileManager.default.removeItem(at: AblationRunFolder.recordURL(passes, unit: "stem.ch002", method: .zero))
         try FileManager.default.removeItem(at: AblationRunFolder.recordURL(passes, unit: "stem.ch004", method: .zero))
-        XCTAssertEqual(AblationRunFolder.replayUnits(site: .stem, all: units, passesURL: passes).map(\.name),
+        XCTAssertEqual(AblationRunFolder.replayUnits(site: .stem, all: units, passesURL: passes, method: .zero).map(\.name),
                        ["stem.ch000", "stem.ch001"])
+    }
+
+    /// Protects: a mean-only map (no zero pass) is replayed on its mean passes, whose means are the run's own (schema
+    /// 2); a schema-1 mean-only site has nothing replayable; zero passes are preferred when present.
+    /// Fails if: a mean-only map's replay re-runs only the intact pass (always refused as "does not reproduce"), or a
+    /// schema-1 site replays mean passes against means it cannot rebuild.
+    func testAMeanOnlyMapReplaysItsMeanPasses() throws {
+        let url = try folder()
+        let passes = url.appendingPathComponent("passes")
+        let units = (0..<3).map { (index: Int) in
+            AblationMapCLI.Unit(name: "stem.ch00\(index)", site: .stem, index: index, members: nil, meanRefusal: nil)
+        }
+        for unit in units {
+            try record(rows: 4) { _ in true }.encoded().write(to: AblationRunFolder.recordURL(passes, unit: unit.name, method: .mean))
+        }
+        var manifest = Self.run
+        manifest["methods"] = ["mean"]
+        let current = try AblationRunFolder.StoredRun(manifest: manifest)
+        let chosen = try XCTUnwrap(AblationRunFolder.replayPasses(site: .stem, all: units, passesURL: passes, run: current))
+        XCTAssertEqual(chosen.method, .mean)
+        XCTAssertEqual(chosen.units.map(\.name), ["stem.ch000", "stem.ch001", "stem.ch002"])
+        var legacy = manifest
+        legacy["schema"] = 1
+        legacy["units"] = nil
+        legacy["intact_vs_production"] = ["solve_differences": 0]
+        XCTAssertNil(AblationRunFolder.replayPasses(site: .stem, all: units, passesURL: passes,
+                                                    run: try AblationRunFolder.StoredRun(manifest: legacy)))
+        try record(rows: 4) { _ in true }.encoded().write(to: AblationRunFolder.recordURL(passes, unit: "stem.ch001", method: .zero))
+        XCTAssertEqual(AblationRunFolder.replayPasses(site: .stem, all: units, passesURL: passes, run: current)?.method, .zero)
     }
 
     // MARK: - Means
@@ -264,7 +293,8 @@ final class AblationAnalysisProductTests: XCTestCase {
         func means(seed: UInt64) throws -> [Float] {
             let sample = try EngramAnalysisPositions.corpus(directory: corpus.directory, requested: games.count, sampleSeed: seed)
             XCTAssertEqual(sample.count, games.count)
-            return try XCTUnwrap(try AblationMapCLI.collectMeans(network: network, sample: sample, encoding: arch.inputEncoding)[.stem])
+            return try XCTUnwrap(try AblationMapCLI.collectMeans(network: network, sample: sample, encoding: arch.inputEncoding,
+                                                            chunk: AblationMapCLI.referenceChunkPositions)[.stem])
         }
         let legacy = try means(seed: 4_994_007_455_408_931_121)
         XCTAssertTrue(try AblationRunFolder.MeansComparison.compare(regenerated: try means(seed: 4_994_007_455_408_931_121),

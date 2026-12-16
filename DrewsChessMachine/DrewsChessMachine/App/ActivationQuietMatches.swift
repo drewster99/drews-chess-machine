@@ -166,8 +166,7 @@ enum ActivationQuietMatches {
     /// The displayed board square and its algebraic name for encoder-frame
     /// `square` of a position whose side to move is `mover`.
     static func boardSquare(encoderSquare square: Int, mover: PieceColor) -> (index: Int, algebraic: String) {
-        let absolute = BoardEncoder.absoluteSquare(encoderRow: square / 8, encoderCol: square % 8, perspective: mover)
-        let files = Array("abcdefgh")
-        return (absolute.row * 8 + absolute.col, "\(files[absolute.col])\(8 - absolute.row)")
+        let index = ActivationPatching.boardSquare(encoder: square, mover: mover)
+        return (index, BoardEncoder.squareName(index))
     }
 }

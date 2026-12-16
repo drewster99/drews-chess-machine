@@ -27,6 +27,31 @@ final class RepresentationSimilarityTests: XCTestCase {
         return (try GramSums(dimension: gram.dimension, matrix: gram.matrix), accumulator.positionLayout)
     }
 
+    /// Protects: a channel constant over the rows (a non-dyadic value, whose centered sum Σx² − (Σx)²/n keeps fp64
+    /// rounding) has σ = 0 and no correlation, and r never leaves [−1, 1].
+    /// Fails if: the rounding (≈ 6e-10 here) passes for variance, giving the constant channel a small σ and a finite,
+    /// meaningless r (A8's test fold), or a correlation of a column with itself rounds past 1.
+    func testAConstantChannelHasNoCorrelation() throws {
+        let n = 20_000
+        let constant = Double(Float(0.3))
+        // Column 0 is the layout's constant 1, so row 0 holds the row count and each column's sum.
+        var products = [Double](repeating: 0, count: 9)
+        for row in 0..<n {
+            let values = [1, constant, Double(row % 7) * 0.37]
+            for i in 0..<3 {
+                for j in 0..<3 { products[i * 3 + j] += values[i] * values[j] }
+            }
+        }
+        let gram = try GramSums(dimension: 3, matrix: products)
+        XCTAssertGreaterThan(gram.entry(1, 1) - gram.sum(1) * gram.sum(1) / gram.rows, 0,
+                             "the fixture must leave rounding in the constant column's centered sum")
+        XCTAssertEqual(ChannelCorrelation.standardDeviations(gram, [1]), [0])
+        XCTAssertTrue(ChannelCorrelation.matrix(gram, [1], [2])[0].isNaN)
+        let selfCorrelation = ChannelCorrelation.matrix(gram, [2], [2])[0]
+        XCTAssertLessThanOrEqual(abs(selfCorrelation), 1)
+        XCTAssertEqual(selfCorrelation, 1, accuracy: 1e-12)
+    }
+
     /// The unbiased HSIC computed directly from the n × n kernels (the
     /// estimator's definition), for the oracle.
     private func directHSIC(_ x: [[Float]], _ y: [[Float]]) -> Double {

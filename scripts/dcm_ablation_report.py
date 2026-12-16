@@ -11,6 +11,7 @@ solve count is reported per site.
     scripts/dcm_ablation_report.py <run folder> --out <new folder> [--title <name>]
 """
 import argparse
+import html
 import json
 import math
 import os
@@ -61,7 +62,10 @@ def build_data(run):
             "dSolved": u["deltaSolved"], "lost": u["lost"], "gained": u["gained"], "p": u["mcnemarP"],
             "dPElo": u.get("deltaPElo"), "ci": u.get("deltaPEloInterval"),
             "dNLL": u["meanDeltaNLL"], "value": u["value"]["meanDelta"],
-            "cat": [round(cells[k]["deltaSolveRate"], 5) if k in cells else None for k in categories],
+            # ST4: a cell under 30 puzzles (the summary's `small`) shows its count only, never a colour.
+            "cat": [round(cells[k]["deltaSolveRate"], 5) if k in cells and not cells[k]["small"] else None
+                    for k in categories],
+            "n": [cells[k]["puzzles"] if k in cells else 0 for k in categories],
             "flag": [bool(cells[k]["flagged"]) if k in cells else False for k in categories],
             "spec": [category_specialist(s) for s in u["specialists"] if category_specialist(s) is not None],
         })
@@ -74,9 +78,11 @@ def build_data(run):
     for p in passes:
         p["col"] = p["index"] if p["index"] is not None else spatial_columns.get(p["site"], {}).get(p["unit"])
     for s in sites:
-        # Units mapped at the site: its channel count (highest index + 1), or, on an R6 spatial map, its distinct cuts.
-        s["units"] = (max([p["index"] for p in passes if p["site"] == s["id"] and p["index"] is not None], default=-1) + 1
-                      or len({p["unit"] for p in passes if p["site"] == s["id"] and p["spatial"]}))
+        here = [p for p in passes if p["site"] == s["id"] and p["col"] is not None]
+        # Units the map measured at the site (channels or R6 cuts; 0 for a site mapped whole only), and the strip's
+        # width: one column per channel index (a partial map leaves the unmapped channels blank) or per cut.
+        s["units"] = len({p["unit"] for p in here})
+        s["columns"] = max((p["col"] for p in here), default=-1) + 1
     # Exemplars of the 25 most costly single units per method (when the run recorded them).
     exemplars = {}
     for method in manifest["methods"]:
@@ -108,6 +114,9 @@ def build_data(run):
         "reference": reference_sample(run, manifest),
         "categories": categories, "categoryLabels": [CATEGORY_LABELS.get(c, c) for c in categories],
         "sites": sites, "passes": passes, "exemplars": exemplars,
+        # The browser's rule (AblationBrowserModel): a spatial map opens on mean where it ran mean (a zeroed rank at a
+        # convolution site adds an artificial edge), else on the run's first method.
+        "defaultMethod": "mean" if any(p["spatial"] and p["method"] == "mean" for p in passes) else manifest["methods"][0],
     }
 
 
@@ -316,7 +325,7 @@ function closeTip() { pinnedCell = null; tip.classList.remove("pinned"); tip.hid
 document.getElementById("tip-close").addEventListener("click", closeTip);
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeTip(); });
 document.addEventListener("click", e => {
-  if (pinnedCell !== null && !tip.contains(e.target) && !(e.target instanceof HTMLCanvasElement && e.target.dataset.cells)) closeTip();
+  if (!tip.hidden && !tip.contains(e.target) && !(e.target instanceof HTMLCanvasElement && e.target.dataset.cells)) closeTip();
 });
 addEventListener("scroll", () => { if (pinnedCell === null) tip.hidden = true; }, { passive: true });
 
@@ -336,24 +345,24 @@ function render() {
     const box = document.createElement("section"); box.className = "site";
     const worst = passes.reduce((a, b) => (a.dSolved < b.dSolved ? a : b));
     const costly = passes.filter(p => p.dSolved <= -20).length;
-    box.innerHTML = `<header><b>${site.id}</b><span>intact ${site.intactSolved.toLocaleString()} solved · ${passes.length} units · ${costly} cost 20+ puzzles · worst ${worst.unit.split(".").pop()} ${fmt(worst.dSolved)}</span></header>`;
+    box.innerHTML = `<header><b>${site.id}</b><span>intact ${site.intactSolved.toLocaleString()} solved · ${passes.length} units · ${costly} cost 20+ puzzles · worst ${worst.unit.slice(site.id.length + 1)} ${fmt(worst.dSolved)}</span></header>`;
     const strip = document.createElement("div"); strip.className = "strip";
     const labels = document.createElement("div"); labels.className = "labels";
     labels.innerHTML = data.categoryLabels.map(l => `<div>${l}</div>`).join("");
     const canvas = document.createElement("canvas");
-    canvas.width = site.units; canvas.height = rows;
+    canvas.width = site.columns; canvas.height = rows;
     canvas.style.height = `${rows * 12}px`;
     const g = canvas.getContext("2d");
     for (const p of passes) for (let r = 0; r < rows; r++) { g.fillStyle = color(p.cat[r]); g.fillRect(p.col, r, 1, 1); }
     canvas.dataset.cells = "1";
     const cellAt = e => {
       const rect = canvas.getBoundingClientRect();
-      const i = Math.floor((e.clientX - rect.left) / rect.width * site.units), r = Math.floor((e.clientY - rect.top) / rect.height * rows);
+      const i = Math.floor((e.clientX - rect.left) / rect.width * site.columns), r = Math.floor((e.clientY - rect.top) / rect.height * rows);
       const p = passes.find(q => q.col === i);
       if (!p || r < 0 || r >= rows) return null;
       const v = p.cat[r];
       return { key: `${site.id}|${p.unit}|${r}`,
-               html: `${p.unit} · ${method}<br>${data.categoryLabels[r]}: ${v === null ? "no puzzles" : fmt(v * 100, 1) + " pts"}${p.flag[r] ? " (flagged)" : ""}<br>overall ${fmt(p.dSolved)} puzzles (lost ${p.lost}, gained ${p.gained}), p ${fmtP(p.p)}` };
+               html: `${p.unit} · ${method}<br>${data.categoryLabels[r]}: ${p.n[r] === 0 ? "no puzzles" : v === null ? `${p.n[r]} puzzles (under 30: count only)` : fmt(v * 100, 1) + " pts"}${p.flag[r] ? " (flagged)" : ""}<br>overall ${fmt(p.dSolved)} puzzles (lost ${p.lost}, gained ${p.gained}), p ${fmtP(p.p)}` };
     };
     canvas.addEventListener("mousemove", e => {
       if (pinnedCell !== null) return;
@@ -421,7 +430,7 @@ fetch("data.json").then(r => r.json()).then(d => {
   if (d.methods.includes("mean")) note.push(`Mean replaces it with its average over ${d.reference.positions.toLocaleString()} positions${d.reference.corpus ? ` of corpus ${d.reference.corpus}` : ""}, so a unit that only carries a constant offset costs little under mean.`);
   document.getElementById("method-note").textContent = note.join(" ");
   for (const id of ["zero", "mean"]) document.getElementById("m-" + id).disabled = !d.methods.includes(id);
-  setMethod(d.methods[0]);
+  setMethod(d.defaultMethod);
   drawLegend();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawLegend(); render(); });
   new MutationObserver(() => { drawLegend(); render(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -446,7 +455,7 @@ def main():
     with open(os.path.join(args.out, "data.json"), "w") as f:
         json.dump(data, f, separators=(",", ":"))
     with open(os.path.join(args.out, "index.html"), "w") as f:
-        f.write(PAGE.replace("__TITLE__", title))
+        f.write(PAGE.replace("__TITLE__", html.escape(title)))
     with open(os.path.join(args.out, "ablation.md"), "w") as f:
         f.write(markdown(data, title))
     print(os.path.join(args.out, "index.html"))

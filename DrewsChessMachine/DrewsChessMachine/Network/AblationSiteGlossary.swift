@@ -232,6 +232,8 @@ enum AblationSiteGlossary {
         switch site {
         case .blockPreactivation(let index):
             let spec = try c.block(index)
+            // Only a pre-activation block has a bn1 + act1 before conv1.
+            guard spec.activationStyle == .pre else { throw GlossaryError.siteNotInArchitecture(site.description) }
             let s = c.blockSection(index, role: .blockGroup)
             return AblationSiteGlossaryEntry(
                 site: site, title: "Block pre-activation",
@@ -396,6 +398,10 @@ enum AblationSiteGlossary {
             let s = c.section("engram.\(name)")
             let place = position < 0 ? "after the stem" : "after \(c.blockPlace(position))"
             let trunkChannels = position < 0 ? arch.stemOutputChannels : try c.block(position).channels
+            // An ungated branch (gate `none`, α = 1) has no gate to remove.
+            if case .engramGate = site, branch.gate == .none {
+                throw GlossaryError.siteNotInArchitecture(site.description)
+            }
             switch site {
             case .engramRows:
                 let width = branch.heads.reduce(0) { $0 + $1.width }

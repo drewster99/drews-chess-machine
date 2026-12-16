@@ -414,7 +414,8 @@ enum CommandLineHelp {
                                       analysis/propagation/<site>.b<build>.<digest>.prop; a site named in
                                       --ablation-allow-readback-difference may differ from production on up
                                       to 1.31 % of the sample (recorded). Exit 150 usage,
-                                      151 model, 152 folder, 153 set, 154 reference, 155 pass, 157 refused.
+                                      151 model, 152 folder, 153 set, 154 reference, 155 pass, 157 refused,
+                                      158 a stats or propagation network disagrees with production.
       --activation-sample <corpus id or folder> --activation-count <n> --activation-seed <n>
           --activation-out <new file>
                                       Draw the fixed statistics sample: one position per game in an order
@@ -430,9 +431,10 @@ enum CommandLineHelp {
                                       over (position, square) rows and one over position rows (site
                                       features, squared norms, board labels: ridge and CKA terms); each
                                       unit's top 32 activations. manifest.json + stats.bin (Float64) +
-                                      heaps.json. Chunk 1-8192, default 512. --activation-allow-readback-
-                                      difference <s1,…> (all three commands) keeps the named sites although
-                                      their network differs from production (recorded as allowed).
+                                      heaps.json. Chunk 1-8192, default 512.
+                                      --activation-allow-readback-difference <s1,…> (all three commands)
+                                      keeps the named sites although their network differs from production
+                                      (recorded as allowed), on at most 1.31 % of the puzzles.
       --activation-stats <model> --activation-sample-file <file> --quiet-matches <site>
           --activation-stats-folder <statistics folder> [--ablation-run <map folder>]
                                       Quiet matches: for each channel's top boards, the nearest board below
@@ -455,15 +457,15 @@ enum CommandLineHelp {
                                       on test (R², MAE; AUROC, average precision, prevalence for binary
                                       labels), beside a control task (labels permuted within fold, square
                                       and piece state) and its selectivity. Each fold's Gram matrix must
-                                      replay the statistics'. Exit 260 usage, 261 input, 262 output, 263
-                                      pass, 264 replay check failed.
+                                      replay the statistics'. Exit 145 usage, 146 input, 147 output, 148
+                                      pass, 149 replay check failed.
       --logit-lens <model> --lens-out <new folder> [--activation-stats-folder <F3 or paired folder>]
           [--ablation-set large|wide|200 | --probe-set-file <set.json>] [--lens-chunk-positions <n>]
                                       A4 logit lens on puzzles: per block, a network whose heads read that
                                       block's state (raw lens; the tuned lens maps it to the last block's
                                       state by a ridge fit on the statistics), scored like production:
                                       per-puzzle ranks by depth, per theme the first block whose median
-                                      rank is 1. Exit 270 usage, 271 input, 272 output, 273 pass, 274 the
+                                      rank is 1. Exit 165 usage, 166 input, 167 output, 168 pass, 169 the
                                       last block's raw lens differs from production.
       --activation-patching <model> --patching-out <new folder> [--ablation-set large|wide|200 |
           --probe-set-file <set.json>] [--patching-puzzles 4096] [--patching-max-pairs 2048]
@@ -512,8 +514,8 @@ enum CommandLineHelp {
                                       the unlikelihood branch's gradient share at the logits, pushed-down
                                       moves by type and phase, whether later checkpoints play them and
                                       whether they are sound (Stockfish loss ≤ 50 cp). The snapshot file
-                                      and the trainer's state must be unchanged after. Exit 280 usage, 281
-                                      input, 282 output, 283 pass, 284 snapshot changed, 285 engine.
+                                      and the trainer's state must be unchanged after. Exit 104 usage, 105
+                                      input, 106 output, 107 pass, 108 snapshot changed, 109 engine.
       --describe-model <file> [<file> ...]
                                       Print each model file as this build reads it, one JSON line per
                                       file (header only): the resolved architecture (format-version rules

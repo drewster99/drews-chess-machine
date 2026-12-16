@@ -242,6 +242,29 @@ final class AblationPairTests: XCTestCase {
         XCTAssertEqual(changed.interactions.map(\.margin), products.interactions.map(\.margin))
     }
 
+    /// Protects: a category under the 30-puzzle minimum shows its independence counts only (ST4).
+    /// Fails if: rates are reported for a category of five intact-solved puzzles, or withheld from one of thirty-five.
+    func testSmallCategoriesShowIndependenceCountsOnly() throws {
+        let f = try fixture()
+        let rows = 40
+        // Intact solves every row (right 2 > rival 1); removing A or B (or both) loses it.
+        let r = try arms(f, rows: rows) { _, keepA, keepB in ((keepA && keepB) ? 2 : 0, 1) }
+        let categories = (0..<rows).map { $0 < 35 ? "big" : "small" }
+        let result = AblationInteraction.independence(intact: r.intact, a: r.a, b: r.b, ab: r.ab, rows: Array(0..<rows),
+                                                      categories: categories)
+        let big = try XCTUnwrap(result.first { $0.category == "big" })
+        let small = try XCTUnwrap(result.first { $0.category == "small" })
+        XCTAssertEqual(big.intactSolved, 35)
+        XCTAssertEqual(try XCTUnwrap(big.expectedLostRateAB), 1, accuracy: 1e-12)
+        XCTAssertEqual(try XCTUnwrap(big.observedLostRateAB), 1, accuracy: 1e-12)
+        XCTAssertEqual(small.intactSolved, 5)
+        XCTAssertEqual(small.lostAB, 5)
+        XCTAssertNil(small.expectedLostRateAB)
+        XCTAssertNil(small.observedLostRateAB)
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(small)) as? [String: Any])
+        XCTAssertTrue(encoded["expectedLostRateAB"] is NSNull, "a withheld rate is written as null, not left out")
+    }
+
     /// Protects: a pass's boards are concatenated exactly as `joined()` would (order, lengths, empty boards).
     /// Fails if: the copy skips a board, writes at the wrong offset, or reports the wrong count.
     func testBoardsConcatenateLikeJoined() {
@@ -251,9 +274,36 @@ final class AblationPairTests: XCTestCase {
         }
     }
 
-    private func makePlan(pairs: [AblationPairPlan.Pair], curves: [AblationPairPlan.Curve]) -> AblationPairPlan {
+    /// Protects: a plan's mean arms run with the map's reference sample, the one the pairs' similarities were measured
+    /// under; a schema-1 plan (no recorded sample) still reads.
+    /// Fails if: a run with another sample's means passes, a zero-only plan demands a sample, the digest is lost in a
+    /// round trip, or schema-1 plans stop decoding.
+    func testMeanArmsMustUseTheMapsReferenceSample() throws {
+        let meanPair = AblationPairPlan.Pair(a: "block0.state.ch001", b: "block0.state.ch002", method: "mean", kind: .correlated,
+                                             siteSet: "block0.state", rawR: 0.5, residualR: 0.4)
+        let zeroPair = AblationPairPlan.Pair(a: "block0.state.ch001", b: "block0.state.ch002", method: "zero", kind: .correlated,
+                                             siteSet: "block0.state", rawR: 0.5, residualR: 0.4)
+        let plan = makePlan(pairs: [meanPair], curves: [], mapReference: "aaaa")
+        XCTAssertEqual(try plan.checkReferenceSample(runPositionsSHA256: "aaaa"), .matchesMap)
+        XCTAssertThrowsError(try plan.checkReferenceSample(runPositionsSHA256: "bbbb"))
+        XCTAssertThrowsError(try plan.checkReferenceSample(runPositionsSHA256: nil))
+        XCTAssertEqual(try makePlan(pairs: [meanPair], curves: [], mapReference: nil).checkReferenceSample(runPositionsSHA256: "bbbb"),
+                       .mapUnrecorded)
+        XCTAssertEqual(try makePlan(pairs: [zeroPair], curves: [], mapReference: "aaaa").checkReferenceSample(runPositionsSHA256: nil),
+                       .notNeeded)
+        XCTAssertEqual(try AblationPairPlan.read(try plan.encoded()), plan)
+        // Schema 1 (written before the field) reads with no map sample; schema 2 must state it, null or not.
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: try plan.encoded()) as? [String: Any])
+        object["map_reference_positions_sha256"] = nil
+        XCTAssertThrowsError(try AblationPairPlan.read(try JSONSerialization.data(withJSONObject: object)))
+        object["schema"] = 1
+        XCTAssertNil(try AblationPairPlan.read(try JSONSerialization.data(withJSONObject: object)).mapReferencePositionsSHA256)
+    }
+
+    private func makePlan(pairs: [AblationPairPlan.Pair], curves: [AblationPairPlan.Curve],
+                          mapReference: String? = nil) -> AblationPairPlan {
         AblationPairPlan(schema: AblationPairPlan.currentSchema, mapRun: "/m", modelPath: "/m.safetensors",
                          modelFileSHA256: "x", setID: "s", setFingerprintSHA256: "f", puzzles: 4, split: AblationPuzzleHalf.rule,
-                         seed: 1, similaritySHA256: [:], pairs: pairs, curves: curves)
+                         seed: 1, similaritySHA256: [:], mapReferencePositionsSHA256: mapReference, pairs: pairs, curves: curves)
     }
 }

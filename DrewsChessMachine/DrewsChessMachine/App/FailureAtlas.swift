@@ -35,15 +35,24 @@ enum FailureAtlas {
         case other
     }
 
-    /// The first matching kind, in the enum's order.
+    /// The first matching kind, in the enum's order. Each label means what
+    /// its name says: "wrong square" needs another destination (a move from
+    /// and to the right squares differs only in its promotion piece, which is
+    /// `other` unless it missed an underpromotion), "wrong piece" another
+    /// origin, and "instead of quiet" a right move with no move type at all
+    /// (`MoveTypes.quiet`: no capture, check, promotion, castling or en
+    /// passant), not merely one lacking the played move's type.
     static func playedInstead(played: ChessMove, right: ChessMove, labels: BoardConceptLabels) throws -> PlayedInstead {
         let playedTypes = try labels.moveTypes(played)
         let rightTypes = try labels.moveTypes(right)
+        let sameOrigin = played.fromRow == right.fromRow && played.fromCol == right.fromCol
+        let sameTarget = played.toRow == right.toRow && played.toCol == right.toCol
         if rightTypes.contains(.underpromotion), !playedTypes.contains(.underpromotion) { return .missedUnderpromotion }
-        if played.fromRow == right.fromRow, played.fromCol == right.fromCol { return .samePieceWrongSquare }
-        if played.toRow == right.toRow, played.toCol == right.toCol { return .wrongPieceSameTarget }
-        if playedTypes.contains(.capture), !rightTypes.contains(.capture) { return .captureInsteadOfQuiet }
-        if playedTypes.contains(.check), !rightTypes.contains(.check) { return .checkInsteadOfQuiet }
+        if sameOrigin, !sameTarget { return .samePieceWrongSquare }
+        if sameTarget, !sameOrigin { return .wrongPieceSameTarget }
+        let rightIsQuiet = rightTypes == .quiet
+        if rightIsQuiet, playedTypes.contains(.capture) { return .captureInsteadOfQuiet }
+        if rightIsQuiet, playedTypes.contains(.check) { return .checkInsteadOfQuiet }
         return .other
     }
 
@@ -246,7 +255,12 @@ enum FailureAtlas {
             let a = sums[own] / Double(counts[own])
             let b = (0..<k).filter { $0 != own && counts[$0] > 0 }.map { sums[$0] / Double(counts[$0]) }.min()
             guard let b else { continue }
-            total += (b - a) / max(a, b)
+            // a == b == 0 (the point's own cluster and its nearest other
+            // cluster both hold only copies of it, common with discrete
+            // features) scores 0 by the silhouette's definition; dividing
+            // would make NaN, and one NaN poisons every k's comparison.
+            let scale = max(a, b)
+            total += scale > 0 ? (b - a) / scale : 0
         }
         return total / Double(n)
     }

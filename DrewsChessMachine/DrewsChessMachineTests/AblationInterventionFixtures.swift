@@ -72,8 +72,17 @@ enum AblationInterventionFixtures {
         try await network.evaluateAblationPass(boards: boards.planes, count: boards.count, feeds: feeds, readback: .outputs)
     }
 
+    /// The largest |a − b|, NaN when any difference is NaN (the production
+    /// helper, `PatchingCLI.maxAbsDifference`): `Swift.max(0, .nan)` is 0, so
+    /// a fold through `max` would pass a network whose outputs are NaN.
     static func maxAbsDifference(_ a: [Float], _ b: [Float]) -> Float {
-        precondition(a.count == b.count && !a.isEmpty)
-        return zip(a, b).reduce(Float(0)) { max($0, abs($1.0 - $1.1)) }
+        precondition(!a.isEmpty)
+        return PatchingCLI.maxAbsDifference(a, b)
+    }
+
+    /// `max(current, next)` that keeps a NaN on either side instead of
+    /// dropping it, for tests folding their own largest error.
+    static func largest<T: FloatingPoint>(_ current: T, _ next: T) -> T {
+        current.isNaN || next.isNaN ? .nan : max(current, next)
     }
 }

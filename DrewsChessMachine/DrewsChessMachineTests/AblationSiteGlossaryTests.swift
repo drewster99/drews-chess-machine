@@ -85,6 +85,21 @@ final class AblationSiteGlossaryTests: XCTestCase {
         }
     }
 
+    /// Protects: the glossary refuses sites the architecture cannot hold, like the builder: a pre-activation site on
+    /// a post-activation block, a gate on an ungated Engram branch.
+    /// Fails if: either gets a made-up entry instead of `siteNotInArchitecture`.
+    func testSitesTheArchitectureLacksHaveNoEntry() throws {
+        let postActivation = InitNeutralOptionsTests.architecture()
+        XCTAssertTrue(postActivation.expandedBlocks.allSatisfy { $0.activationStyle == .post }, "the fixture's blocks are post")
+        XCTAssertThrowsError(try AblationSiteGlossary.entries(for: [.blockPreactivation(block: 0)], architecture: postActivation))
+        let engram = try Self.engram()
+        XCTAssertThrowsError(try AblationSiteGlossary.entries(for: [.engramGate(branch: "engram0", position: -1)],
+                                                              architecture: engram))
+        XCTAssertNoThrow(try AblationSiteGlossary.entries(for: [.engramGate(branch: "engram1", position: 0)],
+                                                          architecture: engram))
+        XCTAssertNoThrow(try AblationSiteGlossary.entries(for: [.blockPreactivation(block: 0)], architecture: Self.plain()))
+    }
+
     /// Protects: a block site's section is the group part holding its
     /// block, and a skip projection's is its projection marker
     /// (`ArchitectureDescription.Section.blocks`).

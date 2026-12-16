@@ -628,9 +628,10 @@ enum EvalCorpusCLI {
 
     /// Each arm's affine network and feed for `file`: the unit's site's
     /// affine network (built once per site), μ from `run`'s means of that
-    /// site, which must have been reduced on this exact model file.
+    /// site, which must have been reduced on this exact model file
+    /// (`modelFileSHA256`, the hash of the bytes `file` was decoded from).
     private static func prepareAffine(_ arms: [AffineArm], run: String, file: ModelCheckpointFile, modelURL: URL,
-                                      baseWeights: [[Float]]) throws -> [PreparedArm] {
+                                      modelFileSHA256 modelSHA256: String, baseWeights: [[Float]]) throws -> [PreparedArm] {
         guard !arms.isEmpty else { return [] }
         let runURL = URL(fileURLWithPath: (run as NSString).expandingTildeInPath)
         guard let manifest = try JSONSerialization.jsonObject(
@@ -640,7 +641,6 @@ enum EvalCorpusCLI {
               let digest = reference["positions_sha256"] as? String else {
             throw AblationError.passFailed("\(affineMeansFlag) \(runURL.path) is not an --ablation-affine run with a reference sample")
         }
-        let modelSHA256 = try AblationRunFolder.fileSHA256(at: modelURL)
         let units = try AblationInterventionRun.unitsByName(file.architecture)
         var networks: [AblationSiteID: ChessNetwork] = [:]
         var prepared: [PreparedArm] = []
@@ -708,7 +708,9 @@ enum EvalCorpusCLI {
         affine: [AffineArm],
         affineMeansRun: String?
     ) throws -> [ModelEvaluation] {
-        let file = try CheckpointManager.loadModelFile(at: modelURL)
+        // One read: the bytes hashed (the affine means' model check) are the
+        // bytes decoded.
+        let (file, identity) = try AblationRunFolder.loadModel(at: modelURL)
         let network = try ChessMPSNetwork(.overwrittenByLoad, arch: file.architecture)
         // Trainer files carry optimizer velocity after the base block;
         // inference needs only the leading trainables + BN running stats
@@ -720,7 +722,8 @@ enum EvalCorpusCLI {
         let baseWeights = Array(file.weights.prefix(baseCount))
         try runBlocking { try await network.network.loadWeights(baseWeights) }
         let arms = try affineMeansRun.map {
-            try prepareAffine(affine, run: $0, file: file, modelURL: modelURL, baseWeights: baseWeights)
+            try prepareAffine(affine, run: $0, file: file, modelURL: modelURL, modelFileSHA256: identity.fileSHA256,
+                              baseWeights: baseWeights)
         } ?? []
         var armTallies = [CorpusEvaluationTally](repeating: CorpusEvaluationTally(), count: arms.count)
         var armReliabilities = [ValueReliability](repeating: ValueReliability(), count: arms.count)

@@ -83,7 +83,6 @@ enum AblationMapCLI {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/DrewsChessMachine/OpsScripts/lichess_probes_large.json")
     }
-    static let manifestSchema = 1
 
     private enum ExitCode: Int32 {
         case usage = 150
@@ -524,14 +523,11 @@ enum AblationMapCLI {
         do {
             // The whole file's hash names the model a run maps (a resume
             // refuses another file, header changes included).
-            let fileSHA256 = try AblationRunFolder.fileSHA256(at: modelURL)
-            file = try CheckpointManager.loadModelFile(at: modelURL)
+            // One read: the bytes hashed are the bytes decoded.
+            (file, model) = try AblationRunFolder.loadModel(at: modelURL)
             guard file.architecture.valueHeadStyle == .wdlSoftmax else {
                 fail("error: the ablation map reads W/D/L value heads only", code: .modelUnusable)
             }
-            model = AblationRunFolder.ModelIdentity(fileSHA256: fileSHA256,
-                                                    contentSHA256: file.safetensorsProvenance?.contentSHA256,
-                                                    modelID: file.modelID)
             // Every site, to list and select units; never run, so no weights.
             catalog = try ChessNetwork(arch: file.architecture, bnMode: .inference,
                                        initialization: .overwrittenByLoad, ablationSites: true)
@@ -762,8 +758,8 @@ enum AblationMapCLI {
             if stored == nil {
                 _ = try FileSafety.writeNewFile(try encodeJSON(manifest), at: manifestURL)
             } else if widened || options.allowIntactDifference {
-                _ = try FileSafety.replaceRegularFile(try encodeJSON(manifest), at: manifestURL,
-                                                      expectedIdentity: try FileSafety.existingItem(at: manifestURL)?.identity)
+                _ = try FileSafety.publishOrReplace(try encodeJSON(manifest), at: manifestURL,
+                                                inspectedIdentity: try FileSafety.existingItem(at: manifestURL)?.identity)
                 if widened { say("selection widened to \(units.count) units (recorded in the manifest)") }
             }
         } catch {
@@ -1007,13 +1003,10 @@ enum AblationMapCLI {
             guard item.kind == .regularFile else {
                 throw AblationRunFolder.FolderError.mismatch("\(url.path) is a \(item.kind), not a statistics file")
             }
-            let stored = try AblationRunFolder.decodeStatistics(at: url, expected: AblationRunFolder.StatisticsExpectation(
+            _ = try AblationRunFolder.decodeStatistics(at: url, expected: AblationRunFolder.StatisticsExpectation(
                 modelFileSHA256: fileSHA256, site: site.description, units: nil,
                 setFingerprintSHA256: battery.testSet.fingerprintSHA256, puzzles: battery.testSet.probes.count,
-                samplePositions: sample.count, allowsNamedDifference: false))
-            guard stored.sample.positionsSHA256 == reference.positionsSHA256 else {
-                throw AblationRunFolder.FolderError.mismatch("\(url.path) was taken over another reference sample")
-            }
+                samplePositionsSHA256: reference.positionsSHA256, allowsNamedDifference: false))
         }
         guard !missing.isEmpty else { return }
         let chunk = ActivationStatsRun.defaultChunkPositions
@@ -1166,7 +1159,7 @@ enum AblationMapCLI {
     /// `chunk`: positions per site-sum submission (the map's 2,048; a pilot
     /// rung below it caps it, so no submission is larger than the rung).
     static func collectMeans(network: ChessNetwork, sample: EngramAnalysisPositions,
-                             encoding: InputEncoding, chunk: Int = referenceChunkPositions) throws -> [AblationSiteID: [Float]] {
+                             encoding: InputEncoding, chunk: Int) throws -> [AblationSiteID: [Float]] {
         var totals: [AblationSiteID: [Double]] = [:]
         var start = 0
         while start < sample.count {
@@ -1326,8 +1319,8 @@ enum AblationMapCLI {
         }
         for (name, data) in [("units.jsonl", lines), ("breakdowns.jsonl", breakdowns)] {
             let fileURL = outURL.appendingPathComponent(name)
-            _ = try FileSafety.replaceRegularFile(data, at: fileURL,
-                                                  expectedIdentity: try FileSafety.existingItem(at: fileURL)?.identity)
+            _ = try FileSafety.publishOrReplace(data, at: fileURL,
+                                                inspectedIdentity: try FileSafety.existingItem(at: fileURL)?.identity)
         }
     }
 
@@ -1379,7 +1372,7 @@ enum AblationMapCLI {
         probes.map { probe in
             let meta = metadata[probe.name]
             return AblationSummary.Puzzle(category: probe.category.rawValue, rating: meta?.rating,
-                                          tags: meta?.allThemes ?? [], sideToMove: probe.state.currentPlayer)
+                                          tags: meta?.themeTags ?? [], sideToMove: probe.state.currentPlayer)
         }
     }
 

@@ -17,8 +17,9 @@ import Foundation
 /// σ below 1e-3 × the site's median σ left out; the Hungarian assignment
 /// maximizing the summed train r; each matched pair's r then read on the
 /// **test** fold, accepted at test r ≥ 0.5 (`acceptedTestCorrelation`), so a
-/// match is not judged on the rows that chose it. The margin is the matched
-/// train r minus the A channel's second-best train r.
+/// match is not judged on the rows that chose it. The margin is the A
+/// channel's best train r minus its second-best, whatever the assignment
+/// chose.
 enum RepresentationSimilarity {
     static let acceptedTestCorrelation = 0.5
     static let lowVarianceRelativeFloor = 1e-3

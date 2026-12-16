@@ -111,6 +111,36 @@ final class AblationPassRecordSchema2Tests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(record.rival)[0], UInt16(PolicyEncoding.policyIndex(others[0], currentPlayer: player)))
     }
 
+    /// Protects: a retry after an interrupted publication certifies only an orphan record holding exactly the new
+    /// record's bytes.
+    /// Fails if: an orphan whose payload is damaged but whose checksum trailer survived gets a companion written.
+    func testRetryRefusesADamagedOrphanWithAnIntactTrailer() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ProbeRecordStore-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
+        var record = AblationPassRecord(classes: 3, recordsTopMoves: true)
+        try record.append(try scored(try probe(), boost: [:]))
+        let data = record.encoded()
+        let trailer = AblationRunFolder.hex(data.suffix(SHA256.byteCount))
+        let companion = ProbeRecordStore.Companion(
+            schema: 1, modelPath: "/m", modelFileSHA256: "aaaa", modelID: "id", trainerStep: 7, setID: "s",
+            setFingerprintSHA256: "fp", puzzles: 1, setFile: nil, build: 1, git: "g", recordSHA256: trailer, recordSchema: 2,
+            checkpointListSHA256: nil, solved: record.solvedCount, top5Correct: 1, pElo: nil)
+        // The orphan: the record's bytes with one payload byte flipped, trailer kept.
+        var damaged = data
+        damaged[0] ^= 0xFF
+        let recordURL = ProbeRecordStore.recordURL(folder: folder, modelID: "id", trainerStep: 7, setLabel: "s")
+        try damaged.write(to: recordURL)
+        XCTAssertThrowsError(try ProbeRecordStore.publish(record, companion: companion, setLabel: "s", in: folder))
+        let companionURL = ProbeRecordStore.companionURL(folder: folder, modelID: "id", trainerStep: 7, setLabel: "s")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: companionURL.path), "no companion certifies the damaged orphan")
+        // An intact orphan is finished.
+        try FileManager.default.removeItem(at: recordURL)
+        try data.write(to: recordURL)
+        try ProbeRecordStore.publish(record, companion: companion, setLabel: "s", in: folder)
+        XCTAssertTrue(try ProbeRecordStore.existing(companion, setLabel: "s", in: folder))
+    }
+
     /// Protects: a probe record is read only through a companion naming the listed model file.
     /// Fails if: a record of another file at the same model ID and step is accepted.
     func testProbeRecordOfAnotherModelFileIsRefused() throws {
@@ -125,9 +155,9 @@ final class AblationPassRecordSchema2Tests: XCTestCase {
             setFingerprintSHA256: "fp", puzzles: 1, setFile: nil, build: 1, git: "g", recordSHA256: trailer, recordSchema: 2,
             checkpointListSHA256: nil, solved: record.solvedCount, top5Correct: 1, pElo: nil)
         try ProbeRecordStore.publish(record, companion: companion, setLabel: "s", in: folder)
-        let listed = CheckpointList.Entry(path: "/m", sha256: "aaaa", modelID: "id", trainerStep: 7)
+        let listed = CheckpointList.Entry(path: "/m", sha256: "aaaa", modelID: "id", trainerStep: 7, lineageRunID: "run")
         XCTAssertEqual(try ProbeRecordStore.record(for: listed, setLabel: "s", setFingerprintSHA256: "fp", in: folder).record, record)
-        let other = CheckpointList.Entry(path: "/m", sha256: "bbbb", modelID: "id", trainerStep: 7)
+        let other = CheckpointList.Entry(path: "/m", sha256: "bbbb", modelID: "id", trainerStep: 7, lineageRunID: "run")
         XCTAssertThrowsError(try ProbeRecordStore.record(for: other, setLabel: "s", setFingerprintSHA256: "fp", in: folder))
         XCTAssertThrowsError(try ProbeRecordStore.record(for: listed, setLabel: "s", setFingerprintSHA256: "other", in: folder))
         XCTAssertTrue(try ProbeRecordStore.existing(companion, setLabel: "s", in: folder))

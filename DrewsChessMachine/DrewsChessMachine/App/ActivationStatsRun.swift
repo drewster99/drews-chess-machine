@@ -35,12 +35,21 @@ enum ActivationStatsRun {
         /// the op after it is computed (every `block<i>.branch` on R-mxrv:
         /// conv2's output, fused into the merge). Its values are still the
         /// site as computed up to its dtype's rounding of that one tensor;
-        /// the network's outputs are what move.
+        /// the network's outputs are what move. Never beyond
+        /// `AblationPropagation.maximumAllowedDifferenceFraction` of the
+        /// puzzles (the bound every named readback allowance shares): an
+        /// allowance covers that fusion effect, never a broken graph.
         let differenceAllowed: Bool
         let chunkPositions: Int
 
         /// Whether statistics taken through this network may be used.
         var accepted: Bool { withinTolerance || differenceAllowed }
+
+        /// Whether a network moving `solveDifferences` of `puzzles` may be
+        /// allowed to differ by name at all.
+        static func allowable(solveDifferences: Int, puzzles: Int) -> Bool {
+            Double(solveDifferences) <= AblationPropagation.maximumAllowedDifferenceFraction * Double(puzzles)
+        }
 
         /// Refuses a stored agreement that is not `site`'s own, was measured
         /// on another set (fingerprint and size, when known), whose flags
@@ -55,7 +64,8 @@ enum ActivationStatsRun {
                 throw AblationRunFolder.FolderError.mismatch("\(source): the readback check is not \(site)'s on the run's set")
             }
             let within = !AblationRunFolder.intactOutsideTolerance(solveDifferences: solveDifferences, puzzles: puzzles)
-            guard withinTolerance == within, !(within && differenceAllowed),
+            let allowable = Self.allowable(solveDifferences: solveDifferences, puzzles: puzzles)
+            guard withinTolerance == within, !(within && differenceAllowed), !differenceAllowed || allowable,
                   within || (differenceAllowed && allowsNamedDifference) else {
                 throw AblationRunFolder.FolderError.mismatch("\(source): \(site)'s readback network does not agree with "
                     + "production" + (allowsNamedDifference ? " and was not allowed to differ by name" : ""))
@@ -193,7 +203,9 @@ final class ActivationReadbackNetworks: @unchecked Sendable {
             let agreement = ActivationStatsRun.Agreement(
                 sites: [site.id.description], set: battery.label, setFingerprintSHA256: battery.testSet.fingerprintSHA256,
                 puzzles: probes.count, solveDifferences: differences, maxNLLDifference: maxNLL, withinTolerance: within,
-                differenceAllowed: !within && allowed.contains(site.id.description), chunkPositions: chunk)
+                differenceAllowed: !within && allowed.contains(site.id.description)
+                    && ActivationStatsRun.Agreement.allowable(solveDifferences: differences, puzzles: probes.count),
+                chunkPositions: chunk)
             progress(agreement)
             out.append(agreement)
         }
@@ -644,21 +656,6 @@ enum ActivationStatsFile {
             }
         }
 
-        /// The stored moments of `site` in `fold`.
-        func moments(site: String, fold: ActivationSample.Fold) throws -> ActivationStatistics {
-            guard let spec = manifest.sites.first(where: { $0.name == site }), (1...1_000_000).contains(spec.units),
-                  spec.squares == 1 || spec.squares == 64,
-                  let first = manifest.blocks.first(where: { $0.fold == fold.rawValue && $0.site == site }) else {
-                throw ActivationStatistics.StatisticsError.shape("no moments of \(site) in fold \(fold.rawValue)")
-            }
-            var named: [String: [Double]] = [:]
-            for name in ActivationStatistics.blockNames {
-                named[name] = try block(name, fold: fold, site: site)
-            }
-            return try ActivationStatistics(units: spec.units, squares: spec.squares, positions: first.observations,
-                                            blocks: named)
-        }
-
         /// Each site's units' top activations, checked against the
         /// manifest's hash and against the sites and sample they describe
         /// (every unit once, at most the capacity, squares and positions in
@@ -725,6 +722,21 @@ enum ActivationStatsFile {
     /// sample; each Gram block square, its observations the fold's rows; the
     /// layouts exactly the ones the site list and labels build (so no edited
     /// name can move a site's columns); before any consumer indexes by them.
+    /// One readback check per site, in the site list's order, each valid
+    /// (`Agreement.validate`). Every reader (concept probes, lenses,
+    /// representation similarity, the microscope) relies on these checks, so
+    /// they are made here, once: a site whose readback network neither agreed
+    /// with production nor was allowed to differ by name is never read.
+    static func validateAgreements(_ manifest: Manifest) throws {
+        guard manifest.agreements.flatMap(\.sites) == manifest.sites.map(\.site) else {
+            throw ActivationStatistics.StatisticsError.shape("the manifest's readback checks are not its sites in order")
+        }
+        for (agreement, site) in zip(manifest.agreements, manifest.sites) {
+            try agreement.validate(site: site.site, puzzles: nil, setFingerprintSHA256: nil, allowsNamedDifference: true,
+                                   source: "\(manifestName) of \(site.name)")
+        }
+    }
+
     static func validateBlocks(_ manifest: Manifest, values: Int) throws {
         let expected = canonicalBlocks(manifest)
         guard manifest.blocks.count == expected.count,
@@ -751,9 +763,7 @@ enum ActivationStatsFile {
         guard manifest.models.map(\.role) == (manifest.kind == "pair" ? ["A", "B"] : ["model"]) else {
             throw ActivationStatistics.StatisticsError.shape("the manifest's models are not the writer's (\(manifest.models.map(\.role)))")
         }
-        guard manifest.agreements.isEmpty || manifest.agreements.flatMap(\.sites) == manifest.sites.map(\.site) else {
-            throw ActivationStatistics.StatisticsError.shape("the manifest's readback checks are not its sites in order")
-        }
+        try validateAgreements(manifest)
         let roles = Set(manifest.models.map(\.role))
         var seenSites = Set<String>()
         var columns = 0

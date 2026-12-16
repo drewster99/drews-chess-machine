@@ -237,8 +237,11 @@ enum AblationInterventionRun {
                 }
             }
             if !missing.isEmpty {
+                // At the run's chunk rule (`meansChunk`), as a map does: a
+                // pilot rung's chunk bounds every submission, this one too.
                 let collected = try AblationMapCLI.collectMeans(network: network, sample: sample,
-                                                                encoding: inputs.file.architecture.inputEncoding)
+                                                                encoding: inputs.file.architecture.inputEncoding,
+                                                                chunk: AblationMapCLI.meansChunk(inputs.chunkPositions))
                 for site in missing {
                     guard let values = collected[site] else { throw AblationError.passFailed("no reference mean for \(site)") }
                     let record = AblationRunFolder.SiteMeans(site: site.description, referencePositionsSHA256: digest,

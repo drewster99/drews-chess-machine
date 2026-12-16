@@ -379,7 +379,7 @@ enum StockfishLossCLI {
                 let phase = try BoardConceptLabels(probes[i].state).phaseLabel
                 var keys = ["all", "phase:\(phase)", "category:\(probes[i].category.rawValue)"]
                 if let rating = meta?.rating { keys.append("rating:\(AblationSummary.ratingBandKey(rating))") }
-                keys += (meta?.allThemes ?? []).map { "tag:\($0)" }
+                keys += (meta?.themeTags ?? []).map { "tag:\($0)" }
                 groups.add(keys: keys, loss: loss, mateMissed: mateMissed, solved: probes[i].acceptable.contains(played[k][i]))
                 let row: [String: Any] = [
                     "index": i, "id": meta?.id ?? probes[i].name, "played": played[k][i].uci, "right": accepted[i][rightIndex].uci,
@@ -548,14 +548,24 @@ enum StockfishLossCLI {
             return Double(group.cappedSum) / Double(group.n)
         }
 
+        /// Each group's counts and, for a group of at least
+        /// `AblationSummary.minimumCellPuzzles` puzzles, its mean capped and
+        /// median loss. A smaller group shows its counts only (ST4, the rule
+        /// every other insight product applies): a mean of ten puzzles would
+        /// sit in the report beside means of thousands.
         var jsonObject: [String: Any] {
             groups.mapValues { group -> [String: Any] in
+                var object: [String: Any] = ["n": group.n, "mate_missed": group.mateMissed, "played_right": group.solved]
+                guard group.n >= AblationSummary.minimumCellPuzzles else {
+                    object["statistics"] = "n/a (fewer than \(AblationSummary.minimumCellPuzzles) puzzles)"
+                    return object
+                }
                 let sorted = group.losses.sorted()
                 let middle = sorted.count / 2
                 let median = sorted.count % 2 == 1 ? Double(sorted[middle]) : Double(sorted[middle - 1] + sorted[middle]) / 2
-                return ["n": group.n, "mean_capped_loss": Double(group.cappedSum) / Double(group.n),
-                        "median_loss": median, "mate_missed": group.mateMissed,
-                        "played_right": group.solved]
+                object["mean_capped_loss"] = Double(group.cappedSum) / Double(group.n)
+                object["median_loss"] = median
+                return object
             }
         }
     }

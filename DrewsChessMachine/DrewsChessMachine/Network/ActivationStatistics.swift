@@ -133,9 +133,13 @@ struct ActivationStatistics: Sendable, Equatable {
     }
 
     /// Element `element`'s population standard deviation; nil before any
-    /// observation. A rounding-negative variance is 0.
+    /// observation. Exactly 0 when every observation was the same value
+    /// (`minimum == maximum`): E[x²] − E[x]² of a constant is rounding (about
+    /// 1e-8 of a non-dyadic value), which a reader dividing by σ would turn
+    /// into a huge ratio. A rounding-negative variance is 0.
     func standardDeviation(_ element: Int) -> Double? {
         guard let mean = mean(element) else { return nil }
+        guard minimum[element] != maximum[element] else { return 0 }
         return max(0, sumSquares[element] / Double(positions) - mean * mean).squareRoot()
     }
 
@@ -153,6 +157,14 @@ struct ActivationStatistics: Sendable, Equatable {
         /// hidden unit): a channel that is large on some squares and quiet
         /// on others has a high one even with a small pooled deviation.
         let spatialStandardDeviation: Double
+
+        /// The standard deviation every reader uses: exactly 0 for a unit
+        /// that took one value (`minimum == maximum`). This build's writer
+        /// stores that 0 (`summary(unit:)`); files written before it hold
+        /// E[x²] − E[x]² rounding there (about 1e-8), which R8 would divide
+        /// by and a card would show as a huge |mean| / σ. Reading through
+        /// this keeps every phase on one rule without rewriting those files.
+        var exactStandardDeviation: Double { minimum == maximum ? 0 : standardDeviation }
 
         enum CodingKeys: String, CodingKey {
             case mean, maximum, minimum
@@ -173,13 +185,15 @@ struct ActivationStatistics: Sendable, Equatable {
         let squareMeans = range.map { sum[$0] / Double(positions) }
         let squareMeansMean = squareMeans.reduce(0, +) / Double(squares)
         let spatialVariance = squareMeans.reduce(0.0) { $0 + ($1 - squareMeansMean) * ($1 - squareMeansMean) } / Double(squares)
+        let minimum = range.reduce(Double.infinity) { min($0, self.minimum[$1]) }
+        let maximum = range.reduce(-Double.infinity) { max($0, self.maximum[$1]) }
         return UnitSummary(
             mean: mean,
-            standardDeviation: max(0, meanSquare - mean * mean).squareRoot(),
+            standardDeviation: minimum == maximum ? 0 : max(0, meanSquare - mean * mean).squareRoot(),
             meanAbs: range.reduce(0.0) { $0 + sumAbs[$1] } / n,
             fractionPositive: range.reduce(0.0) { $0 + positiveCount[$1] } / n,
-            maximum: range.reduce(-Double.infinity) { max($0, maximum[$1]) },
-            minimum: range.reduce(Double.infinity) { min($0, minimum[$1]) },
+            maximum: maximum,
+            minimum: minimum,
             spatialStandardDeviation: max(0, spatialVariance).squareRoot())
     }
 
@@ -190,24 +204,6 @@ struct ActivationStatistics: Sendable, Equatable {
 
     var blocks: [(name: String, values: [Double])] {
         zip(Self.blockNames, [sum, sumSquares, sumAbs, positiveCount, maximum, minimum]).map { ($0, $1) }
-    }
-
-    /// Rebuilds moments from `blocks` (the data file's order) and their count.
-    init(units: Int, squares: Int, positions: Int, blocks: [String: [Double]]) throws {
-        self.init(units: units, squares: squares)
-        func take(_ name: String) throws -> [Double] {
-            guard let values = blocks[name], values.count == units * squares else {
-                throw StatisticsError.shape("block \(name) missing or not \(units * squares) values")
-            }
-            return values
-        }
-        self.positions = positions
-        sum = try take("sum")
-        sumSquares = try take("sum_squares")
-        sumAbs = try take("sum_abs")
-        positiveCount = try take("positive_count")
-        maximum = try take("maximum")
-        minimum = try take("minimum")
     }
 }
 

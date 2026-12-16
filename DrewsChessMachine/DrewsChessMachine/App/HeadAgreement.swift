@@ -52,21 +52,19 @@ enum HeadAgreement {
         return gain
     }
 
-    static func isCapture(_ move: ChessMove, in state: GameState) -> Bool {
-        if state.board[move.toRow * 8 + move.toCol] != nil { return true }
-        guard let piece = state.board[move.fromRow * 8 + move.fromCol] else { return false }
-        return piece.type == .pawn && move.fromCol != move.toCol
-    }
-
-    static func moveType(_ move: ChessMove, in state: GameState) -> MoveType {
+    /// The first type that applies: sacrifice (this module's own 1-ply
+    /// material count), else capture or check as F1's move types
+    /// (`BoardConceptLabels.moveTypes`, the one definition) say, else quiet.
+    static func moveType(_ move: ChessMove, in state: GameState) throws -> MoveType {
         let child = MoveGenerator.applyMove(move, to: state)
         // The opponent's best single capture (with any promotion it makes);
         // a non-capturing reply, a quiet promotion included, takes nothing.
-        let reply = MoveGenerator.legalMoves(for: child).filter { isCapture($0, in: child) }
+        let reply = MoveGenerator.legalMoves(for: child).filter { BoardConceptLabels.isCapture($0, in: child) }
             .map { materialGain(of: $0, in: child) }.max() ?? 0
         if materialGain(of: move, in: state) - reply < 0 { return .sacrifice }
-        if isCapture(move, in: state) { return .capture }
-        if MoveGenerator.isInCheck(child, color: child.currentPlayer) { return .check }
+        let types = try BoardConceptLabels.moveTypes(move, in: state, legalMoves: MoveGenerator.legalMoves(for: state))
+        if types.contains(.capture) { return .capture }
+        if types.contains(.check) { return .check }
         return .quiet
     }
 

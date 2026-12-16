@@ -22,6 +22,30 @@ final class ActivationStatisticsTests: XCTestCase {
         return network
     }
 
+    /// Protects: a unit that took one value has σ exactly 0, written by the statistics and read through
+    /// `exactStandardDeviation` from files that stored E[x²] − E[x]² rounding, so R8, the browser and the cards
+    /// agree it is constant.
+    /// Fails if: a constant non-dyadic channel keeps a rounding σ (R8 would divide by it, a card show |mean| / σ in
+    /// the millions), or the reader trusts an older file's stored rounding.
+    func testAConstantUnitHasExactlyZeroStandardDeviation() throws {
+        var moments = ActivationStatistics(units: 2, squares: 64)
+        // Per position: unit 0's 64 squares all 0.3, then unit 1's varying.
+        let elements = 300 * 2 * 64
+        var values = [Float](repeating: 0.3, count: elements)
+        for index in 0..<elements where (index / 64) % 2 == 1 { values[index] = Float(index % 5) }
+        try values.withUnsafeBufferPointer { try moments.accumulate($0, positions: 300) }
+        let constant = try XCTUnwrap(moments.summary(unit: 0))
+        XCTAssertEqual(constant.minimum, constant.maximum)
+        XCTAssertEqual(constant.standardDeviation, 0)
+        XCTAssertEqual(moments.standardDeviation(0), 0)
+        XCTAssertGreaterThan(try XCTUnwrap(moments.summary(unit: 1)).standardDeviation, 0)
+        // A summary as an older writer stored it: the rounding σ of a constant unit.
+        let stored = ActivationStatistics.UnitSummary(mean: 0.3, standardDeviation: 1.2e-8, meanAbs: 0.3, fractionPositive: 1,
+                                                      maximum: 0.3, minimum: 0.3, spatialStandardDeviation: 0)
+        XCTAssertEqual(stored.exactStandardDeviation, 0)
+        XCTAssertEqual(AblationPropagation.referenceSigma(stored), 0)
+    }
+
     /// Protects: F3's rule that the readback network is the production
     /// forward pass (no select, no placeholder). Fails if the readback mode
     /// inserted a mask or read a different tensor than the heads consume.
@@ -139,7 +163,7 @@ final class ActivationStatisticsTests: XCTestCase {
             var largest: Float = 0
             for element in 0..<per {
                 let total = (0..<boards.count).reduce(Float(0)) { $0 + values[$1 * per + element] }
-                largest = max(largest, abs(total - expected[element]))
+                largest = Fixtures.largest(largest, abs(total - expected[element]))
             }
             XCTAssertLessThanOrEqual(largest, 1e-3, "\(site.id)")
         }
@@ -258,7 +282,7 @@ final class ActivationStatisticsTests: XCTestCase {
             for i in 0..<gram.dimension {
                 for j in 0..<gram.dimension {
                     let expected = rows.reduce(0.0) { $0 + $1[i] * $1[j] }
-                    largest = max(largest, abs(gram.entry(i, j) - expected) / max(1, abs(expected)))
+                    largest = Fixtures.largest(largest, abs(gram.entry(i, j) - expected) / max(1, abs(expected)))
                 }
             }
             XCTAssertLessThanOrEqual(largest, 1e-5, name)
@@ -336,7 +360,7 @@ final class ActivationStatisticsTests: XCTestCase {
                         expected += Double(readA[(p * units + i) * 64 + square]) * Double(readB[(p * units + j) * 64 + square])
                     }
                 }
-                largest = max(largest, abs(gram.entry(a + i, b + j) - expected) / max(1, abs(expected)))
+                largest = Fixtures.largest(largest, abs(gram.entry(a + i, b + j) - expected) / max(1, abs(expected)))
             }
         }
         XCTAssertLessThanOrEqual(largest, 1e-5)
@@ -534,7 +558,7 @@ final class ActivationStatisticsTests: XCTestCase {
                         expected += Double(expectedA[(p * units + i) * 64 + square]) * Double(expectedB[(p * units + j) * 64 + square])
                     }
                 }
-                largest = max(largest, abs(gram.entry(1 + i, 1 + units + j) - expected) / max(1, abs(expected)))
+                largest = Fixtures.largest(largest, abs(gram.entry(1 + i, 1 + units + j) - expected) / max(1, abs(expected)))
             }
         }
         XCTAssertLessThanOrEqual(largest, 1e-5)
@@ -606,9 +630,10 @@ final class ActivationStatisticsTests: XCTestCase {
     /// Protects: a readback difference allowed by name is honoured only in
     /// an analysis product, never in a map's own statistics (a new map's
     /// `--ablation-stats` allows none), and a file whose recorded agreement
-    /// contradicts its own counts, names another site or another set is
-    /// refused everywhere. Fails if a resume or the browser accepted an
-    /// allowed file as a map's own, or trusted the recorded flag.
+    /// contradicts its own counts, names another site or another set, or was
+    /// taken over another sample is refused everywhere. Fails if a resume or
+    /// the browser accepted an allowed file as a map's own, trusted the
+    /// recorded flag, or matched the sample by its size alone.
     func testAnAllowedDifferenceIsReadOnlyFromAProduct() throws {
         var moments = ActivationStatistics(units: 2, squares: 64)
         let values = (0..<256).map { Float($0 % 7) - 3 }
@@ -631,7 +656,7 @@ final class ActivationStatisticsTests: XCTestCase {
         func read(_ url: URL, product: Bool) throws -> AblationSiteStatistics {
             try AblationRunFolder.decodeStatistics(at: url, expected: .init(
                 modelFileSHA256: "model", site: "block0.branch", units: 2, setFingerprintSHA256: "set-hash",
-                puzzles: 90_378, samplePositions: 2, allowsNamedDifference: product))
+                puzzles: 90_378, samplePositionsSHA256: "s", allowsNamedDifference: product))
         }
         // Every fixture is written before any assertion, so a failed write
         // can never pass for a refusal.
@@ -642,6 +667,8 @@ final class ActivationStatisticsTests: XCTestCase {
         let allowedWithin = try file(differences: 0, within: true, allowed: true)
         let otherSite = try file(differences: 0, within: true, allowed: false, sites: ["block0.state"])
         let otherSet = try file(differences: 0, within: true, allowed: false, set: "other")
+        // 1.31 % of 90,378 is 1,183 puzzles: an allowance beyond it is a broken graph, never read.
+        let beyondBound = try file(differences: 1_200, within: false, allowed: true)
         XCTAssertNoThrow(try read(allowed, product: true))
         XCTAssertThrowsError(try read(allowed, product: false), "a map's own statistics allow no difference")
         XCTAssertNoThrow(try read(ordinary, product: false))
@@ -650,6 +677,12 @@ final class ActivationStatisticsTests: XCTestCase {
         XCTAssertThrowsError(try read(allowedWithin, product: true), "an allowance on a network that agreed")
         XCTAssertThrowsError(try read(otherSite, product: true), "another site's agreement")
         XCTAssertThrowsError(try read(otherSet, product: true), "an agreement on another set")
+        XCTAssertThrowsError(try read(beyondBound, product: true), "an allowance beyond the shared bound")
+        // Another sample of the same size (R8 would divide by its standard deviations) is refused.
+        XCTAssertThrowsError(try AblationRunFolder.decodeStatistics(at: ordinary, expected: .init(
+            modelFileSHA256: "model", site: "block0.branch", units: 2, setFingerprintSHA256: "set-hash",
+            puzzles: 90_378, samplePositionsSHA256: "another-sample", allowsNamedDifference: true)),
+                             "statistics taken over another sample of the same size")
     }
 
     /// Protects: the browser's readers accept the products the phase-5 data

@@ -156,8 +156,8 @@ enum HeadAgreementCLI {
         let rightChild = MoveGenerator.applyMove(right, to: probe.state)
         let playedChild = MoveGenerator.applyMove(played, to: probe.state)
         return Pair(puzzleIndex: index, probe: probe, right: right, played: played,
-                    rightType: HeadAgreement.moveType(right, in: probe.state),
-                    playedType: HeadAgreement.moveType(played, in: probe.state),
+                    rightType: try HeadAgreement.moveType(right, in: probe.state),
+                    playedType: try HeadAgreement.moveType(played, in: probe.state),
                     rightChild: rightChild, playedChild: playedChild,
                     rightTerminal: HeadAgreement.terminal(rightChild), playedTerminal: HeadAgreement.terminal(playedChild),
                     parent: WDLProbabilities(win: Double(result.valueWDL.win), draw: Double(result.valueWDL.draw),
@@ -245,7 +245,7 @@ enum HeadAgreementCLI {
         let facts = pairs.enumerated().map { k, pair in
             HeadAgreement.PairFacts(right: pair.rightTerminal, played: pair.playedTerminal, rightType: pair.rightType,
                                     playedType: pair.playedType, category: pair.probe.category.rawValue,
-                                    themes: battery.puzzleMetadata[pair.probe.name]?.allThemes ?? [],
+                                    themes: battery.puzzleMetadata[pair.probe.name]?.themeTags ?? [],
                                     rightValue: values[2 * k], playedValue: values[2 * k + 1], parent: pair.parent)
         }
         let tables = HeadAgreement.tables(facts)

@@ -72,7 +72,7 @@ the plan and their reasons, and what was left for the owner.
 | 6 | Single-intact maps replayed on a one-site network | valid | decision 14; test |
 | 7 | `previousIdentity: nil` let `replaceRegularFile` overwrite a file that appeared later | valid | `FileSafety.publishOrReplace` (publish-new when nothing was inspected); test |
 | 8 | Warm rebuild did not check replaced records' class count | valid | class count kept in the index header and enforced; test. A record body changed with its old trailer is not detected without a full read: records are published once and never rewritten in place, so this is accepted |
-| 9 | Browser showed neither the index's schema-1 note nor failed means reproductions | valid | glossary sidebar shows the run notes read by the index and product readers. The HTML report does not read them yet (phase 2, when it reads the index) |
+| 9 | Browser showed neither the index's schema-1 note nor failed means reproductions | valid | glossary sidebar shows the run notes read by the index and product readers. The HTML report does not read them (it reads only the run's own files, never `index/` or `analysis/`) |
 | 10 | Report: clicking another cell re-pinned instead of closing | valid | closes, as the overlay model does |
 | 11 | Final-block skip listed as a `.featureSkip` destination | valid | its own `InputPath.finalBlockSkip` (no site reaches it); test |
 | 12 | Pre-activation zero text wrong at a width change | valid | text follows the builder's width-change rule. The "one registry" objection is declined: the glossary's independent derivation is what lets its test check the builder |
@@ -1389,7 +1389,7 @@ lists each map from its own index in one loop; the real-data test reads map 6 be
 12. **Groups.** `units.jsonl` writes a group's `members` as the inclusive bounds `[first, last]`; `AblationRun.Pass.memberUnits`
     reads them as a range (a malformed pair covers nothing) (Codex finding 2). `Pass.deltaSolveRate` is the one reading
     of a pass's overall rate (the board heat uses it too).
-13. **Export (S2)**: PNG of the drawn frame, offscreen at 2,400 × 1,500 through the display's own encoder, named by model
+13. **Export (S2)**: PNG of the drawn frame, offscreen at the display's aspect with a 2,400 px long side (third review) through the display's own encoder, named by model
     and quantity.
 14. **No data command** in this phase, so no frozen build. **The on-screen screenshot needs the GUI**, which is not
     launched unattended: the renderer is tested offscreen (`Network3DRendererTests`, the ID attachment under elements
@@ -1458,3 +1458,87 @@ run (owner rule).
 1. The on-screen screenshot and checks of the 3D tab (GUI not launched unattended): orbit, zoom, slices, each quantity on
    map 4 and map 6, a click on each site kind and the live `pick` path, light and dark mode, PNG export.
 2. The full test suite.
+
+## Final review — part A (2026-12-16)
+
+Three whole-plan reviews of `7b6ff5e0..2f3b308c` (`experiments/20261214-network-insight/final-review/`: Codex 1-20,
+agy 1-25, a fresh Claude 1-7). Part A covers every finding whose fix lies outside the browser, cards, microscope,
+similarity, saliency and compare files (part B). Each finding was checked against the code; verdicts below. Existing
+result files were not rewritten; every fix applies to what this build writes or reads.
+
+### Fixed
+
+| Finding | Problem confirmed | Fix | Test |
+|---|---|---|---|
+| Codex 11, agy 3, Claude 1 | Exit statuses 260-285 wrap to 4-29 (collide with `--graph-audit`, `--create-parameters-file`, …) | Concept probes 145-149, logit lens 165-169, negative-advantage audit 104-109 (each range unused by any command); help and doc comments | `CommandLineHelpTests.testEveryDocumentedExitStatusFitsInEightBits` (fails on the old help text: 260…285) |
+| Codex 1 | A frozen list may hold two training runs (steps only checked) | `CheckpointList` schema 2 records each file's lineage run ID; `make` and `read` refuse a file without one or two runs; schema 1 still reads (the committed R-mxrv list: all 895 files checked by header, one run `5D17A5D6…`); averaging checks the loaded files' own runs whatever the list's schema (`requireOneRun`) | `CheckpointHistoryTests.testCheckpointListRefusesFilesOfTwoRunsOrWithoutARun` |
+| Codex 18 | Averaging recorded this build's format as the source's | the newest source's decoded format, as `ModelDerivation` does | none (inline in the CLI after GPU calibration) |
+| Codex 5 | Mean pairs could run with another reference sample than the map's | pair plan schema 2: `map_reference_positions_sha256` (null when the map recorded none: schema-1 maps such as map 4, said at selection and at the run); `--ablation-pairs` refuses another sample; schema 1 plans still read | `AblationPairTests.testMeanArmsMustUseTheMapsReferenceSample` |
+| Codex 6 | R7 statistics accepted on position count, not the sample | `StatisticsExpectation.samplePositionsSHA256` (product: its sample; a map's own: its `reference_sample`; a map resume: its reference) | `ActivationStatisticsTests.testAnAllowedDifferenceIsReadOnlyFromAProduct` (another sample of the same size) |
+| Codex 12 | Stockfish-loss groups and pair independence reported statistics for groups under 30 puzzles | ST4: counts only (`statistics: n/a …` / null rates). The step-500,000 report already written keeps its values | `StockfishLossTests.testSmallLossGroupsShowCountsOnly`, `AblationPairTests.testSmallCategoriesShowIndependenceCountsOnly` |
+| Codex 14, agy 14 | Played-instead labels: same squares called "wrong square"; checking/capturing solutions called "quiet"; silhouette 0/0 = NaN | labels need another destination / origin and a right move with no type; silhouette 0 when a = b = 0 | `CheckpointHistoryTests.testPlayedInsteadLabelsNeedAnotherSquareOrAQuietRightMove`, `.testSilhouetteOfDuplicatePointsIsZeroNotNaN` |
+| Codex 16 | Retry certified an orphan whose payload was damaged under an intact trailer | the orphan must hold exactly the new record's bytes | `AblationPassRecordSchema2Tests.testRetryRefusesADamagedOrphanWithAnIntactTrailer` |
+| Codex 17 | Theme membership differed (A4 fell back to `theme`; repeated tags) | `PuzzleMetadata.themeTags` (distinct `all_themes`, no fallback) for R1, A4, A7, B1. No stored set has a repeat or lacks `all_themes`, so no existing result changes | `LichessProbeDataTests.testThemeTagsAreTheDistinctAllThemes` |
+| agy 4 | R8 demanded statistics of sites the map never mapped (spatial maps' `value.fc1`), which the stats product refuses: deadlock on map 6 | propagation taps only the run's mapped sites | `PropagationTests.testPropagationTapsOnlyMappedSites` |
+| agy 5 | Mean-only maps always refused by the replay check (no zero pass to replay) | `replayPasses`: zero passes, else (current schema) mean passes with the run's own means; nothing replayable is a named error | `AblationAnalysisProductTests.testAMeanOnlyMapReplaysItsMeanPasses` |
+| agy 8 | Means product kept sites reduced on another model file (schema-1 header edit) | kept only for the same model file and sample | none (inline); see also Claude 6 |
+| Claude 6 | Means, statistics and propagation products dropped earlier sites silently on a new sample or model file | each command names the dropped sites (`droppedSites`); a new sample stays a legitimate new generation, so not refused | none (a log line) |
+| agy 9 | Lens, microscope, A8 and concept probes read F3 statistics without one shared agreement check; propagation files' agreements unchecked on read; named readback allowances unbounded | `ActivationStatsFile.read` validates every site's agreement (concept probes' own loop removed); `AblationPropagation.File` validates its agreement; `Agreement.allowable`: the 1.31 % bound now shared by F3 / R7 / A5 and R8 (phase 5's worst allowed site is 0.65 %) | `LogitLensTests.testTunedLensesReadTheModelsOwnColumns`, `PropagationTests.testACorruptedPropagationFileIsRefused`, `ActivationStatisticsTests.testAnAllowedDifferenceIsReadOnlyFromAProduct` |
+| agy 10 | Test helpers dropped NaN (`max(0, .nan) == 0`) | fixture delegates to `PatchingCLI.maxAbsDifference` (NaN-propagating); `largest` for folded errors; propagation assertions use `allSatisfy` | the strengthened tests |
+| agy 11 | Constant channels: σ ≈ 1e-8 from E[x²] − E[x]² (R7 / cards) vs σ = 0 (R8); A8 correlations of constant test-fold channels finite | writer stores σ = 0 exactly when min = max; `UnitSummary.exactStandardDeviation` reads older files' rounding as 0 (R8 through it); A8: centered sums at or below 1e-10 of Σx² are 0 (fp64 accumulation over 1.3 M rows rounds at ≤ 3e-10 relative; σ/|x| < 1e-5 is below bf16/fp32 resolution) and r clamped to [−1, 1]. Recorded files are untouched and read consistently | `ActivationStatisticsTests.testAConstantUnitHasExactlyZeroStandardDeviation`, `RepresentationSimilarityTests.testAConstantChannelHasNoCorrelation` (fixture leaves 5.8e-10 of rounding) |
+| agy 17 | Intervention runs collected means at 2,048 positions whatever the chunk | `meansChunk(chunk)` as maps do; `collectMeans` lost its defaulted chunk, so every caller states it | compiler-enforced |
+| agy 20 | Glossary described a pre-activation site on post-activation blocks and a gate on ungated Engram branches | `siteNotInArchitecture` for both | `AblationSiteGlossaryTests.testSitesTheArchitectureLacksHaveNoEntry` |
+| agy 21 | Report: small cells coloured (ST4), units re-derived, spatial maps opened on zero, `worst` cut-off label, unpinned tip never closed on outside click, title unescaped | cells under 30 show their count only; units = units measured, strip width = columns; the browser's default method rule; full unit label; any open tip closes; `html.escape` | run on map 5 |
+| agy 22 (part A) | propagation network disagreement exited 155; chunk > 8,192 exited after loading (222/232); `--ablation-set bogus` exited 243; `--stockfish-depth abc` failed after the GPU audit; an allowance naming no read site silently allowed nothing; eval's affine means hashed a second read of the model | exit 158 (help lists it); `InsightCLIArguments.chunkPositions` (usage); usage; parsed with the other flags; refused (usage); one read (`loadModel`), also in `--ablation-map` | none (CLI paths) |
+| agy 18 (part A) | `replaceRegularFile(expectedIdentity: nil)` could overwrite a file appearing between inspection and staging | `publishOrReplace` at the three callers | none |
+| agy 23 / Claude 3 | A7 re-derived capture and check | `BoardConceptLabels.moveTypes(_:in:legalMoves:)` and `isCapture` are the one rule; A7 keeps only its sacrifice count | `HeadAgreementTests.testMoveTypes` (unchanged assertions) |
+| agy 23 / Claude 4 | Square names and a second flat encoder mapping | `BoardEncoder.squareName` and `ActivationPatching`'s flat mapping in patching and quiet matches | `PatchingTests`, `QuietMatchTests` |
+| agy 23 | `moveTypeNames` copied `MoveTypes.names`; `logSumExp` twice | `MoveTypes.names`; `PolicyMargin.logSumExp` | existing |
+| Claude 5, agy 24 | `NegativeAdvantageAudit.positiveLoss` / `unlikelihoodLoss` used only by tests | moved into `NegativeAdvantageAuditTests` as the oracles they are | same assertions |
+| agy 24 / Codex 20 | Dead code | removed `AblationMapCLI.manifestSchema`, `ProbeRecordStore.Publication`, `AblationRunFolder.propagationFile(site:…)` (the browser reads `propagationFiles`), `ActivationStatsFile.Stored.moments` and its initializer, `TrainingDynamicsFold.doubleValue` | build |
+| Claude 7 | `--ablation-index` / `--ablation-analysis` re-implemented the flag loop | `InsightCLIArguments`; the error naming the products lists `propagation` | — |
+| agy 24 (docs) | Stale claims | help: the allowance flag no longer split across lines, its bound, exit 158; `RepresentationSimilarity` margin header; notes' export size and report-reading claim; README phase 10 review count; plan status line and report claim | — |
+
+### Not bugs
+
+- **agy 20, residual coordinates of a final-block skip**: the concat is `[trunk, stem]` (`ChessNetwork` `block<i>_skip_concat`),
+  so the pre-activation's channels below the trunk width are the earlier group's coordinates; the stem channels sit above
+  every other member's width and match nothing.
+- **Claude 7, shared 150-155**: per-command statuses; `--ablation-index` / `--ablation-analysis` share the map's family on
+  purpose (152 is the run folder in both). Renumbering would break existing scripts for no collision a shell can see.
+- **agy 23, base-weight guard missing in three loaders**: a short weight list makes `loadWeights` throw on the count, never a
+  silent partial load.
+- **agy 18, means files replaced in place**: through `FileSafety.publishOrReplace` with the inspected identity, and every read
+  checks the file's model hash against the manifest, so an interrupted regeneration is refused, never read wrong.
+- **agy 18, non-atomic `writeNewFile` writers**: every such product is named by a manifest written last that carries its
+  digest (`stats.bin`, `heaps.json`), so a torn file is refused on read.
+- **agy 9, `--ablation-allow-intact-difference` unbounded**: deliberate (phase 1): each pass is compared with its own site's
+  intact pass and the difference is recorded; R8 / F3-style allowances read values through a network that moved.
+
+### Deferred (why)
+
+1. **agy 20, `AblationUnitWeights` under a feature skip**: readers are left unmapped with an explicit note on every site of
+   such a model, not wrong. Mapping them per path needs the concat order proved per head and fusion; no feature-skip model
+   is analysed today.
+2. **agy 22, `EvalCorpusCLI.prepareAffine`'s affine network on this build** is not checked against production (the run's
+   check was on its build): needs a puzzle-set pass per site; the means it reads are checked for model and sample.
+3. **agy 22, logger started before parsing / output folders made before inputs are read, three chunk flag names, set IDs
+   `lichess-wide` vs `wide`, `--probe-model`'s lenient parser**: renaming flags or recorded IDs breaks existing scripts
+   and readers; the rest is cosmetic. For the owner.
+4. **agy 23, Fisher-Yates copies**: replacing them with `stableShuffle` changes every seeded draw, so recorded samples (F3,
+   concept probes, atlas fits) could no longer be reproduced from their seeds. Kept; owner.
+5. **agy 23 / Claude 5, medians**: `AblationPropagation.median` (0 for none) is unreachable empty from part A's callers
+   (R8's σ list holds ≥ 1 unit by the file's own check; patching guards); its unguarded caller is `SaliencyCLI` (part B).
+   Making it optional, and one median for Float and Double, waits for part B.
+6. **Test-only accessors** `AblationIntervention.unitRefusal`, `ActivationPatching.keep(patching:units:)`,
+   `AblationRunIndex.row(forRecord:)` / `isSolved`, and `testMap4FilterTimings` without assertions: removing or changing
+   them edits tests, which needs the owner.
+7. **agy 25, one `AnalysisMode` for `ChessNetwork`'s instrumentation arguments**: an architecture change; owner.
+8. **`CLAUDE.md`'s test count** (~3,390 vs ~4,780): the project instructions are the owner's to edit.
+
+### For part B
+
+Codex 2-4, 7-10, 13, 15, 19, 20 (`unlistedFolders`); agy 1, 2, 6, 7, 12, 13, 15, 16, 19, 21 (`AblationRun.categoryDeltas`),
+the part-B items of 22-25. Part A changes part B should adopt: read σ through `UnitSummary.exactStandardDeviation`
+(`AblationUnitStatisticsModel`, the unit card); group themes by `PuzzleMetadata.themeTags` (`SaliencyCLI`, two places);
+`AblationSimilarityCLI`'s existing `similarity` directory must be checked as a directory (Codex 10).

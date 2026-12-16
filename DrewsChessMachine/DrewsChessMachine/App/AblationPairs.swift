@@ -57,7 +57,10 @@ struct AblationSiteSet: Hashable, Comparable, Sendable, CustomStringConvertible 
 /// The pairs and curves an `--ablation-pairs` run measures, chosen by
 /// `--ablation-choose-pairs` (`pairs.json`).
 struct AblationPairPlan: Codable, Equatable, Sendable {
-    static let currentSchema = 1
+    /// Schema 2 adds `map_reference_positions_sha256`. Schema 1 plans still
+    /// read; they recorded no reference sample.
+    static let currentSchema = 2
+    static let readableSchemas: Set<Int> = [1, 2]
 
     enum Kind: String, Codable, Sendable {
         /// The selection half's most positively correlated (residualized) pairs among the costliest units.
@@ -128,6 +131,12 @@ struct AblationPairPlan: Codable, Equatable, Sendable {
     let seed: UInt64
     /// Per method, the SHA-256 of the selection-half similarity file chosen from.
     let similaritySHA256: [String: String]
+    /// The input-plane digest of the reference sample the map's mean passes
+    /// replaced channels with (`reference_sample.positions_sha256`), so the
+    /// pairs' mean arms are run with the same means the similarities the
+    /// pairs were chosen from were measured under. Nil when the map recorded
+    /// no reference sample (a schema-1 map, or a schema-1 plan).
+    let mapReferencePositionsSHA256: String?
     let pairs: [Pair]
     let curves: [Curve]
 
@@ -139,6 +148,101 @@ struct AblationPairPlan: Codable, Equatable, Sendable {
         case setID = "set_id"
         case setFingerprintSHA256 = "set_fingerprint_sha256"
         case similaritySHA256 = "similarity_sha256"
+        case mapReferencePositionsSHA256 = "map_reference_positions_sha256"
+    }
+
+    init(schema: Int, mapRun: String, modelPath: String, modelFileSHA256: String, setID: String,
+         setFingerprintSHA256: String, puzzles: Int, split: String, seed: UInt64, similaritySHA256: [String: String],
+         mapReferencePositionsSHA256: String?, pairs: [Pair], curves: [Curve]) {
+        self.schema = schema
+        self.mapRun = mapRun
+        self.modelPath = modelPath
+        self.modelFileSHA256 = modelFileSHA256
+        self.setID = setID
+        self.setFingerprintSHA256 = setFingerprintSHA256
+        self.puzzles = puzzles
+        self.split = split
+        self.seed = seed
+        self.similaritySHA256 = similaritySHA256
+        self.mapReferencePositionsSHA256 = mapReferencePositionsSHA256
+        self.pairs = pairs
+        self.curves = curves
+    }
+
+    /// A schema-2 plan must state the map's reference digest (null when the
+    /// map recorded none); a schema-1 plan must not.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schema = try c.decode(Int.self, forKey: .schema)
+        mapRun = try c.decode(String.self, forKey: .mapRun)
+        modelPath = try c.decode(String.self, forKey: .modelPath)
+        modelFileSHA256 = try c.decode(String.self, forKey: .modelFileSHA256)
+        setID = try c.decode(String.self, forKey: .setID)
+        setFingerprintSHA256 = try c.decode(String.self, forKey: .setFingerprintSHA256)
+        puzzles = try c.decode(Int.self, forKey: .puzzles)
+        split = try c.decode(String.self, forKey: .split)
+        seed = try c.decode(UInt64.self, forKey: .seed)
+        similaritySHA256 = try c.decode([String: String].self, forKey: .similaritySHA256)
+        pairs = try c.decode([Pair].self, forKey: .pairs)
+        curves = try c.decode([Curve].self, forKey: .curves)
+        if schema == 1 {
+            guard !c.contains(.mapReferencePositionsSHA256) else {
+                throw AblationError.passFailed("a schema-1 pairs file records no map reference sample, but this one does")
+            }
+            mapReferencePositionsSHA256 = nil
+        } else {
+            mapReferencePositionsSHA256 = try c.decode(String?.self, forKey: .mapReferencePositionsSHA256)
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(schema, forKey: .schema)
+        try c.encode(mapRun, forKey: .mapRun)
+        try c.encode(modelPath, forKey: .modelPath)
+        try c.encode(modelFileSHA256, forKey: .modelFileSHA256)
+        try c.encode(setID, forKey: .setID)
+        try c.encode(setFingerprintSHA256, forKey: .setFingerprintSHA256)
+        try c.encode(puzzles, forKey: .puzzles)
+        try c.encode(split, forKey: .split)
+        try c.encode(seed, forKey: .seed)
+        try c.encode(similaritySHA256, forKey: .similaritySHA256)
+        try c.encode(pairs, forKey: .pairs)
+        try c.encode(curves, forKey: .curves)
+        if schema != 1 { try c.encode(mapReferencePositionsSHA256, forKey: .mapReferencePositionsSHA256) }
+    }
+
+    /// Whether the plan has mean-ablation arms (which need a reference sample).
+    var needsMeans: Bool {
+        let mean = AblationMapCLI.Method.mean.rawValue
+        return pairs.contains { $0.method == mean } || curves.contains { $0.method == mean }
+    }
+
+    /// How a run's reference sample (`runPositionsSHA256`, nil when the run
+    /// read none) stands against the map's.
+    enum ReferenceCheck: Equatable {
+        /// No mean arm: no reference sample is used.
+        case notNeeded
+        /// The run's sample is the map's.
+        case matchesMap
+        /// The map recorded none, so the run's cannot be checked; said and recorded.
+        case mapUnrecorded
+    }
+
+    /// Refuses a run whose mean arms would replace channels with another
+    /// sample's means than the map's: the selection correlations and the
+    /// held-out interactions would then describe different interventions.
+    func checkReferenceSample(runPositionsSHA256: String?) throws -> ReferenceCheck {
+        guard needsMeans else { return .notNeeded }
+        guard let run = runPositionsSHA256 else {
+            throw AblationError.passFailed("the plan has mean-ablation arms but the run read no reference sample")
+        }
+        guard let map = mapReferencePositionsSHA256 else { return .mapUnrecorded }
+        guard run == map else {
+            throw AblationError.passFailed("the reference sample's positions (SHA-256 \(run)) are not the map's (\(map)); "
+                                           + "mean arms must replace channels with the means the pairs were chosen under")
+        }
+        return .matchesMap
     }
 
     /// Checks the plan against a model's units (`units`, by name) and returns
@@ -190,7 +294,7 @@ struct AblationPairPlan: Codable, Equatable, Sendable {
     func restricted(toSiteSet siteSet: String) -> AblationPairPlan {
         AblationPairPlan(schema: schema, mapRun: mapRun, modelPath: modelPath, modelFileSHA256: modelFileSHA256, setID: setID,
                          setFingerprintSHA256: setFingerprintSHA256, puzzles: puzzles, split: split, seed: seed,
-                         similaritySHA256: similaritySHA256, pairs: pairs.filter { $0.siteSet == siteSet },
+                         similaritySHA256: similaritySHA256, mapReferencePositionsSHA256: mapReferencePositionsSHA256, pairs: pairs.filter { $0.siteSet == siteSet },
                          curves: curves.filter { $0.siteSet == siteSet })
     }
 
@@ -202,8 +306,8 @@ struct AblationPairPlan: Codable, Equatable, Sendable {
 
     static func read(_ data: Data) throws -> AblationPairPlan {
         let plan = try JSONDecoder().decode(AblationPairPlan.self, from: data)
-        guard plan.schema == currentSchema else {
-            throw AblationError.passFailed("pairs file schema \(plan.schema), this build reads \(currentSchema)")
+        guard readableSchemas.contains(plan.schema) else {
+            throw AblationError.passFailed("pairs file schema \(plan.schema), this build reads \(readableSchemas.sorted())")
         }
         return plan
     }
@@ -420,15 +524,29 @@ enum AblationInteraction {
     /// expected P(lost under A+B) = 1 − (1 − p_A)(1 − p_B), over the puzzles
     /// the intact pass solved. On solve bits interactions are fake by
     /// construction (a puzzle is lost only once), so only this comparison is
-    /// made.
+    /// made. A category with fewer than `AblationSummary.minimumCellPuzzles`
+    /// intact-solved puzzles shows its counts only (ST4): both rates are null.
     struct CategoryIndependence: Codable, Equatable, Sendable {
         let category: String
         let intactSolved: Int
         let lostA: Int
         let lostB: Int
         let lostAB: Int
-        let expectedLostRateAB: Double
-        let observedLostRateAB: Double
+        let expectedLostRateAB: Double?
+        let observedLostRateAB: Double?
+
+        /// Null rates are written as JSON null, never left out, so a reader
+        /// sees the small-group rule applied rather than a missing field.
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(category, forKey: .category)
+            try c.encode(intactSolved, forKey: .intactSolved)
+            try c.encode(lostA, forKey: .lostA)
+            try c.encode(lostB, forKey: .lostB)
+            try c.encode(lostAB, forKey: .lostAB)
+            try c.encode(expectedLostRateAB, forKey: .expectedLostRateAB)
+            try c.encode(observedLostRateAB, forKey: .observedLostRateAB)
+        }
     }
 
     static func independence(intact: AblationPassRecord, a: AblationPassRecord, b: AblationPassRecord, ab: AblationPassRecord,
@@ -440,6 +558,10 @@ enum AblationInteraction {
             let lostA = members.filter { a.solved[$0] == 0 }.count
             let lostB = members.filter { b.solved[$0] == 0 }.count
             let lostAB = members.filter { ab.solved[$0] == 0 }.count
+            guard members.count >= AblationSummary.minimumCellPuzzles else {
+                return CategoryIndependence(category: category, intactSolved: members.count, lostA: lostA, lostB: lostB,
+                                            lostAB: lostAB, expectedLostRateAB: nil, observedLostRateAB: nil)
+            }
             let total = Double(members.count)
             let pA = Double(lostA) / total, pB = Double(lostB) / total
             return CategoryIndependence(category: category, intactSolved: members.count, lostA: lostA, lostB: lostB,
