@@ -130,6 +130,7 @@ enum RepresentationSimilarityCLI {
         let trainSquare = try gram(stored, "gram_square", fold: .train), testSquare = try gram(stored, "gram_square", fold: .test)
         let trainPosition = try gram(stored, "gram_position", fold: .train)
         let testPosition = try gram(stored, "gram_position", fold: .test)
+
         var matchings: [[String: Any]] = []
         for siteA in manifest.sites where siteA.role == "A" {
             guard let siteB = manifest.sites.first(where: { $0.role == "B" && $0.site == siteA.site }) else { continue }
@@ -137,10 +138,16 @@ enum RepresentationSimilarityCLI {
             let layout = kind == .positionSquare ? manifest.squareLayout : manifest.positionLayout
             guard let a = RepresentationSimilarity.columns(of: siteA.name, in: layout),
                   let b = RepresentationSimilarity.columns(of: siteB.name, in: layout) else { continue }
-            let matching = try RepresentationSimilarity.match(
-                site: siteA.site, a: a, b: b, rows: kind,
-                train: kind == .positionSquare ? trainSquare : trainPosition,
-                test: kind == .positionSquare ? testSquare : testPosition)
+            let train = kind == .positionSquare ? trainSquare : trainPosition
+            let test = kind == .positionSquare ? testSquare : testPosition
+            // Matching needs rows to fit on and held-out rows to judge on
+            // (two at least for a correlation); an empty fold would report
+            // every channel "unmatched" without evidence.
+            guard train.rows >= 2, test.rows >= 2 else {
+                throw ActivationStatistics.StatisticsError.shape("matching \(siteA.site) needs train and test rows "
+                    + "(\(train.rows), \(test.rows) \(kind.rawValue) rows)")
+            }
+            let matching = try RepresentationSimilarity.match(site: siteA.site, a: a, b: b, rows: kind, train: train, test: test)
             let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(matching))
             guard var object = encoded as? [String: Any] else { continue }
             let accepted = matching.matches.filter(\.accepted)

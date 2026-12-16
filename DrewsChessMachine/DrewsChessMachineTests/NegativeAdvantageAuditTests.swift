@@ -145,6 +145,25 @@ final class NegativeAdvantageAuditTests: XCTestCase {
         XCTAssertFalse(NegativeAdvantageAuditCLI.continues(rewound, snapshot: early, snapshotStep: 450_000, candidateStep: 782_000))
     }
 
+    /// Protects: a tiny unlikelihood gradient keeps its size (the other
+    /// moves' full and restricted probabilities both round to 1, so p − q
+    /// computed as a difference would vanish). With logits (−40, 0), the
+    /// played move first and a negative advantage, both components are
+    /// ±p(played) ≈ 4.25e−18. Fails if p − q were formed by subtraction.
+    func testATinyUnlikelihoodGradientKeepsItsSize() {
+        let gradients = NegativeAdvantageAudit.branchGradients(logits: [-40, 0], legal: [0, 1], played: 0,
+                                                               normalizedAdvantage: -1, epsilon: 0.1)
+        let p0 = exp(-40.0) / (1 + exp(-40.0))
+        XCTAssertEqual(gradients.negative[0], p0, accuracy: p0 * 1e-9)
+        XCTAssertEqual(gradients.negative[1], -p0, accuracy: p0 * 1e-9)
+        XCTAssertEqual(NegativeAdvantageAudit.norm(gradients.negative), p0 * 2.0.squareRoot(), accuracy: p0 * 1e-9)
+        // The positive branch at the mirrored logits (0, −40), ε = 0: ±p(other).
+        let positive = NegativeAdvantageAudit.branchGradients(logits: [0, -40], legal: [0, 1], played: 0,
+                                                              normalizedAdvantage: 1, epsilon: 0).positive
+        XCTAssertEqual(positive[0], -p0, accuracy: p0 * 1e-9)
+        XCTAssertEqual(positive[1], p0, accuracy: p0 * 1e-9)
+    }
+
     private func trainer() throws -> ChessTrainer {
         let trainer = try ChessTrainer(
             dropoutStream: DCMRandom(seed: 1), learningRate: 0.05, weightDecayC: 0, gradClipMaxNorm: 1.0e9,

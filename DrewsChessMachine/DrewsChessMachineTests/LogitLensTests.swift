@@ -46,6 +46,7 @@ final class LogitLensTests: XCTestCase {
         let (weights, _) = try await Fixtures.seededWeights(arch)
         let boards = try Fixtures.boards(arch)
         let production = try await Fixtures.production(arch, weights: weights, boards: boards)
+        XCTAssertTrue(production.policy.allSatisfy(\.isFinite) && production.probs.allSatisfy(\.isFinite))
         let last = try await lensOutputs(arch, weights: weights, readout: LogitLensReadout(block: 1, map: nil), boards: boards)
         XCTAssertEqual(Fixtures.maxAbsDifference(last.policy, production.policy), 0)
         XCTAssertEqual(Fixtures.maxAbsDifference(last.probs, production.probs), 0)
@@ -75,8 +76,10 @@ final class LogitLensTests: XCTestCase {
         let (weights, _) = try await Fixtures.seededWeights(arch)
         let boards = try Fixtures.boards(arch)
         let production = try await Fixtures.production(arch, weights: weights, boards: boards)
+        XCTAssertTrue(production.policy.allSatisfy(\.isFinite) && production.probs.allSatisfy(\.isFinite))
         let last = try await lensOutputs(arch, weights: weights, readout: LogitLensReadout(block: 1, map: nil), boards: boards)
         XCTAssertEqual(Fixtures.maxAbsDifference(last.policy, production.policy), 0)
+        XCTAssertEqual(Fixtures.maxAbsDifference(last.probs, production.probs), 0)
     }
 
     /// Protects: on a width staircase the raw lens is refused where a block's

@@ -652,7 +652,7 @@ enum ActivationStatsFile {
                 throw ActivationStatistics.StatisticsError.shape("no moments of \(site) in fold \(fold.rawValue)")
             }
             var named: [String: [Double]] = [:]
-            for name in ["sum", "sum_squares", "sum_abs", "positive_count", "maximum", "minimum"] {
+            for name in ActivationStatistics.blockNames {
                 named[name] = try block(name, fold: fold, site: site)
             }
             return try ActivationStatistics(units: spec.units, squares: spec.squares, positions: first.observations,
@@ -702,6 +702,102 @@ enum ActivationStatsFile {
         }
     }
 
+    /// The blocks the writer (`encodeBlocks`) produces for `manifest`, in its
+    /// order: per fold the two Gram matrices, then (statistics with moments,
+    /// which are the ones with top activations) every site's moments.
+    static func canonicalBlocks(_ manifest: Manifest) -> [(name: String, fold: String, site: String?)] {
+        var out: [(name: String, fold: String, site: String?)] = []
+        for fold in ActivationSample.Fold.allCases {
+            out += [("gram_square", fold.rawValue, nil), ("gram_position", fold.rawValue, nil)]
+            guard manifest.heapCapacity != nil else { continue }
+            for site in manifest.sites {
+                out += ActivationStatistics.blockNames.map { ($0, fold.rawValue, site.name) }
+            }
+        }
+        return out
+    }
+
+    /// Refuses a manifest (unhashed, editable) that does not describe the
+    /// bytes the writer wrote: the blocks in the writer's order, each starting
+    /// where the last ended and the last ending at the file's end (so no
+    /// edited offset can point one fold's block at another's bytes, nor swap
+    /// two); each fold's count non-negative and the counts summing to the
+    /// sample; each Gram block square, its observations the fold's rows; the
+    /// layouts exactly the ones the site list and labels build (so no edited
+    /// name can move a site's columns); before any consumer indexes by them.
+    static func validateBlocks(_ manifest: Manifest, values: Int) throws {
+        let expected = canonicalBlocks(manifest)
+        guard manifest.blocks.count == expected.count,
+              zip(manifest.blocks, expected).allSatisfy({ $0.name == $1.name && $0.fold == $1.fold && $0.site == $1.site }) else {
+            throw ActivationStatistics.StatisticsError.shape("the manifest's blocks are not the writer's blocks in its order")
+        }
+        var next = 0
+        for block in manifest.blocks {
+            guard block.offset == next, block.count >= 0, block.count <= values - next else {
+                throw ActivationStatistics.StatisticsError.shape("block \(block.name) of fold \(block.fold) does not continue "
+                    + "\(dataName) at value \(next)")
+            }
+            next += block.count
+        }
+        guard next == values else {
+            throw ActivationStatistics.StatisticsError.shape("\(dataName) holds \(values) values, its blocks \(next)")
+        }
+        // The site list first (its widths build the layouts): units in range,
+        // 1 or 64 squares, the writer's names (`role:site` in a paired file,
+        // the site itself otherwise), each (role, site) once, the roles the
+        // models'.
+        let roles = Set(manifest.models.map(\.role))
+        var seenSites = Set<String>()
+        var columns = 0
+        for site in manifest.sites {
+            let expectedName = manifest.kind == "pair" ? "\(site.role):\(site.site)" : site.site
+            guard (1...ActivationFeatureLayout.maximumDimension).contains(site.units), site.squares == 1 || site.squares == 64,
+                  site.name == expectedName, roles.contains(site.role), seenSites.insert(site.name).inserted,
+                  case let (sum, overflow) = columns.addingReportingOverflow(site.units), !overflow,
+                  sum <= ActivationFeatureLayout.maximumDimension else {
+                throw ActivationStatistics.StatisticsError.shape("site \(site.name) is malformed, repeated or too wide")
+            }
+            columns = sum
+        }
+        let described = manifest.sites.map { (name: $0.name, units: $0.units, hasSquares: $0.squares > 1) }
+        guard manifest.squareLayout == ActivationFeatureLayout(rows: .positionSquare, sites: described, labels: manifest.squareLabels),
+              manifest.positionLayout == ActivationFeatureLayout(rows: .position, sites: described, labels: manifest.globalLabels) else {
+            throw ActivationStatistics.StatisticsError.shape("the manifest's layouts are not the ones its sites and labels build")
+        }
+        var total = 0
+        for fold in ActivationSample.Fold.allCases {
+            guard let positions = manifest.sample.folds[fold.rawValue]?.positions, positions >= 0,
+                  case let (sum, overflow) = total.addingReportingOverflow(positions), !overflow else {
+                throw ActivationStatistics.StatisticsError.shape("fold \(fold.rawValue)'s count is missing, negative or too large")
+            }
+            total = sum
+            // Each site's moments: one value per unit and square, over the
+            // fold's positions (the denominator every mean is read with).
+            for block in manifest.blocks where block.fold == fold.rawValue && block.site != nil {
+                guard let site = manifest.sites.first(where: { $0.name == block.site }),
+                      block.count == site.units * site.squares, block.observations == positions else {
+                    throw ActivationStatistics.StatisticsError.shape("moments block \(block.name) of \(block.site ?? "?") in fold "
+                        + "\(fold.rawValue) is not the site's size or the fold's positions")
+                }
+            }
+            for (name, layout, rowsPerPosition) in [("gram_square", manifest.squareLayout, 64),
+                                                    ("gram_position", manifest.positionLayout, 1)] {
+                guard let gram = manifest.blocks.first(where: { $0.name == name && $0.fold == fold.rawValue && $0.site == nil }),
+                      let dimension = gram.dimension, (1...ActivationFeatureLayout.maximumDimension).contains(dimension),
+                      gram.count == dimension * dimension,
+                      case let (rows, overflow) = positions.multipliedReportingOverflow(by: rowsPerPosition), !overflow,
+                      gram.observations == rows else {
+                    throw ActivationStatistics.StatisticsError.shape("\(name) of fold \(fold.rawValue) is not square or not the "
+                        + "fold's rows")
+                }
+                try layout.validate(dimension: dimension)
+            }
+        }
+        guard total == manifest.sample.positions else {
+            throw ActivationStatistics.StatisticsError.shape("the folds count \(total) positions, the sample \(manifest.sample.positions)")
+        }
+    }
+
     static func read(folder: URL) throws -> Stored {
         let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: folder.appendingPathComponent(manifestName)))
         guard manifest.schema == schema else {
@@ -717,27 +813,7 @@ enum ActivationStatsFile {
         // has one Gram block of each kind, whose dimension is its layout's and
         // whose observations are the fold's rows; the layouts are the tiling
         // the accumulator writes. All before any consumer indexes by them.
-        var next = 0
-        for block in manifest.blocks.sorted(by: { $0.offset < $1.offset }) {
-            guard block.offset >= next, block.count >= 0, block.count <= data.count / 8 - block.offset else {
-                throw ActivationStatistics.StatisticsError.shape("block \(block.name) of fold \(block.fold) overlaps another "
-                    + "or lies outside \(dataName)")
-            }
-            next = block.offset + block.count
-        }
-        for (name, layout, rowsPerPosition) in [("gram_square", manifest.squareLayout, 64), ("gram_position", manifest.positionLayout, 1)] {
-            for fold in ActivationSample.Fold.allCases {
-                let grams = manifest.blocks.filter { $0.name == name && $0.site == nil && $0.fold == fold.rawValue }
-                guard grams.count == 1, let gram = grams.first, let dimension = gram.dimension,
-                      (1...ActivationFeatureLayout.maximumDimension).contains(dimension), gram.count == dimension * dimension,
-                      let positions = manifest.sample.folds[fold.rawValue]?.positions,
-                      gram.observations == positions * rowsPerPosition else {
-                    throw ActivationStatistics.StatisticsError.shape("\(name) of fold \(fold.rawValue) is missing, repeated, not "
-                        + "square or not the fold's rows")
-                }
-                try layout.validate(dimension: dimension)
-            }
-        }
+        try validateBlocks(manifest, values: data.count / 8)
         return Stored(folder: folder, manifest: manifest, data: data)
     }
 }

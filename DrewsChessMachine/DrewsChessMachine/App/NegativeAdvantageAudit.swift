@@ -98,15 +98,22 @@ enum NegativeAdvantageAudit {
         var positive = [Double](repeating: 0, count: logits.count)
         if positiveWeight > 0 {
             let t = positiveTarget(cells: logits.count, legal: legal, played: played, epsilon: epsilon)
-            for i in positive.indices { positive[i] = positiveWeight * (p[i] - t[i]) }
+            for i in positive.indices where i != played { positive[i] = positiveWeight * (p[i] - t[i]) }
+            // The components sum to zero; the played cell's is formed from the
+            // others, not as p − t of two numbers near 1, which would round a
+            // tiny gradient away.
+            positive[played] = -positive.indices.reduce(0.0) { $1 == played ? $0 : $0 + positive[$1] }
         }
         var negative = [Double](repeating: 0, count: logits.count)
         if negativeWeight > 0 {
-            // q = p restricted to the other legal moves, from their own
-            // log-sum-exp: never 0/0 when their full-softmax mass underflows.
+            // ∂/∂z of −log Σ_S p = p − q, q = p restricted to S (the other
+            // legal moves) and renormalized. On S, p_j − q_j = −q_j · P(not S):
+            // computed so, never as the difference of two numbers near 1, and
+            // q from S's own log-sum-exp, so neither underflow nor rounding
+            // loses the gradient. Off S the gradient is p itself.
             let q = restrictedSoftmax(logits, cells: others)
-            for i in negative.indices { negative[i] = negativeWeight * p[i] }
-            for (j, value) in q { negative[j] -= negativeWeight * value }
+            let outside = p.indices.reduce(0.0) { q[$1] == nil ? $0 + p[$1] : $0 }
+            for i in negative.indices { negative[i] = q[i].map { -negativeWeight * $0 * outside } ?? negativeWeight * p[i] }
         }
         return (positive, negative)
     }

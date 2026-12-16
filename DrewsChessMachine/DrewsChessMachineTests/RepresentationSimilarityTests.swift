@@ -192,18 +192,30 @@ final class RepresentationSimilarityTests: XCTestCase {
     /// twice or test for the fit.
     func testTheReportFitsOnTrainAndScoresOnTest() throws {
         var random = DCMRandom(seed: 53)
-        func fold(related: Bool) -> [String: [Float]] {
+        var allX: [[Float]] = [], allY: [[Float]] = []
+        // Train pairs channel c with c; validation with c + 1 (so a fit on the
+        // wrong fold would match differently); test is unrelated.
+        func fold(related: Bool, shift: Int = 0) -> [String: [Float]] {
             let x = randomRows(400, 3, &random)
-            let y = related ? x.map { row in row.map { $0 + 0.1 * Float(gaussian(&random)) } } : randomRows(400, 3, &random)
+            let y = related ? x.map { row in (0..<3).map { row[($0 + shift) % 3] + 0.1 * Float(gaussian(&random)) } }
+                : randomRows(400, 3, &random)
+            allX += x
+            allY += y
             return ["A:s": x.flatMap { $0 }, "B:s": y.flatMap { $0 }]
         }
-        let values: [ActivationSample.Fold: [String: [Float]]] = [.train: fold(related: true), .validation: fold(related: true),
+        let values: [ActivationSample.Fold: [String: [Float]]] = [.train: fold(related: true),
+                                                                   .validation: fold(related: true, shift: 1),
                                                                    .test: fold(related: false)]
         let folder = try InsightStatisticsFixtures.write(
             kind: "pair", sites: [.init(name: "A:s", units: 3, squares: 1), .init(name: "B:s", units: 3, squares: 1)],
             values: values, count: 400, models: [("A", "a"), ("B", "b")], testCase: self)
         let stored = try ActivationStatsFile.read(folder: folder)
         let report = try RepresentationSimilarityCLI.similarityReport(stored)
+        // The report's cross-model CKA is the estimator over every fold's rows
+        // (the kernel oracle on the concatenated rows).
+        let cka = try XCTUnwrap((report["cka"] as? [[String: Any]])?.first { $0["a"] as? String == "A:s" && $0["b"] as? String == "B:s" })
+        let oracle = directHSIC(allX, allY) / (directHSIC(allX, allX) * directHSIC(allY, allY)).squareRoot()
+        XCTAssertEqual(try XCTUnwrap(cka["cka"] as? Double), oracle, accuracy: 1e-9)
         let matching = try XCTUnwrap((report["matching"] as? [[String: Any]])?.first)
         let matches = try XCTUnwrap(matching["matches"] as? [[String: Any]])
         XCTAssertEqual(matches.count, 3)
@@ -232,14 +244,59 @@ final class RepresentationSimilarityTests: XCTestCase {
             values: [.train: fold, .validation: fold, .test: fold], count: 50, models: [("A", "a"), ("B", "b")], testCase: self)
         XCTAssertNoThrow(try ActivationStatsFile.read(folder: folder))
         let manifestURL = folder.appendingPathComponent(ActivationStatsFile.manifestName)
-        var manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any])
-        var blocks = try XCTUnwrap(manifest["blocks"] as? [[String: Any]])
+        let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any])
+        let blocks = try XCTUnwrap(manifest["blocks"] as? [[String: Any]])
         let trainIndex = try XCTUnwrap(blocks.firstIndex { $0["name"] as? String == "gram_position" && $0["fold"] as? String == "train" })
         let testIndex = try XCTUnwrap(blocks.firstIndex { $0["name"] as? String == "gram_position" && $0["fold"] as? String == "test" })
-        blocks[testIndex]["offset"] = blocks[trainIndex]["offset"]
-        manifest["blocks"] = blocks
-        try JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]).write(to: manifestURL)
-        XCTAssertThrowsError(try ActivationStatsFile.read(folder: folder))
+        let original = try Data(contentsOf: manifestURL)
+        func refused(_ edit: (inout [String: Any]) -> Void) throws {
+            var edited = manifest
+            edit(&edited)
+            try JSONSerialization.data(withJSONObject: edited, options: [.sortedKeys]).write(to: manifestURL)
+            XCTAssertThrowsError(try ActivationStatsFile.read(folder: folder))
+            try original.write(to: manifestURL)
+        }
+        // One fold's block pointed at another's bytes.
+        try refused { edited in
+            var copy = blocks
+            copy[testIndex]["offset"] = blocks[trainIndex]["offset"]
+            edited["blocks"] = copy
+        }
+        // Two folds' blocks swapped (equal sizes, disjoint, the hash unchanged).
+        try refused { edited in
+            var copy = blocks
+            copy[testIndex]["offset"] = blocks[trainIndex]["offset"]
+            copy[trainIndex]["offset"] = blocks[testIndex]["offset"]
+            edited["blocks"] = copy
+        }
+        // A paired site's `site` renamed (its name no longer `role:site`).
+        try refused { edited in
+            guard var sites = edited["sites"] as? [[String: Any]], let index = sites.firstIndex(where: { $0["name"] as? String == "B:s" })
+            else { return }
+            sites[index]["site"] = "other"
+            edited["sites"] = sites
+        }
+        // A site too wide to add up (no trap, a refusal).
+        try refused { edited in
+            guard var sites = edited["sites"] as? [[String: Any]] else { return }
+            sites[0]["units"] = Int.max
+            edited["sites"] = sites
+        }
+        // Two sites' names swapped in a layout (equal widths).
+        try refused { edited in
+            guard var layout = edited["position_layout"] as? [String: Any],
+                  var layoutBlocks = layout["blocks"] as? [[String: Any]] else { return }
+            for index in layoutBlocks.indices {
+                switch layoutBlocks[index]["name"] as? String {
+                case "A:s": layoutBlocks[index]["name"] = "B:s"
+                case "B:s": layoutBlocks[index]["name"] = "A:s"
+                default: break
+                }
+            }
+            layout["blocks"] = layoutBlocks
+            edited["position_layout"] = layout
+        }
+        XCTAssertNoThrow(try ActivationStatsFile.read(folder: folder))
     }
 
     /// Protects: matching fits on train and judges on test. A known channel

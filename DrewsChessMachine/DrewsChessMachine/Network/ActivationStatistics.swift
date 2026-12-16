@@ -185,9 +185,11 @@ struct ActivationStatistics: Sendable, Equatable {
 
     /// The moments as named Float64 blocks, for the statistics data file
     /// (`ActivationStatsFile`), in a fixed order.
+    /// The moments' block names in the data file's order (`blocks`).
+    static let blockNames = ["sum", "sum_squares", "sum_abs", "positive_count", "maximum", "minimum"]
+
     var blocks: [(name: String, values: [Double])] {
-        [("sum", sum), ("sum_squares", sumSquares), ("sum_abs", sumAbs), ("positive_count", positiveCount),
-         ("maximum", maximum), ("minimum", minimum)]
+        zip(Self.blockNames, [sum, sumSquares, sumAbs, positiveCount, maximum, minimum]).map { ($0, $1) }
     }
 
     /// Rebuilds moments from `blocks` (the data file's order) and their count.
