@@ -158,6 +158,15 @@ enum AblationPropagation {
         summary.minimum == summary.maximum ? 0 : summary.standardDeviation
     }
 
+    /// A change is resolved above this multiple of its unit's null-pass
+    /// floor (`Tap.nullPassMeanAbsolute`).
+    static let floorMultiple = 2.0
+
+    /// Whether a unit's mean |Δ| stands above the measurement floor.
+    static func resolved(meanAbsolute: Double, floor: Double) -> Bool {
+        meanAbsolute > floorMultiple * floor
+    }
+
     /// The median of `values` (the mean of the two middle ones for an even
     /// count); 0 for none.
     static func median(_ values: [Double]) -> Double {
@@ -187,12 +196,21 @@ enum AblationPropagation {
         /// (the network measured against its own intact tensors): 0 when the
         /// measurement is exact.
         let nullPassMaxMeanAbsolute: Double
+        /// Each unit's mean |Δ| in that pass: the measurement's floor. On a
+        /// bf16 network a site whose producer is fused with the subtraction
+        /// (a BN + activation or layer-norm epilogue) is compared unrounded
+        /// against the intact tensor, which the readback rounds to bf16, so
+        /// a kept pass reads about half a bf16 ulp per element there
+        /// (deterministic: two kept passes agree bit for bit). A change at or
+        /// below `floorMultiple` × this is not resolved.
+        let nullPassMeanAbsolute: [Double]
 
         enum CodingKeys: String, CodingKey {
             case site, units, squares, sigma
             case medianSigma = "median_sigma"
             case intactMeanSquareTotal = "intact_mean_square_total"
             case nullPassMaxMeanAbsolute = "null_pass_max_mean_absolute"
+            case nullPassMeanAbsolute = "null_pass_mean_absolute"
         }
     }
 
@@ -270,6 +288,8 @@ enum AblationPropagation {
             for tap in header.taps {
                 guard (1...Self.maximumUnits).contains(tap.units), tap.squares == 1 || tap.squares == 64,
                       tap.sigma.count == tap.units, tap.sigma.allSatisfy({ $0.isFinite && $0 >= 0 }),
+                      tap.nullPassMeanAbsolute.count == tap.units,
+                      tap.nullPassMeanAbsolute.allSatisfy({ $0.isFinite && $0 >= 0 }),
                       tap.medianSigma.isFinite, tap.medianSigma >= 0, tap.intactMeanSquareTotal.isFinite,
                       tap.intactMeanSquareTotal >= 0, tap.nullPassMaxMeanAbsolute.isFinite else {
                     throw PropagationError.file("tap \(tap.site): \(tap.sigma.count) σ for \(tap.units) units × \(tap.squares), "

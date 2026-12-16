@@ -1,0 +1,17 @@
+DIAG intact twice policy 0.0
+DIAG intact twice squareSums block0.preact 0.0
+DIAG intact twice squareSums block0.mid 0.0
+DIAG intact twice squareSums block0.branch 0.0
+DIAG intact twice squareSums block0.state 0.0
+DIAG null fed-result block0.preact 0.0006776551 second 0.0006776551
+DIAG null fed-result block0.mid 0.0 second 0.0
+DIAG null fed-result block0.branch 0.0 second 0.0
+DIAG null fed-result block0.state 0.0039974563 second 0.0039974563
+DIAG null fed-result block1.preact 0.005949532 second 0.005949532
+DIAG null fed-result block1.mid 0.0 second 0.0
+DIAG null vs b block0.preact 0.0006776551
+DIAG null vs b block0.mid 0.0
+DIAG null vs b block0.branch 0.0
+DIAG null vs b block0.state 0.0039974563
+DIAG null vs b block1.preact 0.005949532
+DIAG null vs b block1.mid 0.0

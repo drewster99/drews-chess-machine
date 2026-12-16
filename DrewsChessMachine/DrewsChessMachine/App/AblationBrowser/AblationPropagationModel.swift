@@ -123,8 +123,13 @@ final class AblationPropagationModel {
         file.header.taps.indices.map { tap in
             let description = file.header.taps[tap]
             let changes = (0..<description.units).map { file.change(pass: pass, tap: tap, unit: $0) }
+            // A change within the measurement floor is drawn as none.
+            let resolved = (0..<description.units).map {
+                AblationPropagation.resolved(meanAbsolute: file.meanAbsolute(pass: pass, tap: tap, unit: $0),
+                                             floor: description.nullPassMeanAbsolute[$0])
+            }
             let l2 = file.relativeL2(pass: pass, tap: tap).map { String(format: "‖Δ‖/‖x‖ %.3f", $0) } ?? "‖x‖ = 0"
-            return HeatRow(site: description.site, magnitudes: changes.map(\.magnitude),
+            return HeatRow(site: description.site, magnitudes: zip(changes, resolved).map { $1 ? $0.magnitude : 0 },
                            constant: changes.map { if case .constant = $0 { return true } else { return false } },
                            label: "\(description.site)  \(l2)")
         }
@@ -159,14 +164,17 @@ final class AblationPropagationModel {
     }
 
     /// Every measured pass of `method` whose downstream sites include
-    /// `site`, by its change at `unit`, largest first.
+    /// `site` and whose change at `unit` stands above the unit's floor, by
+    /// that change, largest first.
     nonisolated static func feeders(_ files: [String: AblationPropagation.File], site: String, unit: Int, method: String)
         -> [(unit: String, change: AblationPropagation.UnitChange?)] {
         var out: [(unit: String, change: AblationPropagation.UnitChange?)] = []
         for file in files.values {
             guard let tap = file.header.taps.firstIndex(where: { $0.site == site }),
                   file.header.taps[tap].units > unit else { continue }
-            for (index, pass) in file.header.passes.enumerated() where pass.method == method {
+            let floor = file.header.taps[tap].nullPassMeanAbsolute[unit]
+            for (index, pass) in file.header.passes.enumerated() where pass.method == method
+                && AblationPropagation.resolved(meanAbsolute: file.meanAbsolute(pass: index, tap: tap, unit: unit), floor: floor) {
                 out.append((pass.unit, file.change(pass: index, tap: tap, unit: unit)))
             }
         }

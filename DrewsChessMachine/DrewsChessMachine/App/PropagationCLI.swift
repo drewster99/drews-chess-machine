@@ -221,12 +221,13 @@ enum PropagationCLI {
             guard let sigma = sigmas[tap.id.description], sigma.count == tap.unitCount else {
                 throw AblationError.passFailed("no reference σ of \(tap.unitCount) units for \(tap.id)")
             }
-            let floor = (0..<tap.unitCount).map { Double(nullMeans[offset + 2 * $0]) }.max() ?? 0
+            let floors = (0..<tap.unitCount).map { Double(nullMeans[offset + 2 * $0]) }
+            let floor = floors.max() ?? 0
             offset += 2 * tap.unitCount
             tapDescriptions.append(AblationPropagation.Tap(
                 site: tap.id.description, units: tap.unitCount, squares: tap.elementsPerPosition / tap.unitCount, sigma: sigma,
                 medianSigma: AblationPropagation.median(sigma), intactMeanSquareTotal: intactSquares[index] / Double(rows[index]),
-                nullPassMaxMeanAbsolute: floor))
+                nullPassMaxMeanAbsolute: floor, nullPassMeanAbsolute: floors))
         }
         return tapDescriptions
     }

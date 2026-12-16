@@ -146,6 +146,26 @@ final class PropagationTests: XCTestCase {
         XCTAssertEqual(AblationPropagation.referenceSigma(summary(std: 0.5, minimum: -1, maximum: 1)), 0.5)
     }
 
+    /// Protects: a change is resolved only above twice its unit's null-pass
+    /// floor, and a file whose floor list does not match its units is
+    /// refused.
+    /// Fails if: a change equal to the floor (the bf16 rounding of the intact
+    /// tensor) is shown as an effect, or a floor list of another length is
+    /// read against the wrong units.
+    func testAChangeWithinTheFloorIsNotResolved() {
+        XCTAssertFalse(AblationPropagation.resolved(meanAbsolute: 0.02, floor: 0.01))
+        XCTAssertTrue(AblationPropagation.resolved(meanAbsolute: 0.0201, floor: 0.01))
+        XCTAssertTrue(AblationPropagation.resolved(meanAbsolute: 1e-9, floor: 0))
+        XCTAssertFalse(AblationPropagation.resolved(meanAbsolute: 0, floor: 0))
+        let header = AblationPropagation.Header(
+            schema: AblationPropagation.schema, site: "stem", build: 1, git: "x", modelFileSHA256: "m", sampleIndicesSHA256: "s",
+            puzzles: 1, chunkPositions: 1, agreement: nil,
+            taps: [.init(site: "tower", units: 2, squares: 1, sigma: [1, 1], medianSigma: 1, intactMeanSquareTotal: 1,
+                         nullPassMaxMeanAbsolute: 0, nullPassMeanAbsolute: [0])],
+            passes: [])
+        XCTAssertThrowsError(try AblationPropagation.File(header: header, values: []))
+    }
+
     /// Protects: the product file's byte layout round-trips (header, then per
     /// pass per tap per unit mean |Δ| and mean Δ²), relative L2 is
     /// √(Σ mean Δ² / Σ intact mean x²), and a truncated body is refused.
@@ -154,9 +174,11 @@ final class PropagationTests: XCTestCase {
     func testThePropagationFileRoundTripsAndRefusesATruncatedBody() throws {
         let taps = [
             AblationPropagation.Tap(site: "block0.mid", units: 2, squares: 64, sigma: [1, 0], medianSigma: 0.5,
-                                    intactMeanSquareTotal: 4, nullPassMaxMeanAbsolute: 0),
+                                    intactMeanSquareTotal: 4, nullPassMaxMeanAbsolute: 0,
+                                    nullPassMeanAbsolute: [0, 0]),
             AblationPropagation.Tap(site: "value.fc1", units: 1, squares: 1, sigma: [2], medianSigma: 2,
-                                    intactMeanSquareTotal: 9, nullPassMaxMeanAbsolute: 0),
+                                    intactMeanSquareTotal: 9, nullPassMaxMeanAbsolute: 0,
+                                    nullPassMeanAbsolute: [0]),
         ]
         let header = AblationPropagation.Header(
             schema: AblationPropagation.schema, site: "stem", build: 1, git: "x", modelFileSHA256: "m", sampleIndicesSHA256: "s",
@@ -188,7 +210,7 @@ final class PropagationTests: XCTestCase {
                 schema: AblationPropagation.schema, site: "stem", build: 1, git: "x", modelFileSHA256: "m", sampleIndicesSHA256: "s",
                 puzzles: 1, chunkPositions: 1, agreement: nil,
                 taps: [.init(site: "tower", units: units, squares: 1, sigma: [1], medianSigma: 1, intactMeanSquareTotal: 1,
-                             nullPassMaxMeanAbsolute: 0)],
+                             nullPassMaxMeanAbsolute: 0, nullPassMeanAbsolute: [0])],
                 passes: [.init(unit: "stem.ch000", method: "zero")])
         }
         XCTAssertThrowsError(try AblationPropagation.File(header: header(units: Int.max), values: []))

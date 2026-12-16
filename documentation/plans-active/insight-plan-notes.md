@@ -1030,3 +1030,16 @@ re-run reads the unrelated donors at the recipients' batch shape; the measuremen
     not, targets the heads and each tap's tensor and three sums (the intact pass feeds zeros as its intact tensors), so
     one graph computes all of them; the null-pass floor recorded per tap is the check (0 expected). The DCM-3105 rung's
     file was superseded; the stem's 1,024 rung was stopped by hand (exit 143).
+
+19. **R8's null-pass floor is the bf16 rounding of the intact tensor, deterministic, recorded per unit.** The DCM-3107
+    run (every pass on one target set) still read a kept pass at up to 0.0118 mean |Δ| (stem's network; 0.0026 at
+    block4.state, 0.0011 at the tower, 0 for value.conv's single tap). A diagnostic on 512 wide-set positions
+    (`phase8/null-floor-diagnostic.txt`, a throwaway test): two intact passes are bit-identical; two kept passes read
+    the same floor bit for bit, against either intact pass's buffer; the floor is 0 at every `mid` and `branch` site
+    (convolution outputs) and non-zero at `preact` and `state` sites (BN + activation and layer-norm epilogues). So it
+    is neither buffer reuse nor run-to-run noise: where the subtraction is fused into the producer's epilogue, x is
+    compared unrounded against the intact tensor the readback rounds to bf16 (≈ half a bf16 ulp per element; the A9
+    rounding effect's cause seen from the other side). It cannot be removed inside the graph without a rounding the
+    compiler keeps, so each tap records every unit's floor (`null_pass_mean_absolute`), a change counts as resolved only
+    above twice it (`AblationPropagation.resolved`), the browser leaves unresolved cells blank and the feeder list
+    leaves them out, and the README reports the share resolved. R8 re-ran on the build that records it.

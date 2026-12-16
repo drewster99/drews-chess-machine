@@ -48,8 +48,8 @@ def propagation(run):
     print(f"sample {len(man['payload']['sample']['indices'])} puzzles; build {man['build']}")
     print()
     print("| Ablated site | Passes | Downstream sites | Network vs production | Null-pass floor | Median relative L2 at the next site "
-          "(zero / mean) | Largest relative L2 at the last spatial site (unit) |")
-    print("|---|---:|---:|---|---:|---|---|")
+          "(zero / mean) | Resolved at the next site | Largest relative L2 at the tower (unit) |")
+    print("|---|---:|---:|---|---:|---|---:|---|")
     for entry in man["payload"]["sites"]:
         h, v = read_prop(os.path.join(folder, entry["file"]))
         taps = h["taps"]
@@ -57,23 +57,33 @@ def propagation(run):
         agree = h.get("agreement")
         agree_s = "not run" if not agree else f"{agree['solve_differences']} of {agree['puzzles']}"
         floor = max([t["null_pass_max_mean_absolute"] for t in taps], default=0)
+        agree_s += " (allowed)" if agree and agree.get("difference_allowed") else ""
         def rel_l2(p, ti):
             off = p * per + sum(2 * t["units"] for t in taps[:ti])
             t = taps[ti]
             ms = sum(v[off + 2 * u + 1] for u in range(t["units"]))
             return (ms / t["intact_mean_square_total"]) ** 0.5 if t["intact_mean_square_total"] > 0 else None
         if not taps:
-            print(f"| {h['site']} | {len(h['passes'])} | 0 | {agree_s} | — | — | — |")
+            print(f"| {h['site']} | {len(h['passes'])} | 0 | {agree_s} | — | — | — | — |")
             continue
         by = {"zero": [], "mean": []}
         for p, ps in enumerate(h["passes"]):
             r = rel_l2(p, 0)
             if r is not None: by[ps["method"]].append(r)
-        last = max((i for i, t in enumerate(taps) if t["squares"] == 64), default=0)
+        last = next((i for i, t in enumerate(taps) if t["site"] == "tower"), len(taps) - 1)
+        # Share of (pass, unit) changes at the next site above twice the unit's null-pass floor.
+        t0 = taps[0]
+        floors = t0.get("null_pass_mean_absolute", [0] * t0["units"])
+        resolved = total = 0
+        for p in range(len(h["passes"])):
+            off = p * per
+            for u in range(t0["units"]):
+                total += 1
+                resolved += v[off + 2 * u] > 2 * floors[u]
         best = max(((rel_l2(p, last) or 0, ps["unit"] + "." + ps["method"]) for p, ps in enumerate(h["passes"])), default=(0, "—"))
         med = lambda xs: fmt(st.median(xs)) if xs else "—"
         print(f"| {h['site']} | {len(h['passes'])} | {len(taps)} | {agree_s} | {floor:.3g} | {taps[0]['site']}: {med(by['zero'])} / "
-              f"{med(by['mean'])} | {taps[last]['site']}: {best[0]:.3f} ({best[1]}) |")
+              f"{med(by['mean'])} | {100 * resolved / max(total, 1):.0f} % | {taps[last]['site']}: {best[0]:.3f} ({best[1]}) |")
 
 if __name__ == "__main__":
     {"patching": patching, "propagation": propagation}[sys.argv[1]](sys.argv[2])
