@@ -1,0 +1,174 @@
+note: the run (schema 1) recorded no breakdown fingerprint: categories, ratings and tags are read from the set as it is now
+replay input intact.input.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay input input.plane000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay input input.plane012.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay input input.plane024.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay stem intact.stem.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay stem stem.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay stem stem.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay stem stem.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.preact intact.block0.preact.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.preact block0.preact.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.preact block0.preact.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.preact block0.preact.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.mid intact.block0.mid.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.mid block0.mid.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.mid block0.mid.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.mid block0.mid.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.branch intact.block0.branch.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.branch block0.branch.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.branch block0.branch.ch063.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.branch block0.branch.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.state intact.block0.state.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.state block0.state.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.state block0.state.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block0.state block0.state.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.preact intact.block1.preact.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.preact block1.preact.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.preact block1.preact.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.preact block1.preact.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.mid intact.block1.mid.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.mid block1.mid.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.mid block1.mid.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.mid block1.mid.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.branch intact.block1.branch.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.branch block1.branch.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.branch block1.branch.ch063.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.branch block1.branch.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.state intact.block1.state.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.state block1.state.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.state block1.state.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block1.state block1.state.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.preact intact.block2.preact.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.preact block2.preact.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.preact block2.preact.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.preact block2.preact.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.mid intact.block2.mid.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.mid block2.mid.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.mid block2.mid.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.mid block2.mid.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.branch intact.block2.branch.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.branch block2.branch.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.branch block2.branch.ch063.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.branch block2.branch.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.state intact.block2.state.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.state block2.state.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.state block2.state.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block2.state block2.state.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.preact intact.block3.preact.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.preact block3.preact.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.preact block3.preact.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.preact block3.preact.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.mid intact.block3.mid.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.mid block3.mid.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.mid block3.mid.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.mid block3.mid.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.branch intact.block3.branch.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.branch block3.branch.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.branch block3.branch.ch063.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.branch block3.branch.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.state intact.block3.state.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.state block3.state.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.state block3.state.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block3.state block3.state.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.preact intact.block4.preact.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.preact block4.preact.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.preact block4.preact.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.preact block4.preact.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.mid intact.block4.mid.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.mid block4.mid.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.mid block4.mid.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.mid block4.mid.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.branch intact.block4.branch.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.branch block4.branch.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.branch block4.branch.ch063.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.branch block4.branch.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.state intact.block4.state.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.state block4.state.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.state block4.state.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay block4.state block4.state.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay tower intact.tower.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay tower tower.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay tower tower.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay tower tower.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay policy.pre intact.policy.pre.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay policy.pre policy.pre.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay policy.pre policy.pre.ch064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay policy.pre policy.pre.ch127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.conv intact.value.conv.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.conv value.conv.ch000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.conv value.conv.ch012.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.conv value.conv.ch023.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.fc1 intact.value.fc1.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.fc1 value.fc1.u000.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.fc1 value.fc1.u064.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+replay value.fc1 value.fc1.u127.zero.bin: 0 of 90378 puzzles change solved, max |ΔNLL| 0
+propagation sample: 1024 puzzles (13 categories), indices 36622f5faf6f
+propagation input: network intact vs production: 12 of 1024 puzzles change solved, max |ΔNLL| 0.133
+propagation input: 25 passes × 25 downstream sites in 2.2 s; null pass max mean |Δ| 0.0126; input.b3111.d26edfc8bc36.prop
+propagation stem: network intact vs production: 8 of 1024 puzzles change solved, max |ΔNLL| 0.155
+propagation stem: 256 passes × 24 downstream sites in 13.9 s; null pass max mean |Δ| 0.0118; stem.b3111.35e045595c46.prop
+propagation block0.preact: network intact vs production: 8 of 1024 puzzles change solved, max |ΔNLL| 0.13
+propagation block0.preact: 256 passes × 23 downstream sites in 13.1 s; null pass max mean |Δ| 0.0119; block0.preact.b3111.bdc31e801858.prop
+propagation block0.mid: network intact vs production: 8 of 1024 puzzles change solved, max |ΔNLL| 0.13
+propagation block0.mid: 256 passes × 22 downstream sites in 12.6 s; null pass max mean |Δ| 0.0119; block0.mid.b3111.7afdb8a23d0f.prop
+propagation block0.branch: network intact vs production: 11 of 1024 puzzles change solved, max |ΔNLL| 0.117
+propagation block0.branch: 258 passes × 21 downstream sites in 12.0 s; null pass max mean |Δ| 0.0118; block0.branch.b3111.8fa2507ca1c9.prop
+propagation block0.state: network intact vs production: 6 of 1024 puzzles change solved, max |ΔNLL| 0.172
+propagation block0.state: 256 passes × 20 downstream sites in 10.8 s; null pass max mean |Δ| 0.0106; block0.state.b3111.2516fe32e706.prop
+propagation block1.preact: network intact vs production: 6 of 1024 puzzles change solved, max |ΔNLL| 0.137
+propagation block1.preact: 256 passes × 19 downstream sites in 10.9 s; null pass max mean |Δ| 0.0106; block1.preact.b3111.f5661ad0fb0b.prop
+propagation block1.mid: network intact vs production: 6 of 1024 puzzles change solved, max |ΔNLL| 0.137
+propagation block1.mid: 256 passes × 18 downstream sites in 10.4 s; null pass max mean |Δ| 0.0106; block1.mid.b3111.8c12f416da56.prop
+propagation block1.branch: network intact vs production: 8 of 1024 puzzles change solved, max |ΔNLL| 0.129
+propagation block1.branch: 258 passes × 17 downstream sites in 10.6 s; null pass max mean |Δ| 0.0106; block1.branch.b3111.d1fc27b04754.prop
+propagation block1.state: network intact vs production: 9 of 1024 puzzles change solved, max |ΔNLL| 0.116
+propagation block1.state: 256 passes × 16 downstream sites in 9.2 s; null pass max mean |Δ| 0.00703; block1.state.b3111.b3da74c22a9d.prop
+propagation block2.preact: network intact vs production: 8 of 1024 puzzles change solved, max |ΔNLL| 0.121
+propagation block2.preact: 256 passes × 15 downstream sites in 9.2 s; null pass max mean |Δ| 0.00703; block2.preact.b3111.d6239da8487c.prop
+propagation block2.mid: network intact vs production: 8 of 1024 puzzles change solved, max |ΔNLL| 0.121
+propagation block2.mid: 256 passes × 14 downstream sites in 8.8 s; null pass max mean |Δ| 0.00703; block2.mid.b3111.2ea05b4c2ebc.prop
+propagation block2.branch: network intact vs production: 8 of 1024 puzzles change solved, max |ΔNLL| 0.116
+propagation block2.branch: 258 passes × 13 downstream sites in 8.6 s; null pass max mean |Δ| 0.00705; block2.branch.b3111.4678a62cbbc6.prop
+propagation block2.state: network intact vs production: 7 of 1024 puzzles change solved, max |ΔNLL| 0.121
+propagation block2.state: 256 passes × 12 downstream sites in 8.7 s; null pass max mean |Δ| 0.00675; block2.state.b3111.1aec2907bd49.prop
+propagation block3.preact: network intact vs production: 6 of 1024 puzzles change solved, max |ΔNLL| 0.128
+propagation block3.preact: 256 passes × 11 downstream sites in 8.0 s; null pass max mean |Δ| 0.00676; block3.preact.b3111.da6b6a5f3868.prop
+propagation block3.mid: network intact vs production: 6 of 1024 puzzles change solved, max |ΔNLL| 0.128
+propagation block3.mid: 256 passes × 10 downstream sites in 7.9 s; null pass max mean |Δ| 0.00676; block3.mid.b3111.4fb8bd9bd762.prop
+propagation block3.branch: network intact vs production: 8 of 1024 puzzles change solved, max |ΔNLL| 0.0625
+propagation block3.branch: 258 passes × 9 downstream sites in 7.4 s; null pass max mean |Δ| 0.00678; block3.branch.b3111.0aa37b32ae24.prop
+propagation block3.state: network intact vs production: 10 of 1024 puzzles change solved, max |ΔNLL| 0.0818
+propagation block3.state: 256 passes × 8 downstream sites in 7.1 s; null pass max mean |Δ| 0.00611; block3.state.b3111.f53345484c59.prop
+propagation block4.preact: network intact vs production: 7 of 1024 puzzles change solved, max |ΔNLL| 0.062
+propagation block4.preact: 256 passes × 7 downstream sites in 6.5 s; null pass max mean |Δ| 0.00608; block4.preact.b3111.dd848c6e0c93.prop
+propagation block4.mid: network intact vs production: 7 of 1024 puzzles change solved, max |ΔNLL| 0.062
+propagation block4.mid: 256 passes × 6 downstream sites in 6.5 s; null pass max mean |Δ| 0.00608; block4.mid.b3111.0f4af6766e95.prop
+propagation block4.branch: network intact vs production: 4 of 1024 puzzles change solved, max |ΔNLL| 0.0379
+propagation block4.branch: 258 passes × 5 downstream sites in 6.0 s; null pass max mean |Δ| 0.00608; block4.branch.b3111.80d14729e590.prop
+propagation block4.state: network intact vs production: 4 of 1024 puzzles change solved, max |ΔNLL| 0.0733
+propagation block4.state: 256 passes × 4 downstream sites in 5.9 s; null pass max mean |Δ| 0.00262; block4.state.b3111.b04871be6388.prop
+propagation tower: network intact vs production: 0 of 1024 puzzles change solved, max |ΔNLL| 0
+propagation tower: 256 passes × 3 downstream sites in 6.1 s; null pass max mean |Δ| 0.00114; tower.b3111.4d77a9ae0ff5.prop
+propagation policy.pre: 256 passes × 0 downstream sites in 0.0 s; null pass max mean |Δ| 0; policy.pre.b3111.128c8c586a91.prop
+propagation value.conv: network intact vs production: 0 of 1024 puzzles change solved, max |ΔNLL| 0
+propagation value.conv: 48 passes × 1 downstream sites in 1.3 s; null pass max mean |Δ| 0; value.conv.b3111.0305773a8da2.prop
+propagation value.fc1: 256 passes × 0 downstream sites in 0.0 s; null pass max mean |Δ| 0; value.fc1.b3111.64d624e9ba87.prop
+      962.34 real      4710.76 user        87.40 sys
+          2044837888  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+            11818912  page reclaims
+                 206  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                5057  voluntary context switches
+             3101202  involuntary context switches
+      37208168669606  instructions retired
+      11902445952900  cycles elapsed
+          2931853664  peak memory footprint

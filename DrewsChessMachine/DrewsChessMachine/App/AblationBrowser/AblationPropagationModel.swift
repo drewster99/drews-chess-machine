@@ -159,8 +159,19 @@ final class AblationPropagationModel {
             } ?? "—")
         }
         let unitName = "\(target.site) unit \(target.unit)"
-        feedersCaption = found.isEmpty ? "No unit upstream of \(unitName) was measured."
-            : "Units whose \(method) removal changes \(unitName) most (\(found.count) measured)."
+        let measured = Self.measuredPasses(files, site: target.site, unit: target.unit, method: method)
+        feedersCaption = measured == 0 ? "No unit upstream of \(unitName) was measured."
+            : found.isEmpty ? "No \(method) removal of the \(measured) measured changes \(unitName) above twice its floor."
+            : "Units whose \(method) removal changes \(unitName) most (\(found.count) of \(measured) measured above twice its floor)."
+    }
+
+    /// How many passes of `method` measured `site`'s unit `unit`.
+    nonisolated static func measuredPasses(_ files: [String: AblationPropagation.File], site: String, unit: Int,
+                                           method: String) -> Int {
+        files.values.reduce(0) { total, file in
+            guard let tap = file.header.taps.first(where: { $0.site == site }), tap.units > unit else { return total }
+            return total + file.header.passes.filter { $0.method == method }.count
+        }
     }
 
     /// Every measured pass of `method` whose downstream sites include

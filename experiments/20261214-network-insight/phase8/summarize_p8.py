@@ -2,6 +2,7 @@
 """Phase 8 summaries for the README: the A9 patching summary and the R8 propagation product of map 4.
 
 usage: summarize_p8.py patching <patching folder>          -> markdown tables on stdout
+       summarize_p8.py bestsquare <patching folder>        -> where the best single-square patch sits
        summarize_p8.py propagation <map run folder>        -> markdown tables on stdout
 The propagation files are read by their documented layout (magic, UInt32 header length, JSON header, Float32 body:
 per pass, per tap, per unit mean |Δ| then mean Δ²); ratios use the header's reference σ and the constant rule
@@ -32,6 +33,26 @@ def patching(folder):
               f"{fmt(b['best_square_unrelated']['mean'])} | {b['best_square_in_region']} | {b['full_matched_at_least_half']} | "
               f"{c['rounding_effect_solve_differences']}, {c['rounding_effect_max_abs_output_difference']:.3g} | "
               f"{c['positive_control_solve_differences']}, {c['positive_control_max_abs_output_difference']:.3g} |")
+
+def bestsquare(folder):
+    """Where each pair's best single-square matched restore sits, per block (pairs whose flip holds there)."""
+    def sq(name): return (8 - int(name[1])) * 8 + "abcdefgh".index(name[0])
+    rows = [json.loads(l) for l in open(os.path.join(folder, "pairs.jsonl"))]
+    print("| Block | Pairs | Accepted move's from | Accepted move's to | Rival's from | Rival's to | Removed square | Other | Median best restore |")
+    print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for b in range(len(rows[0]["blocks"])):
+        cat = dict.fromkeys(["af", "at", "rf", "rt", "rm", "ot"], 0); vals = []
+        for r in rows:
+            blk = r["blocks"][b]
+            if not (r["flip_confirmed"] and blk["flip_holds"]): continue
+            v, i = max((x if x is not None else -1e18, k) for k, x in enumerate(blk["squares_matched"]))
+            vals.append(v); a = r["accepted"][0]; rv = r["rival"]
+            key = ("af" if i == sq(a[0:2]) else "at" if i == sq(a[2:4]) else "rf" if i == sq(rv[0:2])
+                   else "rt" if i == sq(rv[2:4]) else "rm" if i == r["edit"]["square"] else "ot")
+            cat[key] += 1
+        n = len(vals)
+        pct = lambda k: f"{100 * cat[k] / n:.0f} %"
+        print(f"| {b} | {n} | {pct('af')} | {pct('at')} | {pct('rf')} | {pct('rt')} | {pct('rm')} | {pct('ot')} | {st.median(vals):.3f} |")
 
 def read_prop(path):
     data = open(path, "rb").read()
@@ -86,4 +107,4 @@ def propagation(run):
               f"{med(by['mean'])} | {100 * resolved / max(total, 1):.0f} % | {taps[last]['site']}: {best[0]:.3f} ({best[1]}) |")
 
 if __name__ == "__main__":
-    {"patching": patching, "propagation": propagation}[sys.argv[1]](sys.argv[2])
+    {"patching": patching, "propagation": propagation, "bestsquare": bestsquare}[sys.argv[1]](sys.argv[2])

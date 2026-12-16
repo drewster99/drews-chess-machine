@@ -1043,3 +1043,9 @@ re-run reads the unrelated donors at the recipients' batch shape; the measuremen
     compiler keeps, so each tap records every unit's floor (`null_pass_mean_absolute`), a change counts as resolved only
     above twice it (`AblationPropagation.resolved`), the browser leaves unresolved cells blank and the feeder list
     leaves them out, and the README reports the share resolved. R8 re-ran on the build that records it.
+
+Sixth review (`32925b17..b3d7ca81`): the feeder caption counted resolved changes as measured (fixed: both counts).
+Declined: old files without `null_pass_mean_absolute` (the DCM-3111 re-run replaces every map-4 site's entry, so the
+manifest lists none; no other product existed); two `PatchingTests` assertions that rely on the fp32 fixture's
+decisions and margins not depending on batch shape (true of the fixture; on bf16 the CLI reads each value at its own
+shape, which is what the assertions protect).

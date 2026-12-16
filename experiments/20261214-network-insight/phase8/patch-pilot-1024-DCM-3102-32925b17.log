@@ -1,0 +1,19 @@
+[PATCHING] pilot chunk 1024: intact vs production 0 of 90378 change solved; rounding effect (self-patch vs intact) 455, max |Δ| 0.41066822; positive control 0, max |Δ| 0.0
+      470.71 real       658.37 user         4.61 sys
+          1226948608  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              873559  page reclaims
+                  73  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   8  voluntary context switches
+              261910  involuntary context switches
+      11515578496073  instructions retired
+       1875049127938  cycles elapsed
+          1479985120  peak memory footprint

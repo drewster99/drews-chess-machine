@@ -893,3 +893,153 @@ phase7/step_rates.py > phase7/step-rates.txt
 - The full test suite.
 - An end-to-end test of `--concept-probes` on a written fixture and of `--negadv-audit` on a saved snapshot (both
   check their inputs and isolation at run time).
+
+## Phase 8 — activation injection, propagation, activation patching (2026-12-16)
+
+**Builds.** Code `efdadc7a`, review and redesign fixes `1ff69369`, `2bcdea2e`, `32925b17`, `f2c1a481`, `71ab9bf1`,
+`ab0f73a1`, `b3d7ca81` (and a browser caption fix after the last run); frozen `DCM-3102-32925b17` (injection pilot
+ladder), `DCM-3107-ab0f73a1` (A9), `DCM-3111-b3d7ca81` (R8). Superseded rungs and runs: DCM-3090 / 3093 (self-patch
+failed, see below), 3098 (a flawed pilot control, stopped), 3105 (a propagation rung measured with two compiled
+graphs), 3107's R8 (no per-unit floor; same numbers as 3111's). Every GPU command ran under `phase8/run_gpu.sh` beside
+file-every-block (R-mxrv had finished) and the Lichess bot, none touched; no fault, slow buffer or watcher stop
+(`phase8/gpu-runs.txt`). file-every-block ran 0.84-1.02 steps/s during the commands against 0.90-1.01 before
+(`phase8/step-rates.txt`). Decisions and the six review rounds: `documentation/plans-active/insight-plan-notes.md` "Phase 8".
+
+### What the three tools measure
+
+- **F4b injection.** An injection network replaces a site's tensor with another position's (a per-position fill,
+  `[B, C, 8, 8]`) where a keep mask is 0. Donor values are read from the same injection network's own intact pass.
+- **R8 propagation.** For every recorded pass of map 4 (6,227 passes over 26 sites), how removing the unit changes every
+  site downstream of it in the dataflow graph: per downstream unit the mean |Δ| over (position, square) rows of 1,024
+  category-stratified puzzles, against the same network's own intact tensors, relative to the unit's reference σ (R7
+  statistics). One network per ablated site.
+- **A9 patching.** Pairs of a solved large-set puzzle P and a legal one-piece removal Q that flips the decision. Q runs
+  with P's block-k activations put in on the whole board, on each single square, and on the removed square's
+  convolutional receptive field; the measure is the fraction of the frozen logit margin (accepted moves vs Q's rival)
+  restored, (m(patched) − m(Q)) / (m(P) − m(Q)). Each patch also runs with an unrelated donor (another pair's P).
+
+### Two bf16 effects found on the way (both now part of the method)
+
+- **Putting a tensor back is not the identity.** On R-mxrv, feeding block 2's own read-back state through the
+  injection select moves 455 of 90,378 large-set puzzles (max 0.41 logit), at every chunk size, while the intact pass
+  equals production on all of them. The read tensor is bit-identical across passes (`phase8/rounding-diagnostic.txt`);
+  it is the bf16 rounding of a value the intact graph keeps unrounded inside fused kernels. So every A9 pass carries the
+  whole site through the fill (the recipient's own values, the donor's on the patched squares), the baselines are
+  self-patches, and the self-patch's difference from intact is reported as the rounding effect. The full-patch
+  positive control is then exact: 0 difference at every rung and block.
+- **R8's floor.** A propagation pass that keeps every unit reads up to 0.0118 mean |Δ| against its own intact tensors.
+  Deterministic (two kept passes agree bit for bit, against either of two intact buffers; `phase8/null-floor-diagnostic.txt`),
+  0 at convolution outputs (`mid`, `branch`), non-zero at BN + activation and layer-norm outputs (`preact`, `state`):
+  where the subtraction fuses into the producer's epilogue, x is compared unrounded against the bf16-rounded intact
+  tensor. Each unit's floor is stored; a change counts as resolved only above twice it.
+
+### Pilot ladder (injection network at block 2, large set, DCM-3102)
+
+| Chunk | Wall time | Peak RSS | Intact vs production | Rounding effect (solve diff, max Δ) | Positive control (solve diff, max Δ) |
+|---:|---:|---:|---|---|---|
+| 512 | 422 s | 1.0 GB | 0 of 90,378 | 455, 0.411 | 0, 0 |
+| 1,024 | 472 s | 1.1 GB | 0 | 455, 0.411 | 0, 0 |
+| 2,048 | 426 s | 1.4 GB | 0 | 455, 0.411 | 0, 0 |
+| 4,096 | 456 s | 1.9 GB | 0 | 455, 0.411 | 0, 0 |
+| 8,192 | 461 s | 2.7 GB | 0 | 455, 0.411 | 0, 0 |
+
+8,192 approved for A9. The propagation network ran 512 and 1,024 (the sample's size and R8's chunk: all of a stem
+network's downstream intact tensors at 1,024 positions are inside the 512 MB readback bound): both clean.
+
+### R8 on map 4 (`map4-782k-large/analysis/propagation/`, DCM-3111; `phase8/r8-summary.md`)
+
+Map 4's means were regenerated first (`--ablation-product means`): replay accepted on every site, regenerated means equal
+to the legacy arrays to the bit. Every propagation network that reads many downstream tensors moves 4-12 of the 1,024
+sample puzzles against production (the same fusion effect as phase 5's all-site readback), inside the bounded by-name
+allowance (≤ 1.31 %) and recorded per file.
+
+| Ablated site | Passes | Downstream sites | Network vs production | Null-pass floor | Median relative L2 at the next site (zero / mean) | Resolved at the next site | Largest relative L2 at the tower (unit) |
+|---|---:|---:|---|---:|---|---:|---|
+| block0.branch | 258 | 21 | 11 of 1024 (allowed) | 0.0118 | block0.state: 0.039 / 0.018 | 84 % | tower: 0.799 (block0.branch.zero) |
+| block0.mid | 256 | 22 | 8 of 1024 (allowed) | 0.0119 | block0.branch: 0.027 / 0.022 | 100 % | tower: 0.124 (block0.mid.ch113.zero) |
+| block0.preact | 256 | 23 | 8 of 1024 (allowed) | 0.0119 | block0.mid: 0.062 / 0.051 | 100 % | tower: 0.128 (block0.preact.ch116.zero) |
+| block0.state | 256 | 20 | 6 of 1024 (allowed) | 0.0106 | block1.preact: 0.113 / 0.079 | 1 % | tower: 0.983 (block0.state.ch103.zero) |
+| block1.branch | 258 | 17 | 8 of 1024 (allowed) | 0.0106 | block1.state: 0.025 / 0.018 | 77 % | tower: 1.033 (block1.branch.ch021.zero) |
+| block1.mid | 256 | 18 | 6 of 1024 (allowed) | 0.0106 | block1.branch: 0.041 / 0.037 | 100 % | tower: 0.228 (block1.mid.ch049.zero) |
+| block1.preact | 256 | 19 | 6 of 1024 (allowed) | 0.0106 | block1.mid: 0.073 / 0.066 | 100 % | tower: 0.116 (block1.preact.ch096.zero) |
+| block1.state | 256 | 16 | 9 of 1024 (allowed) | 0.00703 | block2.preact: 0.121 / 0.083 | 1 % | tower: 1.488 (block1.state.ch015.zero) |
+| block2.branch | 258 | 13 | 8 of 1024 (allowed) | 0.00705 | block2.state: 0.025 / 0.018 | 79 % | tower: 0.658 (block2.branch.zero) |
+| block2.mid | 256 | 14 | 8 of 1024 (allowed) | 0.00703 | block2.branch: 0.044 / 0.040 | 100 % | tower: 0.097 (block2.mid.ch107.zero) |
+| block2.preact | 256 | 15 | 8 of 1024 (allowed) | 0.00703 | block2.mid: 0.074 / 0.069 | 100 % | tower: 0.110 (block2.preact.ch021.mean) |
+| block2.state | 256 | 12 | 7 of 1024 (allowed) | 0.00675 | block3.preact: 0.114 / 0.084 | 1 % | tower: 1.075 (block2.state.ch019.zero) |
+| block3.branch | 258 | 9 | 8 of 1024 (allowed) | 0.00678 | block3.state: 0.032 / 0.026 | 79 % | tower: 0.723 (block3.branch.zero) |
+| block3.mid | 256 | 10 | 6 of 1024 (allowed) | 0.00676 | block3.branch: 0.054 / 0.048 | 100 % | tower: 0.123 (block3.mid.ch022.zero) |
+| block3.preact | 256 | 11 | 6 of 1024 (allowed) | 0.00676 | block3.mid: 0.072 / 0.067 | 100 % | tower: 0.148 (block3.preact.ch019.zero) |
+| block3.state | 256 | 8 | 10 of 1024 (allowed) | 0.00611 | block4.preact: 0.109 / 0.079 | 1 % | tower: 0.725 (block3.state.ch069.zero) |
+| block4.branch | 258 | 5 | 4 of 1024 (allowed) | 0.00608 | block4.state: 0.049 / 0.039 | 94 % | tower: 1.042 (block4.branch.zero) |
+| block4.mid | 256 | 6 | 7 of 1024 (allowed) | 0.00608 | block4.branch: 0.047 / 0.039 | 100 % | tower: 0.103 (block4.mid.ch107.zero) |
+| block4.preact | 256 | 7 | 7 of 1024 (allowed) | 0.00608 | block4.mid: 0.068 / 0.060 | 100 % | tower: 0.284 (block4.preact.ch090.mean) |
+| block4.state | 256 | 4 | 4 of 1024 (allowed) | 0.00262 | tower: 0.090 / 0.069 | 1 % | tower: 0.278 (block4.state.ch002.zero) |
+| input | 25 | 25 | 12 of 1024 (allowed) | 0.0126 | stem: 0.161 / — | 72 % | tower: 0.977 (input.plane024.zero) |
+| policy.pre | 256 | 0 | not run | — | — | — | — |
+| stem | 256 | 24 | 8 of 1024 (allowed) | 0.0118 | block0.preact: 0.091 / 0.074 | 1 % | tower: 0.188 (stem.ch116.zero) |
+| tower | 256 | 3 | 0 of 1024 | 0.00114 | policy.pre: 0.095 / 0.077 | 100 % | value.fc1: 0.535 (tower.ch037.zero) |
+| value.conv | 48 | 1 | 0 of 1024 | 0 | value.fc1: 0.167 / 0.134 | 100 % | value.fc1: 0.440 (value.conv.ch002.zero) |
+| value.fc1 | 256 | 0 | not run | — | — | — | — |
+
+- **The structure shows in "resolved".** Removing one channel of a block's `state` resolves a change in about 1 % of
+  the next `preact`'s channels: `preact` is a per-channel BN + activation of `state`, so exactly the removed channel
+  moves (1 of 128). A `mid` or `branch` channel resolves change in every channel of the next site (a convolution mixes
+  them).
+- **Single channels of the residual stream reach the tower.** The largest single-unit effect at the tower is a state
+  channel (block1.state ch015: relative L2 1.49 at the tower; block0.state ch103: 0.98), as large as removing a whole
+  block branch (0.66-1.04 for blocks 0, 2, 3, 4). Mid and preact channels stay small at the tower (0.10-0.28).
+- **Zero vs mean.** Zero ablation moves the next site more than mean ablation everywhere (median relative L2, e.g.
+  0.113 vs 0.079 after block0.state), as expected when the mean is not 0.
+
+### A9 on the large set (`Insight/patching-782000-DCM-3107-ab0f73a1/`, `phase8/a9-summary.*`)
+
+2,048 pairs from 4,096 drawn solved puzzles (58,570 legal removals scored, 8,588 flips); every flip confirmed when the
+pairs are scored together. Removed pieces: pawns 651, rooks 493, queens 383, bishops 319, knights 202. Restore = 1 is
+full restoration; "pairs" are those whose flip holds on the block's own baselines.
+
+| Block | Pairs | RF radius | Full matched mean / median | Full unrelated mean / median | Region matched | Region unrelated | Removed square matched / unrelated | Best square matched / unrelated | Best square in region | Full ≥ 0.5 | Rounding effect (solve diff, max Δ) | Positive control (solve diff, max Δ) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 2027 | 4 | 1.000 / 1.000 | 0.330 / 0.407 | 0.999 / 1.000 | 0.139 / 0.388 | 0.226 / 0.077 | 0.429 / 7.597 | 2027 | 2027 | 9, 0.325 | 0, 0 |
+| 1 | 2023 | 6 | 1.000 / 1.000 | 0.357 / 0.412 | 1.000 / 1.000 | 0.337 / 0.409 | 0.100 / 0.039 | 0.418 / 7.660 | 2023 | 2023 | 9, 0.343 | 0, 0 |
+| 2 | 2030 | 8 | 1.000 / 1.000 | 0.325 / 0.407 | 1.000 / 1.000 | 0.325 / 0.407 | 0.048 / 0.024 | 0.476 / 7.693 | 2030 | 2030 | 6, 0.285 | 0, 0 |
+| 3 | 2036 | 10 | 1.000 / 1.000 | 0.630 / 0.405 | 1.000 / 1.000 | 0.630 / 0.405 | 0.018 / 0.010 | 0.552 / 8.379 | 2036 | 2036 | 6, 0.243 | 0, 0 |
+| 4 | 2034 | 12 | 1.000 / 1.000 | 0.182 / 0.412 | 1.000 / 1.000 | 0.182 / 0.412 | 0.000 / 0.000 | 0.925 / 8.985 | 2034 | 2034 | 3, 0.175 | 0, 0 |
+
+Where each pair's best single-square patch sits (`phase8/a9-best-square.md`):
+
+| Block | Pairs | Accepted move's from | Accepted move's to | Rival's from | Rival's to | Removed square | Other | Median best restore |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 2027 | 3 % | 9 % | 1 % | 12 % | 39 % | 35 % | 0.384 |
+| 1 | 2023 | 6 % | 19 % | 3 % | 16 % | 15 % | 41 % | 0.359 |
+| 2 | 2030 | 7 % | 25 % | 5 % | 16 % | 5 % | 41 % | 0.433 |
+| 3 | 2036 | 14 % | 18 % | 8 % | 13 % | 1 % | 46 % | 0.513 |
+| 4 | 2034 | 72 % | 0 % | 28 % | 0 % | 0 % | 0 % | 1.000 |
+
+- **The decision moves from the removed square to the move's from-squares.** At block 0 the best single square is the
+  removed one for 39 % of pairs; by block 4 it is never the removed square and always the from-square of the accepted
+  move (72 %) or of the rival (28 %), where one square restores the whole margin (median 1.000). That is the policy
+  head's layout: a move's logit sits at its from-square column (`PolicyEncoding`), so after the last block one square
+  carries the decision.
+- **The receptive field holds the whole effect.** Patching the removed square's convolutional receptive field (radius 4
+  at block 0) restores 0.999 on average already at block 0 (an unrelated donor there: 0.14).
+- **The matched donor is specific.** A full patch from an unrelated board restores 0.18-0.63 on average (median about
+  0.41): the margin moves, but not to the donor's decision.
+
+### Reproduce
+
+```
+DD=<scratch derived data>; xcodebuild build-for-testing … -derivedDataPath "$DD"   # at the commit each build names
+ditto "$DD/Build/Products/Debug/DrewsChessMachine.app" ~/Library/Application\ Support/DrewsChessMachine/FrozenBuilds/DCM-<N>-<git8>.app
+phase8/run_data.sh <DCM-3102 app> patch-ladder means      # injection ladder 512 … 8,192; map 4 means
+phase8/run_data.sh <DCM-3111 app> prop-ladder prop        # R8 (stem at 512, 1,024; then all 26 sites)
+phase8/run_data.sh <DCM-3107 app> patch                   # A9
+phase8/summarize_p8.py propagation <map4 folder>; phase8/summarize_p8.py patching <A9 folder>; phase8/summarize_p8.py bestsquare <A9 folder>
+phase8/step_rates.py > phase8/step-rates.txt
+```
+
+### Not done unattended
+
+- The full test suite; the browser's propagation view on screen (screenshot).
+- R8 on maps 5-6 (spatial units), and A9 at other checkpoints.
+- The R7 σ rounding of nearly constant units (E[x²] − E[x]², phase 5's code) is left for the owner.

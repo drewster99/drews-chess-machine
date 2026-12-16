@@ -1,0 +1,25 @@
+[PATCHING] mined 2048 pairs from 4096 solved puzzles (58570 removals, 8588 flips) in 24.6 s
+[PATCHING] block 0: intact 0 of 4096 positions differ from production; rounding effect max |Δ| 0.325 (9 solve differences); positive control max |Δ| 0 (0 solve differences); 263.5 s
+[PATCHING] block 1: intact 0 of 4096 positions differ from production; rounding effect max |Δ| 0.343 (9 solve differences); positive control max |Δ| 0 (0 solve differences); 272.7 s
+[PATCHING] block 2: intact 0 of 4096 positions differ from production; rounding effect max |Δ| 0.285 (6 solve differences); positive control max |Δ| 0 (0 solve differences); 298.0 s
+[PATCHING] block 3: intact 0 of 4096 positions differ from production; rounding effect max |Δ| 0.243 (6 solve differences); positive control max |Δ| 0 (0 solve differences); 320.0 s
+[PATCHING] block 4: intact 0 of 4096 positions differ from production; rounding effect max |Δ| 0.175 (3 solve differences); positive control max |Δ| 0 (0 solve differences); 327.3 s
+[PATCHING] wrote 2048 pairs to /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/patching-782000-DCM-3107-ab0f73a1 in 1509.1 s
+     1510.65 real      1618.03 user        18.85 sys
+          2383495168  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             3690970  page reclaims
+                 415  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 156  voluntary context switches
+              682219  involuntary context switches
+      30290896523998  instructions retired
+       4284295196888  cycles elapsed
+          3392850392  peak memory footprint

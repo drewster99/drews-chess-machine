@@ -1,0 +1,338 @@
+{
+  "blocks" : [
+    {
+      "best_square_in_region" : 2027,
+      "best_square_matched" : {
+        "count" : 2027,
+        "mean" : 0.42917211562038066,
+        "median" : 0.38360746489207304
+      },
+      "best_square_unrelated" : {
+        "count" : 2027,
+        "mean" : 7.596655734164137,
+        "median" : 3.5688363490882167
+      },
+      "block" : 0,
+      "controls" : {
+        "block" : 0,
+        "completeness" : "full",
+        "global_mixing" : [
+
+        ],
+        "intact_positions" : 4096,
+        "intact_solve_differences" : 0,
+        "intact_within_tolerance" : true,
+        "positive_control_max_abs_output_difference" : 0,
+        "positive_control_solve_differences" : 0,
+        "receptive_field_radius" : 4,
+        "rounding_effect_max_abs_output_difference" : 0.32544517517089844,
+        "rounding_effect_solve_differences" : 9
+      },
+      "edited_square_matched" : {
+        "count" : 2027,
+        "mean" : 0.22586786002552398,
+        "median" : 0.13755542834296514
+      },
+      "edited_square_unrelated" : {
+        "count" : 2027,
+        "mean" : 0.07662283820688676,
+        "median" : 0.022055784215690526
+      },
+      "full_matched" : {
+        "count" : 2027,
+        "mean" : 1,
+        "median" : 1
+      },
+      "full_matched_at_least_half" : 2027,
+      "full_unrelated" : {
+        "count" : 2027,
+        "mean" : 0.32979091749061623,
+        "median" : 0.4069059673632364
+      },
+      "pairs" : 2027,
+      "region_matched" : {
+        "count" : 2027,
+        "mean" : 0.999374860491172,
+        "median" : 1
+      },
+      "region_unrelated" : {
+        "count" : 2027,
+        "mean" : 0.13927351547872413,
+        "median" : 0.3875756452021188
+      }
+    },
+    {
+      "best_square_in_region" : 2023,
+      "best_square_matched" : {
+        "count" : 2023,
+        "mean" : 0.4176568631173971,
+        "median" : 0.3587634105072918
+      },
+      "best_square_unrelated" : {
+        "count" : 2023,
+        "mean" : 7.659579818757514,
+        "median" : 3.525403594105472
+      },
+      "block" : 1,
+      "controls" : {
+        "block" : 1,
+        "completeness" : "full",
+        "global_mixing" : [
+
+        ],
+        "intact_positions" : 4096,
+        "intact_solve_differences" : 0,
+        "intact_within_tolerance" : true,
+        "positive_control_max_abs_output_difference" : 0,
+        "positive_control_solve_differences" : 0,
+        "receptive_field_radius" : 6,
+        "rounding_effect_max_abs_output_difference" : 0.3433716297149658,
+        "rounding_effect_solve_differences" : 9
+      },
+      "edited_square_matched" : {
+        "count" : 2023,
+        "mean" : 0.10013514509101336,
+        "median" : 0.04114347809914501
+      },
+      "edited_square_unrelated" : {
+        "count" : 2023,
+        "mean" : 0.03906615835787867,
+        "median" : 0.009262077558901582
+      },
+      "full_matched" : {
+        "count" : 2023,
+        "mean" : 1,
+        "median" : 1
+      },
+      "full_matched_at_least_half" : 2023,
+      "full_unrelated" : {
+        "count" : 2023,
+        "mean" : 0.35725276523255917,
+        "median" : 0.41163555017650183
+      },
+      "pairs" : 2023,
+      "region_matched" : {
+        "count" : 2023,
+        "mean" : 1.0000112766137559,
+        "median" : 1
+      },
+      "region_unrelated" : {
+        "count" : 2023,
+        "mean" : 0.33740628201607037,
+        "median" : 0.40930239452221695
+      }
+    },
+    {
+      "best_square_in_region" : 2030,
+      "best_square_matched" : {
+        "count" : 2030,
+        "mean" : 0.47590494446472936,
+        "median" : 0.4334758325146513
+      },
+      "best_square_unrelated" : {
+        "count" : 2030,
+        "mean" : 7.6931821920452546,
+        "median" : 3.5054155533177416
+      },
+      "block" : 2,
+      "controls" : {
+        "block" : 2,
+        "completeness" : "full",
+        "global_mixing" : [
+
+        ],
+        "intact_positions" : 4096,
+        "intact_solve_differences" : 0,
+        "intact_within_tolerance" : true,
+        "positive_control_max_abs_output_difference" : 0,
+        "positive_control_solve_differences" : 0,
+        "receptive_field_radius" : 8,
+        "rounding_effect_max_abs_output_difference" : 0.28536224365234375,
+        "rounding_effect_solve_differences" : 6
+      },
+      "edited_square_matched" : {
+        "count" : 2030,
+        "mean" : 0.04753259878827196,
+        "median" : 0.011466982109940873
+      },
+      "edited_square_unrelated" : {
+        "count" : 2030,
+        "mean" : 0.023720986869411338,
+        "median" : 0.0022683053772281944
+      },
+      "full_matched" : {
+        "count" : 2030,
+        "mean" : 1,
+        "median" : 1
+      },
+      "full_matched_at_least_half" : 2030,
+      "full_unrelated" : {
+        "count" : 2030,
+        "mean" : 0.32542693729363226,
+        "median" : 0.40738557744212167
+      },
+      "pairs" : 2030,
+      "region_matched" : {
+        "count" : 2030,
+        "mean" : 1,
+        "median" : 1
+      },
+      "region_unrelated" : {
+        "count" : 2030,
+        "mean" : 0.32542693729363226,
+        "median" : 0.40738557744212167
+      }
+    },
+    {
+      "best_square_in_region" : 2036,
+      "best_square_matched" : {
+        "count" : 2036,
+        "mean" : 0.5519527624944618,
+        "median" : 0.5132569179834359
+      },
+      "best_square_unrelated" : {
+        "count" : 2036,
+        "mean" : 8.37916056632986,
+        "median" : 3.6522487337428897
+      },
+      "block" : 3,
+      "controls" : {
+        "block" : 3,
+        "completeness" : "full",
+        "global_mixing" : [
+
+        ],
+        "intact_positions" : 4096,
+        "intact_solve_differences" : 0,
+        "intact_within_tolerance" : true,
+        "positive_control_max_abs_output_difference" : 0,
+        "positive_control_solve_differences" : 0,
+        "receptive_field_radius" : 10,
+        "rounding_effect_max_abs_output_difference" : 0.24265480041503906,
+        "rounding_effect_solve_differences" : 6
+      },
+      "edited_square_matched" : {
+        "count" : 2036,
+        "mean" : 0.018295837700505177,
+        "median" : 0
+      },
+      "edited_square_unrelated" : {
+        "count" : 2036,
+        "mean" : 0.010422533026122756,
+        "median" : 0
+      },
+      "full_matched" : {
+        "count" : 2036,
+        "mean" : 1,
+        "median" : 1
+      },
+      "full_matched_at_least_half" : 2036,
+      "full_unrelated" : {
+        "count" : 2036,
+        "mean" : 0.6297950587544926,
+        "median" : 0.40497202441931535
+      },
+      "pairs" : 2036,
+      "region_matched" : {
+        "count" : 2036,
+        "mean" : 1,
+        "median" : 1
+      },
+      "region_unrelated" : {
+        "count" : 2036,
+        "mean" : 0.6297950587544926,
+        "median" : 0.40497202441931535
+      }
+    },
+    {
+      "best_square_in_region" : 2034,
+      "best_square_matched" : {
+        "count" : 2034,
+        "mean" : 0.9251132346270191,
+        "median" : 1
+      },
+      "best_square_unrelated" : {
+        "count" : 2034,
+        "mean" : 8.985173167174537,
+        "median" : 4.17505617986469
+      },
+      "block" : 4,
+      "controls" : {
+        "block" : 4,
+        "completeness" : "full",
+        "global_mixing" : [
+
+        ],
+        "intact_positions" : 4096,
+        "intact_solve_differences" : 0,
+        "intact_within_tolerance" : true,
+        "positive_control_max_abs_output_difference" : 0,
+        "positive_control_solve_differences" : 0,
+        "receptive_field_radius" : 12,
+        "rounding_effect_max_abs_output_difference" : 0.17535781860351562,
+        "rounding_effect_solve_differences" : 3
+      },
+      "edited_square_matched" : {
+        "count" : 2034,
+        "mean" : 0,
+        "median" : 0
+      },
+      "edited_square_unrelated" : {
+        "count" : 2034,
+        "mean" : 0,
+        "median" : 0
+      },
+      "full_matched" : {
+        "count" : 2034,
+        "mean" : 1,
+        "median" : 1
+      },
+      "full_matched_at_least_half" : 2034,
+      "full_unrelated" : {
+        "count" : 2034,
+        "mean" : 0.18237275054864874,
+        "median" : 0.4119912471817477
+      },
+      "pairs" : 2034,
+      "region_matched" : {
+        "count" : 2034,
+        "mean" : 1,
+        "median" : 1
+      },
+      "region_unrelated" : {
+        "count" : 2034,
+        "mean" : 0.18237275054864874,
+        "median" : 0.4119912471817477
+      }
+    }
+  ],
+  "categories" : {
+    "lichessDeflection" : 116,
+    "lichessDiscoveredAttack" : 97,
+    "lichessEndgame" : 146,
+    "lichessFork" : 166,
+    "lichessHangingPiece" : 101,
+    "lichessMateIn1" : 280,
+    "lichessMateIn2" : 273,
+    "lichessMiddlegame" : 161,
+    "lichessOpening" : 153,
+    "lichessPin" : 156,
+    "lichessPromotion" : 93,
+    "lichessSacrifice" : 129,
+    "lichessSkewer" : 177
+  },
+  "confirmed_pairs" : 2048,
+  "pairs" : 2048,
+  "removed_pieces" : {
+    "black bishop" : 171,
+    "black knight" : 111,
+    "black pawn" : 359,
+    "black queen" : 207,
+    "black rook" : 238,
+    "white bishop" : 148,
+    "white knight" : 91,
+    "white pawn" : 292,
+    "white queen" : 176,
+    "white rook" : 255
+  }
+}

@@ -1,0 +1,20 @@
+note: the run (schema 1) recorded no breakdown fingerprint: categories, ratings and tags are read from the set as it is now
+time: command terminated abnormally
+       21.66 real       135.54 user         1.06 sys
+          1429225472  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              436702  page reclaims
+                  65  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   6  voluntary context switches
+               46184  involuntary context switches
+       1143702817880  instructions retired
+        376955797772  cycles elapsed
+          2770962544  peak memory footprint

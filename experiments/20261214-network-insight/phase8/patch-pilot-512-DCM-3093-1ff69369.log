@@ -1,0 +1,20 @@
+[PATCHING] pilot chunk 512: intact vs production 0 of 90378 change solved; self-patch vs intact 455, max |Δ output| 0.41066822
+error: pilot chunk 512 fails the intact rule (report written)
+      247.13 real       372.78 user         2.25 sys
+          1046052864  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              658068  page reclaims
+                 599  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  89  voluntary context switches
+               96200  involuntary context switches
+       7088442766341  instructions retired
+       1173059403159  cycles elapsed
+          1227327384  peak memory footprint
