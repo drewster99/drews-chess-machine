@@ -299,22 +299,49 @@ final class Network3DSceneModelTests: XCTestCase {
             try pass("stem.g0", site: "stem", index: nil, solved: 30, members: [2, 7]),
             try pass("stem.bad", site: "stem", index: nil, solved: 30, members: [7, 2]),
         ]
-        XCTAssertEqual(Network3DPassLookup.passID(for: .unit(site: .stem, index: 2), in: passes, method: "zero"), "stem.ch002.zero")
-        XCTAssertNil(Network3DPassLookup.passID(for: .unit(site: .stem, index: 2), in: passes, method: "mean"))
-        XCTAssertEqual(Network3DPassLookup.passID(for: .square(site: .stem, encoderSquare: e4[0]), in: passes, method: "zero"),
+        XCTAssertEqual(Network3DPassLookup.passID(for: .unit(site: .stem, index: 2), in: passes, method: "zero", scene: scene), "stem.ch002.zero")
+        XCTAssertNil(Network3DPassLookup.passID(for: .unit(site: .stem, index: 2), in: passes, method: "mean", scene: scene))
+        XCTAssertEqual(Network3DPassLookup.passID(for: .square(site: .stem, encoderSquare: e4[0]), in: passes, method: "zero", scene: scene),
                        "stem.sqe4.zero")
-        XCTAssertEqual(Network3DPassLookup.costs(passes, method: "zero", perSquare: false) { $0.deltaSolveRate }, ["stem": [2: -0.10]])
-        XCTAssertEqual(Network3DPassLookup.costs(passes, method: "zero", perSquare: true) { $0.deltaSolveRate }, ["stem": [e4[0]: -0.03]])
+        XCTAssertEqual(Network3DPassLookup.costs(passes, method: "zero", perSquare: false, scene: scene) { $0.deltaSolveRate }, ["stem": [2: -0.10]])
+        XCTAssertEqual(Network3DPassLookup.costs(passes, method: "zero", perSquare: true, scene: scene) { $0.deltaSolveRate }, ["stem": [e4[0]: -0.03]])
         XCTAssertEqual(Network3DPassLookup.squareNames[e4[0]], "e4")
 
-        XCTAssertEqual(Network3DPassLookup.instances(of: passes[0], in: scene),
+        XCTAssertEqual(Network3DPassLookup.instances(of: passes[0], in: scene).instances,
                        Set((0..<64).map { stem.slab.firstInstance + 2 * 64 + $0 }))
-        XCTAssertEqual(Network3DPassLookup.instances(of: passes[1], in: scene),
+        XCTAssertEqual(Network3DPassLookup.instances(of: passes[1], in: scene).instances,
                        Set((0..<stem.slab.units).map { stem.slab.firstInstance + $0 * 64 + e4[0] }))
-        XCTAssertEqual(Network3DPassLookup.instances(of: passes[2], in: scene), [stem.slab.firstInstance + 3 * 64 + e4[0]])
-        XCTAssertEqual(Network3DPassLookup.instances(of: passes[3], in: scene),
+        XCTAssertEqual(Network3DPassLookup.instances(of: passes[2], in: scene).instances, [stem.slab.firstInstance + 3 * 64 + e4[0]])
+        XCTAssertEqual(Network3DPassLookup.instances(of: passes[3], in: scene).instances,
                        Set((2...7).flatMap { unit in (0..<64).map { stem.slab.firstInstance + unit * 64 + $0 } }))
-        XCTAssertEqual(Network3DPassLookup.instances(of: passes[4], in: scene), [], "a pair that is no range covers nothing")
+        XCTAssertNil(Network3DPassLookup.instances(of: passes[3], in: scene).problem)
+        for bad in [passes[4], try pass("stem.over", site: "stem", index: nil, solved: 30, members: [2, stem.slab.units])] {
+            let coverage = Network3DPassLookup.instances(of: bad, in: scene)
+            XCTAssertEqual(coverage.instances, [], "\(bad.unit): units the site does not have cover nothing")
+            XCTAssertNotNil(coverage.problem, bad.unit)
+        }
+    }
+
+    /// Protects: an Engram gate (one channel, mapped only as its whole-gate
+    /// pass) is coloured by that pass's cost and a click on it selects that
+    /// pass; a whole-site pass of a many-unit site is never taken for unit 0.
+    /// Fails if: only indexed passes count as one unit (the gate's 64
+    /// elements stay unmeasured and a click finds no pass), or every
+    /// whole-site pass is read as its site's unit 0.
+    func testAnEngramGateIsColouredAndPickedAsItsWholeGatePass() throws {
+        let scene = try Self.scene(try Self.engram())
+        let gateSite = AblationSiteID.engramGate(branch: "engram1", position: 0)
+        let gate = try slab(scene, gateSite)
+        XCTAssertEqual(gate.slab.units, 1)
+        let passes = [try pass("engram.engram1.gate", site: gateSite.description, index: nil, solved: 44),
+                      try pass("stem", site: "stem", index: nil, solved: 10)]
+        let costs = Network3DPassLookup.costs(passes, method: "zero", perSquare: false, scene: scene) { $0.deltaSolveRate }
+        XCTAssertEqual(costs, [gateSite.description: [0: -0.06]], "the whole stem pass is not stem unit 0")
+        XCTAssertEqual(Network3DValues.perUnit(costs, scene: scene).measuredCount, 64)
+        let onGate = try XCTUnwrap(scene.instance(of: .init(slab: gate.index, unit: 0, square: 20)))
+        let pick = try XCTUnwrap(scene.pick(instance: onGate, granularity: .unit))
+        XCTAssertEqual(Network3DPassLookup.passID(for: pick, in: passes, method: "zero", scene: scene), "engram.engram1.gate.zero")
+        XCTAssertNil(Network3DPassLookup.passID(for: .unit(site: .stem, index: 0), in: passes, method: "zero", scene: scene))
     }
 
     /// Protects: at the input site a square cut without a channel removes
@@ -343,7 +370,7 @@ final class Network3DSceneModelTests: XCTestCase {
         XCTAssertEqual(values.measuredCount, removed.count)
 
         let pass = try pass("input.sqe4", site: "input", index: nil, solved: 40, spatial: cut)
-        XCTAssertEqual(Network3DPassLookup.instances(of: pass, in: scene),
+        XCTAssertEqual(Network3DPassLookup.instances(of: pass, in: scene).instances,
                        Set(removed.map { input.slab.firstInstance + $0 * 64 + square }))
         XCTAssertEqual(scene.pick(instance: onPlane, granularity: .squareAcrossChannels),
                        .square(site: .inputPlanes, encoderSquare: square))

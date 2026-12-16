@@ -110,7 +110,7 @@ enum Network3DQuantity: Hashable, Sendable, Identifiable {
     /// The quantities `run` can show: per-square cost only where it holds
     /// R6 square units, every statistic, propagation.
     static func available(in run: AblationRun) -> [Network3DQuantity] {
-        let hasChannels = run.passes.contains { $0.index != nil && $0.spatial == nil }
+        let hasChannels = run.passes.contains(where: Network3DPassLookup.isSingleUnit)
         let hasSquares = run.passes.contains { Network3DPassLookup.encoderSquare(ofSquareUnit: $0) != nil }
         var out: [Network3DQuantity] = []
         if hasChannels { out += [.ablationCost(perSquare: false), .filteredCost(perSquare: false)] }
@@ -140,10 +140,21 @@ enum Network3DPassLookup {
         pass.index != nil && pass.spatial == nil
     }
 
+    /// The one unit `pass` removes, or nil when it removes several or none:
+    /// a single unit's index, or 0 for the whole-site pass of a site with one
+    /// unit (an Engram gate: the map runs only its whole-gate pass). The
+    /// one pass-to-unit mapping of colouring and picking. `unitCount` is the
+    /// pass's site's (nil: the scene has no such site).
+    static func unitIndex(of pass: AblationRun.Pass, unitCount: Int?) -> Int? {
+        if isSingleUnit(pass) { return pass.index }
+        guard pass.index == nil, pass.spatial == nil, pass.members == nil, unitCount == 1 else { return nil }
+        return 0
+    }
+
     /// Per site and key (unit index, or encoder square when `perSquare`),
     /// `rate(pass)` of every pass of `method` of that kind; a pass `rate`
     /// gives nil for is left out.
-    static func costs(_ passes: [AblationRun.Pass], method: String, perSquare: Bool,
+    static func costs(_ passes: [AblationRun.Pass], method: String, perSquare: Bool, scene: Network3DSceneModel,
                       rate: (AblationRun.Pass) -> Double?) -> [String: [Int: Double]] {
         var out: [String: [Int: Double]] = [:]
         for pass in passes where pass.method == method {
@@ -151,7 +162,7 @@ enum Network3DPassLookup {
             if perSquare {
                 key = encoderSquare(ofSquareUnit: pass)
             } else {
-                key = isSingleUnit(pass) ? pass.index : nil
+                key = unitIndex(of: pass, unitCount: scene.slabIndex(site: pass.site).map { scene.slabs[$0].units })
             }
             guard let key, let value = rate(pass) else { continue }
             out[pass.site, default: [:]][key] = value
@@ -160,10 +171,14 @@ enum Network3DPassLookup {
     }
 
     /// The pass of `method` a pick selects, or nil when the run has none.
-    static func passID(for pick: Network3DSceneModel.Pick, in passes: [AblationRun.Pass], method: String) -> String? {
+    static func passID(for pick: Network3DSceneModel.Pick, in passes: [AblationRun.Pass], method: String,
+                       scene: Network3DSceneModel) -> String? {
         switch pick {
         case .unit(let site, let index):
-            return passes.first { $0.method == method && $0.site == site.description && isSingleUnit($0) && $0.index == index }?.id
+            let units = scene.slabIndex(site: site.description).map { scene.slabs[$0].units }
+            return passes.first {
+                $0.method == method && $0.site == site.description && unitIndex(of: $0, unitCount: units) == index
+            }?.id
         case .square(let site, let square):
             return passes.first { $0.method == method && $0.site == site.description && encoderSquare(ofSquareUnit: $0) == square }?.id
         }
@@ -172,11 +187,18 @@ enum Network3DPassLookup {
     /// The instances `pass` removes: a unit's every square, a group's units,
     /// a whole site, or a spatial cut's squares (of one channel, or of every
     /// unit the cut removes there: `unitsCutOnEveryChannel`). Empty when the
-    /// scene has no slab of the pass's site, or the pass's group is not a
-    /// `[first, last]` range.
-    static func instances(of pass: AblationRun.Pass, in scene: Network3DSceneModel) -> Set<Int> {
-        guard let slabIndex = scene.slabIndex(site: pass.site) else { return [] }
+    /// scene has no slab of the pass's site; a pass naming units the site
+    /// does not have (a group that is no `[first, last]` range inside it, an
+    /// index or channel outside it) covers nothing and is named in `problem`.
+    static func instances(of pass: AblationRun.Pass, in scene: Network3DSceneModel) -> (instances: Set<Int>, problem: String?) {
+        guard let slabIndex = scene.slabIndex(site: pass.site) else {
+            return ([], "\(pass.unit): the scene has no site \(pass.site)")
+        }
         let slab = scene.slabs[slabIndex]
+        let malformed = "\(pass.unit) names units \(pass.site) does not have (\(slab.units) units); it is not highlighted"
+        if pass.hasMalformedMembers { return ([], malformed) }
+        if let group = pass.memberUnits, group.upperBound >= slab.units { return ([], malformed) }
+        if let index = pass.index ?? pass.spatial?.channel, !(0..<slab.units).contains(index) { return ([], malformed) }
         var out = Set<Int>()
         func add(unit: Int, squares: [Int]) {
             guard (0..<slab.units).contains(unit) else { return }
@@ -192,10 +214,10 @@ enum Network3DPassLookup {
             add(unit: index, squares: allSquares)
         } else if let group = pass.memberUnits {
             for unit in group { add(unit: unit, squares: allSquares) }
-        } else if !pass.hasMalformedMembers {
+        } else {
             for unit in 0..<slab.units { add(unit: unit, squares: allSquares) }
         }
-        return out
+        return (out, nil)
     }
 
     /// Encoder-frame square → its name in the mover's frame as White sees

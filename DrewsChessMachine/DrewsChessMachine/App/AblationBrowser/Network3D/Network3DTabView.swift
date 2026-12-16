@@ -4,9 +4,10 @@ import SwiftUI
 /// as one cube per activation element, coloured and sized by one quantity,
 /// with its controls above and what the colours mean below.
 struct Network3DTabView: View {
-    let tab: Network3DTabModel
     let browser: AblationBrowserModel
     let modelID: String
+
+    private var tab: Network3DTabModel { browser.network3D }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

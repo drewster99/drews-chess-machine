@@ -8,12 +8,9 @@ struct Network3DQuantityControlsView: View {
     var body: some View {
         HStack(spacing: 12) {
             Network3DQuantityPickerView(tab: tab)
-            Text(tab.computing ? "computing…" : "")
-                .font(AblationBrowserStyle.caption)
-                .foregroundStyle(.secondary)
+            Text(tab.computingLabel).font(AblationBrowserStyle.caption).foregroundStyle(.secondary)
             Spacer()
-            Button("Reset view") { tab.resetCamera() }
-                .disabled(tab.renderer == nil)
+            Button("Reset view") { tab.resetCamera() }.disabled(!tab.sceneIsReady)
             Network3DExportButtonView(tab: tab, modelID: modelID)
         }
     }

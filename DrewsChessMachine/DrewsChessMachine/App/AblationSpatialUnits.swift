@@ -196,12 +196,6 @@ enum AblationSpatialUnits {
         }
     }
 
-    /// The keep feed of a spatial select (`[units, 8, 8]`, 1 kept, 0
-    /// removed) that removes every unit of `units` (all of `site`'s, all
-    /// spatial). A cut of every channel at the input site removes only the
-    /// `.perSquare` planes on its squares: a broadcast or constant plane
-    /// holds one number for the whole board and is left whole (F1; the
-    /// network refuses a keep that cuts one, `ChessNetwork.addAblationFeeds`).
     /// The units a cut without a channel removes at its squares: every unit,
     /// except at the input site, where only the `.perSquare` planes are cut
     /// (a broadcast or constant plane is one value for the whole board,
@@ -213,6 +207,12 @@ enum AblationSpatialUnits {
         return planes.indices.filter { $0 < unitCount && planes[$0].fill == .perSquare }
     }
 
+    /// The keep feed of a spatial select (`[units, 8, 8]`, 1 kept, 0
+    /// removed) that removes every unit of `units` (all of `site`'s, all
+    /// spatial). A cut of every channel at the input site removes only the
+    /// `.perSquare` planes on its squares: a broadcast or constant plane
+    /// holds one number for the whole board and is left whole (F1; the
+    /// network refuses a keep that cuts one, `ChessNetwork.addAblationFeeds`).
     static func keep(removing units: [AblationMapCLI.Unit], site: AblationSite,
                      encoding: InputEncoding) throws -> [Float] {
         let squaresPerUnit = ChessNetwork.boardSize * ChessNetwork.boardSize

@@ -1,24 +1,21 @@
 import SwiftUI
 
-/// Exports the 3D view as PNG (S2), drawn offscreen at a fixed size with the
-/// current camera, quantity and slice, named by model and the drawn
-/// frame's quantity (enabled only while that frame is the current one).
+/// Exports the 3D view as PNG (S2): the frame on screen drawn offscreen at
+/// the display's aspect, named by model and that frame's quantity (enabled
+/// only while the frame on screen is the current one).
 struct Network3DExportButtonView: View {
     let tab: Network3DTabModel
     let modelID: String
 
-    /// The exported image's size in pixels.
-    static let exportWidth = 2_400
-    static let exportHeight = 1_500
+    /// The exported image's longer side in pixels (the display's aspect).
+    static let exportLongSide = 2_400
 
     var body: some View {
         Button("Export PNG") {
-            guard let quantity = tab.publishedQuantity else { return }
-            let name = "\(modelID)-3d-\(quantity.fileNameSlug).png"
             Task { @MainActor in
                 do {
-                    let data = try await tab.renderPNG(width: Self.exportWidth, height: Self.exportHeight)
-                    AblationExport.save(data, suggestedName: name, type: .png)
+                    let export = try await tab.renderPNG(longSide: Self.exportLongSide)
+                    AblationExport.save(export.data, suggestedName: "\(modelID)-3d-\(export.quantity.fileNameSlug).png", type: .png)
                 } catch {
                     AblationExport.report(error)
                 }

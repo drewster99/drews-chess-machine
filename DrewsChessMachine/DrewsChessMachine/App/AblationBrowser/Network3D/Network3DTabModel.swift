@@ -63,6 +63,15 @@ final class Network3DTabModel {
         didSet { if sliceRank != oldValue { updateSlice() } }
     }
 
+    /// "computing…" while a frame is being computed, else empty.
+    var computingLabel: String { computing ? "computing…" : "" }
+
+    /// Whether the scene is laid out and drawn by a renderer.
+    var sceneIsReady: Bool {
+        if case .ready = sceneState { return true }
+        return false
+    }
+
     /// The channel slice's range: every unit index of the scene's widest
     /// site; 0...0 until the scene is laid out (the control is disabled then).
     var channelSliceRange: ClosedRange<Int> {
@@ -147,9 +156,14 @@ final class Network3DTabModel {
         }
     }
 
-    /// The tab is hidden: no recolouring until it is shown again.
+    /// The tab is hidden: no recolouring until it is shown again, and work
+    /// already queued is superseded (it is skipped, never published).
     func deactivate() {
         active = false
+        generation += 1
+        let superseded = generation
+        latestRequest.withLock { $0 = superseded }
+        computing = false
     }
 
     /// The view's appearance changed (or the view appeared): re-resolve the
@@ -175,16 +189,28 @@ final class Network3DTabModel {
     private func observeBrowser() {
         withObservationTracking {
             guard let browser else { return }
-            _ = browser.glossary?.networkEntries.count
-            _ = browser.run?.passes.count
+            // Reading registers each property; nothing is built here (the
+            // filter's rates are read once, when a filtered frame is built).
+            _ = browser.glossary == nil
+            _ = browser.state
             _ = browser.method
             _ = browser.selectedPassID
-            _ = browser.filter.displayedDeltas
+            _ = browser.filter.result == nil
+            _ = browser.filter.preview == nil
             _ = browser.filter.computing
             _ = browser.filter.failure
+            _ = browser.filter.indexState
             _ = browser.propagation.rows.count
         } onChange: { [weak self] in
-            Task { @MainActor in self?.observeBrowser() }
+            Task { @MainActor in
+                guard let self else { return }
+                // While hidden, stop observing; `activate` observes again.
+                guard self.active else {
+                    self.observing = false
+                    return
+                }
+                self.observeBrowser()
+            }
         }
         refresh()
     }
@@ -278,10 +304,19 @@ final class Network3DTabModel {
             }
         }
         let filter = browser.filter
+        // The filter's rates only for a filtered frame, read once; while it
+        // recomputes, its previous result is not this filter's (a hover's
+        // stored preview stays valid).
+        var filterDeltas: [String: Double]?
+        var filterAbsence: String?
+        if case .filteredCost = quantity {
+            filterDeltas = filter.computing && filter.preview == nil ? nil : filter.displayedDeltas
+            if filterDeltas == nil { filterAbsence = Self.filterAbsence(filter) }
+        }
         let inputs = Inputs(scene: scene, quantity: quantity, slice: slice, colours: colours, method: browser.method,
                             passes: run.passes, selectedPass: browser.selectedPass,
-                            filterDeltas: filter.displayedDeltas, filterLabel: filter.displayedLabel,
-                            filterAbsence: filter.displayedDeltas == nil ? Self.filterAbsence(filter) : nil,
+                            filterDeltas: filterDeltas, filterLabel: filter.displayedLabel,
+                            filterAbsence: filterAbsence,
                             propagationRows: browser.propagation.rows, propagationCaption: browser.propagation.caption,
                             statistics: loadedStatistics, statisticsProblems: statisticsNotes)
         let latest = latestRequest
@@ -339,7 +374,7 @@ final class Network3DTabModel {
             if case .filteredCost = inputs.quantity { filtered = true } else { filtered = false }
             let deltas = inputs.filterDeltas
             if filtered, let absence = inputs.filterAbsence { notes.append(absence) }
-            let costs = Network3DPassLookup.costs(inputs.passes, method: inputs.method, perSquare: perSquare) { pass in
+            let costs = Network3DPassLookup.costs(inputs.passes, method: inputs.method, perSquare: perSquare, scene: scene) { pass in
                 filtered ? deltas?[pass.id] : pass.deltaSolveRate
             }
             values = perSquare ? .perSquare(costs, scene: scene) : .perUnit(costs, scene: scene)
@@ -370,7 +405,9 @@ final class Network3DTabModel {
         // With no full scale nothing measured is above 0, so every strength
         // is 0 whatever the scale; 1 only keeps the scale valid.
         let scale = Network3DColourScale(fullScale: full ?? 1, floorWeight: floorWeight)
-        let selected = inputs.selectedPass.map { Network3DPassLookup.instances(of: $0, in: scene) } ?? []
+        let coverage = inputs.selectedPass.map { Network3DPassLookup.instances(of: $0, in: scene) }
+        let selected = coverage?.instances ?? []
+        if let problem = coverage?.problem { notes.append(problem) }
         let instances = scale.instances(scene: scene, values: values, palette: inputs.colours.palette(for: inputs.quantity),
                                         slice: inputs.slice, selected: selected)
         scaleText += full.map { String(format: "; full colour and size at |value| %.4g", $0) } ?? "; no value above 0"
@@ -437,14 +474,12 @@ final class Network3DTabModel {
 
     func orbit(azimuth: Float, elevation: Float) {
         guard case .ready(_, let renderer) = sceneState else { return }
-        renderer.camera.orbit(azimuth: azimuth, elevation: elevation)
-        renderer.redraw()
+        renderer.orbit(azimuth: azimuth, elevation: elevation)
     }
 
     func zoom(by factor: Float) {
         guard case .ready(_, let renderer) = sceneState else { return }
-        renderer.camera.zoom(by: factor)
-        renderer.redraw()
+        renderer.zoom(by: factor)
     }
 
     func resetCamera() {
@@ -462,7 +497,9 @@ final class Network3DTabModel {
         }
         renderer.pick(x: x, y: y) { [weak self] outcome in
             guard let self else { return }
-            guard self.published?.generation == frame.generation else {
+            // The request, not only the drawn frame, must be unchanged: a
+            // method or selection change starts a new request first.
+            guard self.active, self.generation == frame.generation, self.published?.generation == frame.generation else {
                 self.pickText = "The view recoloured during the click; click again."
                 return
             }
@@ -478,7 +515,10 @@ final class Network3DTabModel {
         let quantity = frame.quantity
         guard let element = scene.element(atInstance: instance), let browser, let run = browser.run else { return }
         let slab = scene.slabs[element.slab]
-        let square = element.square.map { " · square \(Network3DPassLookup.squareNames[$0] ?? "\($0)") (mover's frame)" } ?? ""
+        let square = element.square.map { encoder in
+            Network3DPassLookup.squareNames[encoder].map { " · square \($0) (mover's frame)" }
+                ?? " · encoder square \(encoder), which R6's mapping does not name (an invalid square)"
+        } ?? ""
         let value: String
         let values = frame.values
         if values.kinds.indices.contains(instance), values.kinds[instance] != .unmeasured {
@@ -488,7 +528,8 @@ final class Network3DTabModel {
         }
         let element3D = "\(slab.site.unitName(element.unit, unitCount: slab.units))\(square)\(value)"
         guard let pick = scene.pick(instance: instance, granularity: quantity.granularity) else {
-            pickText = "\(element3D). \(slab.site) has no squares, so it has no square unit."
+            pickText = element.square == nil ? "\(element3D). \(slab.site) has no squares, so it has no square unit."
+                : "\(element3D). A square cut leaves this plane whole (one value for the whole board), so no square unit removes it."
             return
         }
         if quantity == .propagation, case .unit(let site, let index) = pick {
@@ -496,7 +537,7 @@ final class Network3DTabModel {
             pickText = "\(element3D). Its feeders are listed under Propagation."
             return
         }
-        guard let passID = Network3DPassLookup.passID(for: pick, in: run.passes, method: frame.method) else {
+        guard let passID = Network3DPassLookup.passID(for: pick, in: run.passes, method: frame.method, scene: scene) else {
             pickText = "\(element3D). The run has no \(frame.method) pass of this unit."
             return
         }
@@ -504,16 +545,28 @@ final class Network3DTabModel {
         pickText = "\(element3D). Selected \(passID)."
     }
 
-    /// The scene drawn offscreen as PNG data (S2's export of every map).
-    func renderPNG(width: Int, height: Int) async throws -> Data {
-        guard case .ready(_, let renderer) = sceneState, frameIsCurrent else {
+    /// The frame on screen drawn offscreen as PNG data (S2's export of every
+    /// map), at the display's aspect with its longer side `longSide` pixels,
+    /// and the quantity it shows (the file name's). Refused unless the frame
+    /// on screen is the current request's, before and after drawing, so the
+    /// name and the pixels describe one frame.
+    func renderPNG(longSide: Int) async throws -> (data: Data, quantity: Network3DQuantity) {
+        guard case .ready(_, let renderer) = sceneState, frameIsCurrent, let frame = published else {
             throw Network3DRenderer.RendererError.gpu("the view is not drawn yet or is recolouring; export again when it is done")
         }
-        let image = try await renderer.renderFrame(width: width, height: height).image()
+        guard let display = renderer.displaySize, display.width >= 1, display.height >= 1 else {
+            throw Network3DRenderer.RendererError.gpu("the view has not been drawn on screen yet")
+        }
+        let scale = Double(longSide) / Double(max(display.width, display.height))
+        let image = try await renderer.renderFrame(width: max(1, Int((Double(display.width) * scale).rounded())),
+                                                   height: max(1, Int((Double(display.height) * scale).rounded()))).image()
+        guard published?.generation == frame.generation, generation == frame.generation else {
+            throw Network3DRenderer.RendererError.gpu("the view recoloured while exporting; export again")
+        }
         guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
             throw AblationExport.ExportError.render
         }
-        return data
+        return (data, frame.quantity)
     }
 }
 

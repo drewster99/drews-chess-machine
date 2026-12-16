@@ -83,14 +83,20 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
     private var instanceCount = 0
     /// The display's ID attachment, sized to the drawable.
     private var idTexture: MTLTexture?
-    /// The last display frame committed, and the last one whose command
+    /// Every change that alters the picture (instances, camera, size)
+    /// advances `sceneVersion`; a display frame records the version it drew,
+    /// and `drawnVersion` is the version of the last frame whose command
     /// buffer completed without error. A pick reads `idTexture` only when
-    /// they are the same frame: the attachment then holds that successful
-    /// draw, never a failed or superseded one.
-    private var committedFrame = 0
-    private var completedFrame = -1
-    /// The display frame's camera is fitted to its aspect at the next draw
-    /// (on open and on Reset view).
+    /// `drawnVersion == sceneVersion`: the attachment then holds a
+    /// successful draw of exactly what is on screen, never a superseded,
+    /// failed or not-yet-drawn one (a fresh texture after a resize
+    /// included).
+    private var sceneVersion = 0
+    private var drawnVersion = -1
+    /// Whether the camera is the automatic overview (refitted to the view's
+    /// aspect at the next draw, and again on every resize) rather than one
+    /// the person moved.
+    private var cameraIsOverview = true
     private var needsOverview = true
     private let sceneMinimum: SIMD3<Float>
     private let sceneMaximum: SIMD3<Float>
@@ -164,14 +170,35 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
     }
 
     func redraw() {
+        sceneVersion += 1
         view?.needsDisplay = true
     }
 
-    /// Fits the overview to the view at its next draw.
+    /// Fits the overview to the view at its next draw, and keeps it fitted
+    /// on resize until the camera is moved.
     func resetCamera() {
+        cameraIsOverview = true
         needsOverview = true
         redraw()
     }
+
+    /// Orbits the camera (a person's move: the overview is no longer refitted).
+    func orbit(azimuth: Float, elevation: Float) {
+        cameraIsOverview = false
+        camera.orbit(azimuth: azimuth, elevation: elevation)
+        redraw()
+    }
+
+    /// Zooms the camera (a person's move: the overview is no longer refitted).
+    func zoom(by factor: Float) {
+        cameraIsOverview = false
+        camera.zoom(by: factor)
+        redraw()
+    }
+
+    /// The display's drawable size in pixels at its last draw (the export's
+    /// aspect), or nil before the first draw.
+    private(set) var displaySize: CGSize?
 
     // MARK: - Drawing
 
@@ -220,6 +247,7 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
         idTexture = nil
+        if cameraIsOverview { needsOverview = true }
         redraw()
     }
 
@@ -232,16 +260,23 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
                 idTexture = try texture(Self.idFormat, width: width, height: height, usage: [.renderTarget],
                                         storage: .private)
             }
-            guard let ids = idTexture, let drawable = view.currentDrawable, let depth = view.depthStencilTexture,
-                  let commandBuffer = queue.makeCommandBuffer() else { return }
+            guard let ids = idTexture, let depth = view.depthStencilTexture, let commandBuffer = queue.makeCommandBuffer() else {
+                throw RendererError.setup("no ID texture, depth texture or command buffer for a \(width) × \(height) frame")
+            }
+            guard let drawable = view.currentDrawable else {
+                // No drawable for now (the window is moving offscreen, or the
+                // system is short of them): try again on the next turn.
+                DispatchQueue.main.async { view.needsDisplay = true }
+                return
+            }
+            displaySize = view.drawableSize
             if needsOverview {
                 camera = .overview(minimum: sceneMinimum, maximum: sceneMaximum, aspect: Float(width) / Float(height))
                 needsOverview = false
             }
             commandBuffer.label = "Network3D frame"
             try encode(into: commandBuffer, colour: drawable.texture, ids: ids, depth: depth, width: width, height: height)
-            committedFrame += 1
-            let frame = committedFrame
+            let version = sceneVersion
             commandBuffer.addCompletedHandler { [weak self] buffer in
                 let failure = buffer.status == .completed ? nil
                     : (buffer.error?.localizedDescription ?? "status \(buffer.status.rawValue)")
@@ -249,8 +284,8 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
                     guard let self else { return }
                     if let failure {
                         SessionLogger.shared.log("[NETWORK-3D] a display frame failed: \(failure)")
-                    } else if frame > self.completedFrame {
-                        self.completedFrame = frame
+                    } else if version > self.drawnVersion {
+                        self.drawnVersion = version
                     }
                 }
             }
@@ -267,7 +302,7 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
     /// (nil: background), delivered on the main actor. Fails when no frame
     /// has been drawn since the last change, or when the read fails.
     func pick(x: Int, y: Int, completion: @escaping @MainActor (Result<Int?, Error>) -> Void) {
-        guard let ids = idTexture, completedFrame == committedFrame else {
+        guard let ids = idTexture, drawnVersion == sceneVersion else {
             completion(.failure(RendererError.gpu("the frame on screen is still drawing (or its draw failed); click again")))
             return
         }
@@ -281,9 +316,9 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
             return
         }
         commandBuffer.label = "Network3D pick"
-        // Queue order puts this after the frame that drew `ids`; a frame
-        // committed meanwhile makes the result stale (checked below).
-        let frame = committedFrame
+        // Queue order puts this after the frame that drew `ids`; a change
+        // meanwhile makes the result stale (checked below).
+        let version = sceneVersion
         blit.copy(from: ids, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: x, y: y, z: 0),
                   sourceSize: MTLSize(width: 1, height: 1, depth: 1), to: buffer, destinationOffset: 0,
                   destinationBytesPerRow: 4, destinationBytesPerImage: 4)
@@ -297,7 +332,7 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
                 outcome = .failure(RendererError.gpu("pick read: \(finished.error?.localizedDescription ?? "status \(finished.status.rawValue)")"))
             }
             Task { @MainActor in
-                guard let self, self.committedFrame == frame else {
+                guard let self, self.sceneVersion == version else {
                     completion(.failure(RendererError.gpu("the view changed during the click; click again")))
                     return
                 }
