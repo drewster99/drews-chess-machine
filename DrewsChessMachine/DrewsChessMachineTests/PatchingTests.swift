@@ -183,6 +183,9 @@ final class PatchingTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(result.regionMatched), full, accuracy: 1e-6, "pair \(k)")
             XCTAssertEqual(try XCTUnwrap(result.regionUnrelated), try XCTUnwrap(result.fullUnrelated), accuracy: 1e-6, "pair \(k)")
             XCTAssertEqual(result.regionSquares.count, 64)
+            // fp32: decisions do not depend on the batch shape, so the flip
+            // at the region's shape is the flip at the chunk's.
+            XCTAssertEqual(result.regionFlipHolds, result.flipHolds, "pair \(k)")
             XCTAssertEqual(result.squaresMatched.compactMap { $0 }.count, 64, "pair \(k)")
             // The matched donor restores the margin; another pair's donor on
             // the same squares lands farther from full restoration (an
@@ -198,7 +201,12 @@ final class PatchingTests: XCTestCase {
         let width = siteRecord.fillElementCount
         let own = PatchingCLI.gather(try XCTUnwrap(selves[site]), rows: rows, elements: width)
         let matched = PatchingCLI.gather(try XCTUnwrap(donors[site]), rows: rows, elements: width)
-        let other = PatchingCLI.gather(try XCTUnwrap(donors[site]), rows: rows.map { unrelated[$0] }, elements: width)
+        // The unrelated donors read in the recipients' batch shape, as
+        // `measureBlock` reads them.
+        let otherBoards = rows.flatMap { donorBoards[unrelated[$0]] }
+        let other = try XCTUnwrap(try PatchingCLI.inject(network, boards: otherBoards, count: 4, keeps: [:],
+                                                         fills: try PatchingCLI.zeroFills(network, count: 4),
+                                                         readsSites: true).sites[site])
         let chunkPlanes = recipientBoards.prefix(4).flatMap { $0 }
         let everywhere = [site: [Float](repeating: 0, count: siteRecord.keepElementCount)]
         func restoreByHand(_ donor: [Float], square: Int) throws -> Double {

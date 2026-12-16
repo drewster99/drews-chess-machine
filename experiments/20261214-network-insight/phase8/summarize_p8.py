@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Phase 8 summaries for the README: the A9 patching summary and the R8 propagation product of map 4.
+
+usage: summarize_p8.py patching <patching folder>          -> markdown tables on stdout
+       summarize_p8.py propagation <map run folder>        -> markdown tables on stdout
+The propagation files are read by their documented layout (magic, UInt32 header length, JSON header, Float32 body:
+per pass, per tap, per unit mean |Δ| then mean Δ²); ratios use the header's reference σ and the constant rule
+max(1e-6 × median σ, 1e-12), as AblationPropagation.change does.
+"""
+import json, struct, sys, os, statistics as st
+
+def fmt(x, nd=3):
+    return "—" if x is None else f"{x:.{nd}f}"
+
+def patching(folder):
+    s = json.load(open(os.path.join(folder, "summary.json")))
+    m = json.load(open(os.path.join(folder, "manifest.json")))
+    print(f"pairs {s['pairs']} (confirmed {s['confirmed_pairs']}) from {m['puzzles_drawn']} drawn solved puzzles; "
+          f"{m['removals_scored']} removals scored, {m['flipping_removals']} flipping")
+    print("removed pieces:", ", ".join(f"{k} {v}" for k, v in sorted(s["removed_pieces"].items(), key=lambda kv: -kv[1])))
+    print()
+    print("| Block | Pairs | RF radius | Full matched mean / median | Full unrelated mean / median | Region matched | Region unrelated | "
+          "Removed square matched / unrelated | Best square matched / unrelated | Best square in region | Full ≥ 0.5 | "
+          "Rounding effect (solve diff, max Δ) | Positive control (solve diff, max Δ) |")
+    print("|" + "---:|" * 13)
+    for b in s["blocks"]:
+        c = b["controls"]
+        d = lambda k: f"{fmt(b[k]['mean'])} / {fmt(b[k]['median'])}"
+        print(f"| {b['block']} | {b['pairs']} | {c['receptive_field_radius']} | {d('full_matched')} | {d('full_unrelated')} | "
+              f"{d('region_matched')} | {d('region_unrelated')} | {fmt(b['edited_square_matched']['mean'])} / "
+              f"{fmt(b['edited_square_unrelated']['mean'])} | {fmt(b['best_square_matched']['mean'])} / "
+              f"{fmt(b['best_square_unrelated']['mean'])} | {b['best_square_in_region']} | {b['full_matched_at_least_half']} | "
+              f"{c['rounding_effect_solve_differences']}, {c['rounding_effect_max_abs_output_difference']:.3g} | "
+              f"{c['positive_control_solve_differences']}, {c['positive_control_max_abs_output_difference']:.3g} |")
+
+def read_prop(path):
+    data = open(path, "rb").read()
+    assert data[:8] == b"DCMPROP1"
+    (n,) = struct.unpack_from("<I", data, 8)
+    header = json.loads(data[12:12 + n])
+    body = data[12 + n:]
+    values = struct.unpack(f"<{len(body)//4}f", body)
+    return header, values
+
+def propagation(run):
+    folder = os.path.join(run, "analysis", "propagation")
+    man = json.load(open(os.path.join(folder, "manifest.json")))
+    print(f"sample {len(man['payload']['sample']['indices'])} puzzles; build {man['build']}")
+    print()
+    print("| Ablated site | Passes | Downstream sites | Network vs production | Null-pass floor | Median relative L2 at the next site "
+          "(zero / mean) | Largest relative L2 at the last spatial site (unit) |")
+    print("|---|---:|---:|---|---:|---|---|")
+    for entry in man["payload"]["sites"]:
+        h, v = read_prop(os.path.join(folder, entry["file"]))
+        taps = h["taps"]
+        per = sum(2 * t["units"] for t in taps)
+        agree = h.get("agreement")
+        agree_s = "not run" if not agree else f"{agree['solve_differences']} of {agree['puzzles']}"
+        floor = max([t["null_pass_max_mean_absolute"] for t in taps], default=0)
+        def rel_l2(p, ti):
+            off = p * per + sum(2 * t["units"] for t in taps[:ti])
+            t = taps[ti]
+            ms = sum(v[off + 2 * u + 1] for u in range(t["units"]))
+            return (ms / t["intact_mean_square_total"]) ** 0.5 if t["intact_mean_square_total"] > 0 else None
+        if not taps:
+            print(f"| {h['site']} | {len(h['passes'])} | 0 | {agree_s} | — | — | — |")
+            continue
+        by = {"zero": [], "mean": []}
+        for p, ps in enumerate(h["passes"]):
+            r = rel_l2(p, 0)
+            if r is not None: by[ps["method"]].append(r)
+        last = max((i for i, t in enumerate(taps) if t["squares"] == 64), default=0)
+        best = max(((rel_l2(p, last) or 0, ps["unit"] + "." + ps["method"]) for p, ps in enumerate(h["passes"])), default=(0, "—"))
+        med = lambda xs: fmt(st.median(xs)) if xs else "—"
+        print(f"| {h['site']} | {len(h['passes'])} | {len(taps)} | {agree_s} | {floor:.3g} | {taps[0]['site']}: {med(by['zero'])} / "
+              f"{med(by['mean'])} | {taps[last]['site']}: {best[0]:.3f} ({best[1]}) |")
+
+if __name__ == "__main__":
+    {"patching": patching, "propagation": propagation}[sys.argv[1]](sys.argv[2])

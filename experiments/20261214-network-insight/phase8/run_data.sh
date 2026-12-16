@@ -19,13 +19,13 @@ for stage in "$@"; do
         step "patch-pilot-$c-$tag" "$app" --activation-patching "$model" --patching-out "$insight/patching-pilot-$tag" \
           --patching-pilot --ablation-chunk-positions $c
       done ;;
-    means) step "means-map4-$tag" "$app" --ablation-analysis "$map" --ablation-product means --ablation-sites "$meanable" ;;
+    means) step "means-map4-$tag" "$app" --ablation-analysis "$map" --ablation-set large --ablation-product means --ablation-sites "$meanable" ;;
     prop-ladder)
       for c in 512 1024; do
-        step "prop-pilot-stem-$c-$tag" "$app" --ablation-analysis "$map" --ablation-product propagation --ablation-sites stem \
+        step "prop-pilot-stem-$c-$tag" "$app" --ablation-analysis "$map" --ablation-set large --ablation-product propagation --ablation-sites stem \
           --ablation-chunk-positions $c
       done ;;
-    prop) step "prop-map4-$tag" "$app" --ablation-analysis "$map" --ablation-product propagation --ablation-sites "$all" ;;
+    prop) step "prop-map4-$tag" "$app" --ablation-analysis "$map" --ablation-set large --ablation-product propagation --ablation-sites "$all" ;;
     patch) step "patch-782000-$tag" "$app" --activation-patching "$model" --patching-out "$insight/patching-782000-$tag" ;;
     *) echo "unknown stage $stage"; exit 2 ;;
   esac

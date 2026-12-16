@@ -313,13 +313,17 @@ enum PatchingCLI {
         do {
             let production = try AblationMapCLI.productionRecord(file: file, probes: probes, boards: boards, classes: classes,
                                                                  chunk: options.chunk)
-            guard probes.count >= 2 else { throw AblationError.passFailed("the pilot needs two puzzles (a neighbour donor)") }
+            guard probes.count >= 2, options.chunk >= 2 else {
+                throw AblationError.passFailed("the pilot needs chunks of two positions at least (a neighbour donor)")
+            }
+            let full = ActivationPatching.completeness(afterBlock: block, architecture: arch) == "full"
             let network = try injectionNetwork(file: file, block: block, chunk: min(options.chunk, probes.count))
             var intact = AblationPassRecord(classes: classes)
             var selfRecord = AblationPassRecord(classes: classes)
             var roundingEffect: Float = 0
             var positiveDifference: Float = 0
             var positiveSolveDifferences = 0
+            var positivePositions = 0
             var gpuChunks = 0
             var start = 0
             while start < probes.count {
@@ -339,23 +343,29 @@ enum PatchingCLI {
                 // The positive control at full size: every board given its
                 // neighbour's values (another position's) must compute
                 // exactly the neighbour's self-patch; an ignored fill would
-                // compute the board's own.
-                let neighbours = try residentFills(network, values: base.sites.mapValues { values in
-                    let width = values.count / count
-                    return Array(values[width...] + values[..<width])
-                }, count: count)
-                let positive = try inject(network, boards: planes, count: count, keeps: everywhere, fills: neighbours)
-                let selfRotated = ChessNetwork.InjectionPassResult(
-                    policy: rotate(selfPatched.policy, by: ChessNetwork.policySize),
-                    valueProbs: rotate(selfPatched.valueProbs, by: classes), sites: [:])
-                positiveDifference = Float(try largest(Double(positiveDifference), outputDifference(positive, selfRotated),
-                                                       control: "positive control"))
-                var positiveRecord = AblationPassRecord(classes: classes)
-                var rotatedSelfRecord = AblationPassRecord(classes: classes)
-                let rotatedProbes = ArraySlice(((start + 1)..<end).map { probes[$0] } + [probes[start]])
-                _ = try positiveRecord.append(probes: rotatedProbes, policy: positive.policy, valueProbs: positive.valueProbs)
-                _ = try rotatedSelfRecord.append(probes: rotatedProbes, policy: selfRotated.policy, valueProbs: selfRotated.valueProbs)
-                positiveSolveDifferences += zip(positiveRecord.solved, rotatedSelfRecord.solved).filter { $0 != $1 }.count
+                // compute the board's own. A one-position chunk has no
+                // neighbour (counted, not measured); a partial patch (a path
+                // past the block reads the recipient) need not reproduce it.
+                if count >= 2, full {
+                    let neighbours = try residentFills(network, values: base.sites.mapValues { values in
+                        let width = values.count / count
+                        return Array(values[width...] + values[..<width])
+                    }, count: count)
+                    let positive = try inject(network, boards: planes, count: count, keeps: everywhere, fills: neighbours)
+                    let selfRotated = ChessNetwork.InjectionPassResult(
+                        policy: rotate(selfPatched.policy, by: ChessNetwork.policySize),
+                        valueProbs: rotate(selfPatched.valueProbs, by: classes), sites: [:])
+                    positiveDifference = Float(try largest(Double(positiveDifference), outputDifference(positive, selfRotated),
+                                                           control: "positive control"))
+                    var positiveRecord = AblationPassRecord(classes: classes)
+                    var rotatedSelfRecord = AblationPassRecord(classes: classes)
+                    let rotatedProbes = ArraySlice(((start + 1)..<end).map { probes[$0] } + [probes[start]])
+                    _ = try positiveRecord.append(probes: rotatedProbes, policy: positive.policy, valueProbs: positive.valueProbs)
+                    _ = try rotatedSelfRecord.append(probes: rotatedProbes, policy: selfRotated.policy,
+                                                     valueProbs: selfRotated.valueProbs)
+                    positiveSolveDifferences += zip(positiveRecord.solved, rotatedSelfRecord.solved).filter { $0 != $1 }.count
+                    positivePositions += count
+                }
                 _ = try intact.append(probes: probes[start..<end], policy: base.policy, valueProbs: base.valueProbs)
                 _ = try selfRecord.append(probes: probes[start..<end], policy: selfPatched.policy, valueProbs: selfPatched.valueProbs)
                 gpuChunks += 1
@@ -373,6 +383,8 @@ enum PatchingCLI {
                 "rounding_effect_solve_differences": selfDifferences,
                 "rounding_effect_max_abs_output_difference": Double(roundingEffect),
                 "positive_control_solve_differences": positiveSolveDifferences,
+                "positive_control_positions": positivePositions,
+                "completeness": ActivationPatching.completeness(afterBlock: block, architecture: arch),
                 "positive_control_max_abs_output_difference": Double(positiveDifference),
                 "seconds": Date().timeIntervalSince(started),
             ]
@@ -382,7 +394,7 @@ enum PatchingCLI {
                 + "rounding effect (self-patch vs intact) \(selfDifferences), max |Δ| \(roundingEffect); positive control "
                 + "\(positiveSolveDifferences), max |Δ| \(positiveDifference)")
             if AblationRunFolder.intactOutsideTolerance(solveDifferences: intactDifferences, puzzles: probes.count)
-                || AblationRunFolder.intactOutsideTolerance(solveDifferences: positiveSolveDifferences, puzzles: probes.count)
+                || AblationRunFolder.intactOutsideTolerance(solveDifferences: positiveSolveDifferences, puzzles: max(positivePositions, 1))
                 || Double(positiveDifference) > controlOutputTolerance {
                 fail("error: pilot chunk \(options.chunk) fails the intact rule or the positive control (report written)",
                      code: .controlFailed)

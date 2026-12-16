@@ -1008,3 +1008,9 @@ on its own, the hand re-run builds its fill independently, the region's unrelate
 radius 8, and the summary's filtering on `flip_confirmed` / `flip_holds` / `region_flip_holds` is tested. Declined: a
 fixture that would show a control accumulator never updated (the fixture's controls are exactly 0 either way; the R-mxrv
 pilot's are not, and are recorded). `measureBlock`'s closures moved to static helpers (no new type-check warning).
+
+Fifth review (`32925b17`): fixed in the next commit, pilot and tests only (the propagation and patching paths every
+later data command runs are unchanged, so they run from DCM-3102) — the pilot refuses chunks under 2, skips the positive
+control on a one-position chunk (counted: `positive_control_positions`) and gates it only on a full patch; the hand
+re-run reads the unrelated donors at the recipients' batch shape; the measurement test checks `region_flip_holds` equals
+`flip_holds` on the fp32 fixture (a constant flag would fail it).
