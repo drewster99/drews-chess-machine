@@ -746,6 +746,14 @@ enum ActivationStatsFile {
         // 1 or 64 squares, the writer's names (`role:site` in a paired file,
         // the site itself otherwise), each (role, site) once, the roles the
         // models'.
+        // The writer's models: one `model`, or `A` then `B`; and its readback
+        // checks, one per site in the site list's order (when recorded).
+        guard manifest.models.map(\.role) == (manifest.kind == "pair" ? ["A", "B"] : ["model"]) else {
+            throw ActivationStatistics.StatisticsError.shape("the manifest's models are not the writer's (\(manifest.models.map(\.role)))")
+        }
+        guard manifest.agreements.isEmpty || manifest.agreements.flatMap(\.sites) == manifest.sites.map(\.site) else {
+            throw ActivationStatistics.StatisticsError.shape("the manifest's readback checks are not its sites in order")
+        }
         let roles = Set(manifest.models.map(\.role))
         var seenSites = Set<String>()
         var columns = 0

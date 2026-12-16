@@ -276,6 +276,13 @@ final class RepresentationSimilarityTests: XCTestCase {
             sites[index]["site"] = "other"
             edited["sites"] = sites
         }
+        // A second model record of role A (another checkpoint's hash).
+        try refused { edited in
+            guard var models = edited["models"] as? [[String: Any]], var extra = models.first else { return }
+            extra["file_sha256"] = "another"
+            models.append(extra)
+            edited["models"] = models
+        }
         // A site too wide to add up (no trap, a refusal).
         try refused { edited in
             guard var sites = edited["sites"] as? [[String: Any]] else { return }
