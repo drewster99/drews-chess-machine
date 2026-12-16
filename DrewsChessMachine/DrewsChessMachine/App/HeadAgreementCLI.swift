@@ -238,6 +238,9 @@ enum HeadAgreementCLI {
             let mean: Any = count >= HeadAgreement.minimumPairs ? acceptableSums[b] / Double(count) : NSNull()
             policyBinObjects[b]["mean_summed_acceptable_probability"] = mean
         }
+        // ST4: the overall calibration error only from the minimum count.
+        let policyCalibrationError: Any = policyBins.total >= HeadAgreement.minimumPairs
+            ? policyBins.expectedCalibrationError.map { $0 as Any } ?? NSNull() : NSNull()
         // Head agreement tables over the misses.
         let facts = pairs.enumerated().map { k, pair in
             HeadAgreement.PairFacts(right: pair.rightTerminal, played: pair.playedTerminal, rightType: pair.rightType,
@@ -273,7 +276,8 @@ enum HeadAgreementCLI {
                     "forecast": "top-1 probability (legal softmax)",
                     "outcome": "agreement with the accepted move set (best acceptable rank 1)",
                     "bins": policyBinObjects,
-                    "expected_calibration_error": policyBins.expectedCalibrationError.map { $0 as Any } ?? NSNull(),
+                    "puzzles_binned": policyBins.total,
+                    "expected_calibration_error": policyCalibrationError,
                 ] as [String: Any],
                 "head_agreement": tables.mapValues { $0.mapValues(\.jsonObject) },
                 "minimum_pairs_for_rates": HeadAgreement.minimumPairs,

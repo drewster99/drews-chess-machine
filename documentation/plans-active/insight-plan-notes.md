@@ -1151,3 +1151,20 @@ Second review (`980c1fa2`): fixed in the next commit unless stated —
 | 8 | The fallback counter overcounts (`illegalMass` rounds to 1 above 1e-12) | valid | `ProbeResult.usedUniformLegalFallback`, set by the scorer's own branch |
 | 9 | Ordinary corpus runs still build and merge empty bins | valid | the batch accumulator is optional |
 | T | The ply test would pass if the evaluator ignored the plies | valid | left: an evaluator fixture needs a corpus and a model file; the data run checks positions = games |
+
+Third review (`477fb254`): fixed in the next commit unless stated —
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | No child after the extra 30 s leaves the command unwatched; interrupting the runner leaves the command running | partly valid | an INT / TERM trap stops the command before the lock is released; a time wrapper without a child after 150 s is not reachable in practice (it forks at once) and is left as is |
+| 2 | `ours()` accepts any process running the build; `kill $watch` on a possibly reused PID | valid | `ours()` also requires the time wrapper as parent; the watcher is killed only while it is still `gpu_watch.sh` |
+| 3 | Direct `run_gpu.sh` launches skip the ladder; later flags (`--help`) change dispatch | declined | `run_gpu.sh` is the low-level runner `run_data.sh` calls; the ladder gate is `run_data.sh`'s (decision: one operator, every data command in the README's Reproduce goes through `run_data.sh`) |
+| 4 | The ladder advances on exit status alone; the gate accepted a 31-position custom-set report | valid | `phase9/check_ladder.py`, one validator run after every rung and before the run: whole large set, exact chunk, three timed submissions per chunk, positive footprint, build and model SHA-256 |
+| 5 | Trainer identity by substring and log basename; `grep -q` under pipefail; the log reserved before the preflight | valid | exact executable prefix and the full log path from `lsof -Fn`, counted (whole listing read); the log reserved after the preflight |
+| 6 | `maskExcludes` compares in Float (spacing 512 near 4e9) | valid (extreme range) | the mask applied in Float as the graph does, the gap to the best accepted logit measured in Double over the excluded cells; the 4e9 case tested |
+| 7 | Overall policy ECE published for a one-puzzle battery | valid | gated on 30 puzzles, the count published |
+
+The A6 run and the ladder ran from `DCM-3126-477fb254`, before fixes 6-7 (Swift). Neither can change their results: 6
+refuses only rows whose excluded logits come within 1e9 of the accepted ones (every pass's margin agreed with
+`PolicyMargin`, and R-mxrv's logits are O(10)); 7 touches only `--head-agreement`, which ran on the later build. Fixes
+1-5 are the runner's and gate's; the ladder's rungs were re-checked with `check_ladder.py` before the run.

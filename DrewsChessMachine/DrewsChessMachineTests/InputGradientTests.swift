@@ -188,6 +188,11 @@ final class InputGradientTests: XCTestCase {
         logits[9] = 1e9
         XCTAssertFalse(InputGradientNetwork.maskExcludes(logits: logits[...], accepted: [3]),
                        "a masked cell tied with the accepted ones would halve their gradient")
+        // At 4e9 Float spacing is 512: a masked cell equal to the accepted one must still be caught.
+        logits = [Float](repeating: 0, count: ChessNetwork.policySize)
+        logits[3] = 4_294_967_296
+        logits[9] = 5_294_967_296
+        XCTAssertFalse(InputGradientNetwork.maskExcludes(logits: logits[...], accepted: [3]))
         // The runtime check's comparison: relative where large, absolute floor where small.
         XCTAssertTrue(InputGradientNetwork.agrees(gradient: 1.0, finiteDifference: 1.005))
         XCTAssertFalse(InputGradientNetwork.agrees(gradient: 1.0, finiteDifference: 1.1))

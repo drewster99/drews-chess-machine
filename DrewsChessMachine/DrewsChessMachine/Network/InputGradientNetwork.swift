@@ -190,12 +190,21 @@ enum InputGradientNetwork {
     /// margin), so each row is checked on its logits.
     static let maskExclusionMargin: Float = 50
 
-    /// Whether every cell outside the accepted moves, pushed down by the mask,
-    /// stays `maskExclusionMargin` below the best accepted logit (`logits` is
-    /// one position's raw policy).
+    /// Whether every cell outside the accepted moves, pushed down by the mask
+    /// in Float as the graph does, stays `maskExclusionMargin` below the best
+    /// accepted logit, compared in Double (Float spacing near 1e9 is 64, so a
+    /// Float comparison could not see a gap of 50) (`logits` is one
+    /// position's raw policy).
     static func maskExcludes(logits: ArraySlice<Float>, accepted: [Int]) -> Bool {
-        guard let best = accepted.map({ logits[logits.startIndex + $0] }).max(), let top = logits.max() else { return false }
-        return top + Float(InputGradientGraph.excludedCellBias) <= best - maskExclusionMargin
+        let acceptedCells = Set(accepted)
+        guard let best = accepted.map({ logits[logits.startIndex + $0] }).max() else { return false }
+        var excludedTop = -Float.infinity
+        for (offset, logit) in logits.enumerated() where !acceptedCells.contains(offset) {
+            excludedTop = max(excludedTop, logit)
+        }
+        guard excludedTop > -.infinity else { return true }
+        let masked = excludedTop + Float(InputGradientGraph.excludedCellBias)
+        return Double(best) - Double(masked) >= Double(maskExclusionMargin)
     }
 
     /// The plane of `encoding` whose analyzer label is `label`

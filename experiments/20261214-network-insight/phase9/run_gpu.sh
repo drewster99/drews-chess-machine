@@ -36,19 +36,21 @@ frozen="$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds"
 bin=${bin:A}
 # Only this phase's analysis commands.
 [[ $1 == (--saliency|--head-agreement|--eval-corpus) ]] || refuse "$1 is not a phase-9 analysis command"
-# The log is created exclusively: a retry never truncates the evidence.
-setopt noclobber
-: > "$out/$name.log" 2>/dev/null || refuse "$out/$name.log exists"
-unsetopt noclobber
 # R-mxrv (pid 45874, dcm_log_20261209-223228.txt) finished its 1,000,000 steps overnight 2026-12-15/16 and exited;
 # from then on only file-every-block is watched (a finished trainer's PID would read as a trainer that exited).
 export TRAINER_PIDS="70508"
 export TRAINER_LOGS="$HOME/Library/Logs/DrewsChessMachine/dcm_log_20261211-210236-2.txt"
 export LLVM_PROFILE_FILE=/dev/null
-# The watched trainer is the one these values name: its PID runs file-every-block's frozen build and holds its log.
-[[ "$(ps -p ${=TRAINER_PIDS} -o command= 2>/dev/null)" == *"FrozenBuilds/DCM-2898-4886bc9d.app"*"--replay-corpus"* ]] \
+# The watched trainer is the one these values name: its PID runs file-every-block's frozen build (exact executable)
+# and holds its log open (exact path; the whole listing is read, so pipefail sees no closed pipe).
+[[ "$(ps -p ${=TRAINER_PIDS} -o command= 2>/dev/null)" == "$frozen/DCM-2898-4886bc9d.app/Contents/MacOS/DrewsChessMachine --replay-corpus "* ]] \
   || refuse "trainer pid $TRAINER_PIDS is not file-every-block's" 96
-lsof -p ${=TRAINER_PIDS} 2>/dev/null | grep -qF "${TRAINER_LOGS:t}" || refuse "trainer pid $TRAINER_PIDS does not hold ${TRAINER_LOGS:t}" 96
+(( $(lsof -p ${=TRAINER_PIDS} -Fn 2>/dev/null | grep -cxF "n$TRAINER_LOGS") >= 1 )) \
+  || refuse "trainer pid $TRAINER_PIDS does not hold $TRAINER_LOGS" 96
+# The log is reserved after the preflight, exclusively: a retry never truncates the evidence.
+setopt noclobber
+: > "$out/$name.log" 2>/dev/null || refuse "$out/$name.log exists"
+unsetopt noclobber
 typeset -A before
 offsets=()
 for f in ${=TRAINER_LOGS}; do
@@ -68,10 +70,12 @@ scan_trainers() {
     [[ -n $hit ]] && fault="trainer log ${f:t}: $hit"
   done
 }
-# A process is ours to signal only while it runs the frozen binary and is no trainer.
+# A process is ours to signal only while it is the time wrapper's child, runs the frozen binary and is no trainer.
 ours() {
   local p=$1 t
+  [[ -n ${pid:-} ]] || return 1
   for t in ${=TRAINER_PIDS}; do (( p == t )) && return 1; done
+  [[ "$(ps -p $p -o ppid= 2>/dev/null | tr -d ' ')" == "$pid" ]] || return 1
   [[ "$(ps -p $p -o command= 2>/dev/null)" == "$bin"* ]]
 }
 interrupt() {
@@ -85,6 +89,8 @@ echo "$(date '+%F %T') start $name: $*" >> "$out/gpu-runs.txt"
 /usr/bin/time -l "$bin" "$@" >> "$out/$name.log" 2>&1 &
 pid=$!
 cmd_log=""; child=""
+# Interrupting the runner stops the command first (the lock is released by the EXIT trap after it).
+trap '[[ -n $child ]] && interrupt $child; exit 96' INT TERM
 for i in {1..120}; do
   child=$(pgrep -P $pid)
   [[ -n $child ]] && cmd_log=$(lsof -p $child 2>/dev/null | grep -o "/Users/.*dcm_log_[0-9-]*\.txt" | head -1)
@@ -107,7 +113,7 @@ if [[ -n $cmd_log ]]; then
   done
   wait $pid
   code=$?
-  kill $watch 2>/dev/null
+  [[ "$(ps -p $watch -o command= 2>/dev/null)" == *gpu_watch.sh* ]] && kill $watch 2>/dev/null
 elif kill -0 $pid 2>/dev/null; then
   problem="no session log found in 120 s (never run unwatched)"
   # The command is the time wrapper's child; look again before giving up on it.
