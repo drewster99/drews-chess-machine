@@ -8,12 +8,9 @@ struct Network3DStageView: View {
     static let minimumHeight: CGFloat = 360
 
     var body: some View {
-        let status: String? = tab.status
         ZStack {
             Network3DView(tab: tab, renderer: tab.renderer)
-            Text(status ?? "")
-                .foregroundStyle(.secondary)
-                .opacity(status == nil ? 0 : 1)
+            Network3DStatusView(status: tab.status)
         }
         .frame(minHeight: Self.minimumHeight)
     }

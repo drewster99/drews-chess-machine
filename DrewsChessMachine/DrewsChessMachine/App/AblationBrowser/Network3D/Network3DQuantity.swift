@@ -157,7 +157,9 @@ enum Network3DPassLookup {
 
     /// Per site and key (unit index, or encoder square when `perSquare`),
     /// `rate(pass)` of every pass of `method` of that kind; a pass `rate`
-    /// gives nil for is left out.
+    /// gives nil for is left out. Of a one-unit site's indexed pass and its
+    /// whole-site pass, the indexed pass is the unit's (`passID` picks the
+    /// same one).
     static func costs(_ passes: [AblationRun.Pass], method: String, perSquare: Bool, scene: Network3DSceneModel,
                       rate: (AblationRun.Pass) -> Double?) -> [String: [Int: Double]] {
         var out: [String: [Int: Double]] = [:]
@@ -169,6 +171,7 @@ enum Network3DPassLookup {
                 key = unitIndex(of: pass, unitCount: scene.slabIndex(site: pass.site).map { scene.slabs[$0].units })
             }
             guard let key, let value = rate(pass) else { continue }
+            if !perSquare, !isSingleUnit(pass), out[pass.site]?[key] != nil { continue }
             out[pass.site, default: [:]][key] = value
         }
         return out
@@ -180,9 +183,12 @@ enum Network3DPassLookup {
         switch pick {
         case .unit(let site, let index):
             let units = scene.slabIndex(site: site.description).map { scene.slabs[$0].units }
-            return passes.first {
+            let ofUnit = passes.filter {
                 $0.method == method && $0.site == site.description && unitIndex(of: $0, unitCount: units) == index
-            }?.id
+            }
+            // The indexed pass when there is one (as `costs` colours), else
+            // a one-unit site's whole-site pass.
+            return (ofUnit.first(where: isSingleUnit) ?? ofUnit.first)?.id
         case .square(let site, let square):
             return passes.first { $0.method == method && $0.site == site.description && encoderSquare(ofSquareUnit: $0) == square }?.id
         }

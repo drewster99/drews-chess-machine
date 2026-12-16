@@ -342,6 +342,17 @@ final class Network3DSceneModelTests: XCTestCase {
         let pick = try XCTUnwrap(scene.pick(instance: onGate, granularity: .unit))
         XCTAssertEqual(Network3DPassLookup.passID(for: pick, in: passes, method: "zero", scene: scene), "engram.engram1.gate.zero")
         XCTAssertNil(Network3DPassLookup.passID(for: .unit(site: .stem, index: 0), in: passes, method: "zero", scene: scene))
+        // A one-unit site with both an indexed and a whole-site pass: the
+        // indexed one is the unit's, in colouring and picking alike.
+        for order in [[0, 1], [1, 0]] {
+            let both = [try pass("engram.engram1.gate", site: gateSite.description, index: nil, solved: 44),
+                        try pass("engram.engram1.gate.g000", site: gateSite.description, index: 0, solved: 48)]
+            let ordered = order.map { both[$0] }
+            XCTAssertEqual(Network3DPassLookup.costs(ordered, method: "zero", perSquare: false, scene: scene) { $0.deltaSolveRate },
+                           [gateSite.description: [0: -0.02]], "\(order)")
+            XCTAssertEqual(Network3DPassLookup.passID(for: pick, in: ordered, method: "zero", scene: scene),
+                           "engram.engram1.gate.g000.zero", "\(order)")
+        }
     }
 
     /// Protects: at the input site a square cut without a channel removes

@@ -97,6 +97,15 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
     private var submissionCount = 0
     private var latestSubmission: (number: Int, version: Int, snapshot: DrawnFrame)?
     private var succeededSubmission = -1
+    /// The last submission macOS presented on screen (its drawable's
+    /// `presentedTime` > 0): a draw can complete before it replaces the
+    /// picture on screen, and a pick must read what the person sees.
+    private var presentedSubmission = -1
+    /// Display draws that failed in a row; each is retried until
+    /// `maximumDrawRetries`, so a transient failure does not leave the view
+    /// unreadable.
+    private var consecutiveFailures = 0
+    static let maximumDrawRetries = 3
     /// Whether the camera is the automatic overview (refitted to the view's
     /// aspect at the next draw, and again on every resize) rather than one
     /// the person moved.
@@ -210,7 +219,8 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
     /// The frame on screen when it is a successful draw of the current
     /// scene, else nil (being drawn, failed, or not drawn yet).
     var drawnFrame: DrawnFrame? {
-        guard let latest = latestSubmission, latest.version == sceneVersion, latest.number == succeededSubmission else {
+        guard let latest = latestSubmission, latest.version == sceneVersion, latest.number == succeededSubmission,
+              latest.number == presentedSubmission else {
             return nil
         }
         return latest.snapshot
@@ -302,9 +312,21 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
                     guard let self else { return }
                     if let failure {
                         SessionLogger.shared.log("[NETWORK-3D] a display frame failed: \(failure)")
-                    } else if number > self.succeededSubmission {
-                        self.succeededSubmission = number
+                        self.consecutiveFailures += 1
+                        if number == self.latestSubmission?.number, self.consecutiveFailures <= Self.maximumDrawRetries {
+                            self.redraw()
+                        }
+                    } else {
+                        self.consecutiveFailures = 0
+                        if number > self.succeededSubmission { self.succeededSubmission = number }
                     }
+                }
+            }
+            drawable.addPresentedHandler { [weak self] presented in
+                guard presented.presentedTime > 0 else { return }
+                Task { @MainActor in
+                    guard let self, number > self.presentedSubmission else { return }
+                    self.presentedSubmission = number
                 }
             }
             commandBuffer.present(drawable)

@@ -188,19 +188,7 @@ final class Network3DTabModel {
     /// runs after it on the main actor and observes again.
     private func observeBrowser() {
         withObservationTracking {
-            guard let browser else { return }
-            // Reading registers each property; nothing is built here (the
-            // filter's rates are read once, when a filtered frame is built).
-            _ = browser.glossary == nil
-            _ = browser.state
-            _ = browser.method
-            _ = browser.selectedPassID
-            _ = browser.filter.result == nil
-            _ = browser.filter.preview == nil
-            _ = browser.filter.computing
-            _ = browser.filter.failure
-            _ = browser.filter.indexState
-            _ = browser.propagation.rows.count
+            if let browser { Self.readObservedState(of: browser) }
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -213,6 +201,23 @@ final class Network3DTabModel {
             }
         }
         refresh()
+    }
+
+    /// Reads every browser property the frame depends on, so observation
+    /// registers each; nothing is built here (the filter's rates are read
+    /// once, when a filtered frame is built).
+    private static func readObservedState(of browser: AblationBrowserModel) {
+        _ = browser.glossary == nil
+        _ = browser.state
+        _ = browser.method
+        _ = browser.selectedPassID
+        let filter = browser.filter
+        _ = filter.result == nil
+        _ = filter.preview == nil
+        _ = filter.computing
+        _ = filter.failure
+        _ = filter.indexState
+        _ = browser.propagation.rows.count
     }
 
     // MARK: - Scene
