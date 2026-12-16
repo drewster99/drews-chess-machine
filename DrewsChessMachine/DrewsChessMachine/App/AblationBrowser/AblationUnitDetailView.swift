@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// The selected pass: its overall statistics, specialists, the unit's
-/// activation statistics (R7) and feature card (A5), its theme profile, its
-/// most similar units (R2) and every breakdown cell (flagged cells marked).
+/// activation statistics (R7), feature card (A5) and propagation (R8), its
+/// theme profile, its most similar units (R2) and every breakdown cell
+/// (flagged cells marked).
 struct AblationUnitDetailView: View {
     let run: AblationRun
     let pass: AblationRun.Pass?
@@ -18,6 +19,7 @@ struct AblationUnitDetailView: View {
                 AblationOverallStatsView(pass: pass)
                 AblationUnitStatisticsView(statistics: model.unitStatistics, pass: pass)
                 AblationFeatureCardView(statistics: model.unitStatistics)
+                AblationPropagationView(propagation: model.propagation, pass: pass)
                 AblationExemplarBoardView(exemplar: model.selectedExemplar)
                 AblationExemplarsView(model: model)
                 AblationThemeProfileView(model: model, run: run, pass: pass, breakdown: breakdown)

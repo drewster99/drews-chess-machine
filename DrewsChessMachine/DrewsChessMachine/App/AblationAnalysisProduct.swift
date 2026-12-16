@@ -21,6 +21,9 @@ extension AblationRunFolder {
         /// R7's statistics per unit and A5's quiet matches
         /// (`AblationRunFolder.StatsPayload`).
         case stats
+        /// R8's propagation: how each unit's removal changes every site
+        /// downstream of it (`AblationPropagation`).
+        case propagation
     }
 
     static func analysisFolderURL(_ runFolder: URL, product: AnalysisProductName) -> URL {
@@ -346,6 +349,38 @@ extension AblationRunFolder {
                                 positionsSHA256: positionsSHA256,
                                 sites: (sites.filter { !replaced.contains($0.site) } + updates).sorted { $0.site < $1.site })
         }
+    }
+}
+
+extension AblationRunFolder {
+    /// The means this build may use for mean ablation at `site` of a run,
+    /// and where they came from: a schema-2 run's own
+    /// `passes/means.<site>.json`, else the means product's regenerated
+    /// means (`analysis/means/`). A schema-1 run's legacy arrays are never
+    /// read (no provenance). The one reader the live pass and R8 share.
+    static func readableMeans(site: AblationSiteID, runFolder: URL, run: StoredRun) throws -> ([Float], String) {
+        if run.schema == currentSchema {
+            guard let reference = run.manifest["reference_sample"] as? [String: Any],
+                  let digest = reference["positions_sha256"] as? String,
+                  let modelSHA = run.manifest["model_file_sha256"] as? String else {
+                throw FolderError.missing("the run recorded no reference sample: mean ablation cannot be rebuilt")
+            }
+            let means = try SiteMeans.read(
+                at: meansURL(runFolder.appendingPathComponent("passes"), site: site.description),
+                site: site.description, referencePositionsSHA256: digest, modelFileSHA256: modelSHA)
+            return (means.values, "the run's means")
+        }
+        guard let product = try analysisProduct(
+            named: .means, schema: MeansPayload.schema, payload: MeansPayload.self, runFolder: runFolder, run: run),
+              let entry = product.payload.sites.first(where: { $0.site == site.description }) else {
+            throw FolderError.missing("the run (schema 1) has no readable means for \(site) (its legacy arrays are never "
+                + "read; run --ablation-analysis --ablation-product means)")
+        }
+        let means = try SiteMeans.read(
+            at: analysisFolderURL(runFolder, product: .means).appendingPathComponent(entry.file),
+            site: site.description, referencePositionsSHA256: product.payload.positionsSHA256,
+            modelFileSHA256: product.modelFileSHA256)
+        return (means.values, "regenerated means (build \(entry.build); the run's passes used the legacy arrays)")
     }
 }
 

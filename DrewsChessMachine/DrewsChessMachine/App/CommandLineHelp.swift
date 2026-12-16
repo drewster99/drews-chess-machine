@@ -384,8 +384,9 @@ enum CommandLineHelp {
                                       Where Engram memory makes genuine new solves (memory on solves, off
                                       and R-mxrv do not) vs restored ones, by board geometry: Mantel-
                                       Haenszel odds ratios over the paired records' steps, BY q. Exit 200-203.
-      --ablation-analysis <run folder> --ablation-product replay|means|stats --ablation-sites <s1,…>
+      --ablation-analysis <run folder> --ablation-product replay|means|stats|propagation --ablation-sites <s1,…>
           [--ablation-set large|wide|200 | --probe-set-file <set.json>] [--ablation-allow-readback-difference <s1,…>]
+          [--propagation-puzzles 1024] [--ablation-chunk-positions <n>]
                                       Add a product to an existing run in analysis/<product>/ (any build;
                                       never resumes the map). replay: each site's intact pass and three
                                       stored zero passes re-run on this build and compared with the
@@ -399,8 +400,15 @@ enum CommandLineHelp {
                                       each checked against production (exit 158 when one disagrees), written
                                       to analysis/stats/<site>.b<build>.<sample>.json; a site named in
                                       --ablation-allow-readback-difference is kept although its network
-                                      differs (recorded as allowed). Exit 150 usage, 151 model, 152
-                                      folder, 153 set, 154 reference, 155 pass, 157 refused.
+                                      differs (recorded as allowed). propagation (R8): after the replay
+                                      check, for every recorded pass of each site, the mean |Δ| and mean
+                                      Δ² of every downstream site's units against the same network's
+                                      intact activations, on a category-stratified sample of the run's
+                                      puzzles (one network per site, checked against production; mean
+                                      passes read the run's readable means; units scaled by the stats
+                                      product's σ, which every downstream site needs), written to
+                                      analysis/propagation/<site>.b<build>.<digest>.prop. Exit 150 usage,
+                                      151 model, 152 folder, 153 set, 154 reference, 155 pass, 157 refused.
       --activation-sample <corpus id or folder> --activation-count <n> --activation-seed <n>
           --activation-out <new file>
                                       Draw the fixed statistics sample: one position per game in an order
@@ -451,6 +459,18 @@ enum CommandLineHelp {
                                       per-puzzle ranks by depth, per theme the first block whose median
                                       rank is 1. Exit 270 usage, 271 input, 272 output, 273 pass, 274 the
                                       last block's raw lens differs from production.
+      --activation-patching <model> --patching-out <new folder> [--ablation-set large|wide|200 |
+          --probe-set-file <set.json>] [--patching-puzzles 4096] [--patching-max-pairs 2048]
+          [--ablation-chunk-positions <n>] [--patching-pilot]
+                                      A9 minimal edits and activation patching: pairs of a solved puzzle
+                                      and a legal one-piece removal that flips the decision; per block,
+                                      the edited position run with the original's activations injected
+                                      on the whole board, each square and the removed square's receptive
+                                      field (and an unrelated donor on the same squares), scored as the
+                                      fraction of the logit margin restored; self-patch and full-patch
+                                      controls. --patching-pilot: block 2's injection network on the whole
+                                      set at the chunk given (intact and self-patch checks). Exit 120
+                                      usage, 121 input, 122 output, 123 pass, 124 control failed.
       --representation-similarity <statistics folder> --similarity-out <new file>
                                       A8 from F3 statistics (CPU only): debiased linear CKA between every
                                       two sites (one model) or every A and B site (a paired pass), and for

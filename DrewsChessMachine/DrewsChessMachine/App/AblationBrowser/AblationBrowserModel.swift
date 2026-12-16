@@ -80,6 +80,8 @@ final class AblationBrowserModel {
     let similarity: AblationSimilarityModel
     /// The selected unit's R7 statistics and A5 feature card.
     let unitStatistics: AblationUnitStatisticsModel
+    /// The selected unit's propagation (R8), read from `analysis/propagation/`.
+    let propagation: AblationPropagationModel
     /// R6's board heat maps of the run's spatial passes.
     let boardHeat = AblationBoardHeatModel()
 
@@ -140,6 +142,7 @@ final class AblationBrowserModel {
         livePass = AblationLivePass(runFolder: folder)
         similarity = AblationSimilarityModel(runFolder: folder)
         unitStatistics = AblationUnitStatisticsModel(runFolder: folder)
+        propagation = AblationPropagationModel(runFolder: folder)
     }
 
     func open() {

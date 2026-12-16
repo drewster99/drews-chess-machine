@@ -418,6 +418,9 @@ final class ChessNetwork: @unchecked Sendable {
     /// order; empty on every other network. A readback network has no masks
     /// and no placeholders: its forward pass is the production one.
     let ablationReadbackSites: [AblationReadbackSite]
+    /// The sites a propagation network measures (`ablationPropagationTaps`),
+    /// in build order; empty on every other network.
+    let ablationPropagationTaps: [AblationPropagationTap]
     /// The inference forward pass as recorded while this network was built
     /// (`InferenceGraph`), when `init` was given a recorder; nil otherwise —
     /// every production network.
@@ -725,6 +728,50 @@ final class ChessNetwork: @unchecked Sendable {
     /// serializes the baseline so that hazard cannot occur, isolating it as a cause.
     var blockingValueBaseline: Bool = false
 
+    /// Refuses an injection or propagation network built without what it
+    /// needs. A propagation network (R8) masks an explicit site set and
+    /// measures other sites, never one it masks; its taps are fed per
+    /// position, so an injection's per-position fills are never combined
+    /// with them. An injection (F4b) feeds each position's donor activations
+    /// only on the sites named, never every site of the model.
+    private static func requireConsistentInterventionOptions(
+        ablationSites: Bool, filter: Set<String>?, intervention: AblationIntervention, propagationTaps: Set<String>
+    ) throws {
+        if !propagationTaps.isEmpty {
+            guard ablationSites, let filter, intervention != .inject else {
+                throw ChessNetworkError.ablationInterventionRefused(
+                    ["propagation taps need an ablation network with an explicit site set (not an injection)"])
+            }
+            let both = filter.intersection(propagationTaps)
+            guard both.isEmpty else {
+                throw ChessNetworkError.ablationInterventionRefused(["\(both.sorted().joined(separator: ", ")) both masked and measured"])
+            }
+        }
+        if ablationSites, intervention == .inject, filter == nil {
+            throw ChessNetworkError.ablationInterventionRefused(["an injection network names its target sites"])
+        }
+    }
+
+    /// `built`, when it holds a tap for every site `requested` names (a
+    /// propagation network never runs with a measured site silently missing).
+    private static func requireEveryTap(_ requested: Set<String>, built: [AblationPropagationTap]) throws -> [AblationPropagationTap] {
+        let untapped = requested.subtracting(built.map(\.id.description))
+        guard untapped.isEmpty else {
+            throw ChessNetworkError.ablationFeed("no site \(untapped.sorted().joined(separator: ", ")) to measure in this network")
+        }
+        return built
+    }
+
+    /// Refuses an injection network that built fewer sites than it was
+    /// asked for (a misspelled or absent site would make a "full" patch
+    /// silently partial).
+    private static func requireEveryInjectionSite(_ requested: Set<String>, built: [AblationSite]) throws {
+        let missing = requested.subtracting(built.map(\.id.description))
+        guard missing.isEmpty else {
+            throw ChessNetworkError.ablationFeed("no injection site \(missing.sorted().joined(separator: ", ")) in this network")
+        }
+    }
+
     // MARK: Initialization
 
     /// Build the network. Default `bnMode = .inference` keeps the existing
@@ -743,6 +790,7 @@ final class ChessNetwork: @unchecked Sendable {
          ablationSiteFilter: Set<String>? = nil,
          ablationIntervention: AblationIntervention = .channelSelect,
          ablationReadback: Bool = false,
+         ablationPropagationTaps: Set<String> = [],
          logitLens: LogitLensReadout? = nil,
          graphRecorder: InferenceGraphRecorder? = nil) throws {
         try arch.validate()
@@ -765,11 +813,9 @@ final class ChessNetwork: @unchecked Sendable {
         if ablationSites, ablationReadback {
             throw ChessNetworkError.ablationInterventionRefused(["a network either masks its sites or reads them back, not both"])
         }
-        // Activation injection (F4b) has its refusals declared
-        // (`AblationSiteID.interventionRefusal`) but no graph in this build.
-        if ablationSites, ablationIntervention == .inject {
-            throw ChessNetworkError.ablationInterventionRefused(["activation injection is not built by this build"])
-        }
+        try Self.requireConsistentInterventionOptions(
+            ablationSites: ablationSites, filter: ablationSiteFilter, intervention: ablationIntervention,
+            propagationTaps: ablationPropagationTaps)
         // An architecture file may leave an Engram hash seed out; only a
         // creation path, which knows the model's init seed, fills it in.
         // Building from one still unresolved would hash with no seed at all.
@@ -860,7 +906,7 @@ final class ChessNetwork: @unchecked Sendable {
         // site's tensor for readback.
         let ablation: AblationSiteRecorder? = ablationSites || ablationReadback
             ? AblationSiteRecorder(only: ablationSiteFilter, intervention: ablationIntervention,
-                                   readsBackOnly: ablationReadback) : nil
+                                   readsBackOnly: ablationReadback, propagationTaps: ablationPropagationTaps) : nil
 
         // Hands every conv / FC weight its initial values by plan name and
         // checks the build covers the plan exactly (see `TensorInitializer`).
@@ -1280,6 +1326,10 @@ final class ChessNetwork: @unchecked Sendable {
         }
         self.ablationSites = ablation?.sites ?? []
         self.ablationReadbackSites = ablation?.readbacks ?? []
+        self.ablationPropagationTaps = try Self.requireEveryTap(ablationPropagationTaps, built: ablation?.propagationTaps ?? [])
+        if ablationSites, ablationIntervention == .inject, let ablationSiteFilter {
+            try Self.requireEveryInjectionSite(ablationSiteFilter, built: self.ablationSites)
+        }
         if ablationReadback, let ablationSiteFilter {
             let unread = ablationSiteFilter.subtracting(ablationReadbackSites.map(\.id.description))
             guard unread.isEmpty else {
@@ -2658,7 +2708,7 @@ final class ChessNetwork: @unchecked Sendable {
                                        into: entry.engramIndicesNDArray, site: "evaluateAnalysisTaps")
             }
             var feeds = entry.feeds
-            try addAblationFeeds([:], to: &feeds)
+            try addAblationFeeds([:], count: count, to: &feeds)
             let results = try GPUSubmission.runGraph(
                 graph,
                 on: commandQueue,
@@ -2763,7 +2813,7 @@ final class ChessNetwork: @unchecked Sendable {
                                        into: entry.engramIndicesNDArray, site: "evaluateAblationPass")
             }
             var feeds = entry.feeds
-            try addAblationFeeds(siteFeeds, to: &feeds)
+            try addAblationFeeds(siteFeeds, count: count, to: &feeds)
             let targets: [MPSGraphTensor]
             switch readback {
             case .outputs: targets = [policyOutput, valueProbs]
@@ -2857,22 +2907,247 @@ final class ChessNetwork: @unchecked Sendable {
         }
     }
 
+    /// A propagation network's intact activations for one chunk (R8): every
+    /// tap's tensor as the GPU wrote it (kept resident and fed unchanged to
+    /// every unit's pass of that chunk, never copied to the CPU), each tap's
+    /// per-unit Σx², and the heads' outputs for the network's intact check.
+    ///
+    /// `@unchecked Sendable`: immutable after `evaluatePropagationIntact`
+    /// builds it; the tensor data is only read by the passes that feed it.
+    struct PropagationIntact: @unchecked Sendable {
+        let count: Int
+        let policy: [Float]
+        let valueProbs: [Float]
+        /// Per tap, per unit: Σx² over the chunk's rows (fp32 on the GPU).
+        let squareSums: [AblationSiteID: [Float]]
+        fileprivate let feeds: [MPSGraphTensor: MPSGraphTensorData]
+    }
+
+    /// One unit's pass through a propagation network: every tap's per-unit
+    /// Σ|x − x₀| and Σ(x − x₀)² against the chunk's intact activations. The
+    /// heads are not read (the intact pass checks them once per chunk).
+    struct PropagationPassResult: Sendable {
+        let absoluteChangeSums: [AblationSiteID: [Float]]
+        let squaredChangeSums: [AblationSiteID: [Float]]
+    }
+
+    /// Runs `count` boards through a propagation network with every unit
+    /// kept and reads each tap's tensor (`ablationPropagationTaps`): the
+    /// intact activations every pass of the chunk is measured against. The
+    /// values come from this very network, so a pass that keeps every unit
+    /// measures its own intact tensor.
+    func evaluatePropagationIntact(boards: [Float], count: Int) async throws -> PropagationIntact {
+        try await enqueue { try self.internalEvaluatePropagationIntact(boards: boards, count: count) }
+    }
+
+    private func internalEvaluatePropagationIntact(boards: [Float], count: Int) throws -> PropagationIntact {
+        try requireLoadedWeights("evaluatePropagationIntact")
+        guard !ablationPropagationTaps.isEmpty else {
+            throw ChessNetworkError.ablationFeed("this network was built without propagation taps")
+        }
+        let expected = count * arch.inputPlanes * Self.boardSize * Self.boardSize
+        guard count >= 1, boards.count == expected else {
+            throw ChessNetworkError.boardSizeMismatch(expected: expected, got: boards.count)
+        }
+        let entry = try batchInputEntryAfterPendingBaseline(for: count, site: "evaluatePropagationIntact")
+        return try autoreleasepool {
+            Self.writeInferenceInput(boards, into: entry.ndArray)
+            try boards.withUnsafeBufferPointer { buf in
+                try writeEngramIndices(planes: buf, positions: count,
+                                       into: entry.engramIndicesNDArray, site: "evaluatePropagationIntact")
+            }
+            var feeds = entry.feeds
+            try addAblationFeeds([:], count: count, to: &feeds)
+            let targets = [policyOutput, valueProbs] + ablationPropagationTaps.flatMap { [$0.tensor, $0.squareSum] }
+            let results = try GPUSubmission.runGraph(
+                graph, on: commandQueue, feeds: feeds, targetTensors: targets, targetOperations: nil,
+                stage: .ablationPass, work: .positions(count))
+            guard let policyData = results[policyOutput], let probsData = results[valueProbs] else {
+                throw ChessNetworkError.outputMissing("propagation intact policy / value")
+            }
+            var squareSums: [AblationSiteID: [Float]] = [:]
+            var intactFeeds: [MPSGraphTensor: MPSGraphTensorData] = [:]
+            for tap in ablationPropagationTaps {
+                guard let data = results[tap.tensor], let squares = results[tap.squareSum],
+                      data.dataType == tap.dataType, data.shape.first?.intValue == count else {
+                    throw ChessNetworkError.outputMissing("propagation tap \(tap.id)")
+                }
+                squareSums[tap.id] = Self.readFloatsFP32(from: squares, count: tap.unitCount)
+                intactFeeds[tap.intactPlaceholder] = data
+            }
+            return PropagationIntact(
+                count: count, policy: Self.readFloatsFP32(from: policyData, count: count * Self.policySize),
+                valueProbs: Self.readFloatsFP32(from: probsData, count: count * arch.valueHeadClasses),
+                squareSums: squareSums, feeds: intactFeeds)
+        }
+    }
+
+    /// Runs `count` boards through a propagation network with its masked
+    /// sites set by `feeds` and measures every tap against `intact` (the
+    /// same boards' `evaluatePropagationIntact`).
+    func evaluatePropagationPass(boards: [Float], count: Int, feeds siteFeeds: [AblationSiteID: AblationSiteFeed],
+                                 intact: PropagationIntact) async throws -> PropagationPassResult {
+        try await enqueue {
+            try self.internalEvaluatePropagationPass(boards: boards, count: count, feeds: siteFeeds, intact: intact)
+        }
+    }
+
+    private func internalEvaluatePropagationPass(boards: [Float], count: Int, feeds siteFeeds: [AblationSiteID: AblationSiteFeed],
+                                                 intact: PropagationIntact) throws -> PropagationPassResult {
+        try requireLoadedWeights("evaluatePropagationPass")
+        guard !ablationPropagationTaps.isEmpty else {
+            throw ChessNetworkError.ablationFeed("this network was built without propagation taps")
+        }
+        let expected = count * arch.inputPlanes * Self.boardSize * Self.boardSize
+        guard count >= 1, boards.count == expected, intact.count == count else {
+            throw ChessNetworkError.ablationFeed("\(boards.count) board values and intact activations of \(intact.count) "
+                + "positions for a pass of \(count)")
+        }
+        let unknown = Set(siteFeeds.keys).subtracting(ablationSites.map(\.id))
+        guard unknown.isEmpty else {
+            throw ChessNetworkError.ablationFeed("no site \(unknown.map(\.description).sorted().joined(separator: ", ")) in this network")
+        }
+        let entry = try batchInputEntryAfterPendingBaseline(for: count, site: "evaluatePropagationPass")
+        return try autoreleasepool {
+            Self.writeInferenceInput(boards, into: entry.ndArray)
+            try boards.withUnsafeBufferPointer { buf in
+                try writeEngramIndices(planes: buf, positions: count,
+                                       into: entry.engramIndicesNDArray, site: "evaluatePropagationPass")
+            }
+            var feeds = entry.feeds
+            try addAblationFeeds(siteFeeds, count: count, to: &feeds)
+            for tap in ablationPropagationTaps {
+                guard let data = intact.feeds[tap.intactPlaceholder] else {
+                    throw ChessNetworkError.ablationFeed("the intact activations hold no \(tap.id)")
+                }
+                feeds[tap.intactPlaceholder] = data
+            }
+            let targets = ablationPropagationTaps.flatMap { [$0.absoluteChangeSum, $0.squaredChangeSum] }
+            let results = try GPUSubmission.runGraph(
+                graph, on: commandQueue, feeds: feeds, targetTensors: targets, targetOperations: nil,
+                stage: .ablationPass, work: .positions(count))
+            var absolute: [AblationSiteID: [Float]] = [:]
+            var squared: [AblationSiteID: [Float]] = [:]
+            for tap in ablationPropagationTaps {
+                guard let absoluteData = results[tap.absoluteChangeSum], let squaredData = results[tap.squaredChangeSum] else {
+                    throw ChessNetworkError.outputMissing("propagation sums of \(tap.id)")
+                }
+                absolute[tap.id] = Self.readFloatsFP32(from: absoluteData, count: tap.unitCount)
+                squared[tap.id] = Self.readFloatsFP32(from: squaredData, count: tap.unitCount)
+            }
+            return PropagationPassResult(absoluteChangeSums: absolute, squaredChangeSums: squared)
+        }
+    }
+
+    /// An injection site's donor activations for one submission, converted
+    /// to the site's dtype once and kept resident, so the many keeps of one
+    /// donor set (a restore map: one submission per square) reuse it.
+    ///
+    /// `@unchecked Sendable`: immutable once made; only read by the passes
+    /// that feed it.
+    struct ResidentInjectionFill: @unchecked Sendable {
+        let site: AblationSiteID
+        let count: Int
+        fileprivate let data: MPSGraphTensorData
+    }
+
+    /// `values` (`count × fillElementCount`, position-major) as site `site`'s
+    /// resident injection fill. Throws when the site is not an injection
+    /// site of this network or the count is wrong.
+    func makeResidentInjectionFill(site id: AblationSiteID, values: [Float], count: Int) throws -> ResidentInjectionFill {
+        guard let site = ablationSites.first(where: { $0.id == id }), site.fillIsPerPosition else {
+            throw ChessNetworkError.ablationFeed("\(id) is not an injection site of this network")
+        }
+        guard count >= 1, values.count == count * site.fillElementCount, var shape = site.fillPlaceholder.shape else {
+            throw ChessNetworkError.ablationFeed("\(values.count) fill values for \(count) positions at \(id)")
+        }
+        shape[0] = NSNumber(value: count)
+        let data = MPSGraphTensorData(device: graphDevice, data: Self.makeWeightData(values, dataType: site.dataType),
+                                      shape: shape, dataType: site.dataType)
+        return ResidentInjectionFill(site: id, count: count, data: data)
+    }
+
+    /// Runs `count` boards through an injection network: every injection
+    /// site takes `fills[site]` (one per site, all of `count` positions)
+    /// where `keeps[site]` is 0 (absent: every unit kept). Returns the
+    /// heads' outputs.
+    func evaluateInjectionPass(boards: [Float], count: Int, keeps: [AblationSiteID: [Float]],
+                               fills: [AblationSiteID: ResidentInjectionFill]) async throws -> AblationPassResult {
+        try await enqueue {
+            try self.internalEvaluateInjectionPass(boards: boards, count: count, keeps: keeps, fills: fills)
+        }
+    }
+
+    private func internalEvaluateInjectionPass(boards: [Float], count: Int, keeps: [AblationSiteID: [Float]],
+                                               fills: [AblationSiteID: ResidentInjectionFill]) throws -> AblationPassResult {
+        try requireLoadedWeights("evaluateInjectionPass")
+        let injected = ablationSites.filter(\.fillIsPerPosition)
+        guard !injected.isEmpty, injected.count == ablationSites.count else {
+            throw ChessNetworkError.ablationFeed("this network was not built for injection")
+        }
+        let expected = count * arch.inputPlanes * Self.boardSize * Self.boardSize
+        guard count >= 1, boards.count == expected else {
+            throw ChessNetworkError.boardSizeMismatch(expected: expected, got: boards.count)
+        }
+        let unknown = Set(keeps.keys).union(fills.keys).subtracting(injected.map(\.id))
+        guard unknown.isEmpty else {
+            throw ChessNetworkError.ablationFeed("no injection site \(unknown.map(\.description).sorted().joined(separator: ", "))")
+        }
+        let entry = try batchInputEntryAfterPendingBaseline(for: count, site: "evaluateInjectionPass")
+        return try autoreleasepool {
+            Self.writeInferenceInput(boards, into: entry.ndArray)
+            try boards.withUnsafeBufferPointer { buf in
+                try writeEngramIndices(planes: buf, positions: count,
+                                       into: entry.engramIndicesNDArray, site: "evaluateInjectionPass")
+            }
+            var feeds = entry.feeds
+            for site in injected {
+                guard let fill = fills[site.id], fill.site == site.id, fill.count == count else {
+                    throw ChessNetworkError.ablationFeed("injection site \(site.id) needs a fill of \(count) positions")
+                }
+                let keep = keeps[site.id] ?? [Float](repeating: 1, count: site.keepElementCount)
+                guard keep.count == site.keepElementCount, let keepShape = site.keepPlaceholder.shape else {
+                    throw ChessNetworkError.ablationFeed("site \(site.id): keep \(keep.count) values, expected \(site.keepElementCount)")
+                }
+                feeds[site.keepPlaceholder] = MPSGraphTensorData(
+                    device: graphDevice, data: Self.makeWeightData(keep, dataType: site.dataType), shape: keepShape,
+                    dataType: site.dataType)
+                feeds[site.fillPlaceholder] = fill.data
+            }
+            let results = try GPUSubmission.runGraph(
+                graph, on: commandQueue, feeds: feeds, targetTensors: [policyOutput, valueProbs], targetOperations: nil,
+                stage: .ablationPass, work: .positions(count))
+            guard let policyData = results[policyOutput], let probsData = results[valueProbs] else {
+                throw ChessNetworkError.outputMissing("injection pass policy / value")
+            }
+            return AblationPassResult(
+                policy: Self.readFloatsFP32(from: policyData, count: count * Self.policySize),
+                valueProbs: Self.readFloatsFP32(from: probsData, count: count * arch.valueHeadClasses),
+                siteSums: [:])
+        }
+    }
+
     /// Every ablation site's keep and fill feeds into `feeds`: `siteFeeds`'s
     /// where given, intact (every unit kept, fill 0) for every other site. Any
     /// pass through a network built with `ablationSites` needs them, the
     /// analysis taps included: MPSGraph aborts the process on an unfed
     /// placeholder ("Unsupported MPS operation mps.placeholder") instead of
     /// returning an error (a tap test hit it, stopped in Xcode's debugger).
-    private func addAblationFeeds(_ siteFeeds: [AblationSiteID: AblationSiteFeed],
+    ///
+    /// `count`: the submission's positions. An injection site's fill holds
+    /// one donor per position (`AblationSite.fillIsPerPosition`), fed as
+    /// `[count, …]`.
+    private func addAblationFeeds(_ siteFeeds: [AblationSiteID: AblationSiteFeed], count: Int,
                                   to feeds: inout [MPSGraphTensor: MPSGraphTensorData]) throws {
         for site in ablationSites {
+            let fillCount = site.fillIsPerPosition ? count * site.fillElementCount : site.fillElementCount
             let feed = siteFeeds[site.id] ?? AblationSiteFeed(
                 keep: [Float](repeating: 1, count: site.keepElementCount),
-                fill: [Float](repeating: 0, count: site.fillElementCount))
-            guard feed.keep.count == site.keepElementCount, feed.fill.count == site.fillElementCount else {
+                fill: [Float](repeating: 0, count: fillCount))
+            guard feed.keep.count == site.keepElementCount, feed.fill.count == fillCount else {
                 throw ChessNetworkError.ablationFeed(
                     "site \(site.id): keep \(feed.keep.count) / fill \(feed.fill.count) values, "
-                    + "expected \(site.keepElementCount) / \(site.fillElementCount)")
+                    + "expected \(site.keepElementCount) / \(fillCount)")
             }
             // A spatial keep cuts only per-square input planes by square
             // (`AblationIntervention.unitRefusal`): a broadcast or constant
@@ -2894,9 +3169,10 @@ final class ChessNetwork: @unchecked Sendable {
                 throw ChessNetworkError.ablationFeed(
                     "site \(site.id) is masked through its weights: an affine feed there is a gain only (offset 0)")
             }
-            guard let keepShape = site.keepPlaceholder.shape, let fillShape = site.fillPlaceholder.shape else {
+            guard let keepShape = site.keepPlaceholder.shape, var fillShape = site.fillPlaceholder.shape else {
                 throw ChessNetworkError.variableShapeMissing("ablation site \(site.id)")
             }
+            if site.fillIsPerPosition { fillShape[0] = NSNumber(value: count) }
             feeds[site.keepPlaceholder] = MPSGraphTensorData(
                 device: graphDevice, data: Self.makeWeightData(feed.keep, dataType: site.dataType),
                 shape: keepShape, dataType: site.dataType)

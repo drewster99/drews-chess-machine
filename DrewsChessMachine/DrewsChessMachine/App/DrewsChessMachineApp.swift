@@ -262,6 +262,11 @@ struct DrewsChessMachineApp: App {
         RepresentationSimilarityCLI.handleIfRequested(rawArgs: rawArgs)
         NegativeAdvantageAuditCLI.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: network-insight activation patching (NETWORK_INSIGHT_PLAN
+        // phase 8, A9: --activation-patching). R8's propagation is an
+        // --ablation-analysis product. Exits before SwiftUI / Metal GUI init.
+        PatchingCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: network-insight checkpoint history (NETWORK_INSIGHT_PLAN
         // phase 3): the frozen checkpoint list and the lineage's puzzle
         // history / failure atlas / dynamics on the LR cycle

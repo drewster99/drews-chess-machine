@@ -203,31 +203,14 @@ final class AblationLivePass: @unchecked Sendable {
             + "(--ablation-analysis --ablation-product replay); its moves may differ from the run's in the last bits"
     }
 
-    /// Means this build can read for `site`, and where they came from.
+    /// Means this build can read for `site`, and where they came from
+    /// (`AblationRunFolder.readableMeans`, the one reader).
     private func siteMeans(site: AblationSiteID, run: AblationRunFolder.StoredRun) throws -> ([Float], String) {
-        if run.schema == AblationRunFolder.currentSchema {
-            guard let reference = run.manifest["reference_sample"] as? [String: Any],
-                  let digest = reference["positions_sha256"] as? String,
-                  let modelSHA = run.manifest["model_file_sha256"] as? String else {
-                throw LivePassError.refused("the run recorded no reference sample: mean ablation cannot be rebuilt")
-            }
-            let means = try AblationRunFolder.SiteMeans.read(
-                at: AblationRunFolder.meansURL(runFolder.appendingPathComponent("passes"), site: site.description),
-                site: site.description, referencePositionsSHA256: digest, modelFileSHA256: modelSHA)
-            return (means.values, "the run's means")
+        do {
+            return try AblationRunFolder.readableMeans(site: site, runFolder: runFolder, run: run)
+        } catch let error as AblationRunFolder.FolderError {
+            throw LivePassError.refused(error.localizedDescription)
         }
-        guard let product = try AblationRunFolder.analysisProduct(
-            named: .means, schema: AblationRunFolder.MeansPayload.schema, payload: AblationRunFolder.MeansPayload.self,
-            runFolder: runFolder, run: run),
-              let entry = product.payload.sites.first(where: { $0.site == site.description }) else {
-            throw LivePassError.refused("the run (schema 1) has no readable means for \(site) (its legacy arrays are never "
-                + "read; run --ablation-analysis --ablation-product means)")
-        }
-        let means = try AblationRunFolder.SiteMeans.read(
-            at: AblationRunFolder.analysisFolderURL(runFolder, product: .means).appendingPathComponent(entry.file),
-            site: site.description, referencePositionsSHA256: product.payload.positionsSHA256,
-            modelFileSHA256: product.modelFileSHA256)
-        return (means.values, "regenerated means (build \(entry.build); the run's passes used the legacy arrays)")
     }
 
     /// Where the live intact result differs from the stored intact row.

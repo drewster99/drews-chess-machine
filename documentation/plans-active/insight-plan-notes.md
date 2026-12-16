@@ -853,3 +853,73 @@ Declined: a fully consistent rename of sites across the site list, both layouts 
   B6), and an end-to-end test of `--concept-probes` / `--negadv-audit` on written fixtures.
 - Tuned lenses at 100k-700k need F3 statistics (or paired passes) of those checkpoints; only raw lenses were run there.
 - Browser views of the probe, lens and similarity outputs (A11 cards, phase 10) are not built yet.
+
+## Phase 8 — Propagation and patching (F4b, R8, A9)
+
+### Decisions
+
+1. **Files.** As planned (`Network/ChessNetwork.swift`, `Network/AblationSites.swift`, `App/PropagationCLI.swift`,
+   `App/PatchingCLI.swift`, browser `AblationPropagationView`), plus the pure parts the tests read:
+   `App/AblationPropagation.swift` (sample, scale, constant rule, product file, manifest payload, reader) and
+   `App/ActivationPatching.swift` (removals, margins, restore fraction, receptive field, square mapping, summary). The
+   view is split one View per file: `AblationPropagationView`, `…RowView`, `…StripView`, `…FeedersView`, with
+   `AblationPropagationModel`.
+2. **F4b injection** is the select with a per-unit-and-square keep (`[1, C, 8, 8]` / `[1, units]`, one patch mask per
+   submission) and a per-position fill (`[-1, C, 8, 8]` / `[-1, units]`). An injection network must name its sites
+   (no batch-sized feed on a site never patched). Donor activations go in as a resident fill
+   (`ChessNetwork.makeResidentInjectionFill`), converted to the site's dtype once and reused by every keep of a restore
+   map (a debug-build conversion of 16 M values per submission × 1,300 submissions would dominate otherwise).
+3. **R8 is an F0b product** (`--ablation-analysis <map> --ablation-product propagation`), run only after the replay
+   check accepts every named site. One network per ablated site, masking only that site (never the map's schema-1
+   all-site set, which would overlap the taps; the network's own intact check against production covers it).
+   Downstream = `AblationSiteDataflow.downstreamSites` over every site with a unit tensor.
+4. **Intact activations come from the propagation network itself**: per chunk one pass with every unit kept produces
+   every tap's tensor, and that very `MPSGraphTensorData` (site dtype, never copied to the CPU) is fed back resident to
+   every pass, which reads only the fp32 Σ|x − x₀| and Σ(x − x₀)² per unit (no heads: the intact pass checks them once
+   per chunk). The intact pass also reads each tap's Σx² (relative L2's denominator). A pass keeping every unit (the null pass) is measured on every chunk and its
+   largest mean |Δ| per tap is recorded (`null_pass_max_mean_absolute`): it shows whether reading the tap tensors
+   (intact pass) and reducing them (unit passes) compiled the same arithmetic.
+5. **σ is the unit's reference σ** (the plan's wording): R7's statistics of the run (`analysis/stats`, the map's
+   reference sample, every (position, square) one observation), required for every downstream site (map 4 has all 26).
+   A first version used the σ of the R8 sample's own rows; review finding R2 pointed out that changes the plan's
+   contract, so it was replaced before any data run. Stored per tap in the file; the ratio and the constant rule are
+   computed by `AblationPropagation.change` wherever shown. R7's σ is E[x²] − E[x]² in fp64 (phase 5's code), whose
+   rounding can leave ~1e-8 on an exactly constant unit: the constant rule's floor relative to the site median covers
+   any site whose median σ is not itself ~0 (left for the owner).
+6. **Stored per pass**: per downstream unit mean |Δ| and mean Δ² (Float32, 2 values per unit: the plan's 24,768 B worst
+   case per pass); the site's relative L2 is derived (√(Σ mean Δ² / Σ intact mean x²)).
+7. **Passes** are the run's validated recorded passes (`AblationRunFolder.recordedPasses`, the reader the similarity
+   product uses: schema-2 selection, every record checked), never a directory listing. **Sample**: 1,024 puzzles stratified by category (largest remainder, ties by name), seeded shuffle within each
+   category (stream `propagation.sample`, seed 8), indices and their SHA-256 in the manifest. A site with nothing
+   downstream (value.fc1) gets a file listing its passes with no taps and no agreement (no network runs).
+8. **Mean passes read the run's readable means** through one reader, `AblationRunFolder.readableMeans` (moved out of
+   the browser's live pass, which now calls it): map 4 (schema 1) needs the means product first.
+9. **R8 chunk** defaults to 1,024 positions (the whole sample): all of R-mxrv's elements at 1,024 positions are 374 MB
+   in bf16, inside the plan's 512 MB per readback. The propagation network's ladder therefore stops at 1,024, the
+   largest submission R8 makes (recorded).
+10. **A9 edits** are single removals of a non-king piece, never a piece of an accepted move; Q must keep exactly P's
+    legal accepted moves, have at least one other legal move, and leave the side not to move out of check. A removed
+    corner rook clears its castling right; the pawn that just moved two squares clears the en-passant square.
+11. **A9 pairs**: 4,096 solved large-set puzzles drawn (stream `patching.puzzles`, seed 9); every removal of each scored
+    by production; a flip is a removal production no longer solves (its top move is not accepted; a negative margin
+    would miss multi-answer flips) whose rival is legal in P too; a pair is the usable flip with the most negative own
+    margin (ties: lower square); at most 2,048 pairs in draw order. P itself must be legal (side not to move not in
+    check). Selection bias as the plan states.
+12. **A9 measure**: recipient Q, donor P; frozen margin logsumexp(z_A) − z_r₀ with r₀ = Q's rival (legal in both), via
+    `PolicyMargin.compute` on the accepted moves and r₀ only (equal to the full-legal frozen margin, tested). Restore =
+    (m(patched) − m(Q)) / (m(P) − m(Q)) with baselines from each block's own injection network. Per block: full board,
+    each of the 64 squares (stored by board square), the convolutional receptive field around the removed square
+    (Chebyshev radius from the stem and block kernels; SE or Engram mixing named when present: none on R-mxrv), each
+    with the matched donor and an unrelated donor (pair (i + n/2) mod n's P) on the same squares. Controls per block:
+    the injection network's intact pass against production on every P and Q, Q self-patched everywhere, and the full
+    matched patch against P (positive control), each under the map's intact rule on solved bits (policy and value
+    outputs' largest |Δ| recorded); any control outside the rule stops the run before anything is written (exit 124; the
+    pilot writes its report, then exits 124). Margins are recorded per block (each block's own baselines); a region's
+    baselines are measured at the region group's own batch shape.
+13. **One injection network per block** (its state, plus the feature skip when the model routes one), not one with all
+    five states: each submission then carries one batch-sized fill, and each network has its own intact check.
+14. **Existing test changed** (forced by the approved design): `AblationInterventionTests.testARefusedSiteRefusesTheWholeNetwork`
+    asserted that no injection network builds; it now asserts that an injection naming a refusing site (the input
+    planes) is refused by name.
+15. **Exit codes 120-124** for `--activation-patching` (120 usage, 121 input, 122 output, 123 pass, 124 control): the
+    first choice, 290-294, would reach a shell as 34-38 (exit status keeps 8 bits).

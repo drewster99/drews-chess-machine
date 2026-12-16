@@ -17,8 +17,13 @@ enum AblationIntervention: String, CaseIterable, Sendable {
     /// `g·x + b`, g per unit, b per unit and square (B3's dose-response).
     /// g = 1, b = 0 is intact; g = 0 is a select with fill b.
     case affine
-    /// Another position's activations put in (F4b). Its refusals are
-    /// declared here; no network of this build is built for it.
+    /// Another position's activations put in (F4b): `select(keep ≠ 0, x,
+    /// fill)` with the keep per unit and square (`[1, C, 8, 8]`, or `[1,
+    /// units]` on hidden units: where the patch acts, the same for every
+    /// position of a submission) and the fill per position (`[B, C, 8, 8]`
+    /// / `[B, units]`: each position's donor activations). Only the target
+    /// sites carry the per-position fill (`ablationSiteFilter`), so no other
+    /// site needs a batch-sized feed.
     case inject
 }
 
@@ -283,12 +288,13 @@ struct AblationSite: @unchecked Sendable {
     /// The site tensor's dtype; masks and fills are fed in it.
     let dataType: MPSDataType
     /// `[1, units, 1, 1]` (channels) / `[1, units]` (hidden units): a unit is
-    /// kept where its entry is non-zero. A spatial select's is
-    /// `[1, units, 8, 8]` (per unit and square); an affine network's holds
-    /// the gain g instead.
+    /// kept where its entry is non-zero. A spatial select's and an
+    /// injection's is `[1, units, 8, 8]` (per unit and square); an affine
+    /// network's holds the gain g instead.
     let keepPlaceholder: MPSGraphTensor
     /// `[1, units, 8, 8]` / `[1, units]`: the value a removed unit takes; an
-    /// affine network's holds the offset b instead.
+    /// affine network's holds the offset b instead; an injection's is
+    /// `[-1, units, 8, 8]` / `[-1, units]`, one donor per position.
     let fillPlaceholder: MPSGraphTensor
     /// fp32 sum over the batch of the intact (pre-mask) site tensor, shaped
     /// like the fill: what the mean collector reads (`AblationRunner`).
@@ -311,14 +317,20 @@ struct AblationSite: @unchecked Sendable {
     var intervention: AblationIntervention = .channelSelect
 
     /// Elements of one keep feed (one per unit; per unit and square in a
-    /// spatial select).
+    /// spatial select or an injection).
     var keepElementCount: Int {
         switch (intervention, layout) {
-        case (.spatialSelect, .channels): return unitCount * ChessNetwork.boardSize * ChessNetwork.boardSize
+        case (.spatialSelect, .channels), (.inject, .channels):
+            return unitCount * ChessNetwork.boardSize * ChessNetwork.boardSize
         default: return unitCount
         }
     }
-    /// Elements of one fill feed (and of the batch sum).
+    /// Whether the fill feed holds one fill per position of the submission
+    /// (`fillElementCount` values each, position-major): an injection's
+    /// donor activations. Every other kind's fill is one for the whole batch.
+    var fillIsPerPosition: Bool { intervention == .inject }
+    /// Elements of one fill (per position for an injection) and of the
+    /// batch sum.
     var fillElementCount: Int {
         switch layout {
         case .channels: return unitCount * ChessNetwork.boardSize * ChessNetwork.boardSize
@@ -374,6 +386,48 @@ struct AblationReadbackSite: @unchecked Sendable {
     var squaresPerUnit: Int { elementsPerPosition / unitCount }
 }
 
+/// One site downstream of an ablated one whose change a propagation network
+/// measures (R8, `documentation/plans-active/NETWORK_INSIGHT_PLAN.md`): the
+/// site tensor exactly as the forward pass computes it (never masked), a
+/// placeholder holding the same site's intact activations for each position
+/// of the submission, and the per-unit sums over the batch (and squares) of
+/// |x − x₀| and (x − x₀)², reduced in fp32 inside the graph.
+///
+/// Why the intact activations are fed rather than summed: batch sums of the
+/// two passes cannot give |Δ| (Σa − Σa₀ loses the per-position pairing), and
+/// a twin graph computing x₀ beside x would double every pass. The intact
+/// tensors are produced once per chunk by the same network with every unit
+/// kept (`ChessNetwork.evaluatePropagationIntact`) and fed back as the very
+/// tensor data the GPU wrote, resident, to every unit's pass: they never
+/// cross to the CPU.
+struct AblationPropagationTap: @unchecked Sendable {
+    let id: AblationSiteID
+    let layout: AblationSite.Layout
+    let unitCount: Int
+    /// The site's dtype in the forward pass; the intact feed is in it too.
+    let dataType: MPSDataType
+    /// The site tensor, `[batch, units, 8, 8]` or `[batch, units]`.
+    let tensor: MPSGraphTensor
+    /// `[-1, units, 8, 8]` / `[-1, units]`: each position's intact values.
+    let intactPlaceholder: MPSGraphTensor
+    /// fp32 Σ|x − x₀| per unit over positions (and squares), shaped
+    /// `[1, units, 1, 1]` / `[1, units]`.
+    let absoluteChangeSum: MPSGraphTensor
+    /// fp32 Σ(x − x₀)² per unit, same shape.
+    let squaredChangeSum: MPSGraphTensor
+    /// fp32 Σx² per unit of the tensor itself (read on the intact pass: the
+    /// denominator of the site's relative L2).
+    let squareSum: MPSGraphTensor
+
+    /// Values one position contributes (units × 64 on a channel site).
+    var elementsPerPosition: Int {
+        switch layout {
+        case .channels: return unitCount * ChessNetwork.boardSize * ChessNetwork.boardSize
+        case .hiddenUnits: return unitCount
+        }
+    }
+}
+
 /// Collects the ablation sites while `ChessNetwork` builds. Passed to the
 /// builders like `AnalysisTapRecorder`; a production network passes nil and
 /// builds no site nodes, so every production graph is unchanged.
@@ -399,16 +453,62 @@ final class AblationSiteRecorder {
     let only: Set<String>?
     /// The kind of intervention every built site takes.
     let intervention: AblationIntervention
+    /// The sites a propagation network measures (`AblationPropagationTap`),
+    /// by name: never masked, never among `only`.
+    let propagationTapNames: Set<String>
+    /// The taps built, in build order.
+    private(set) var propagationTaps: [AblationPropagationTap] = []
     /// Each site to build that refused `intervention`, with its reason
     /// (`AblationSiteID.interventionRefusal`). The site is left unbuilt and
     /// `ChessNetwork.init` throws naming every one: a network never runs with
     /// a site silently missing.
     private(set) var refusals: [String] = []
 
-    init(only: Set<String>? = nil, intervention: AblationIntervention = .channelSelect, readsBackOnly: Bool = false) {
+    init(only: Set<String>? = nil, intervention: AblationIntervention = .channelSelect, readsBackOnly: Bool = false,
+         propagationTaps: Set<String> = []) {
         self.only = only
         self.intervention = intervention
         self.readsBackOnly = readsBackOnly
+        self.propagationTapNames = propagationTaps
+    }
+
+    /// When site `id` is a propagation tap: records its tap on `x` and
+    /// returns true, so the caller leaves `x` untouched (a tapped site is
+    /// never masked).
+    private func tapForPropagation(_ x: MPSGraphTensor, at id: AblationSiteID, layout: AblationSite.Layout, units: Int,
+                                   ops: ForwardGraphOps) -> Bool {
+        guard propagationTapNames.contains(id.description) else { return false }
+        precondition(!propagationTaps.contains { $0.id == id }, "propagation tap \(id) recorded twice")
+        let name = "propagation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
+        let unitNumber = NSNumber(value: units)
+        let board = NSNumber(value: ChessNetwork.boardSize)
+        let shape: [NSNumber]
+        let axes: [NSNumber]
+        switch layout {
+        case .channels:
+            shape = [-1, unitNumber, board, board]
+            axes = [0, 2, 3]
+        case .hiddenUnits:
+            shape = [-1, unitNumber]
+            axes = [0]
+        }
+        let graph = ops.graph
+        // Raw nodes, like the batch sums: analysis readback outside the
+        // forward pass (a propagation network refuses recorders).
+        let intact = graph.placeholder(shape: shape, dataType: x.dataType, name: "\(name)_intact_feed")
+        let wide = x.dataType == .float32 ? x : graph.cast(x, to: .float32, name: "\(name)_wide")
+        let wideIntact = intact.dataType == .float32 ? intact : graph.cast(intact, to: .float32, name: "\(name)_intact_wide")
+        let delta = graph.subtraction(wide, wideIntact, name: "\(name)_delta")
+        let absoluteSum = graph.reductionSum(with: graph.absolute(with: delta, name: "\(name)_abs"), axes: axes,
+                                             name: "\(name)_abs_sum")
+        let squaredSum = graph.reductionSum(with: graph.square(with: delta, name: "\(name)_square"), axes: axes,
+                                            name: "\(name)_square_sum")
+        let squareSum = graph.reductionSum(with: graph.square(with: wide, name: "\(name)_x_square"), axes: axes,
+                                           name: "\(name)_x_square_sum")
+        propagationTaps.append(AblationPropagationTap(
+            id: id, layout: layout, unitCount: units, dataType: x.dataType, tensor: x, intactPlaceholder: intact,
+            absoluteChangeSum: absoluteSum, squaredChangeSum: squaredSum, squareSum: squareSum))
+        return true
     }
 
     /// Whether site `id` is built.
@@ -446,11 +546,12 @@ final class AblationSiteRecorder {
     func mask(_ x: MPSGraphTensor, at id: AblationSiteID, layout: AblationSite.Layout, units: Int,
               groups: [AblationUnitGroup] = [], ops: ForwardGraphOps) -> MPSGraphTensor {
         if readBack(x, at: id, layout: layout, units: units, groups: groups, ops: ops) { return x }
+        if tapForPropagation(x, at: id, layout: layout, units: units, ops: ops) { return x }
         guard accepts(id) else { return x }
         let units = NSNumber(value: units)
         let board = NSNumber(value: ChessNetwork.boardSize)
         var keepShape: [NSNumber]
-        let fillShape: [NSNumber]
+        var fillShape: [NSNumber]
         switch layout {
         case .channels:
             keepShape = [1, units, 1, 1]
@@ -459,7 +560,9 @@ final class AblationSiteRecorder {
             keepShape = [1, units]
             fillShape = [1, units]
         }
-        if intervention == .spatialSelect { keepShape = fillShape }
+        if intervention == .spatialSelect || intervention == .inject { keepShape = fillShape }
+        // An injection's fill holds each position's donor activations.
+        if intervention == .inject { fillShape[0] = -1 }
         let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
         // Raw placeholders: the site's own inputs, not the network's board
         // input (an ablation network refuses recorders anyway).
@@ -478,7 +581,7 @@ final class AblationSiteRecorder {
         case .affine:
             return ops.ablationAffine(x, gain: keep, offset: fill, name: name)
         case .channelSelect, .spatialSelect, .inject:
-            // `.inject` never gets here: `ChessNetwork.init` refuses it first.
+            // An injection is the same select with a per-position fill.
             return ops.ablationSelect(x, keep: keep, fill: fill, name: name)
         }
     }
@@ -494,6 +597,10 @@ final class AblationSiteRecorder {
             if only?.contains(id.description) == true {
                 refusals.append("\(id): a whole-SE bypass site has no unit tensor to read back")
             }
+            return x
+        }
+        if propagationTapNames.contains(id.description) {
+            refusals.append("\(id): a whole-SE bypass site has no unit tensor to measure")
             return x
         }
         guard accepts(id) else { return x }
@@ -519,6 +626,7 @@ final class AblationSiteRecorder {
                           dataType: MPSDataType, ops: ForwardGraphOps) -> MPSGraphTensor? {
         // Readback: the joined rows as gathered; the projections' weights stay unmasked.
         if readBack(input, at: id, layout: .channels, units: units, groups: groups, ops: ops) { return nil }
+        if tapForPropagation(input, at: id, layout: .channels, units: units, ops: ops) { return nil }
         guard accepts(id) else { return nil }
         let name = "ablation_\(id.description.replacingOccurrences(of: ".", with: "_"))"
         let unitNumber = NSNumber(value: units)
@@ -557,9 +665,13 @@ final class AblationSiteRecorder {
         weights: MPSGraphTensor, at id: AblationSiteID, units: Int, wholeSiteMeanRefusal: String?,
         ops: ForwardGraphOps, convolve: (MPSGraphTensor) throws -> MPSGraphTensor
     ) rethrows -> MPSGraphTensor {
-        if readsBackOnly {
+        if readsBackOnly || propagationTapNames.contains(id.description) {
             let output = try convolve(weights)
-            _ = readBack(output, at: id, layout: .channels, units: units, groups: [], ops: ops)
+            if readsBackOnly {
+                _ = readBack(output, at: id, layout: .channels, units: units, groups: [], ops: ops)
+            } else {
+                _ = tapForPropagation(output, at: id, layout: .channels, units: units, ops: ops)
+            }
             return output
         }
         guard accepts(id) else { return try convolve(weights) }

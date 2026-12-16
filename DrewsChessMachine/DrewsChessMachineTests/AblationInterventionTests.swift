@@ -54,9 +54,9 @@ final class AblationInterventionTests: XCTestCase {
     }
 
     /// Protects: a network asked for an intervention one of its sites refuses is never built, and the refusal names
-    /// the site; injection is not built at all by this build.
-    /// Fails if: a refused site is silently left unmasked (the network built without it) or an injection network
-    /// builds.
+    /// the site (an injection at the input planes included; injection itself is built since phase 8).
+    /// Fails if: a refused site is silently left unmasked (the network built without it), or an injection network
+    /// builds with a site that refuses injection.
     func testARefusedSiteRefusesTheWholeNetwork() throws {
         try F.requireMetal()
         let arch = F.architecture
@@ -74,7 +74,7 @@ final class AblationInterventionTests: XCTestCase {
         }
         XCTAssertTrue(refusals(["input", "stem"], .affine).contains { $0.hasPrefix("input:") })
         XCTAssertTrue(refusals(["value.fc1"], .spatialSelect).contains { $0.hasPrefix("value.fc1:") })
-        XCTAssertFalse(refusals(["stem"], .inject).isEmpty)
+        XCTAssertTrue(refusals(["input", "stem"], .inject).contains { $0.hasPrefix("input:") })
         XCTAssertEqual(refusals(["stem", "value.fc1"], .affine), [])
     }
 

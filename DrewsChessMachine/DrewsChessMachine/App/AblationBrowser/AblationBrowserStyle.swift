@@ -14,6 +14,13 @@ enum AblationBrowserStyle {
     static let dissimilarNS = NSColor.systemPurple
     static let similar = Color(nsColor: similarNS)
     static let dissimilar = Color(nsColor: dissimilarNS)
+    /// How much a downstream unit moves when a unit is removed (R8): its own
+    /// hue, never cost or gain's (the change has no sign).
+    static let propagation = Color(nsColor: .systemIndigo)
+    /// A constant downstream unit (|Δ| shown absolute, not per σ).
+    static let propagationConstant = Color(nsColor: .systemGray)
+    /// Mean |Δ| / σ at full color: a change as large as the unit's own spread.
+    static let propagationFullScale = 1.0
     /// |change in solve rate| at full color.
     static let fullScale = 0.20
 
@@ -45,5 +52,12 @@ enum AblationBrowserStyle {
         guard let delta else { return .clear }
         let strength = min(1, abs(delta) / scale).squareRoot()
         return (delta < 0 ? cost : gain).opacity(0.12 + 0.88 * strength)
+    }
+
+    /// The propagation heat map's color of one downstream unit.
+    static func color(forPropagation magnitude: Double, constant: Bool) -> Color {
+        guard magnitude.isFinite, magnitude > 0 else { return .clear }
+        let strength = min(1, magnitude / propagationFullScale).squareRoot()
+        return (constant ? propagationConstant : propagation).opacity(0.08 + 0.92 * strength)
     }
 }
