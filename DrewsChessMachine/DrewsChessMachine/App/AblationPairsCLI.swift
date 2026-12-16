@@ -124,15 +124,26 @@ enum AblationPairsCLI {
                 // One read: the bytes hashed are the bytes decoded.
                 let data = try Data(contentsOf: url)
                 let file = try AblationSimilarity.read(data: data, path: url.path)
-                let header = file.header
-                guard header.setFingerprintSHA256 == opened.puzzles.setFingerprintSHA256,
-                      header.subset == .selection, header.method == method.rawValue,
-                      header.modelFileSHA256 == model.identity.fileSHA256,
-                      header.puzzles == selectionRows.count,
-                      header.puzzleRowsSHA256 == AblationSimilarity.rowsDigest(selectionRows) else {
+                // The similarity browser's two rules, not a second copy: the
+                // file describes this map's method on the selection half of
+                // its set and model (`mismatch`), and was computed from the
+                // pass records the map holds now (`staleRecords`: none
+                // re-run, gone or recorded since).
+                let expected = AblationSimilarity.Expectation(
+                    method: method.rawValue, subset: .selection, setFingerprintSHA256: opened.puzzles.setFingerprintSHA256,
+                    puzzleRows: selectionRows, modelFileSHA256: model.identity.fileSHA256)
+                if let mismatch = AblationSimilarity.mismatch(of: file.header, expected: expected) {
                     throw AblationRunFolder.FolderError.mismatch(
-                        "\(url.path) is not this map's \(method.rawValue) similarity on the selection half "
-                        + "(set, subset, method, model or puzzle rows differ)")
+                        "\(url.path) is not this map's \(method.rawValue) similarity on the selection half: \(mismatch)")
+                }
+                let stale = try AblationSimilarity.staleRecords(
+                    of: file.header, method: method, passesFolder: mapURL.appendingPathComponent("passes"),
+                    recordFilesLeftOut: { AblationSimilarity.recordFilesLeftOut(units: model.units, method: method) })
+                guard stale.isEmpty else {
+                    throw AblationRunFolder.FolderError.mismatch(
+                        "\(url.path) was computed from records that changed since (\(stale.count): "
+                        + "\(stale.prefix(3).joined(separator: ", "))\(stale.count > 3 ? ", …" : "")); "
+                        + "run --ablation-similarity again")
                 }
                 digests[method.rawValue] = AblationRunFolder.hex(SHA256.hash(data: data))
                 let units = try file.header.units.map { unit -> AblationPairChoice.UnitInfo in

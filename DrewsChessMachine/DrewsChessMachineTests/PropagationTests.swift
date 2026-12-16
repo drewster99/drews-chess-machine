@@ -184,6 +184,19 @@ final class PropagationTests: XCTestCase {
         XCTAssertThrowsError(try AblationPropagation.File(header: header, values: []))
     }
 
+    /// Protects: the shared median (σ medians, saliency and patching
+    /// summaries) is the middle value, or the mean of the two middle ones,
+    /// and has no value for an empty list.
+    /// Fails if: an empty list reads as a median of 0 (a silent default a
+    /// summary would print as a measurement), or an even count takes one
+    /// middle value.
+    func testTheMedianOfNothingIsNotAvailable() {
+        XCTAssertNil(AblationPropagation.median([]))
+        XCTAssertEqual(AblationPropagation.median([3]), 3)
+        XCTAssertEqual(AblationPropagation.median([3, 1, 2]), 2)
+        XCTAssertEqual(AblationPropagation.median([4, 1, 3, 2]), 2.5)
+    }
+
     /// Protects: the product file's byte layout round-trips (header, then per
     /// pass per tap per unit mean |Δ| and mean Δ²), relative L2 is
     /// √(Σ mean Δ² / Σ intact mean x²), and a truncated body is refused.

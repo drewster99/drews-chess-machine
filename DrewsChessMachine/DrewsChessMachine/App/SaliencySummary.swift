@@ -40,8 +40,7 @@ struct SaliencySummary {
 
     /// The median of the defined values, nil without any.
     static func median(_ values: [Double?]) -> Double? {
-        let defined = values.compactMap { $0 }
-        return defined.isEmpty ? nil : AblationPropagation.median(defined)
+        AblationPropagation.median(values.compactMap { $0 })
     }
 
     /// The solution move (`maps.solutionPolicyIndex`) of `target`.

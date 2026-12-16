@@ -650,13 +650,24 @@ extension AblationSimilarity {
     /// changed or that is gone (a pass re-run since), and a unit recorded
     /// since that the file lacks (a widened map: its neighbours and
     /// baselines leave the new unit out). Empty when the file is current.
-    static func staleRecords(of header: Header, method: AblationMapCLI.Method, passesFolder: URL) throws -> [String] {
+    ///
+    /// A record on disk that the writer leaves out (`recordFilesLeftOut`: a
+    /// mean record of a unit this build refuses mean ablation for, such as a
+    /// gated Engram branch's whole-branch mean) is not "recorded since": a
+    /// freshly computed file never lists it. `recordFilesLeftOut` is asked
+    /// only when an unlisted record of a method some unit may refuse exists,
+    /// so a current file, and any zero file, needs no model.
+    static func staleRecords(of header: Header, method: AblationMapCLI.Method, passesFolder: URL,
+                             recordFilesLeftOut: () throws -> Set<String>) throws -> [String] {
         var stale: [String] = []
         let suffix = ".\(method.rawValue).bin"
         let listed = Set(header.records.map(\.file))
-        let current = try FileManager.default.contentsOfDirectory(atPath: passesFolder.path)
-            .filter { $0.hasSuffix(suffix) && !$0.hasPrefix("intact") }
-        for file in current.sorted() where !listed.contains(file) { stale.append("\(file) (recorded since)") }
+        let unlisted = try FileManager.default.contentsOfDirectory(atPath: passesFolder.path)
+            .filter { $0.hasSuffix(suffix) && !$0.hasPrefix("intact") && !listed.contains($0) }
+        if !unlisted.isEmpty {
+            let leftOut = AblationMapCLI.Unit.mayBeRefused(method) ? try recordFilesLeftOut() : []
+            for file in unlisted.sorted() where !leftOut.contains(file) { stale.append("\(file) (recorded since)") }
+        }
         for record in header.records {
             let url = passesFolder.appendingPathComponent(record.file)
             guard FileManager.default.fileExists(atPath: url.path) else {
@@ -666,6 +677,13 @@ extension AblationSimilarity {
             if try AblationRunIndex.trailer(ofRecordAt: url) != record.sha256 { stale.append("\(record.file) (changed)") }
         }
         return stale
+    }
+
+    /// The record files of `method` the similarity writer never reads among
+    /// `units` (the model's): those of units that do not run the method
+    /// (`AblationMapCLI.Unit.methods`, the writer's filter).
+    static func recordFilesLeftOut(units: [AblationMapCLI.Unit], method: AblationMapCLI.Method) -> Set<String> {
+        Set(units.filter { !$0.methods([method]).contains(method) }.map { "\($0.name).\(method.rawValue).bin" })
     }
 
     static func fileURL(runFolder: URL, method: AblationMapCLI.Method, subset: PuzzleSubset) -> URL {

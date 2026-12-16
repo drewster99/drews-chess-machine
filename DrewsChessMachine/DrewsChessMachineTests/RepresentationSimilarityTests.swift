@@ -308,6 +308,14 @@ final class RepresentationSimilarityTests: XCTestCase {
             models.append(extra)
             edited["models"] = models
         }
+        // An extra readback check naming no site (it would vanish from the
+        // flattened site list and past the end of the per-site pairing).
+        try refused { edited in
+            guard var agreements = edited["agreements"] as? [[String: Any]], var extra = agreements.last else { return }
+            extra["sites"] = [String]()
+            agreements.append(extra)
+            edited["agreements"] = agreements
+        }
         // A site too wide to add up (no trap, a refusal).
         try refused { edited in
             guard var sites = edited["sites"] as? [[String: Any]] else { return }

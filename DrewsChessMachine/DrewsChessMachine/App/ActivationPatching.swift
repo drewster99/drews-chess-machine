@@ -228,7 +228,18 @@ struct PatchingSummary: Codable, Sendable {
             let defined = values.compactMap { $0 }
             count = defined.count
             mean = defined.isEmpty ? nil : defined.reduce(0, +) / Double(defined.count)
-            median = defined.isEmpty ? nil : AblationPropagation.median(defined)
+            median = AblationPropagation.median(defined)
+        }
+
+        private enum CodingKeys: String, CodingKey { case count, mean, median }
+
+        /// Without defined values, `mean` and `median` are written as null
+        /// (not available), never left out of `summary.json`.
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(count, forKey: .count)
+            try container.encode(mean, forKey: .mean)
+            try container.encode(median, forKey: .median)
         }
     }
 

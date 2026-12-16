@@ -1645,3 +1645,23 @@ Run: every class touched plus every `Ablation*`, `Network3D*`, `PositionMicrosco
 | 16 | The constant-unit test passed without the writer fix | valid | the fixture searches for a constant whose old formula leaves positive rounding and fails if none |
 | 17 | Activation sample and concept probes shuffle exactly as `stableShuffle` | valid | both call it (same draws, same results) |
 
+
+## Final review — closing (2026-12-16)
+
+Leftovers of parts A and B, each verified before changing anything.
+
+| # | Item | Verdict | Resolution |
+|---|---|---|---|
+| a | `AblationPropagation.median` returned 0 for an empty list (a silent default); `SaliencyCLI`'s relative errors relied on a caller-side guard | valid | `median` returns nil for none. Callers: `SaliencyCLI` relative errors (median, p99, max all null without positions) and submission timing (null), `SaliencySummary.median` and `PatchingSummary.Distribution` (nil, as before), `PropagationCLI.describeTaps` (a tap without units is refused; its floor's `max() ?? 0` default went with it). Test: `PropagationTests.testTheMedianOfNothingIsNotAvailable` |
+| b | The mean-ablation pair chooser (`--ablation-choose-pairs`, Codex final-review 4) accepted similarity files computed from stale pass records, and checked the header with its own copy of the browser's rule | valid | the chooser uses the browser's two rules, `AblationSimilarity.mismatch` (`Expectation`: method, selection half, set, rows, model) and `AblationSimilarity.staleRecords` (re-run, gone or recorded-since records), for every method chosen. No new test: both rules are pinned by `AblationSimilarityTests`; the chooser is a CLI path |
+| c | `LogitLensCLI.tunedLenses` (lens, microscope) should validate the statistics' readback agreements | already done in part A | `tunedLenses` reads through `ActivationStatsFile.read` → `validateBlocks` → `validateAgreements` (`Agreement.validate` per site); no change |
+
+Other medians (`ActivationStatistics.median` over `Float`, `TrainingHealthWindowStatistics.median`, the Lichess bot's) already return nil for none; left as they are.
+
+### Codex review of the closing change (`codex exec -s read-only`; each finding checked)
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | `staleRecords` called a mean record the writer leaves out (a unit refusing mean ablation, e.g. an older build's gated Engram whole-branch mean) "recorded since", so a freshly computed mean file was refused by the browser and, now, the pair chooser | valid (the browser's rule predates this change) | `staleRecords` takes `recordFilesLeftOut` (`AblationSimilarity.recordFilesLeftOut`: the model's units that do not run the method, by `AblationMapCLI.Unit.methods`), asked only when an unlisted record of a refusable method exists (`Unit.mayBeRefused`, the one rule `methods` uses), so zero files and current files need no model; the browser loads the run's units only then. Test: `AblationSimilarityTests.testTheBrowserReadsOnlyTheRunsOwnCurrentFile` (call sites take the new argument — contract change; new left-out / recorded-since assertions) |
+| 2 | `PatchingSummary.Distribution` with no defined values left `mean` / `median` out of `summary.json` (synthesized `Encodable` skips nil) | valid (predates this change) | written as null. Test: `PatchingTests.testAnEmptyDistributionWritesNullMeanAndMedian` |
+| 3 | `validateAgreements`: an extra trailing agreement with `sites: []` escaped (flattening hides it; `zip` stops at the last site) | valid | one agreement per site required. Test: `RepresentationSimilarityTests.testAManifestPointingOneFoldAtAnothersBytesIsRefused` (new edit case) |

@@ -85,6 +85,22 @@ final class PatchingTests: XCTestCase {
         XCTAssertNil(ActivationPatching.restoreFraction(patched: 1, recipient: -.infinity, donor: 3))
     }
 
+    /// Protects: a distribution without defined values writes its mean and
+    /// median as null in `summary.json`, and one with values writes them.
+    /// Fails if: the keys are left out (a reader cannot tell "not available"
+    /// from a missing field) or an empty distribution reads as 0.
+    func testAnEmptyDistributionWritesNullMeanAndMedian() throws {
+        let empty = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(PatchingSummary.Distribution([nil, nil]))) as? [String: Any])
+        XCTAssertEqual(empty["count"] as? Int, 0)
+        XCTAssertTrue(empty["mean"] is NSNull)
+        XCTAssertTrue(empty["median"] is NSNull)
+        let measured = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(PatchingSummary.Distribution([1, nil, 4]))) as? [String: Any])
+        XCTAssertEqual(measured["mean"] as? Double, 2.5)
+        XCTAssertEqual(measured["median"] as? Double, 2.5)
+    }
+
     /// Protects: the receptive-field radius (the stem's and every block
     /// conv's half-kernel), the region around a square, and the encoder
     /// frame's square mapping for Black (vertical flip, round trip).

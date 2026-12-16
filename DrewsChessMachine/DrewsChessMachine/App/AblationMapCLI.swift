@@ -326,8 +326,12 @@ enum AblationMapCLI {
         /// The methods of `requested` this unit runs (zero always; mean
         /// unless refused).
         func methods(_ requested: [Method]) -> [Method] {
-            requested.filter { $0 == .zero || meanRefusal == nil }
+            requested.filter { !Self.mayBeRefused($0) || meanRefusal == nil }
         }
+
+        /// Whether some unit may refuse `method` (mean); zero ablation is
+        /// run on every unit.
+        static func mayBeRefused(_ method: Method) -> Bool { method != .zero }
 
         /// The keep feed: 1 everywhere but the removed units.
         func keep(unitCount: Int) -> [Float] {

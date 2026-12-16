@@ -128,8 +128,14 @@ final class AblationSimilarityModel {
             throw AblationSimilarity.SimilarityError.invalid("\(url.lastPathComponent) is not this run's \(method.rawValue) "
                 + "similarity on its whole set: \(mismatch)")
         }
-        let stale = try AblationSimilarity.staleRecords(of: file.header, method: method,
-                                                        passesFolder: runFolder.appendingPathComponent("passes"))
+        // The model's units are loaded only when a record the file does not
+        // list exists (to tell a record the writer leaves out from one
+        // recorded since).
+        let stale = try AblationSimilarity.staleRecords(
+            of: file.header, method: method, passesFolder: runFolder.appendingPathComponent("passes"),
+            recordFilesLeftOut: {
+                AblationSimilarity.recordFilesLeftOut(units: try OpenedMap.open(runFolder).loadModel().units, method: method)
+            })
         guard stale.isEmpty else {
             throw AblationSimilarity.SimilarityError.invalid("\(url.lastPathComponent) was computed from records that changed since "
                 + "(\(stale.count): \(stale.prefix(3).joined(separator: ", "))\(stale.count > 3 ? ", …" : "")); "

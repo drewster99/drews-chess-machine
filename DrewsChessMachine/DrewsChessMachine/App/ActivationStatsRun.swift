@@ -729,7 +729,10 @@ enum ActivationStatsFile {
     /// they are made here, once: a site whose readback network neither agreed
     /// with production nor was allowed to differ by name is never read.
     static func validateAgreements(_ manifest: Manifest) throws {
-        guard manifest.agreements.flatMap(\.sites) == manifest.sites.map(\.site) else {
+        // One check per site (an extra check naming no site would vanish in
+        // the flattened list and past the end of `zip`).
+        guard manifest.agreements.count == manifest.sites.count,
+              manifest.agreements.flatMap(\.sites) == manifest.sites.map(\.site) else {
             throw ActivationStatistics.StatisticsError.shape("the manifest's readback checks are not its sites in order")
         }
         for (agreement, site) in zip(manifest.agreements, manifest.sites) {

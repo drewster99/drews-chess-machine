@@ -170,9 +170,10 @@ enum AblationPropagation {
     }
 
     /// The median of `values` (the mean of the two middle ones for an even
-    /// count); 0 for none.
-    static func median(_ values: [Double]) -> Double {
-        guard !values.isEmpty else { return 0 }
+    /// count); nil for none, so an empty input is never reported as a
+    /// median of 0 — every caller says "not available" or refuses.
+    static func median(_ values: [Double]) -> Double? {
+        guard !values.isEmpty else { return nil }
         let sorted = values.sorted()
         let middle = sorted.count / 2
         return sorted.count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2

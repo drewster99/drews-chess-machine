@@ -286,9 +286,12 @@ enum SaliencyCLI {
             let errors = zip(gradient, finiteDifference).map {
                 InputGradientNetwork.relativeError(gradient: $0, finiteDifference: $1)
             }.sorted()
-            guard !errors.isEmpty else { return [:] }
-            return ["median": AblationPropagation.median(errors), "p99": errors[min(errors.count - 1, errors.count * 99 / 100)],
-                    "max": errors[errors.count - 1]]
+            // No position measured: each statistic is null (not available),
+            // never 0 and never a missing key.
+            guard let median = AblationPropagation.median(errors), let largest = errors.last else {
+                return ["median": NSNull(), "p99": NSNull(), "max": NSNull()]
+            }
+            return ["median": median, "p99": errors[min(errors.count - 1, errors.count * 99 / 100)], "max": largest]
         }
     }
 
@@ -305,9 +308,9 @@ enum SaliencyCLI {
             let gpu = times.compactMap(\.gpuMilliseconds).sorted()
             // Medians by the one definition (the mean of the two middle
             // values for an even count); none is null, never 0.
-            let gpuMedian: Any = gpu.isEmpty ? NSNull() : AblationPropagation.median(gpu)
+            let gpuMedian: Any = AblationPropagation.median(gpu).map { $0 as Any } ?? NSNull()
             let gpuMax: Any = gpu.last.map { $0 as Any } ?? NSNull()
-            let wallMedian: Any = wall.isEmpty ? NSNull() : AblationPropagation.median(wall)
+            let wallMedian: Any = AblationPropagation.median(wall).map { $0 as Any } ?? NSNull()
             let wallMax: Any = wall.last.map { $0 as Any } ?? NSNull()
             return ["submissions": times.count,
                     "wall_seconds_median": wallMedian, "wall_seconds_max": wallMax,

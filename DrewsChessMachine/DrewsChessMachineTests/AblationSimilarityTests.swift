@@ -312,14 +312,28 @@ final class AblationSimilarityTests: XCTestCase {
         }
         try FileManager.default.removeItem(at: widened)
         try Data(repeating: 9, count: 64).write(to: passes.appendingPathComponent("stem.ch002.mean.bin"))
-        XCTAssertEqual(try AblationSimilarity.staleRecords(of: header(records: records), method: .zero, passesFolder: passes), [],
+        let noModelForZero: () throws -> Set<String> = {
+            XCTFail("zero ablation is never left out: no model is needed")
+            return []
+        }
+        XCTAssertEqual(try AblationSimilarity.staleRecords(of: header(records: records), method: .zero, passesFolder: passes,
+                                                           recordFilesLeftOut: noModelForZero), [],
                        "another method's record is not this file's")
+        // A mean record the writer leaves out (a unit refusing mean
+        // ablation) is not recorded since; any other unlisted one is.
+        XCTAssertEqual(try AblationSimilarity.staleRecords(of: header(method: "mean", records: records), method: .mean,
+                                                           passesFolder: passes,
+                                                           recordFilesLeftOut: { ["stem.ch002.mean.bin"] }), [])
+        XCTAssertEqual(try AblationSimilarity.staleRecords(of: header(method: "mean", records: records), method: .mean,
+                                                           passesFolder: passes, recordFilesLeftOut: { [] }),
+                       ["stem.ch002.mean.bin (recorded since)"])
         try Data((0..<64).map { UInt8(63 - $0) }).write(to: recordURL)
         XCTAssertThrowsError(try AblationSimilarityModel.read(runFolder: run, method: .zero)) { error in
             XCTAssertTrue(error.localizedDescription.contains("stem.ch000.zero.bin (changed)"), error.localizedDescription)
         }
         try FileManager.default.removeItem(at: recordURL)
-        XCTAssertEqual(try AblationSimilarity.staleRecords(of: header(records: records), method: .zero, passesFolder: passes),
+        XCTAssertEqual(try AblationSimilarity.staleRecords(of: header(records: records), method: .zero, passesFolder: passes,
+                                                           recordFilesLeftOut: noModelForZero),
                        ["stem.ch000.zero.bin (gone)"])
     }
 
