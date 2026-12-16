@@ -2,9 +2,9 @@
   "_comment": "The owner's standing orders for every training run: the one place they are kept (memory notes only point here). Keys are registry.json run keys. A registry run not listed here is stopped and is restarted only on a new owner order. state: run (should be training until target_step or an owner stop), stopped (finished or stopped by the owner; restart only when asked). Record every new owner order here, with its date, in the same commit as the action it causes. scripts/dcm_monitor.py checks the live trainers against this file.",
   "runs": {
     "rmxrv": {
-      "state": "run",
+      "state": "stopped",
       "target_step": 1000000,
-      "order": "Owner 2026-12-06: keep running until the owner says stop or 1,000,000. Owner 2026-12-09 22:30: continue (exact resume from 609,000, segment 6).",
+      "order": "Owner 2026-12-06: keep running until the owner says stop or 1,000,000. Owner 2026-12-09 22:30: continue (exact resume from 609,000, segment 6). Finished 2026-12-15 20:16 at the step limit, 1,000,000 (E-0032).",
       "launcher": "experiments/20261201-mxrv-5x3x3-elite/launch-seg6.sh",
       "on_target": "Stops by itself at its step limit; write up the run (README + E-NNNN), report, push-notify."
     },

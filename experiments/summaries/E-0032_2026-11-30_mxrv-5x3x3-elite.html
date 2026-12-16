@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dcm-id" content="E-0032">
+<meta name="dcm-date" content="2026-11-30">
+<meta name="dcm-title" content="R-mxrv: 5×3×3 to 1,000,000 steps on the elite corpus">
+<meta name="dcm-status" content="complete">
+<meta name="dcm-tags" content="architecture, long-run, baseline">
+<meta name="dcm-takeaway" content="R-mxrv's 1.79M-parameter 5×3×3 network reached 1,688 mean large-set pElo over its last 100,000 steps, still gaining about 8–12 pElo per 100,000; it is the baseline every Engram and insight comparison uses.">
+<meta name="dcm-related" content="E-0029, E-0031">
+<meta name="dcm-superseded-by" content="">
+<title>E-0032 · R-mxrv: 5×3×3 to 1,000,000 steps on the elite corpus</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav class="dcm-nav"></nav>
+<header class="exp">
+<div class="exp-id"><span>E-0032</span><span>2026-11-30</span><span class="status complete">complete</span></div>
+<h1>R-mxrv: 5×3×3 to 1,000,000 steps on the elite corpus</h1>
+<div class="tags"><span class="tag">architecture</span><span class="tag">long-run</span><span class="tag">baseline</span></div>
+</header>
+
+<section>
+<h2>Question</h2>
+<p>How far does a small (1.79M-parameter) 5-block 3×3 network get on the elite corpus when the learning rate keeps cycling between 0.002 and 0.02 and never decays to small values? The owner asked for it to run to 1,000,000 trainer steps. It became the baseline for the Engram memory runs (E-0031) and the network-insight study.</p>
+</section>
+
+<section>
+<h2>Setup</h2>
+<dl class="setup">
+<dt>Runs / models</dt><dd>R-mxrv, run ID 5D17A5D6, start model <code>20261201-3-MxRV</code> (preset v5_mini_3x3: 5 blocks 3×3, 128 channels, basic25 input, SiLU, layer-norm block output, no SE / ReZero, bf16; 1,788,975 parameters). Seven segments, 2026-11-30 to 2026-12-15 20:16; ended at the step limit, 1,000,000.</dd>
+<dt>Build</dt><dd>Frozen DCM-2701-e5e79ab2 for every segment.</dd>
+<dt>Data</dt><dd>Elite corpus <code>20260704-215145-op24Gp</code>; 97,208,681 games fed (6 epochs); batch 4096.</dd>
+<dt>Method</dt><dd>Corpus replay; cosine cycle 0.002 ↔ 0.02 (10,000-step period, momentum 0.9) for the whole run; unlikelihood negative-advantage loss. Every 1,000-step checkpoint probed on the large puzzle set (90,378 puzzles) and the wide set.</dd>
+</dl>
+</section>
+
+<section>
+<h2>Findings</h2>
+<div class="tablebox"><table>
+<caption>Checkpoints: large-set pElo, NLL, top-1 and top-5 (%), and wide-set pElo (nearest probe where none at that step).</caption>
+<thead><tr><th class="n">step</th><th class="n">large pElo</th><th class="n">large NLL</th><th class="n">top-1 %</th><th class="n">top-5 %</th><th class="n">wide pElo</th></tr></thead>
+<tbody><tr><td class="n">1,000</td><td class="n">663.2</td><td class="n">4.5118</td><td class="n">8.9</td><td class="n">27.8</td><td class="n">627.9 (1,000)</td></tr><tr><td class="n">10,000</td><td class="n">1,084.1</td><td class="n">2.6855</td><td class="n">25.7</td><td class="n">61.6</td><td class="n">1,079.7</td></tr><tr><td class="n">50,000</td><td class="n">1,264.7</td><td class="n">2.2724</td><td class="n">34.1</td><td class="n">73.4</td><td class="n">1,264.0</td></tr><tr><td class="n">100,000</td><td class="n">1,404.9</td><td class="n">2.0314</td><td class="n">40.8</td><td class="n">80.0</td><td class="n">1,427.1</td></tr><tr><td class="n">200,000</td><td class="n">1,557.4</td><td class="n">1.7973</td><td class="n">48.1</td><td class="n">85.2</td><td class="n">1,570.9</td></tr><tr><td class="n">300,000</td><td class="n">1,600.0</td><td class="n">1.7377</td><td class="n">50.1</td><td class="n">86.8</td><td class="n">1,608.3</td></tr><tr><td class="n">400,000</td><td class="n">1,632.8</td><td class="n">1.6901</td><td class="n">51.7</td><td class="n">87.6</td><td class="n">1,652.5</td></tr><tr><td class="n">500,000</td><td class="n">1,671.0</td><td class="n">1.6490</td><td class="n">53.5</td><td class="n">88.6</td><td class="n">1,697.3</td></tr><tr><td class="n">600,000</td><td class="n">1,680.7</td><td class="n">1.6178</td><td class="n">53.9</td><td class="n">89.4</td><td class="n">1,707.6</td></tr><tr><td class="n">700,000</td><td class="n">1,705.2</td><td class="n">1.6003</td><td class="n">55.1</td><td class="n">89.5</td><td class="n">1,724.6</td></tr><tr><td class="n">800,000</td><td class="n">1,692.1</td><td class="n">1.6063</td><td class="n">54.5</td><td class="n">89.3</td><td class="n">1,703.4</td></tr><tr><td class="n">900,000</td><td class="n">1,705.2</td><td class="n">1.5958</td><td class="n">55.1</td><td class="n">89.6</td><td class="n">1,695.7</td></tr><tr><td class="n">1,000,000</td><td class="n">1,703.0</td><td class="n">1.6051</td><td class="n">55.0</td><td class="n">89.5</td><td class="n">1,725.6 (990,000)</td></tr></tbody>
+</table></div>
+<div class="tablebox"><table>
+<caption>Large-set pElo mean and standard deviation over each 100,000-step window (about 100 checkpoints each).</caption>
+<thead><tr><th class="n">steps</th><th class="n">mean pElo</th><th class="n">std dev</th></tr></thead>
+<tbody><tr><td class="n">0–100,000</td><td class="n">1,235.8</td><td class="n">152.6</td></tr><tr><td class="n">100,000–200,000</td><td class="n">1,466.9</td><td class="n">50.3</td></tr><tr><td class="n">200,000–300,000</td><td class="n">1,544.8</td><td class="n">36.9</td></tr><tr><td class="n">300,000–400,000</td><td class="n">1,598.8</td><td class="n">33.7</td></tr><tr><td class="n">400,000–500,000</td><td class="n">1,625.1</td><td class="n">34.9</td></tr><tr><td class="n">500,000–600,000</td><td class="n">1,641.3</td><td class="n">35.7</td></tr><tr><td class="n">600,000–700,000</td><td class="n">1,663.3</td><td class="n">27.6</td></tr><tr><td class="n">700,000–800,000</td><td class="n">1,668.7</td><td class="n">29.1</td></tr><tr><td class="n">800,000–900,000</td><td class="n">1,680.4</td><td class="n">31.0</td></tr><tr><td class="n">900,000–1,000,000</td><td class="n">1,688.3</td><td class="n">32.3</td></tr></tbody>
+</table></div>
+<figure class="chart">
+<script type="application/json">{"x": {"label": "trainer step"}, "y": {"label": "large-set pElo"}, "series": [{"name": "R-mxrv", "points": [[5000, 934.9], [10000, 1084.1], [15000, 1055.1], [20000, 1161.0], [25000, 1213.5], [30000, 1198.1], [35000, 1212.6], [40000, 1274.8], [45000, 1246.3], [50000, 1264.7], [55000, 1265.3], [60000, 1338.1], [65000, 1262.1], [70000, 1358.8], [75000, 1293.5], [80000, 1365.7], [85000, 1308.6], [90000, 1406.6], [95000, 1382.6], [100000, 1404.9], [105000, 1355.3], [110000, 1452.0], [115000, 1368.1], [120000, 1461.3], [125000, 1375.0], [130000, 1447.3], [135000, 1439.0], [140000, 1451.3], [145000, 1435.6], [150000, 1491.0], [155000, 1403.1], [160000, 1496.6], [165000, 1418.0], [170000, 1545.9], [175000, 1501.2], [180000, 1536.9], [185000, 1479.8], [190000, 1536.9], [195000, 1475.3], [200000, 1557.4], [205000, 1478.8], [210000, 1539.7], [215000, 1488.0], [220000, 1535.4], [225000, 1512.3], [230000, 1549.8], [235000, 1525.1], [240000, 1581.7], [245000, 1465.6], [250000, 1567.2], [255000, 1530.2], [260000, 1579.0], [265000, 1528.9], [270000, 1569.6], [275000, 1530.7], [280000, 1598.8], [285000, 1598.3], [290000, 1590.2], [295000, 1521.6], [300000, 1600.0], [305000, 1593.9], [310000, 1607.6], [315000, 1543.4], [320000, 1623.6], [325000, 1574.1], [330000, 1611.6], [335000, 1613.1], [340000, 1618.3], [345000, 1638.1], [350000, 1603.9], [355000, 1584.9], [360000, 1619.1], [365000, 1548.7], [370000, 1630.8], [375000, 1563.0], [380000, 1622.3], [385000, 1567.0], [390000, 1617.3], [395000, 1540.5], [400000, 1632.8], [405000, 1610.4], [410000, 1641.2], [415000, 1613.1], [420000, 1631.0], [425000, 1602.5], [430000, 1615.4], [435000, 1647.0], [440000, 1637.3], [445000, 1611.8], [450000, 1647.3], [455000, 1612.9], [460000, 1651.8], [465000, 1640.4], [470000, 1655.9], [475000, 1611.2], [480000, 1663.0], [485000, 1668.1], [490000, 1648.2], [495000, 1607.6], [500000, 1671.0], [505000, 1652.8], [510000, 1661.9], [515000, 1593.1], [520000, 1657.5], [525000, 1624.1], [530000, 1646.2], [535000, 1591.6], [540000, 1626.5], [545000, 1523.8], [550000, 1672.6], [555000, 1677.7], [560000, 1654.5], [565000, 1650.5], [570000, 1642.1], [575000, 1578.2], [580000, 1667.0], [585000, 1630.1], [590000, 1659.6], [595000, 1611.6], [600000, 1680.7], [605000, 1649.8], [610000, 1687.6], [615000, 1669.7], [620000, 1682.9], [625000, 1675.3], [630000, 1674.6], [635000, 1607.1], [640000, 1688.7], [645000, 1618.4], [650000, 1694.4], [655000, 1641.5], [660000, 1674.3], [665000, 1632.5], [670000, 1680.0], [675000, 1630.7], [680000, 1700.0], [685000, 1636.6], [690000, 1682.3], [695000, 1644.0], [700000, 1705.2], [705000, 1648.8], [710000, 1687.7], [715000, 1690.3], [720000, 1681.8], [725000, 1649.7], [730000, 1688.7], [735000, 1669.2], [740000, 1697.7], [745000, 1658.8], [750000, 1703.4], [755000, 1630.5], [760000, 1694.6], [765000, 1679.0], [770000, 1709.4], [775000, 1654.5], [780000, 1701.6], [785000, 1644.9], [790000, 1695.9], [795000, 1596.7], [800000, 1692.1], [805000, 1666.0], [810000, 1692.4], [815000, 1654.0], [820000, 1692.7], [825000, 1607.9], [830000, 1694.9], [835000, 1604.5], [840000, 1681.7], [845000, 1632.6], [850000, 1692.3], [855000, 1644.5], [860000, 1688.5], [865000, 1677.3], [870000, 1701.7], [875000, 1663.4], [880000, 1715.2], [885000, 1645.6], [890000, 1707.4], [895000, 1708.1], [900000, 1705.2], [905000, 1640.7], [910000, 1713.3], [915000, 1678.6], [920000, 1703.0], [925000, 1651.6], [930000, 1724.9], [935000, 1641.3], [940000, 1704.1], [945000, 1642.9], [950000, 1715.2], [955000, 1711.8], [960000, 1706.8], [965000, 1632.7], [970000, 1706.3], [975000, 1706.5], [980000, 1692.8], [985000, 1618.3], [990000, 1701.4], [995000, 1671.7], [1000000, 1703.0]]}]}</script>
+<figcaption>Large-set pElo every 5,000 steps.</figcaption>
+</figure>
+</section>
+
+<section>
+<h2>Interpretation</h2>
+<p>Most of the gain came early: 1,467 mean pElo by 200,000 steps, 1,625 by 500,000. The second half added about 63 pElo, slowing to 5–22 per 100,000-step window, so the curve was flattening but had not stopped rising. Single checkpoints swing about ±30 pElo with the learning-rate cycle (the largest, 1,755.5 at 913,000, is one checkpoint, not a level), so compare window means, not single points. One seed; no decayed-learning-rate ending was tried, so how much a final anneal would add is not known from this run.</p>
+</section>
+
+<section>
+<h2>Takeaway</h2>
+<p class="takeaway">R-mxrv's 1.79M-parameter 5×3×3 network reached 1,688 mean large-set pElo over its last 100,000 steps, still gaining about 8–12 pElo per 100,000; it is the baseline every Engram and insight comparison uses.</p>
+</section>
+
+<section>
+<h2>Artifacts</h2>
+<ul class="artifacts">
+<li><a href="../20261201-mxrv-5x3x3-elite/README.md">experiments/20261201-mxrv-5x3x3-elite/</a> — segments, launchers, logs, results, large-set probes (<code>large_probe.jsonl</code>).</li>
+</ul>
+</section>
+
+<section>
+<h2>Related</h2>
+<div id="related"></div>
+</section>
+<nav class="dcm-nav"></nav>
+</main>
+<script src="experiments.js"></script>
+<script src="summaries.js"></script>
+</body>
+</html>

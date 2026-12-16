@@ -590,5 +590,23 @@ window.DCM_EXPERIMENTS = [
   "takeaway": "Directional-ray Engram memories are used (mostly the file rays) but the trunk learns correspondingly less, so no Engram run beats R-mxrv at equal steps; the hashed tables themselves barely train.",
   "related": [],
   "supersededBy": null
+ },
+ {
+  "id": "E-0032",
+  "date": "2026-11-30",
+  "file": "E-0032_2026-11-30_mxrv-5x3x3-elite.html",
+  "title": "R-mxrv: 5×3×3 to 1,000,000 steps on the elite corpus",
+  "status": "complete",
+  "tags": [
+   "architecture",
+   "long-run",
+   "baseline"
+  ],
+  "takeaway": "R-mxrv's 1.79M-parameter 5×3×3 network reached 1,688 mean large-set pElo over its last 100,000 steps, still gaining about 8–12 pElo per 100,000; it is the baseline every Engram and insight comparison uses.",
+  "related": [
+   "E-0029",
+   "E-0031"
+  ],
+  "supersededBy": null
  }
 ];
