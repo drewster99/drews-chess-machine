@@ -166,7 +166,9 @@ def main():
     if tick is None or now - tick > CRON_TICK_MAX_AGE:
         actions.append(f"cron tick: last tick {tick} (expected every 5 min; check `crontab -l`)")
     for line in after:
-        if "not tracked" in line or "[ALARM]" in line:
+        # A tick that ran and failed still writes its header on time, so its freshness alone hides the failure:
+        # from 2026-12-12 to 12-16 every tick's tick.py exited 1 (no app binary to describe files with) unflagged.
+        if "not tracked" in line or "[ALARM]" in line or "exited with status" in line:
             actions.append("cron tick: " + line.strip()[:300])
     print(f"cron tick: last {tick}")
     series, _ = last_header_time(os.path.join(SERIES, "hourly.log"), r"^=== (\S+ \S+) tick")
