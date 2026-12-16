@@ -313,7 +313,8 @@ enum PatchingCLI {
         do {
             let production = try AblationMapCLI.productionRecord(file: file, probes: probes, boards: boards, classes: classes,
                                                                  chunk: options.chunk)
-            let network = try injectionNetwork(file: file, block: block, chunk: options.chunk)
+            guard probes.count >= 2 else { throw AblationError.passFailed("the pilot needs two puzzles (a neighbour donor)") }
+            let network = try injectionNetwork(file: file, block: block, chunk: min(options.chunk, probes.count))
             var intact = AblationPassRecord(classes: classes)
             var selfRecord = AblationPassRecord(classes: classes)
             var roundingEffect: Float = 0
@@ -336,14 +337,14 @@ enum PatchingCLI {
                 let selfPatched = try inject(network, boards: planes, count: count, keeps: everywhere, fills: selves)
                 roundingEffect = Float(try largest(Double(roundingEffect), outputDifference(base, selfPatched), control: "self-patch"))
                 // The positive control at full size: every board given its
-                // neighbour's values must compute exactly the neighbour's
-                // self-patch (rotated by one position).
-                let rotated = AblationMapCLI.concatenated(ArraySlice(((start + 1)..<end).map { boards[$0] } + [boards[start]]))
+                // neighbour's values (another position's) must compute
+                // exactly the neighbour's self-patch; an ignored fill would
+                // compute the board's own.
                 let neighbours = try residentFills(network, values: base.sites.mapValues { values in
                     let width = values.count / count
                     return Array(values[width...] + values[..<width])
                 }, count: count)
-                let positive = try inject(network, boards: rotated, count: count, keeps: everywhere, fills: neighbours)
+                let positive = try inject(network, boards: planes, count: count, keeps: everywhere, fills: neighbours)
                 let selfRotated = ChessNetwork.InjectionPassResult(
                     policy: rotate(selfPatched.policy, by: ChessNetwork.policySize),
                     valueProbs: rotate(selfPatched.valueProbs, by: classes), sites: [:])
@@ -480,6 +481,9 @@ enum PatchingCLI {
         /// the region group's submission (its own batch shape).
         let regionMarginDonor: Double
         let regionMarginRecipient: Double
+        /// The flip holds on the region's own baselines (its batch shape);
+        /// the region summary reads only such pairs.
+        let regionFlipHolds: Bool
         /// The patched squares of the region (board order).
         let regionSquares: [Int]
         /// Restore per single square, by board square.
@@ -497,6 +501,7 @@ enum PatchingCLI {
             case regionUnrelated = "region_unrelated"
             case regionMarginDonor = "region_margin_donor"
             case regionMarginRecipient = "region_margin_recipient"
+            case regionFlipHolds = "region_flip_holds"
             case regionSquares = "region_squares"
             case squaresMatched = "squares_matched"
             case squaresUnrelated = "squares_unrelated"
@@ -655,7 +660,7 @@ enum PatchingCLI {
         var controls: [BlockControls] = []
         for block in arch.expandedBlocks.indices {
             let started = Date()
-            let network = try injectionNetwork(file: file, block: block, chunk: chunk)
+            let network = try injectionNetwork(file: file, block: block, chunk: min(chunk, n))
             let donors = try ownActivations(network, boards: donorBoards, chunk: chunk)
             let selves = try ownActivations(network, boards: recipientBoards, chunk: chunk)
             let radius = ActivationPatching.receptiveFieldRadius(throughBlock: block, architecture: arch)
@@ -724,6 +729,43 @@ enum PatchingCLI {
         var positiveSolveDifferences: Int
     }
 
+    /// Rows `rows` of every injection site's values in `source`.
+    static func gathered(_ source: [AblationSiteID: [Float]], rows: [Int], network: ChessNetwork) throws -> [AblationSiteID: [Float]] {
+        var out: [AblationSiteID: [Float]] = [:]
+        for site in network.ablationSites {
+            guard let values = source[site.id] else { throw AblationError.passFailed("no activations of \(site.id)") }
+            out[site.id] = gather(values, rows: rows, elements: site.fillElementCount)
+        }
+        return out
+    }
+
+    /// A pass with the whole site through the fill: `recipient`'s values
+    /// everywhere but `squares`, which take `donor`'s.
+    static func patchPass(_ network: ChessNetwork, boards: [Float], count: Int, recipient: [AblationSiteID: [Float]],
+                          donor: [AblationSiteID: [Float]], squares: [Int]) throws -> ChessNetwork.InjectionPassResult {
+        var values: [AblationSiteID: [Float]] = [:]
+        var everywhere: [AblationSiteID: [Float]] = [:]
+        for site in network.ablationSites {
+            guard let base = recipient[site.id], let other = donor[site.id] else {
+                throw AblationError.passFailed("no activations of \(site.id)")
+            }
+            values[site.id] = squares.count == 64 ? other : composite(base: base, donor: other, squares: squares, units: site.unitCount)
+            everywhere[site.id] = [Float](repeating: 0, count: site.keepElementCount)
+        }
+        return try inject(network, boards: boards, count: count, keeps: everywhere,
+                          fills: try residentFills(network, values: values, count: count))
+    }
+
+    /// Each pair's frozen margin in `result` (row k for pair k).
+    static func margins(_ result: ChessNetwork.InjectionPassResult, of pairs: [MinedPair]) -> [Double] {
+        result.policy.withUnsafeBufferPointer { buffer in
+            pairs.indices.map { k in
+                let logits = UnsafeBufferPointer(rebasing: buffer[(k * ChessNetwork.policySize)..<((k + 1) * ChessNetwork.policySize)])
+                return ActivationPatching.frozenMargin(logits: logits, accepted: pairs[k].accepted, rival: pairs[k].rival)
+            }
+        }
+    }
+
     /// Block `block`'s controls and restore measures over every pair, `chunk`
     /// pairs per submission; `donors` / `selves` are P's and Q's activations
     /// at the network's injection sites, row i for pair i, from the network's
@@ -743,9 +785,6 @@ enum PatchingCLI {
                              donorBoards: [[Float]], recipientBoards: [[Float]], recipientProbes: [TacticalProbe],
                              donors: [AblationSiteID: [Float]], selves: [AblationSiteID: [Float]], radius: Int,
                              chunk: Int, classes: Int) throws -> BlockMeasurement {
-        let sites = network.ablationSites
-        let units = Dictionary(uniqueKeysWithValues: sites.map { ($0.id, $0.unitCount) })
-        let everywhere = sites.reduce(into: [AblationSiteID: [Float]]()) { $0[$1.id] = [Float](repeating: 0, count: $1.keepElementCount) }
         let all = Array(0..<64)
         var measurement = BlockMeasurement(
             results: [], donorIntact: AblationPassRecord(classes: classes), recipientIntact: AblationPassRecord(classes: classes),
@@ -759,38 +798,21 @@ enum PatchingCLI {
             let recipientPlanes = AblationMapCLI.concatenated(recipientBoards[start..<end])
             let donorPlanes = AblationMapCLI.concatenated(donorBoards[start..<end])
             func gathered(_ source: [AblationSiteID: [Float]], _ rows: [Int]) throws -> [AblationSiteID: [Float]] {
-                var out: [AblationSiteID: [Float]] = [:]
-                for site in sites {
-                    guard let values = source[site.id] else { throw AblationError.passFailed("no activations of \(site.id)") }
-                    out[site.id] = gather(values, rows: rows, elements: site.fillElementCount)
-                }
-                return out
+                try PatchingCLI.gathered(source, rows: rows, network: network)
             }
-            /// A pass with `recipient`'s values everywhere but `squares`,
-            /// which take `donor`'s.
             func patch(_ planes: [Float], count: Int, recipient: [AblationSiteID: [Float]], donor: [AblationSiteID: [Float]],
                        squares: [Int]) throws -> ChessNetwork.InjectionPassResult {
-                var values: [AblationSiteID: [Float]] = [:]
-                for site in sites {
-                    guard let base = recipient[site.id], let other = donor[site.id], let unitCount = units[site.id] else {
-                        throw AblationError.passFailed("no activations of \(site.id)")
-                    }
-                    values[site.id] = squares.count == 64 ? other : composite(base: base, donor: other, squares: squares, units: unitCount)
-                }
-                return try inject(network, boards: planes, count: count, keeps: everywhere,
-                                  fills: try residentFills(network, values: values, count: count))
+                try patchPass(network, boards: planes, count: count, recipient: recipient, donor: donor, squares: squares)
             }
             func margins(_ result: ChessNetwork.InjectionPassResult, of chunkPairs: [MinedPair]) -> [Double] {
-                result.policy.withUnsafeBufferPointer { buffer in
-                    chunkPairs.indices.map { k in
-                        let logits = UnsafeBufferPointer(rebasing: buffer[(k * ChessNetwork.policySize)..<((k + 1) * ChessNetwork.policySize)])
-                        return ActivationPatching.frozenMargin(logits: logits, accepted: chunkPairs[k].accepted, rival: chunkPairs[k].rival)
-                    }
-                }
+                PatchingCLI.margins(result, of: chunkPairs)
             }
             let own = try gathered(selves, rows)
             let matched = try gathered(donors, rows)
-            let other = try gathered(donors, rows.map { unrelated[$0] })
+            // The unrelated donors' values read at this chunk's shape, as the
+            // matched ones were (their own chunk can be another size).
+            let other = try inject(network, boards: AblationMapCLI.concatenated(ArraySlice(rows.map { donorBoards[unrelated[$0]] })),
+                                   count: count, keeps: [:], fills: try zeroFills(network, count: count), readsSites: true).sites
             // The intact passes (the production check) and the baselines.
             let zeros = try zeroFills(network, count: count)
             let recipientIntact = try inject(network, boards: recipientPlanes, count: count, keeps: [:], fills: zeros)
@@ -853,6 +875,7 @@ enum PatchingCLI {
             var regionUnrelated = regionMatched
             var regionSquares = Array(repeating: [Int](), count: count)
             var regionBaselines = Array(repeating: (donor: Double.nan, recipient: Double.nan), count: count)
+            var regionFlipHolds = [Bool](repeating: false, count: count)
             for (center, members) in groups.sorted(by: { $0.key < $1.key }) {
                 let squares = ActivationPatching.region(around: center, radius: radius)
                 let memberRows = members.map { rows[$0] }
@@ -867,10 +890,19 @@ enum PatchingCLI {
                 let recipient = try values(memberRows.map { recipientBoards[$0] })
                 let donor = try values(memberRows.map { donorBoards[$0] })
                 let unrelatedDonor = try values(memberRows.map { donorBoards[unrelated[$0]] })
-                let groupQ = margins(try patch(recipient.planes, count: size, recipient: recipient.sites, donor: recipient.sites,
-                                               squares: all), of: groupPairs)
-                let groupP = margins(try patch(donor.planes, count: size, recipient: donor.sites, donor: donor.sites,
-                                               squares: all), of: groupPairs)
+                let groupQResult = try patch(recipient.planes, count: size, recipient: recipient.sites, donor: recipient.sites,
+                                             squares: all)
+                let groupPResult = try patch(donor.planes, count: size, recipient: donor.sites, donor: donor.sites, squares: all)
+                let groupQ = margins(groupQResult, of: groupPairs)
+                let groupP = margins(groupPResult, of: groupPairs)
+                // The flip at this shape too: the region's baselines must
+                // still solve P and not Q.
+                var groupQRecord = AblationPassRecord(classes: classes)
+                var groupPRecord = AblationPassRecord(classes: classes)
+                _ = try groupQRecord.append(probes: ArraySlice(memberRows.map { recipientProbes[$0] }), policy: groupQResult.policy,
+                                            valueProbs: groupQResult.valueProbs)
+                _ = try groupPRecord.append(probes: ArraySlice(groupPairs.map(\.probe)), policy: groupPResult.policy,
+                                            valueProbs: groupPResult.valueProbs)
                 let matchedPatched = margins(try patch(recipient.planes, count: size, recipient: recipient.sites,
                                                        donor: donor.sites, squares: squares), of: groupPairs)
                 let unrelatedPatched = margins(try patch(recipient.planes, count: size, recipient: recipient.sites,
@@ -881,6 +913,7 @@ enum PatchingCLI {
                     regionUnrelated[k] = ActivationPatching.restoreFraction(patched: unrelatedPatched[j], recipient: groupQ[j],
                                                                             donor: groupP[j])
                     regionBaselines[k] = (groupP[j], groupQ[j])
+                    regionFlipHolds[k] = groupPRecord.solved[j] == 1 && groupQRecord.solved[j] == 0
                     let mover = chunkPairs[k].probe.state.currentPlayer
                     regionSquares[k] = squares.map { ActivationPatching.boardSquare(encoder: $0, mover: mover) }.sorted()
                 }
@@ -891,6 +924,7 @@ enum PatchingCLI {
                     marginDonor: mP[k], marginRecipient: mQ[k], fullMatched: fullMatchedRestore[k],
                     fullUnrelated: fullUnrelatedRestore[k], regionMatched: regionMatched[k], regionUnrelated: regionUnrelated[k],
                     regionMarginDonor: regionBaselines[k].donor, regionMarginRecipient: regionBaselines[k].recipient,
+                    regionFlipHolds: regionFlipHolds[k],
                     regionSquares: regionSquares[k], squaresMatched: squaresMatched[k], squaresUnrelated: squaresUnrelated[k]))
             }
             start = end

@@ -187,6 +187,21 @@ enum PropagationCLI {
                 + "\(probes.count) puzzles (more than one in a thousand)")
         }
         let rows = tapRecords.map { probes.count * ($0.elementsPerPosition / $0.unitCount) }
+        let tapDescriptions = try describeTaps(tapRecords, null: null, rows: rows, intactSquares: intactSquares, sigmas: sigmas)
+        let header = AblationPropagation.Header(
+            schema: AblationPropagation.schema, site: site.description, build: BuildInfo.buildNumber, git: BuildInfo.gitHash,
+            modelFileSHA256: request.modelFileSHA256, sampleIndicesSHA256: sample.indicesSHA256, puzzles: probes.count,
+            chunkPositions: request.chunkPositions,
+            agreement: .init(puzzles: probes.count, solveDifferences: differences, maxNLLDifference: maxNLL, withinTolerance: within),
+            taps: tapDescriptions, passes: passes.map { .init(unit: $0.unit.name, method: $0.method.rawValue) })
+        return try AblationPropagation.File(header: header, values: accumulators.flatMap { $0.means(rows: rows) })
+    }
+
+    /// Each tap's description: its reference σ and median, the intact mean
+    /// square per row and the null pass's largest mean |Δ|.
+    private static func describeTaps(_ tapRecords: [AblationPropagationTap], null: AblationPropagation.PassAccumulator,
+                                     rows: [Int], intactSquares: [Double],
+                                     sigmas: [String: [Double]]) throws -> [AblationPropagation.Tap] {
         let nullMeans = null.means(rows: rows)
         var tapDescriptions: [AblationPropagation.Tap] = []
         var offset = 0
@@ -201,13 +216,7 @@ enum PropagationCLI {
                 medianSigma: AblationPropagation.median(sigma), intactMeanSquareTotal: intactSquares[index] / Double(rows[index]),
                 nullPassMaxMeanAbsolute: floor))
         }
-        let header = AblationPropagation.Header(
-            schema: AblationPropagation.schema, site: site.description, build: BuildInfo.buildNumber, git: BuildInfo.gitHash,
-            modelFileSHA256: request.modelFileSHA256, sampleIndicesSHA256: sample.indicesSHA256, puzzles: probes.count,
-            chunkPositions: request.chunkPositions,
-            agreement: .init(puzzles: probes.count, solveDifferences: differences, maxNLLDifference: maxNLL, withinTolerance: within),
-            taps: tapDescriptions, passes: passes.map { .init(unit: $0.unit.name, method: $0.method.rawValue) })
-        return try AblationPropagation.File(header: header, values: accumulators.flatMap { $0.means(rows: rows) })
+        return tapDescriptions
     }
 
     /// Each unit's reference σ at `site` from R7's statistics of the run.

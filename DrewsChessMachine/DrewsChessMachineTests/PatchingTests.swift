@@ -181,6 +181,7 @@ final class PatchingTests: XCTestCase {
             let full = try XCTUnwrap(result.fullMatched, "pair \(k)")
             XCTAssertEqual(full, 1, accuracy: 1e-3, "pair \(k)")
             XCTAssertEqual(try XCTUnwrap(result.regionMatched), full, accuracy: 1e-6, "pair \(k)")
+            XCTAssertEqual(try XCTUnwrap(result.regionUnrelated), try XCTUnwrap(result.fullUnrelated), accuracy: 1e-6, "pair \(k)")
             XCTAssertEqual(result.regionSquares.count, 64)
             XCTAssertEqual(result.squaresMatched.compactMap { $0 }.count, 64, "pair \(k)")
             // The matched donor restores the margin; another pair's donor on
@@ -201,7 +202,12 @@ final class PatchingTests: XCTestCase {
         let chunkPlanes = recipientBoards.prefix(4).flatMap { $0 }
         let everywhere = [site: [Float](repeating: 0, count: siteRecord.keepElementCount)]
         func restoreByHand(_ donor: [Float], square: Int) throws -> Double {
-            let values = PatchingCLI.composite(base: own, donor: donor, squares: [square], units: siteRecord.unitCount)
+            // Built here, not by `PatchingCLI.composite`: the recipient's own
+            // values with the donor's at one square of every unit.
+            var values = own
+            for row in 0..<4 {
+                for unit in 0..<siteRecord.unitCount { values[row * width + unit * 64 + square] = donor[row * width + unit * 64 + square] }
+            }
             let fill = try network.makeResidentInjectionFill(site: site, values: values, count: 4)
             let result = try PatchingCLI.inject(network, boards: chunkPlanes, count: 4, keeps: everywhere, fills: [site: fill])
             let patched = result.policy.withUnsafeBufferPointer { buffer in
@@ -220,5 +226,58 @@ final class PatchingTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(measured.results[black].squaresUnrelated[boardSquare]),
                            try restoreByHand(other, square: encoderSquare), accuracy: 1e-9)
         }
+    }
+
+    /// Protects: a composite fill takes the donor's values on exactly the
+    /// patched squares of every unit of every row, the recipient's elsewhere.
+    /// Fails if: the composite returns the recipient (every single-square
+    /// patch a self-patch), or indexes squares within a unit wrongly.
+    func testACompositeTakesTheDonorOnThePatchedSquaresOnly() {
+        let units = 2, rows = 2, width = units * 64
+        let base = (0..<(rows * width)).map { Float($0) }
+        let donor = base.map { -$0 - 1 }
+        let mixed = PatchingCLI.composite(base: base, donor: donor, squares: [5, 63], units: units)
+        let patched = Set([5, 63, 64 + 5, 64 + 63].flatMap { [$0, width + $0] })
+        for i in mixed.indices {
+            XCTAssertEqual(mixed[i], patched.contains(i) ? donor[i] : base[i], "element \(i)")
+        }
+    }
+
+    /// Protects: the summary reads only confirmed pairs whose flip holds on
+    /// each block's baselines, and region distributions only pairs whose flip
+    /// holds at the region's shape.
+    /// Fails if: a pair whose flip vanished on a block (or a region group)
+    /// enters that block's (or region's) distribution.
+    func testTheSummaryReadsOnlyPairsWhoseFlipHolds() {
+        func result(flip: Bool, regionFlip: Bool, restore: Double) -> PatchingCLI.BlockResult {
+            PatchingCLI.BlockResult(
+                block: 0, flipHolds: flip, marginDonor: 1, marginRecipient: -1, fullMatched: restore, fullUnrelated: 0,
+                regionMatched: restore, regionUnrelated: 0, regionMarginDonor: 1, regionMarginRecipient: -1,
+                regionFlipHolds: regionFlip, regionSquares: [0], squaresMatched: Array(repeating: nil, count: 64),
+                squaresUnrelated: Array(repeating: nil, count: 64))
+        }
+        func line(_ confirmed: Bool, _ block: PatchingCLI.BlockResult) -> PatchingCLI.PairLine {
+            PatchingCLI.PairLine(
+                puzzle: "p", puzzleIndex: 0, category: "c", donorFEN: "", recipientFEN: "",
+                edit: .init(square: 0, piece: "pawn", pieceColor: "white"), editSquareName: "a8", accepted: [], rival: "",
+                unrelatedDonorPuzzle: "q", flipConfirmed: confirmed, blocks: [block])
+        }
+        let lines = [line(true, result(flip: true, regionFlip: true, restore: 1)),
+                     line(true, result(flip: true, regionFlip: false, restore: 0.5)),
+                     line(true, result(flip: false, regionFlip: true, restore: 0.25)),
+                     line(false, result(flip: true, regionFlip: true, restore: 0.125))]
+        let control = PatchingCLI.BlockControls(
+            block: 0, completeness: "full", receptiveFieldRadius: 1, globalMixing: [], intactSolveDifferences: 0,
+            intactPositions: 8, intactWithinTolerance: true, roundingEffectMaxAbsOutputDifference: 0,
+            roundingEffectSolveDifferences: 0, positiveControlMaxAbsOutputDifference: 0, positiveControlSolveDifferences: 0)
+        let summary = PatchingSummary.make(lines: lines, controls: [control])
+        XCTAssertEqual(summary.pairs, 4)
+        XCTAssertEqual(summary.confirmedPairs, 3)
+        let block = summary.blocks[0]
+        XCTAssertEqual(block.pairs, 2)
+        XCTAssertEqual(block.fullMatched.count, 2)
+        XCTAssertEqual(block.fullMatched.mean, 0.75)
+        XCTAssertEqual(block.regionMatched.count, 1)
+        XCTAssertEqual(block.regionMatched.mean, 1)
     }
 }

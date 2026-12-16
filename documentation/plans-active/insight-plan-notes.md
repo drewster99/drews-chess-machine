@@ -997,3 +997,14 @@ random fixture an unrelated full-board donor restores 0.987 on average: the fixt
 the board after block 0; "restores more" is taken as "closer to full restoration", per pair, ten times closer at least);
 σ = 0 where the stored σ rounds a nearly constant unit (65,535 equal values and one 1 ulp away) to 0 (then reported as an
 absolute change, the conservative side); the manifest schema change (no propagation product had been written).
+
+Fourth review (`2bcdea2e`): fixed in the next commit — the pilot's positive control rotated boards and fills together,
+so every board got its own values and an ignored fill passed (now the boards stay and the fills rotate: each board
+must compute its neighbour's self-patch; the DCM-3098 rung that ran the flawed control was stopped by hand, exit 143,
+before it finished); unrelated donors were gathered from their own chunk's shape (now read at the patched chunk's
+shape); the region flip is checked at the region group's shape (`region_flip_holds`, the region summary reads only
+those); the injection readback bound charged the chunk instead of the largest submission; tests: the composite tested
+on its own, the hand re-run builds its fill independently, the region's unrelated restore equals the full one at
+radius 8, and the summary's filtering on `flip_confirmed` / `flip_holds` / `region_flip_holds` is tested. Declined: a
+fixture that would show a control accumulator never updated (the fixture's controls are exactly 0 either way; the R-mxrv
+pilot's are not, and are recorded). `measureBlock`'s closures moved to static helpers (no new type-check warning).
