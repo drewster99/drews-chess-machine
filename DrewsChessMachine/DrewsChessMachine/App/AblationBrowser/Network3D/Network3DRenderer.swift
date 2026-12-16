@@ -101,9 +101,7 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
     /// `presentedTime` > 0): a draw can complete before it replaces the
     /// picture on screen, and a pick must read what the person sees.
     private var presentedSubmission = -1
-    /// Display draws that failed in a row; each is retried until
-    /// `maximumDrawRetries`, so a transient failure does not leave the view
-    /// unreadable.
+    /// Display draws that failed or were dropped in a row (`drawFailed`).
     private var consecutiveFailures = 0
     static let maximumDrawRetries = 3
     /// Whether the camera is the automatic overview (refitted to the view's
@@ -311,29 +309,48 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
                 Task { @MainActor in
                     guard let self else { return }
                     if let failure {
-                        SessionLogger.shared.log("[NETWORK-3D] a display frame failed: \(failure)")
-                        self.consecutiveFailures += 1
-                        if number == self.latestSubmission?.number, self.consecutiveFailures <= Self.maximumDrawRetries {
-                            self.redraw()
-                        }
+                        self.drawFailed(number: number, reason: failure)
                     } else {
-                        self.consecutiveFailures = 0
                         if number > self.succeededSubmission { self.succeededSubmission = number }
+                        self.resetRetriesIfShown(number: number)
                     }
                 }
             }
             drawable.addPresentedHandler { [weak self] presented in
-                guard presented.presentedTime > 0 else { return }
+                let shown = presented.presentedTime > 0
                 Task { @MainActor in
-                    guard let self, number > self.presentedSubmission else { return }
-                    self.presentedSubmission = number
+                    guard let self else { return }
+                    guard shown else {
+                        self.drawFailed(number: number, reason: "the frame was not presented (dropped)")
+                        return
+                    }
+                    if number > self.presentedSubmission { self.presentedSubmission = number }
+                    self.resetRetriesIfShown(number: number)
                 }
             }
             commandBuffer.present(drawable)
             commandBuffer.commit()
         } catch {
-            SessionLogger.shared.log("[NETWORK-3D] a display frame was not drawn: \(error.localizedDescription)")
+            drawFailed(number: nil, reason: "not drawn: \(error.localizedDescription)")
         }
+    }
+
+    /// A display draw failed or was dropped (`number` nil: it failed before
+    /// submission). The latest one is drawn again, at most
+    /// `maximumDrawRetries` times in a row, so a transient failure does not
+    /// leave the on-demand view unreadable; an older submission's failure
+    /// needs no retry (a newer draw replaces it).
+    private func drawFailed(number: Int?, reason: String) {
+        SessionLogger.shared.log("[NETWORK-3D] a display frame failed: \(reason)")
+        if let number, number != latestSubmission?.number { return }
+        consecutiveFailures += 1
+        if consecutiveFailures <= Self.maximumDrawRetries { redraw() }
+    }
+
+    /// The retry budget refills once a submission both completed and was
+    /// presented.
+    private func resetRetriesIfShown(number: Int) {
+        if number == succeededSubmission, number == presentedSubmission { consecutiveFailures = 0 }
     }
 
     // MARK: - Reading back

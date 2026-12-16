@@ -352,6 +352,12 @@ final class Network3DSceneModelTests: XCTestCase {
                            [gateSite.description: [0: -0.02]], "\(order)")
             XCTAssertEqual(Network3DPassLookup.passID(for: pick, in: ordered, method: "zero", scene: scene),
                            "engram.engram1.gate.g000.zero", "\(order)")
+            // A filter with no rate for the unit's (indexed) pass leaves it
+            // uncoloured, never coloured by the whole-site pass's rate.
+            let onlyWhole = Network3DPassLookup.costs(ordered, method: "zero", perSquare: false, scene: scene) {
+                $0.index == nil ? $0.deltaSolveRate : nil
+            }
+            XCTAssertEqual(onlyWhole, [:], "\(order)")
         }
     }
 

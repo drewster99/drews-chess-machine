@@ -162,7 +162,10 @@ enum Network3DPassLookup {
     /// same one).
     static func costs(_ passes: [AblationRun.Pass], method: String, perSquare: Bool, scene: Network3DSceneModel,
                       rate: (AblationRun.Pass) -> Double?) -> [String: [Int: Double]] {
-        var out: [String: [Int: Double]] = [:]
+        // The unit's pass first (the indexed one over a whole-site pass, as
+        // `passID` picks), then its rate: a unit whose pass has no rate is
+        // left uncoloured, never coloured by the other pass.
+        var chosen: [String: [Int: AblationRun.Pass]] = [:]
         for pass in passes where pass.method == method {
             let key: Int?
             if perSquare {
@@ -170,11 +173,11 @@ enum Network3DPassLookup {
             } else {
                 key = unitIndex(of: pass, unitCount: scene.slabIndex(site: pass.site).map { scene.slabs[$0].units })
             }
-            guard let key, let value = rate(pass) else { continue }
-            if !perSquare, !isSingleUnit(pass), out[pass.site]?[key] != nil { continue }
-            out[pass.site, default: [:]][key] = value
+            guard let key else { continue }
+            if let held = chosen[pass.site]?[key], isSingleUnit(held) || !isSingleUnit(pass) { continue }
+            chosen[pass.site, default: [:]][key] = pass
         }
-        return out
+        return chosen.mapValues { units in units.compactMapValues(rate) }.filter { !$0.value.isEmpty }
     }
 
     /// The pass of `method` a pick selects, or nil when the run has none.
