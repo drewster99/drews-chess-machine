@@ -1291,3 +1291,64 @@ and occlusion by hand). Every `Ablation*` class and `SaliencyTests`, `Checkpoint
   (the GUI is not launched unattended; the tests render each card offscreen).
 - The full test suite.
 - Full maps at other R-mxrv checkpoints (the unit card's cost history has only the 484,000 timing map's five units).
+
+## Phase 11 — the 3D view of the network (R9) (2026-12-16)
+
+**Builds.** Code `66e1c6d1` and four rounds of review fixes (`edb76d53`, `75431a34`, `0f2595e6`, `65f905dd`); no data
+command and no frozen build (the phase lists none). Decisions and the five reviews:
+`documentation/plans-active/insight-plan-notes.md` "Phase 11".
+
+### What the view is
+
+A "3D" tab in the Ablation Browser draws the whole network the run mapped: one cube per activation element of every
+site that has a tensor. For R-mxrv that is 26 sites and 191,680 cubes (input 25 × 64, 23 channel sites × 128 × 64,
+value.conv 24 × 64, value.fc1 128). A whole SE module has no tensor of its own and is named, not drawn.
+
+- **Layout.** The forward path runs left to right. A channel site is a card standing across the path, its channels laid
+  out as 8 × 8 boards in a grid (16 × 8 boards for 128 channels); each board is the channel in the encoder frame, the
+  side to move's back rank at the bottom. A hidden-unit site (value.fc1, an SE fc1) is one row of units. An Engram
+  branch's sites stand beside the trunk card it joins.
+- **Colour and size come from one quantity**, and the caption states what one colour covers:
+
+| Quantity | One value per | Source | Full colour at |
+|---|---|---|---|
+| Ablation cost per channel | channel (all its squares) | each pass's change in solve rate (`units.jsonl`) | 0.20, as the map |
+| Ablation cost per square | square, across all channels | R6's every-channel square units | the largest change shown, as the Board tab |
+| Filtered cost (per channel or square) | as above | the browser's puzzle filter or theme preview (R11); recolours as the filter changes | as above |
+| Activation mean, std, mean \|x\|, fraction > 0 | channel and square | R7's statistics files of every site | the 99th percentile of \|value\| |
+| Propagation of the selected unit | downstream channel | R8's propagation product | 1σ (grey: constant units) |
+
+  Orange / blue mark cost / gain (as everywhere in the browser); an activation's sign has its own yellow / cyan; indigo
+  marks propagation. Small grey cubes have no value for the quantity. The selected unit is drawn in the label colour.
+- **Navigation.** Drag to orbit, scroll or pinch to zoom, Reset view; a slice shows one channel of every site, or one
+  square (file and mover-relative rank) of every site with squares.
+- **A click selects the unit the colour is defined on**: the channel (or hidden unit), or for per-square cost the R6
+  square unit; every other view of the browser follows the selection. Under propagation a click lists the clicked
+  downstream unit's feeders instead. Picking reads one pixel of an instance-ID attachment drawn with the colours, never a
+  ray test, and only from a frame that is on screen.
+- **Export:** PNG of the frame on screen, drawn offscreen at the view's aspect (2,400 pixels on the longer side).
+
+The view draws only when something changes, so an idle tab puts no load on the GPU the trainer shares.
+
+### Layout preview
+
+`phase11/layout-preview-synthetic-colours.png` is R-mxrv's scene rendered offscreen by the view's own renderer, with
+**synthetic** colours (a sine of the instance index, not data) and the default camera: it shows the layout only. It was
+made by a throwaway test through the export path (not committed). The on-screen screenshot with real quantities is left
+for the owner.
+
+### Tests
+
+`Network3DSceneModelTests` (12, pure): 191,680 instances for R-mxrv, counted from the sites' shapes; picking on a channel
+site, a hidden-unit row and an Engram side slab; no two cubes share a position; the three fill rules (per unit, per
+square, per element); colour, size and slices; the statistics scale; which instances a pass covers (groups, square units,
+input planes a square cut leaves whole); the Engram gate's whole-gate pass; click-to-pixel conversion; the overview at
+landscape, square and portrait aspects. `Network3DRendererTests` (2, GPU, offscreen): the ID attachment holds the right
+instance under elements of each site kind, off centre and at instance 0, and never a hidden instance. Every `Ablation*`
+class passes.
+
+### Not done unattended
+
+- The on-screen screenshot and checks (GUI not launched): each quantity on map 4 and map 6, clicks on each site kind
+  through the live view, light and dark mode, PNG export.
+- The full test suite.

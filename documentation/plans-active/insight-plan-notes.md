@@ -1318,3 +1318,143 @@ now a non-numeric block, shown failing with the fix reverted); the board under a
 the first map at once; README wording (what is derived, the microscope's actual refusals, the product-choice
 exceptions, the folders not read). Declined: a fixture of a missing open-map index beside a readable sibling (the field
 lists each map from its own index in one loop; the real-data test reads map 6 beside map 4).
+
+## Phase 11 — 3D (R9)
+
+### Decisions
+
+1. **Files.** As planned (`App/AblationBrowser/Network3D/`: `Network3DSceneModel.swift` pure instances, layout and picking;
+   `Network3DRenderer.swift` Metal; `Network3DView.swift` the `MTKView` host), plus the pure parts the tests read
+   (`Network3DColouring.swift`: per-instance values, the three fill rules, colour and size; `Network3DQuantity.swift`:
+   the quantities and the pass lookups; `Network3DCamera.swift`), the shaders (`Network3DShaders.metal`, compiled into the
+   app's default library by the target's Metal step; the Metal toolchain is installed on this Mac), `Network3DMTKView`
+   (gestures, appearance), the tab model (`Network3DTabModel`, `@Observable`) and one-View files for the tab, stage,
+   controls, pickers, caption, notes and export. The view is the browser's "3D" center tab. `AblationCenterView` now
+   builds its tabs with `ForEach(CenterTab.allCases)` through `AblationCenterTabView` / `AblationCenterPuzzleTabView`
+   (each instance shows one fixed tab), so the tab body stays under the type-check limit with a ninth tab.
+2. **The scene is the whole network**, not only the run's mapped sites: every site of the model with a tensor
+   (`AblationRunGlossary.networkEntries`, new: the glossary's sites for the model, read from the model file the glossary
+   already reads; `entries` stays the run's sites). R-mxrv: 26 sites, 191,680 instances. A site the run did not map is
+   drawn but unmeasured. A whole SE module (a bypass with no tensor, `hasUnitTensor`) is not drawn and is named in the
+   notes.
+3. **Layout.** The forward path runs along +x, one slot per trunk site in build order (pitch 20). A channel site is a
+   card across the path: its channels are 8×8 tiles in a grid about twice as wide as tall (16 × 8 for 128), each tile one
+   channel's board in the encoder frame (tensor row 7, the mover's back rank, at the tile's bottom). A hidden-unit site
+   is a row along z. An Engram site is a side slab beside the trunk card of the slot it joins (rows, value projection,
+   gate side by side). Instance order is the readback's (`unit × squares + square`), so R7's per-square statistics map
+   onto instances without a second layout, and an instance ID is the index.
+4. **Quantities and granularity** (the view states both): ablation cost per channel (each single-unit pass's
+   `deltaSolveRate`, full at the map's 0.20); ablation cost per square (R6 every-channel square units, full at the
+   largest change shown, as R6's board view); the same two under the browser's puzzle filter or theme preview (R11: the
+   view recolours as the filter changes; a filter showing no rates says why: failed, computing, too few puzzles, or none
+   set); activation mean, std, mean |x| and fraction > 0 per channel and square (R7's files for every run site, full at
+   the 99th percentile of |value|, or the largest when a sparse statistic's 99th percentile is 0); propagation of the
+   selected unit per downstream channel (R8's rows, full at 1σ, constant units in their own grey). A quantity the run
+   cannot show (per-square cost without R6 units) is not offered. The filtered cost is its own quantity, never switched
+   to automatically.
+5. **A click selects the unit the quantity is defined on**: the unit for per-unit and per-element quantities, the square
+   unit for per-square cost (none on a row without squares, nor on an input plane a square cut leaves whole); the
+   browser's selection moves to that pass, which every other view follows. Under propagation a click sets the
+   downstream unit whose feeders the detail lists, so the shown propagation is not replaced. The selected pass's
+   elements are drawn in the selection colour at full size.
+6. **One rule for what a square cut removes** (Codex finding 1): `AblationSpatialUnits.unitsCutOnEveryChannel` (only the
+   `.perSquare` planes at the input site), extracted from the mask builder, which now calls it; the scene's colouring,
+   selection and picking use it too.
+7. **Colour and size.** Hue by sign (cost orange / gain blue for solve-rate changes; a new pair for an activation's
+   sign, yellow / cyan, since an activation is not a cost; indigo / grey for propagation), weight and edge by
+   √(|value| / full scale) as the browser's heat maps; opaque blends over the window background, so no depth sorting;
+   unmeasured small and neutral; a slice's left-out elements at edge 0 (they rasterize nothing, so the ID buffer never
+   holds them). Colours come from `AblationBrowserStyle` (NSColor variants added) resolved under the view's appearance,
+   re-resolved on a light / dark change.
+8. **Drawn on demand.** The `MTKView` is paused and redrawn only on a camera, instance, size or appearance change: the
+   GPU is shared with file-every-block, so an idle tab costs nothing. Values and instances are computed on a GCD queue;
+   a superseded request is skipped before it computes and never published; the tab does nothing while hidden.
+9. **Render command buffers do not go through `GPUSubmission`** (an MPSGraph encode-descriptor type). What is read back
+   — a pick, an exported image — is checked on its command buffer's status and error. A pick and an export read the
+   frame on screen only when the latest display submission drew the current scene, completed without error and was
+   presented (`presentedTime` > 0); an export uses that draw's camera and size. A failed, dropped or unsubmitted display
+   draw logs `[NETWORK-3D]` and is drawn again, at most 3 times in a row.
+10. **A click and an export describe the frame on screen**: the published frame carries its request, quantity, method
+    and values; clicks and export are refused while a newer request is being computed, and a click whose request,
+    frame or method changed while reading is reported, not applied.
+16. **An Engram gate** (one unit, mapped only as its whole-gate pass) is coloured by that pass and a click selects it:
+    `Network3DPassLookup.unitIndex` maps a one-unit site's whole-site pass to unit 0 (an indexed pass of the same unit
+    wins, in colouring and picking alike; a unit whose chosen pass has no rate is uncoloured). Availability of the
+    per-channel cost uses the same mapping, after the scene is laid out.
+17. **Declined: cancelling the one-time scene build and statistics load when the tab is hidden** (third review): both
+    results are kept and reused, and neither does GPU work; recolouring requests are superseded on hiding.
+11. **Camera.** Orbit (drag), zoom (scroll, pinch), slice by channel or by square (file and mover-relative rank, through
+    R6's square mapping), Reset view. The overview fits the view's aspect (the narrower field of view) and then moves in
+    while all eight bounds corners stay inside 90 % of the image.
+12. **Groups.** `units.jsonl` writes a group's `members` as the inclusive bounds `[first, last]`; `AblationRun.Pass.memberUnits`
+    reads them as a range (a malformed pair covers nothing) (Codex finding 2). `Pass.deltaSolveRate` is the one reading
+    of a pass's overall rate (the board heat uses it too).
+13. **Export (S2)**: PNG of the drawn frame, offscreen at 2,400 × 1,500 through the display's own encoder, named by model
+    and quantity.
+14. **No data command** in this phase, so no frozen build. **The on-screen screenshot needs the GUI**, which is not
+    launched unattended: the renderer is tested offscreen (`Network3DRendererTests`, the ID attachment under elements
+    of each site kind), and an offscreen render of R-mxrv's scene with synthetic colours (a throwaway test through the
+    export path, not committed) is `experiments/20261214-network-insight/phase11/layout-preview-synthetic-colours.png`.
+    The screenshot and on-screen checks are left for the owner.
+15. **Type-check warnings.** Builds ran beside file-every-block, a dashboard refresh, Spotlight and Backblaze (load
+    average 10-24). View bodies were split until a build showed none of this phase's files warning; untouched files
+    crossed the limit under the same load (`AblationBoardHeatSquareView`), so the limit is load-dependent here.
+
+### Independent review (Codex, `codex exec -s read-only`; every finding checked against the code)
+
+First review (working tree before the first commit; fixes in `66e1c6d1`):
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | R6 input cuts colour, highlight and pick broadcast planes the mask leaves whole | valid | `AblationSpatialUnits.unitsCutOnEveryChannel`, the mask's rule, used by colouring, selection and picking; tested |
+| 2 | Group `members` are `[first, last]`, read as a list | valid | `Pass.memberUnits`; `[2, 7]` fixture asserts every unit |
+| 3 | Pick / export describe a quantity still computing; generation not advanced before the statistics wait | valid | published frame (request, quantity, method, values); generation first; clicks and export only on the current frame |
+| 4 | Sparse statistic labelled "no value above 0" | valid | `statisticsScale`: 99th percentile, else the largest, named; tested |
+| 5 | "No filter" while a filter is set (too few puzzles, computing, failed) | valid | `filterAbsence` names each state |
+| 6 | ID attachment pickable before its draw succeeded | valid | see second-review row 1 |
+| 7 | Overview crops a portrait view | valid | fit by the narrower field of view; tested on portrait, square, landscape, all 8 corners |
+| 8 | Hidden tab keeps recomputing; superseded work queues up | valid | `deactivate`; superseded requests skipped before computing |
+| 9 | Test fixture's spatial JSON does not decode | valid | fixtures through the production encoder |
+| 10 | Click-to-pixel edges; live pick untested | partly | `drawablePixel` extracted and tested at 1× / 2× and edges; one ID decoder (`instance(stored:)`) for frames and picks; off-centre instance 0 tested offscreen. The live `pick(x:y:)` needs an on-screen drawable: owner check |
+| 11 | Two slice rules | valid | `Slice.shows(unit:square:)` |
+| 12 | Unbounded notes | valid | missing statistics summarized once; notes unique, scrolled in a bounded height |
+| A | Screenshot outstanding | open | GUI not launched unattended; owner |
+
+Second review (`66e1c6d1`; fixes in `edb76d53`): pick from an old or undrawn ID texture (scene versions; the per-submission rule
+of decision 9 came with the third and fourth reviews); a click applied across a method change (request and method
+rechecked); the gate neither coloured nor pickable (decision 16); stale filter rates while recomputing and a missed index
+failure (rates only for a finished filter or a hover preview; index state observed); hidden tab still observing (stops
+re-registering, queued work superseded); export framing and name vs pixels (one published frame; the display's aspect);
+no refit on resize (automatic overview kept until the camera is moved); broadcast-plane pick message; group bounds checked
+against the site and named; a draw without a drawable retried; an unnamed square reported, not shown as a number; one
+single-unit predicate; the moved doc comment restored — all valid and fixed.
+
+Third review (`edb76d53`; fixes in `75431a34`): gate-only run hid the cost views (availability via `unitIndex`); a
+repeated draw that failed left picking on (per-submission tracking); a pick before observation caught a method change
+(method compared at completion); export of a frame not yet drawn (the latest successful draw's camera and size); stale
+filter label while recomputing — valid, fixed. Cancelling the one-time loads on hiding: declined (decision 17).
+
+Fourth review (`75431a34`; fixes in `0f2595e6`): a completed frame not yet presented (presented handler); a failed draw left
+the view unreadable (bounded retry); a one-unit site's indexed and whole-site passes coloured one and picked the other
+(indexed preferred in both, tested in both orders) — valid, fixed.
+
+Fifth review (`0f2595e6`; fixes in `65f905dd`): a dropped frame and a failure before submission got no retry (one
+`drawFailed` budget for completion failures, dropped frames and pre-submission failures, refilled only by a completed
+and presented draw); a filtered rate missing for the indexed pass let the whole-site pass colour the unit (the pass is
+chosen before its rate; tested) — valid, fixed.
+
+### Tests
+
+`Network3DSceneModelTests` (12: 191,680 instances for R-mxrv; SE bypass not drawn; every instance round-trips and no two
+share a position; picking on a channel site, a hidden-unit row and an Engram side slab; the three fill rules; colour,
+size and slices; the statistics scale; pass lookup and coverage with groups, square units and malformed groups; input
+square cuts; the Engram gate's whole-gate pass; click-to-pixel; camera projection and the overview at three aspects) and
+`Network3DRendererTests` (2, GPU, offscreen: the ID attachment under elements of each site kind, off-centre instance 0,
+background; a hidden instance never in the ID attachment). Every `Ablation*` class passes (20 classes). Full suite not
+run (owner rule).
+
+### Left for the owner
+
+1. The on-screen screenshot and checks of the 3D tab (GUI not launched unattended): orbit, zoom, slices, each quantity on
+   map 4 and map 6, a click on each site kind and the live `pick` path, light and dark mode, PNG export.
+2. The full test suite.
