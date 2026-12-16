@@ -5,9 +5,10 @@ import SwiftUI
 /// saliency for the selected move (production's top move when none is
 /// selected). A FEN carries no repetition history; the view says so.
 struct PositionMicroscopeView: View {
-    let cards: AblationCardModel
+    let model: AblationBrowserModel
 
     var body: some View {
+        let cards = model.cards
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Position microscope").font(AblationBrowserStyle.title)
@@ -17,7 +18,7 @@ struct PositionMicroscopeView: View {
                     PositionMicroscopeBoardView(cards: cards)
                     PositionMicroscopeControlsView(cards: cards)
                 }
-                PositionMicroscopeResultView(cards: cards)
+                PositionMicroscopeResultView(model: model)
             }
             .padding(14)
         }

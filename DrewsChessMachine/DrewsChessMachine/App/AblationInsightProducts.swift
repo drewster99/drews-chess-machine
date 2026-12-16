@@ -48,10 +48,12 @@ struct AblationInsightProducts: Sendable {
         let value: Value
         let notChosen: [URL]
 
-        /// "folder (build N)", and how many others were found.
+        /// "folder (build N)", and the folders of the same model and set not
+        /// read (an older build, an equal build later by path, or a
+        /// less-preferred form).
         var provenance: String {
             "\(folder.lastPathComponent) (build \(build))"
-                + (notChosen.isEmpty ? "" : "; \(notChosen.count) other folder(s) of an older build not read")
+                + (notChosen.isEmpty ? "" : "; not read: " + notChosen.map(\.lastPathComponent).joined(separator: ", "))
         }
     }
 
@@ -389,6 +391,14 @@ struct LogitLensProduct: Sendable {
         let lenses: [Lens]
     }
 
+    /// What identifies a lens folder: decoded before choosing, so a newest
+    /// folder whose lens list is malformed is reported, not passed over.
+    private struct Identity: Decodable {
+        let build: Int
+        let model: InsightProductModel
+        let set: Summary.SetRef
+    }
+
     let summary: Summary
     let production: AblationPassRecord
     /// Each lens's record, keyed by its name (`raw.block2`).
@@ -399,11 +409,11 @@ struct LogitLensProduct: Sendable {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let object = try AblationInsightProducts.jsonObject(at: url)
         guard object["kind"] as? String == "logit_lens" else { return nil }
-        let summary = try JSONDecoder().decode(Summary.self, from: Data(contentsOf: url))
-        let matches = summary.model.fileSHA256 == subject.modelFileSHA256
-            && summary.set.fingerprintSHA256 == subject.setFingerprintSHA256 && summary.set.puzzles == subject.puzzles
-        return AblationInsightProducts.Candidate(build: summary.build, describesSubject: matches) {
-            try read(folder: folder, summary: summary)
+        let identity = try JSONDecoder().decode(Identity.self, from: Data(contentsOf: url))
+        let matches = identity.model.fileSHA256 == subject.modelFileSHA256
+            && identity.set.fingerprintSHA256 == subject.setFingerprintSHA256 && identity.set.puzzles == subject.puzzles
+        return AblationInsightProducts.Candidate(build: identity.build, describesSubject: matches) {
+            try read(folder: folder, summary: try JSONDecoder().decode(Summary.self, from: Data(contentsOf: url)))
         }
     }
 

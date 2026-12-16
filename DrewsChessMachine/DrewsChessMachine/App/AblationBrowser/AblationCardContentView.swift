@@ -11,9 +11,9 @@ struct AblationCardContentView: View {
         case .unit(let passID):
             AblationUnitCardView(model: model, run: run, passID: passID)
         case .puzzle:
-            AblationPuzzleCardView(cards: model.cards)
+            AblationPuzzleCardView(model: model)
         case .microscope:
-            PositionMicroscopeView(cards: model.cards)
+            PositionMicroscopeView(model: model)
         case nil:
             Text("")
         }

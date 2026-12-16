@@ -1211,3 +1211,77 @@ phase9/step_rates.py > phase9/step-rates.txt
 - `reliability-DCM-3128-8d0d978e` (the first try) was stopped by the runner: `--eval-corpus` writes its first log line
   only after reading and screening the corpus (> 120 s for 50,000 games); the retry waited up to 900 s (`LOG_WAIT`;
   nothing runs on the GPU before that line).
+
+## Phase 10 — cards: unit card, puzzle card, position microscope (A11) (2026-12-16)
+
+**Builds.** Code `77173571` and the second review's fixes (next commit); no data command and no frozen build (the phase lists
+none). Decisions and both review rounds: `documentation/plans-active/insight-plan-notes.md` "Phase 10".
+
+### What the cards are
+
+One place for every lens on a unit or a puzzle, inside the Ablation Browser. Every field names its producer and shows
+the producer's numbers or "not available: <reason>" — never a blank, a zero or a guess. No number is recomputed: the
+unit card summarizes the detail view through the detail's own functions, and the products are read as their commands
+wrote them.
+
+- **Unit card** (detail header ▸ Unit card): both methods' ablation rows; the specialist themes (R1); R7 statistics; the
+  A5 feature card's strongest board and its quiet match; the five nearest units (R2, in the detail's raw or residualized
+  mode); the downstream sites the removal moves most (R8, relative L2 and the units changed above twice their floor);
+  the site's six most selective concept probes (A3) with this unit's weight and its rank by |w| (a weight in a fitted
+  readout, not "the unit that carries the concept"); and the same unit's cost in maps of the same lineage at other
+  checkpoints.
+- **Puzzle card** (any puzzle list, an exemplar, or a clicked row of the Checkpoints tab): the puzzle; the model's top
+  five, right move's rank, margin and value from its F2 probe record; the A6 saliency maps over the board (edits,
+  occlusion, gradient × input; green supports the solution, pink opposes it) for puzzles the saliency run measured;
+  the right move's rank by depth through the raw and tuned lens (A4); the units whose removal breaks or fixes it in
+  every loaded map of the model on the set; its checkpoint history (A1: classes, first and last solve, flips, the rank
+  strip over 895 checkpoints); and the value head's view of the right and played children (A7) for missed puzzles.
+- **Position microscope** (browser header): any FEN or edited board (palette, side to move; castling rights kept only
+  while their king and rook stand home; impossible positions refused), evaluated live through the run's model: top
+  five and W/D/L, the target's rank and top move per lens, and the three saliency maps of the target (the selected move,
+  else production's top) against production's best other move. A FEN carries no repetition history. The accepted
+  move, history and breaking units appear only for a selected move on a run puzzle's position, which links its card.
+
+Cards open as the browser's one overlay: Escape, a click outside, Close or selecting another cell closes them (R3).
+Each exports its fields as CSV and the card (boards, maps, strip, fields) as PNG.
+
+### Where the cards find their data
+
+Products are found under `~/Library/Application Support/DrewsChessMachine/Insight/` by their own provenance: the
+manifest or summary must name the run's model file SHA-256 and, for per-puzzle products, its set fingerprint; the
+newest build is read and older folders are named. For map 4 (R-mxrv 782,000, large set) that is:
+
+| Field | Folder read | Not read (named on the card) |
+|---|---|---|
+| A3 probes | `concept-probes/DCM-3076-b470d873-782000` | an older build's folder of the same model, if readable (`DCM-3072-de03c390-782000`) |
+| A4 lens | `logit-lens/DCM-3076-b470d873-782000` | the DCM-3065 pilot rungs (raw lens only, older build) |
+| A6 saliency | `saliency-782000-DCM-3126-477fb254` (1,000 missed puzzles) | — |
+| A7 heads | `heads-782000-DCM-3128-8d0d978e` (40,265 misses) | — |
+| F2 moves | `probe-records/20261210-1628-iEMZ-step782000.lichess-large` | — |
+| A1 history | `history-rmxrv` (its frozen list holds the 782,000 file) | — |
+| F3 for the microscope's tuned lens | `activation-stats/DCM-3045-fef5d724-782000` (single-model, preferred) | the 772k/782k paired pass |
+
+The multi-run loader places a sibling map in the run's lineage by its model file's lineage record. Map 4's lineage
+holds the other maps of the 782,000 file (maps 1, 2, 5, 6 and earlier smoke runs; map 6, same model and set, adds its
+spatial units to the breaking units) and one readable map at another checkpoint, `timing-large-parallel` (484,000, block4.preact ch013-017, zero), which gives those five units a
+cost history (e.g. block4.preact.ch013: Δ solved −210 at 484,000). `control-ch13-484k-large` predates the current
+summary format and is listed as not read. No full map exists at another checkpoint, so most units show "the map has no
+<unit> pass" there.
+
+### Tests
+
+`AblationCardTests` (12: product choice by model, set and build; a short or missing data file and a malformed newest
+lens refused, not replaced; concept-probe layout; every field of a run without producers says why; a puzzle without
+solved bits, and another set's puzzles refused; puzzles placed by the state the network reads; the microscope's
+puzzle-only fields; board editing; the lineage loader on written model files; and map 4's cards against the views and products they
+summarize, including breaking units against the filter's lists and the 484,000 cost row) and `PositionMicroscopeTests`
+(the live reading against production, independently built lens networks at block 0 — raw and a non-identity tuned map —
+and occlusion by hand). Every `Ablation*` class and `SaliencyTests`, `CheckpointHistoryTests`, `LogitLensTests`,
+`ConceptProbeTests`, `PropagationTests` pass.
+
+### Not done unattended
+
+- Screenshots and on-screen checks of the three cards, the overlay's four closing paths and the Checkpoints row click
+  (the GUI is not launched unattended; the tests render each card offscreen).
+- The full test suite.
+- Full maps at other R-mxrv checkpoints (the unit card's cost history has only the 484,000 timing map's five units).

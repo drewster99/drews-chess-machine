@@ -164,15 +164,50 @@ final class AblationCardTests: XCTestCase {
         XCTAssertTrue(reason.contains("1 weights for 2 units"), reason)
     }
 
+    /// A lens folder: its summary (the command's keys) and the records it
+    /// lists, each `rows` rows.
+    private func writeLens(in root: URL, name: String, build: Int, lenses: [[String: Any]], rows: Int) throws {
+        let url = root.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        try writeJSON(["schema": 1, "kind": "logit_lens", "build": build, "git": "g", "blocks": 2,
+                       "model": ["file_sha256": "aaaa", "model_id": "m", "path": "/p"],
+                       "set": ["label": "s", "fingerprint_sha256": "ffff", "puzzles": rows], "lenses": lenses],
+                      to: url.appendingPathComponent("summary.json"))
+        let state = try FENParser.parse("r3k2r/ppp2ppp/2n5/3pp3/3PP3/2N5/PPP2PPP/R3K2R w KQkq - 0 1")
+        let accepted = try XCTUnwrap(LichessProbeData.parseUCI("c3d5"))
+        let probes = (0..<rows).map { TacticalProbe(name: "p\($0)", shortDescription: "p", category: .lichessFork, state: state, acceptable: [accepted]) }
+        var record = AblationPassRecord(classes: 3)
+        try record.append(probes: probes[...], policy: [Float](repeating: 0, count: rows * ChessNetwork.policySize),
+                          valueProbs: [Float](repeating: 1.0 / 3, count: rows * 3))
+        for file in ["production"] + lenses.compactMap({ $0["name"] as? String }) {
+            try AblationMapCLI.writeRecord(record, to: url.appendingPathComponent("\(file).bin"))
+        }
+    }
+
+    /// Protects: a newest lens folder whose lens list is malformed (a name
+    /// that is not its kind and block) is reported, never passed over for an
+    /// older valid build.
+    /// Fails if: identification decodes the whole summary (the malformed one
+    /// would throw there and the older folder would be read).
+    func testAMalformedNewestLensIsReportedNotReplaced() throws {
+        let root = try folder()
+        try writeLens(in: root, name: "a-old", build: 10, lenses: [["name": "raw.block1", "kind": "raw", "block": 1]], rows: 10)
+        try writeLens(in: root, name: "b-new", build: 12, lenses: [["name": "raw.block0", "kind": "raw", "block": 1]], rows: 10)
+        guard case .notAvailable(let reason) = AblationInsightProducts.discover(root: root, subject: subject).logitLens else {
+            return XCTFail("the newest folder's malformed list must be reported")
+        }
+        XCTAssertTrue(reason.contains("b-new") && reason.contains("is not a distinct lens"), reason)
+    }
+
     // MARK: - Not available
 
     /// A run folder with summaries and nothing else: no index, no model file,
     /// no analysis products, breakdowns without contrasts.
-    private func bareRun() throws -> AblationRun {
+    private func bareRun(puzzles: Int = 100) throws -> AblationRun {
         let url = try folder("AblationCardTests-run")
         try writeJSON(["schema": 2, "model_id": "m", "model_path": url.appendingPathComponent("missing.safetensors").path,
                        "model_file_sha256": "aaaa", "architecture": "a", "build": 1, "methods": ["zero", "mean"],
-                       "set": ["id": "s", "puzzles": 100, "fingerprint_sha256": "ffff"],
+                       "set": ["id": "s", "puzzles": puzzles, "fingerprint_sha256": "ffff", "breakdown_fingerprint_sha256": "bbbb"],
                        "sites": [["id": "stem", "units": 2]], "units": ["stem.ch000"]],
                       to: url.appendingPathComponent("manifest.json"))
         try writeLines([pass("stem.ch000", site: "stem", index: 0, method: "zero", solved: 45)], to: url.appendingPathComponent("units.jsonl"))
@@ -221,26 +256,73 @@ final class AblationCardTests: XCTestCase {
     /// named, and the breaking units (the bits' one consumer) not available.
     /// Fails if: a missing index suppresses the whole puzzle card, or a
     /// missing producer yields rows.
+    @MainActor
     func testAPuzzleOfARunWithoutSolvedBitsShowsWhatItHas() throws {
-        let run = try bareRun()
+        let run = try bareRun(puzzles: 1)
         let state = try FENParser.parse("r3k2r/ppp2ppp/2n5/3pp3/3PP3/2N5/PPP2PPP/R3K2R w KQkq - 0 1")
-        let accepted = try XCTUnwrap(LichessProbeData.parseUCI("c3d5"))
-        let probe = TacticalProbe(name: "p0", shortDescription: "p", category: .lichessFork, state: state, acceptable: [accepted])
-        let index = AblationRunFolder.PuzzleIndex(probes: [probe], metadata: [:], set: AblationRunFolder.SetIdentity(
-            id: "s", fingerprintSHA256: "ffff", puzzles: 1, breakdownFingerprintSHA256: "bbbb"))
-        try index.encoded().write(to: AblationRunFolder.puzzlesURL(run.folder))
+        try writePuzzles([state], in: run.folder, fingerprint: "ffff")
         let sources = AblationCardSources.load(run: run, index: nil, insightRoot: try folder("AblationCardTests-insight"))
         XCTAssertNotNil(sources.index.reason)
         let card = AblationPuzzleCard.make(run: run, puzzle: 0, sources: sources)
         XCTAssertEqual(card.board, state.board)
-        XCTAssertEqual(card.fen, index.puzzles[0].fen)
+        XCTAssertEqual(card.fen, sources.puzzle(0)?.fen)
         guard case .rows(let rows) = card.sections[0].field else { return XCTFail("the puzzle is readable") }
         XCTAssertEqual(rows.first { $0.label == "Right move(s)" }?.value, "c3d5")
         XCTAssertEqual(rows.first { $0.label == "Tags" }?.value, "none")
-        for section in card.sections.dropFirst() {
+        for section in card.sections.dropFirst() where section.title != "Units whose removal breaks it" {
             guard case .notAvailable(let reason) = section.field else { return XCTFail("\(section.title) has no producer") }
             XCTAssertFalse(reason.isEmpty, section.title)
         }
+        // The breaking units name the open map's own missing index.
+        guard case .rows(let breaking) = card.sections[4].field else { return XCTFail("each map is listed") }
+        XCTAssertTrue(breaking[0].value.hasPrefix("not available:"), breaking[0].value)
+        // The PNG draws the bare position when there is no saliency map.
+        let export = AblationPuzzleCardHeaderView.export(card)
+        XCTAssertEqual(export.boards.count, 1)
+        XCTAssertNil(export.boards.first?.map)
+        XCTAssertFalse(try AblationExport.png(AblationCardExportView(content: export)).isEmpty)
+    }
+
+    /// `states` as the run's `puzzles.json` (the app's own writer), each
+    /// accepting c3d5 (the set file's first move here).
+    private func writePuzzles(_ states: [GameState], in runFolder: URL, fingerprint: String) throws {
+        let accepted = try XCTUnwrap(LichessProbeData.parseUCI("c3d5"))
+        let probes = states.enumerated().map { k, state in
+            TacticalProbe(name: "p\(k)", shortDescription: "p", category: .lichessFork, state: state, acceptable: [accepted])
+        }
+        let index = AblationRunFolder.PuzzleIndex(probes: probes, metadata: [:], set: AblationRunFolder.SetIdentity(
+            id: "s", fingerprintSHA256: fingerprint, puzzles: states.count, breakdownFingerprintSHA256: "bbbb"))
+        try index.encoded().write(to: AblationRunFolder.puzzlesURL(runFolder))
+    }
+
+    /// Protects: `puzzles.json` read without the index is refused unless it
+    /// is the run's set, as the index loader refuses it.
+    /// Fails if: another set's puzzles are shown beside this run's rows.
+    func testPuzzlesOfAnotherSetAreRefused() throws {
+        let run = try bareRun(puzzles: 1)
+        try writePuzzles([try FENParser.parse("r3k2r/ppp2ppp/2n5/3pp3/3PP3/2N5/PPP2PPP/R3K2R w KQkq - 0 1")], in: run.folder,
+                         fingerprint: "zzzz")
+        let sources = AblationCardSources.load(run: run, index: nil, insightRoot: try folder("AblationCardTests-insight"))
+        let reason = try XCTUnwrap(sources.puzzles.reason)
+        XCTAssertTrue(reason.contains("differs from this one"), reason)
+        guard case .notAvailable = AblationPuzzleCard.make(run: run, puzzle: 0, sources: sources).sections[0].field else {
+            return XCTFail("no puzzle of another set")
+        }
+    }
+
+    /// Protects: the microscope finds a run puzzle by the state the network
+    /// reads — the halfmove clock included — and keeps every puzzle of one
+    /// position.
+    /// Fails if: the clock is dropped from the match (the third puzzle would
+    /// join the first two) or a repeated position overwrites the other.
+    func testPuzzlesArePlacedByTheStateTheNetworkReads() throws {
+        let run = try bareRun(puzzles: 3)
+        let fen = "r3k2r/ppp2ppp/2n5/3pp3/3PP3/2N5/PPP2PPP/R3K2R w KQkq - 0 1"
+        let first = try FENParser.parse(fen), later = try FENParser.parse(fen.replacingOccurrences(of: "- 0 1", with: "- 7 12"))
+        try writePuzzles([first, first, later], in: run.folder, fingerprint: "ffff")
+        let sources = AblationCardSources.load(run: run, index: nil, insightRoot: try folder("AblationCardTests-insight"))
+        XCTAssertEqual(sources.puzzlesByPosition[AblationCardSources.PositionMatch(first)], [0, 1])
+        XCTAssertEqual(sources.puzzlesByPosition[AblationCardSources.PositionMatch(later)], [2])
     }
 
     /// Protects: the microscope's puzzle-only fields appear only for a

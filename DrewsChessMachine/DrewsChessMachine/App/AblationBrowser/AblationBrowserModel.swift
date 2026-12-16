@@ -354,11 +354,20 @@ final class AblationBrowserModel {
         openCard(.puzzle(index: index))
     }
 
-    /// Opens `card` as the browser's one overlay (R3's rules close it).
+    /// Opens `card` as the browser's one overlay (R3's rules close it): every
+    /// card, and every move between cards, comes through here, so the
+    /// overlay's anchor always names the card shown.
     private func openCard(_ card: AblationCardModel.Card) {
         guard let run else { return }
         overlay.open(AblationOverlayState.Overlay(kind: .card, anchor: card.id))
+        syncPreview()
         cards.show(card, run: run, index: filter.index)
+    }
+
+    /// The microscope on `fen` (a puzzle card's "examine").
+    func openMicroscope(fen: String) {
+        cards.setBoard(fen: fen)
+        openCard(.microscope)
     }
 
     /// Why the last link to a card found no puzzle, or nil.
@@ -366,15 +375,21 @@ final class AblationBrowserModel {
 
     /// Opens the run's card of the Lichess puzzle `lichessID`: the run's row
     /// `historyIndex` when it holds that puzzle (same set), else the row
-    /// holding it. Needs the run's index (read on the first request).
+    /// holding it. Reads the run's puzzles (the cards' sources) on the first
+    /// request; a run whose puzzles cannot be read says why.
     func openPuzzleCard(lichessID: String, historyIndex: Int) {
-        guard let index = filter.index else {
-            filter.loadIndexIfNeeded()
-            cardLinkProblem = "Reading the run's index… click again once it is loaded."
+        guard let run else { return }
+        guard let sources = cards.loadedSources else {
+            cards.loadSourcesIfNeeded(run: run, index: filter.index)
+            cardLinkProblem = "Reading the run's puzzles… click again once they are read."
             return
         }
-        guard let row = index.puzzle(historyIndex).flatMap({ $0.id == lichessID ? $0.index : nil })
-                ?? index.puzzles.first(where: { $0.id == lichessID })?.index else {
+        guard let puzzles = sources.puzzles.value else {
+            cardLinkProblem = sources.puzzles.reason
+            return
+        }
+        guard let row = sources.puzzle(historyIndex).flatMap({ $0.id == lichessID ? $0.index : nil })
+                ?? puzzles.first(where: { $0.id == lichessID })?.index else {
             cardLinkProblem = "The open run has no puzzle \(lichessID)."
             return
         }

@@ -3,16 +3,16 @@ import SwiftUI
 /// A puzzle card's boards and actions: the position with its saliency map,
 /// the exports, and the position microscope on this position.
 struct AblationPuzzleCardHeaderView: View {
-    let cards: AblationCardModel
+    let model: AblationBrowserModel
     let card: AblationPuzzleCard?
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             AblationSaliencyBoardView(pieces: card?.board ?? Self.emptyBoard, maps: card?.saliency ?? [])
             VStack(alignment: .leading, spacing: 8) {
-                AblationCardExportButtonsView(content: Self.export(card), fileStem: "puzzle-\(Self.puzzleIndex(cards.open))-card")
+                AblationCardExportButtonsView(content: Self.export(card), fileStem: "puzzle-\(Self.puzzleIndex(model.cards.open))-card")
                 Button("Examine in the position microscope") {
-                    if let fen = card?.fen { cards.examine(fen: fen) }
+                    if let fen = card?.fen { model.openMicroscope(fen: fen) }
                 }
                 .disabled(card?.fen == nil)
             }

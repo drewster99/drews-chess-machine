@@ -162,11 +162,19 @@ struct AblationCardSources: Sendable {
     }
 
     /// The run's puzzles: the index's when it loaded, else `puzzles.json`
-    /// itself (a run without solved bits still has its puzzles).
+    /// itself (a run without solved bits still has its puzzles), refused
+    /// unless it is the run's set (`StoredRun.requireSameSet`: id, set and
+    /// breakdown fingerprints, count), as the index loader refuses it — a
+    /// card must never put another set's puzzle beside this set's rows.
     private static func readPuzzles(run: AblationRun, index: Part<AblationFilterIndex>) -> Part<[AblationRunFolder.IndexedPuzzle]> {
         if let index = index.value { return .value(index.puzzles) }
         do {
-            return .value(try AblationRunFolder.PuzzleIndex.read(at: AblationRunFolder.puzzlesURL(run.folder)).puzzles)
+            let puzzles = try AblationRunFolder.PuzzleIndex.read(at: AblationRunFolder.puzzlesURL(run.folder))
+            let stored = try AblationRunFolder.readStoredRun(run.folder)
+            _ = try stored.requireSameSet(AblationRunFolder.SetIdentity(
+                id: puzzles.setID, fingerprintSHA256: puzzles.setFingerprintSHA256, puzzles: puzzles.puzzles.count,
+                breakdownFingerprintSHA256: puzzles.breakdownFingerprintSHA256))
+            return .value(puzzles.puzzles)
         } catch {
             return .notAvailable("the run's puzzles cannot be read (\(error.localizedDescription))")
         }
@@ -628,9 +636,10 @@ struct AblationPuzzleCard: Sendable, Equatable {
     /// Per loaded map of the model on the set and per method: the units whose
     /// removal loses the puzzle, then those whose removal solves it.
     static func breakingField(puzzle: Int, run: AblationRun, sources: AblationCardSources) -> AblationCardField {
-        guard let index = sources.index.value else { return .notAvailable(sources.index.reason ?? "") }
+        // Each map's index stands alone: the open map's missing bits never
+        // hide a readable sibling's rows.
         var maps: [(name: String, passes: [AblationRun.Pass], index: AblationCardSources.Part<AblationFilterIndex>)] = [
-            (run.folder.lastPathComponent, run.passes, .value(index))]
+            (run.folder.lastPathComponent, run.passes, sources.index)]
         maps += sources.memberIndexes.map { ($0.member.folder.lastPathComponent, $0.member.passes, $0.index) }
         var rows: [AblationStatRow] = []
         for map in maps {
@@ -715,6 +724,20 @@ struct AblationCardExportContent: Sendable {
     var saliency: [AblationPuzzleCard.SaliencyMap] = []
     var historyRanks: [UInt8] = []
     var historySteps: [Int] = []
+
+    /// One drawn board of the export.
+    struct Board: Identifiable {
+        let pieces: [Piece?]
+        let map: AblationPuzzleCard.SaliencyMap?
+        var id: String { map?.method ?? "position" }
+    }
+
+    /// The boards the export draws: the position under each saliency map,
+    /// or once without a map; none without a position (the unit card).
+    var boards: [Board] {
+        guard let pieces else { return [] }
+        return saliency.isEmpty ? [Board(pieces: pieces, map: nil)] : saliency.map { Board(pieces: pieces, map: $0) }
+    }
 
     /// Every field as CSV rows (section, label, value).
     var table: AblationExport.Table {

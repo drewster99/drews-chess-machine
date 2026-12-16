@@ -158,11 +158,10 @@ final class AblationCardModel {
         set { if newValue != board.currentPlayer { setSideToMove(newValue) } }
     }
 
-    /// Starts the microscope on `puzzle`'s position (from a puzzle card).
-    func examine(fen: String) {
+    /// Puts `fen` on the microscope's board (a puzzle card's position).
+    func setBoard(fen: String) {
         fenText = fen
         applyFEN()
-        open = .microscope
     }
 
     nonisolated static func legalMoves(of state: GameState) -> [String] {

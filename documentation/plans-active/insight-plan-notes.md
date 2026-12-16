@@ -1297,3 +1297,17 @@ First review (working tree before the first commit; every fix is in the phase's 
 
 Regression tests were written with the fixes; the real-data test failed first on the concept-probe reader (value.fc1 has
 no square labels) and on the paired-statistics choice before decision 16.
+
+Second review (`77173571`): fixed in the next commit unless stated —
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | `puzzles.json` read alone skips the set check | valid; test shown failing with the fix reverted | `StoredRun.requireSameSet` (id, fingerprints, count) before the puzzles are used |
+| 2 | The Checkpoints link still needs the solved bits | valid | resolved through the cards' puzzles (read on the first click; their failure named) |
+| 3 | The open map's missing bits hide sibling maps' breaking units | valid | every map's index stands alone in the field; tested |
+| 4 | A malformed newest lens list is passed over for an older build | valid; test shown failing with the fix reverted | identity fields decoded before choosing, the full summary only when read |
+| 5 | Moves between cards bypass the overlay; a hover preview survives a card | valid | every card change goes through `AblationBrowserModel.openCard` (anchor set, preview cleared); the puzzle card's "examine" and the microscope's puzzle link included |
+| 6 | PNG drops the board without saliency | valid | `AblationCardExportContent.boards`: the bare position once; tested by rendering the export view |
+| 7 | Provenance calls every unread folder an older build | valid | names the unread folders |
+| 8 | Saliency picker can show no selection | valid | the selection follows the maps; no picker without maps |
+| T | No test of the position index's clock and duplicates; none of the request generation | partly | the index tested (shown failing with the clock removed); the generation guard has no test (it needs the model's GPU completion ordered by hand; left open) |

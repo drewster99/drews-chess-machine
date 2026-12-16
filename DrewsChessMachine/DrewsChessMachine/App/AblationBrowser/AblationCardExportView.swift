@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// What a card's PNG holds: its position with every saliency map, the
-/// history strip, then every field.
+/// What a card's PNG holds: its position with every saliency map (the bare
+/// position when it has none), the history strip, then every field.
 struct AblationCardExportView: View {
     let content: AblationCardExportContent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                ForEach(content.saliency, id: \.id) { map in
-                    AblationSaliencyMapBoardView(pieces: content.pieces ?? Array(repeating: nil, count: 64), map: map)
+                ForEach(content.boards, id: \.id) { board in
+                    AblationSaliencyMapBoardView(pieces: board.pieces, map: board.map)
                 }
             }
             AblationHistoryStripView(ranks: content.historyRanks, steps: content.historySteps)
