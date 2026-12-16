@@ -400,6 +400,7 @@ enum GPUStage: String, Sendable, CaseIterable {
     case dropoutStateRead = "dropout state read"
     case dropoutStateDerive = "dropout state derivation"
     case graphAudit = "fp64 graph audit"
+    case inputGradient = "input gradient"
 }
 
 /// An `NSError` from Metal or MPSGraph, kept as the facts a log line and a

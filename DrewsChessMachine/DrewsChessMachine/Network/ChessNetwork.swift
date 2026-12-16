@@ -42,6 +42,9 @@ enum ChessNetworkError: LocalizedError {
     /// A logit-lens network (`LogitLensReadout`) this architecture or build
     /// cannot make, named.
     case logitLensRefused(String)
+    /// An input-gradient network (F5, `InputGradientGraph`) this
+    /// configuration cannot make, or a pass on a network built without one.
+    case inputGradientRefused(String)
     /// A submission's feeds miss a graph input its targets need, or don't
     /// match an executable's compiled inputs (`GPUSubmission.requireFeeds` /
     /// `requireInputs`); MPSGraph itself would abort the process.
@@ -93,6 +96,8 @@ enum ChessNetworkError: LocalizedError {
             return "Ablation network refused: " + refusals.joined(separator: "; ")
         case .logitLensRefused(let reason):
             return "Logit lens refused: \(reason)"
+        case .inputGradientRefused(let reason):
+            return "Input gradient refused: \(reason)"
         case .graphInputsNotFed(let stage, let detail):
             return "GPU submission \(stage): \(detail)"
         case .engramIndexFeedMissing(let site):
@@ -421,6 +426,10 @@ final class ChessNetwork: @unchecked Sendable {
     /// The sites a propagation network measures (`ablationPropagationTaps`),
     /// in build order; empty on every other network.
     let ablationPropagationTaps: [AblationPropagationTap]
+    /// F5's margin and its gradient with respect to the input planes
+    /// (`InputGradientGraph`); nil until `enableInputGradient()` adds them.
+    /// Written and read only on `executionQueue`.
+    private var inputGradientGraph: InputGradientGraph?
     /// The inference forward pass as recorded while this network was built
     /// (`InferenceGraph`), when `init` was given a recorder; nil otherwise —
     /// every production network.
@@ -3089,6 +3098,105 @@ final class ChessNetwork: @unchecked Sendable {
         let data = MPSGraphTensorData(device: graphDevice, data: Self.makeWeightData(values, dataType: site.dataType),
                                       shape: shape, dataType: site.dataType)
         return ResidentInjectionFill(site: id, count: count, data: data)
+    }
+
+    /// Adds F5's margin and input gradient to this network's graph
+    /// (`InputGradientGraph`), as `GraphAudit` adds its gradients after the
+    /// forward graph is built. An input-gradient network is an fp32 inference
+    /// analysis network: its gradient is meant against unrounded activations,
+    /// and nothing else (BN batch statistics, masks, readbacks, taps) may sit
+    /// on the path it differentiates. Refuses a second call.
+    func enableInputGradient() throws {
+        try executionQueue.sync {
+            guard inputGradientGraph == nil else {
+                throw ChessNetworkError.inputGradientRefused("the input gradient is already built")
+            }
+            guard arch.computeDataType == .float32 else {
+                throw ChessNetworkError.inputGradientRefused("an input-gradient network is fp32 "
+                    + "(NetworkArchitecture.withComputeDataType(.float32, tail: nil)); got \(arch.computeDataType)")
+            }
+            guard bnRunningStatsAssignOps.isEmpty, bnBatchMeanTensors.isEmpty, ablationSites.isEmpty,
+                  ablationReadbackSites.isEmpty, analysisTapReadbacks.isEmpty, ablationPropagationTaps.isEmpty else {
+                throw ChessNetworkError.inputGradientRefused("an input-gradient network is an inference network with no "
+                    + "ablation sites, readback or taps")
+            }
+            inputGradientGraph = InputGradientGraph(graph: graph, input: inputPlaceholder, policyLogits: policyOutput)
+        }
+    }
+
+    /// One input-gradient pass (F5): each position's frozen margin, its
+    /// gradient with respect to the input planes (`[count, planes, 8, 8]`,
+    /// NCHW, encoder frame) and the heads' outputs, all fp32.
+    struct InputGradientPassResult: Sendable {
+        let margins: [Float]
+        let gradients: [Float]
+        let policy: [Float]
+        let valueProbs: [Float]
+    }
+
+    /// Runs `count` boards through an input-gradient network
+    /// (`InputGradientGraph`): `acceptedTargets` (`count × policySize`) holds
+    /// each position's uniform target over its accepted moves
+    /// (`InputGradientGraph.acceptedTargets`), `rivals` each position's frozen
+    /// rival policy index. One submission computes the forward pass, the
+    /// margins and their gradients together.
+    func evaluateInputGradient(boards: [Float], count: Int, acceptedTargets: [Float],
+                               rivals: [Int32]) async throws -> InputGradientPassResult {
+        try await enqueue {
+            try self.internalEvaluateInputGradient(boards: boards, count: count, acceptedTargets: acceptedTargets,
+                                                   rivals: rivals)
+        }
+    }
+
+    private func internalEvaluateInputGradient(boards: [Float], count: Int, acceptedTargets: [Float],
+                                               rivals: [Int32]) throws -> InputGradientPassResult {
+        try requireLoadedWeights("evaluateInputGradient")
+        guard let gradientGraph = inputGradientGraph else {
+            throw ChessNetworkError.inputGradientRefused("this network was not built with inputGradient")
+        }
+        let planeElements = arch.inputPlanes * Self.boardSize * Self.boardSize
+        guard count >= 1, boards.count == count * planeElements else {
+            throw ChessNetworkError.boardSizeMismatch(expected: count * planeElements, got: boards.count)
+        }
+        guard acceptedTargets.count == count * Self.policySize, rivals.count == count,
+              rivals.allSatisfy({ $0 >= 0 && Int($0) < Self.policySize }) else {
+            throw ChessNetworkError.inputGradientRefused(
+                "\(count) positions need \(count * Self.policySize) target values and \(count) rivals in 0..<\(Self.policySize); "
+                    + "got \(acceptedTargets.count) and \(rivals.count)")
+        }
+        if let row = InputGradientNetwork.firstInvalidTargetRow(acceptedTargets, rivals: rivals) {
+            throw ChessNetworkError.inputGradientRefused("position \(row)'s target is not a distribution over accepted moves "
+                + "excluding its rival (InputGradientNetwork.acceptedTargets)")
+        }
+        let entry = try batchInputEntryAfterPendingBaseline(for: count, site: "evaluateInputGradient")
+        return try autoreleasepool {
+            Self.writeInferenceInput(boards, into: entry.ndArray)
+            try boards.withUnsafeBufferPointer { buf in
+                try writeEngramIndices(planes: buf, positions: count,
+                                       into: entry.engramIndicesNDArray, site: "evaluateInputGradient")
+            }
+            var feeds = entry.feeds
+            let targetData = acceptedTargets.withUnsafeBytes { Data($0) }
+            feeds[gradientGraph.acceptedTargetPlaceholder] = MPSGraphTensorData(
+                device: graphDevice, data: targetData, shape: [NSNumber(value: count), NSNumber(value: Self.policySize)],
+                dataType: .float32)
+            let rivalData = rivals.withUnsafeBytes { Data($0) }
+            feeds[gradientGraph.rivalPlaceholder] = MPSGraphTensorData(
+                device: graphDevice, data: rivalData, shape: [NSNumber(value: count)], dataType: .int32)
+            let results = try GPUSubmission.runGraph(
+                graph, on: commandQueue, feeds: feeds,
+                targetTensors: [gradientGraph.margin, gradientGraph.inputGradient, policyOutput, valueProbs],
+                targetOperations: nil, stage: .inputGradient, work: .positions(count))
+            guard let marginData = results[gradientGraph.margin], let gradientData = results[gradientGraph.inputGradient],
+                  let policyData = results[policyOutput], let probsData = results[valueProbs] else {
+                throw ChessNetworkError.outputMissing("input-gradient pass margin / gradient / policy / value")
+            }
+            return InputGradientPassResult(
+                margins: Self.readFloatsFP32(from: marginData, count: count),
+                gradients: Self.readFloatsFP32(from: gradientData, count: count * planeElements),
+                policy: Self.readFloatsFP32(from: policyData, count: count * Self.policySize),
+                valueProbs: Self.readFloatsFP32(from: probsData, count: count * arch.valueHeadClasses))
+        }
     }
 
     /// One injection pass: the heads' outputs, and (when asked) each

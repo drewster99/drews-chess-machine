@@ -285,3 +285,127 @@ struct CorpusEvaluationGameSelection: Equatable, Sendable {
         }
     }
 }
+
+/// Reliability bins of a probability forecast against a yes / no outcome:
+/// equal-width bins on [0, 1] (a forecast of exactly 1 falls in the last), per
+/// bin the count, the forecasts' sum and the outcomes that happened. Used for
+/// the value head's W/D/L calibration (`ValueReliability`) and the policy's
+/// top-1 calibration (`HeadAgreement`, A7).
+struct ReliabilityBins: Equatable, Sendable {
+    static let defaultBinCount = 10
+
+    let binCount: Int
+    private(set) var counts: [Int]
+    private(set) var forecastSums: [Double]
+    private(set) var occurred: [Int]
+
+    init(binCount: Int = Self.defaultBinCount) {
+        precondition(binCount >= 1, "ReliabilityBins needs a bin")
+        self.binCount = binCount
+        counts = Array(repeating: 0, count: binCount)
+        forecastSums = Array(repeating: 0, count: binCount)
+        occurred = Array(repeating: 0, count: binCount)
+    }
+
+    /// The bin of forecast `p` (clamped into [0, 1] only at the ends: a
+    /// forecast outside it is a caller defect).
+    func bin(of p: Double) -> Int {
+        precondition(p.isFinite && p >= 0 && p <= 1, "ReliabilityBins: forecast \(p) outside [0, 1]")
+        return min(Int(p * Double(binCount)), binCount - 1)
+    }
+
+    mutating func add(forecast p: Double, occurred happened: Bool) {
+        let b = bin(of: p)
+        counts[b] += 1
+        forecastSums[b] += p
+        if happened { occurred[b] += 1 }
+    }
+
+    var total: Int { counts.reduce(0, +) }
+
+    /// Expected calibration error: Σ_b (n_b / N)·|mean forecast_b − frequency_b|;
+    /// nil with nothing added.
+    var expectedCalibrationError: Double? {
+        let n = total
+        guard n > 0 else { return nil }
+        var sum = 0.0
+        for b in 0..<binCount where counts[b] > 0 {
+            let count = Double(counts[b])
+            sum += count / Double(n) * abs(forecastSums[b] / count - Double(occurred[b]) / count)
+        }
+        return sum
+    }
+
+    /// Per bin: range, count, mean forecast and observed frequency (nil in
+    /// an empty bin).
+    var jsonObject: [[String: Any]] {
+        (0..<binCount).map { b in
+            let count = counts[b]
+            let meanForecast: Any = count > 0 ? forecastSums[b] / Double(count) : NSNull()
+            let frequency: Any = count > 0 ? Double(occurred[b]) / Double(count) : NSNull()
+            return ["low": Double(b) / Double(binCount), "high": Double(b + 1) / Double(binCount), "count": count,
+                    "mean_forecast": meanForecast, "frequency": frequency]
+        }
+    }
+}
+
+/// The value head's calibration on scored positions (A7's reliability
+/// extension of `--eval-corpus`): reliability bins per W/D/L class, the
+/// multi-class Brier score Σ_c (p_c − y_c)² and the log score −ln p(result)
+/// (the position's `ValueScore.crossEntropy`, the one definition), both
+/// averaged over positions.
+struct ValueReliability: Equatable, Sendable {
+    private(set) var bins: [WDLClass: ReliabilityBins] = [
+        .win: ReliabilityBins(), .draw: ReliabilityBins(), .loss: ReliabilityBins(),
+    ]
+    private(set) var positions = 0
+    private(set) var brierSum = 0.0
+    private(set) var logScoreSum = 0.0
+
+    /// One position's Brier score.
+    static func brier(_ probabilities: WDLProbabilities, result: WDLClass) -> Double {
+        WDLClass.allCases.reduce(0) { sum, c in
+            let y = c == result ? 1.0 : 0.0
+            let p = probabilities.probability(of: c)
+            return sum + (p - y) * (p - y)
+        }
+    }
+
+    mutating func add(_ probabilities: WDLProbabilities, result: WDLClass, score: ValueScore) {
+        positions += 1
+        for c in WDLClass.allCases {
+            // A softmax probability may round a hair outside [0, 1]; the
+            // forecast is clamped for binning only.
+            bins[c, default: ReliabilityBins()].add(forecast: min(max(probabilities.probability(of: c), 0), 1),
+                                                    occurred: c == result)
+        }
+        brierSum += Self.brier(probabilities, result: result)
+        logScoreSum += score.crossEntropy
+    }
+
+    mutating func merge(_ other: ValueReliability) {
+        positions += other.positions
+        brierSum += other.brierSum
+        logScoreSum += other.logScoreSum
+        for c in WDLClass.allCases {
+            guard let theirs = other.bins[c] else { continue }
+            var mine = bins[c] ?? ReliabilityBins(binCount: theirs.binCount)
+            mine.merge(theirs)
+            bins[c] = mine
+        }
+    }
+
+    var brier: Double? { positions > 0 ? brierSum / Double(positions) : nil }
+    var logScore: Double? { positions > 0 ? logScoreSum / Double(positions) : nil }
+}
+
+extension ReliabilityBins {
+    mutating func merge(_ other: ReliabilityBins) {
+        precondition(binCount == other.binCount, "merging \(binCount) bins with \(other.binCount)")
+        for b in 0..<binCount {
+            counts[b] += other.counts[b]
+            forecastSums[b] += other.forecastSums[b]
+            occurred[b] += other.occurred[b]
+        }
+    }
+}

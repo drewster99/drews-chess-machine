@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// `--eval-corpus <corpus id or folder> --eval-model <file|folder> [--eval-model …]
-/// [--eval-games N] [--eval-from-end] [--eval-out <file>] [--eval-out-overwrite]`:
+/// [--eval-games N] [--eval-from-end] [--eval-out <file>] [--eval-out-overwrite] [--eval-reliability]`:
 /// policy and value loss of saved models on the positions of a game corpus,
 /// one JSON line per model, then exit (no GUI). Read-only: the corpus is
 /// opened through `GameCorpus.openReadOnly` and the models through
@@ -53,6 +53,13 @@ import Foundation
 /// scores the same encoded batches as the plain line (one replay), and adds
 /// one line per model and arm with an `affine` object.
 ///
+/// **Reliability** (`--eval-reliability`; `NETWORK_INSIGHT_PLAN.md` A7):
+/// each game contributes one position, at a ply drawn uniformly from its
+/// moves (stream `eval.reliability`, seed 13), so the positions are
+/// independent games; every metric of the line is over those positions, and
+/// the line adds a `reliability` object: reliability bins per W/D/L class,
+/// the multi-class Brier score and the log score (`ValueReliability`).
+///
 /// Threading: the corpus read, the replay and the encoding run on the
 /// launching (main) thread; only the forward passes cross into Swift
 /// concurrency, one `runBlocking` per batch, and each batch is scored inside
@@ -72,6 +79,10 @@ enum EvalCorpusCLI {
     static let affineFlag = "--eval-affine"
     /// The `--ablation-affine` run folder whose means the arms use.
     static let affineMeansFlag = "--eval-affine-means"
+    /// One position per game, and the value head's reliability (A7).
+    static let reliabilityFlag = "--eval-reliability"
+    static let reliabilityStreamName = "eval.reliability"
+    static let reliabilitySeed: UInt64 = 13
 
     static let defaultGameCount = 50_000
     /// Positions per forward pass.
@@ -100,6 +111,8 @@ enum EvalCorpusCLI {
         /// Affine arms, in command-line order.
         var affine: [AffineArm] = []
         var affineMeansRun: String?
+        /// One position per game, with the reliability object.
+        var reliability = false
     }
 
     /// One `--eval-affine` arm.
@@ -120,7 +133,7 @@ enum EvalCorpusCLI {
     /// YES` when launched from Xcode) and its value.
     static func parseOptions(_ rawArgs: [String]) throws -> Options {
         let valueFlags: Set<String> = [corpusFlag, modelFlag, gamesFlag, outFlag, affineMeansFlag]
-        let booleanFlags: Set<String> = [fromEndFlag, replaceOutFlag]
+        let booleanFlags: Set<String> = [fromEndFlag, replaceOutFlag, reliabilityFlag]
         var values: [String: [String]] = [:]
         var present: Set<String> = []
         var affine: [AffineArm] = []
@@ -197,7 +210,7 @@ enum EvalCorpusCLI {
         return Options(corpusArgument: corpus, modelPaths: models, gameCount: gameCount,
                        origin: present.contains(fromEndFlag) ? .end : .start,
                        outPath: outPath, replaceExistingOut: replaceExistingOut,
-                       affine: affine, affineMeansRun: affineMeansRun)
+                       affine: affine, affineMeansRun: affineMeansRun, reliability: present.contains(reliabilityFlag))
     }
 
     /// Never returns when `--eval-corpus` is on the command line. Main
@@ -265,9 +278,12 @@ enum EvalCorpusCLI {
             fail("error: none of the \(selection.requestedGames) selected game(s) has a replayable position "
                  + "(\(screening.skips.summary))", code: .corpusUnusable)
         }
+        // With --eval-reliability, the one ply each replayable game is scored at.
+        let selectedPlies = options.reliability ? reliabilityPlies(moveCounts: screening.games.map(\.record.moves.count)) : nil
+        let scoredPositions = selectedPlies?.count ?? screening.positionCount
         progress("corpus \(corpus.corpusID): games \(selection.gameRange.lowerBound)..<\(selection.gameRange.upperBound) "
                  + "of \(selection.corpusGames) (\(selection.origin.rawValue)); \(screening.games.count) game(s), "
-                 + "\(screening.positionCount) position(s) to score; skipped: \(screening.skips.summary); "
+                 + "\(scoredPositions) position(s) to score; skipped: \(screening.skips.summary); "
                  + "\(models.count) model(s)")
 
         /// Print one encoded line and append it to `--eval-out`; a failed
@@ -292,14 +308,14 @@ enum EvalCorpusCLI {
             let started = DispatchTime.now()
             var lines: [Data] = []
             do {
-                let evaluations = try evaluate(modelURL: model, games: screening.games,
-                                               totalPositions: screening.positionCount, affine: options.affine,
+                let evaluations = try evaluate(modelURL: model, games: screening.games, selectedPlies: selectedPlies,
+                                               totalPositions: scoredPositions, affine: options.affine,
                                                affineMeansRun: options.affineMeansRun)
                 let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000
                 for evaluation in evaluations {
                     lines.append(try ProbeModelCLI.encodeLine(record(of: evaluation, modelURL: model, corpus: corpus,
                                                                      selection: selection, screening: screening,
-                                                                     elapsedMs: elapsedMs)))
+                                                                     reliability: options.reliability, elapsedMs: elapsedMs)))
                 }
             } catch {
                 failedModels.append(model.path)
@@ -592,6 +608,8 @@ enum EvalCorpusCLI {
     private struct ModelEvaluation {
         let file: ModelCheckpointFile
         let tally: CorpusEvaluationTally
+        /// Over the same positions as `tally`; reported with `--eval-reliability`.
+        let reliability: ValueReliability
         let gamesScored: Int
         /// The affine arm scored with the affine run folder and the means'
         /// digest it used, or nil for the plain network.
@@ -676,7 +694,7 @@ enum EvalCorpusCLI {
     }
 
     private enum BatchScoring: Sendable {
-        case scored(CorpusEvaluationTally)
+        case scored(CorpusEvaluationTally, ValueReliability)
         case nonFinite(positions: Int)
         case outputSizeMismatch(policy: Int, wdl: Int)
     }
@@ -684,6 +702,7 @@ enum EvalCorpusCLI {
     private static func evaluate(
         modelURL: URL,
         games: [(corpusIndex: Int, record: GameRecord)],
+        selectedPlies: [Int]?,
         totalPositions: Int,
         affine: [AffineArm],
         affineMeansRun: String?
@@ -703,6 +722,7 @@ enum EvalCorpusCLI {
             try prepareAffine(affine, run: $0, file: file, modelURL: modelURL, baseWeights: baseWeights)
         } ?? []
         var armTallies = [CorpusEvaluationTally](repeating: CorpusEvaluationTally(), count: arms.count)
+        var armReliabilities = [ValueReliability](repeating: ValueReliability(), count: arms.count)
 
         let encoding = network.inputEncoding
         let tensorLength = BoardEncoder.tensorLength(for: encoding)
@@ -710,6 +730,9 @@ enum EvalCorpusCLI {
         var boards = [Float](repeating: 0, count: capacity * tensorLength)
         var targets = BatchTargets()
         var tally = CorpusEvaluationTally()
+        var reliability = ValueReliability()
+        // Bins only when the line reports them (one position per game).
+        let collectsReliability = selectedPlies != nil
         var scoredPositions = 0
         var lastReport = DispatchTime.now()
         let started = lastReport
@@ -721,14 +744,15 @@ enum EvalCorpusCLI {
             let outcome = SyncBox<BatchScoring?>(nil)
             try runBlocking {
                 try await network.evaluateBatched(batchBoards: batchBoards, count: batchTargets.count) { policy, _, wdl in
-                    outcome.value = score(batchTargets, policy: policy, wdl: wdl)
+                    outcome.value = score(batchTargets, policy: policy, wdl: wdl, collectsReliability: collectsReliability)
                 }
             }
             switch outcome.value {
             case .none:
                 throw EvalCorpusError.forwardPassReturnedNoResult
-            case .scored(let batchTally):
+            case .scored(let batchTally, let batchReliability):
                 tally.merge(batchTally)
+                reliability.merge(batchReliability)
             case .nonFinite(let positions):
                 throw EvalCorpusError.nonFiniteOutputs(positions: positions, of: batchTargets.count)
             case let .outputSizeMismatch(policy, wdl):
@@ -741,11 +765,14 @@ enum EvalCorpusCLI {
                         boards: batchBoards, count: batchTargets.count, feeds: [prepared.site: prepared.feed], readback: .outputs)
                 }
                 let scoring = result.policy.withUnsafeBufferPointer { policy in
-                    result.valueProbs.withUnsafeBufferPointer { wdl in score(batchTargets, policy: policy, wdl: wdl) }
+                    result.valueProbs.withUnsafeBufferPointer { wdl in
+                        score(batchTargets, policy: policy, wdl: wdl, collectsReliability: collectsReliability)
+                    }
                 }
                 switch scoring {
-                case .scored(let batchTally):
+                case .scored(let batchTally, let batchReliability):
                     armTallies[k].merge(batchTally)
+                    armReliabilities[k].merge(batchReliability)
                 case .nonFinite(let positions):
                     throw EvalCorpusError.nonFiniteOutputs(positions: positions, of: batchTargets.count)
                 case let .outputSizeMismatch(policy, wdl):
@@ -765,9 +792,19 @@ enum EvalCorpusCLI {
             }
         }
 
-        for game in games {
+        for (gameOffset, game) in games.enumerated() {
             let engine = ChessGameEngine(adjudication: .serverAuthoritative)
             for (ply, move) in game.record.moves.enumerated() {
+                // With one position per game, every other ply is only replayed.
+                if let selectedPlies, selectedPlies[gameOffset] != ply {
+                    do {
+                        try engine.applyMoveAndAdvance(move)
+                    } catch {
+                        throw EvalCorpusError.screenedGameNotReplayable(gameIndex: game.corpusIndex, ply: ply,
+                                                                        reason: error.localizedDescription)
+                    }
+                    continue
+                }
                 let state = engine.state
                 let legalMoves = engine.currentLegalMoves
                 guard let playedOffset = legalMoves.firstIndex(of: move) else {
@@ -802,10 +839,12 @@ enum EvalCorpusCLI {
         if targets.count > 0 {
             try scoreBatch()
         }
-        var evaluations = [ModelEvaluation(file: file, tally: tally, gamesScored: games.count, affine: nil)]
+        var evaluations = [ModelEvaluation(file: file, tally: tally, reliability: reliability, gamesScored: games.count,
+                                           affine: nil)]
         if let run = affineMeansRun {
             for (k, prepared) in arms.enumerated() {
-                evaluations.append(ModelEvaluation(file: file, tally: armTallies[k], gamesScored: games.count,
+                evaluations.append(ModelEvaluation(file: file, tally: armTallies[k], reliability: armReliabilities[k],
+                                                   gamesScored: games.count,
                                                    affine: (prepared.arm, run, prepared.meansSHA256)))
             }
         }
@@ -818,13 +857,15 @@ enum EvalCorpusCLI {
     /// whole batch `.nonFinite`.
     private static func score(_ targets: BatchTargets,
                               policy: UnsafeBufferPointer<Float>,
-                              wdl: UnsafeBufferPointer<Float>) -> BatchScoring {
+                              wdl: UnsafeBufferPointer<Float>,
+                              collectsReliability: Bool) -> BatchScoring {
         let policySize = ChessNetwork.policySize
         guard policy.count == targets.count * policySize, wdl.count == targets.count * 3 else {
             return .outputSizeMismatch(policy: policy.count, wdl: wdl.count)
         }
         var nonFinite = 0
         var tally = CorpusEvaluationTally()
+        var reliability = ValueReliability()
         var legalLogits: [Float] = []
         legalLogits.reserveCapacity(MoveSampler.scratchCapacity)
         for position in 0..<targets.count {
@@ -856,8 +897,11 @@ enum EvalCorpusCLI {
             let probabilities = WDLProbabilities(win: Double(win), draw: Double(draw), loss: Double(loss))
             let valueScore = CorpusEvaluationMetrics.valueScore(probabilities: probabilities, result: targets.results[position])
             tally.add(ply: targets.plies[position], policy: policyScore, value: valueScore, probabilities: probabilities)
+            if collectsReliability {
+                reliability.add(probabilities, result: targets.results[position], score: valueScore)
+            }
         }
-        return nonFinite > 0 ? .nonFinite(positions: nonFinite) : .scored(tally)
+        return nonFinite > 0 ? .nonFinite(positions: nonFinite) : .scored(tally, reliability)
     }
 
     // MARK: - Output
@@ -876,12 +920,39 @@ enum EvalCorpusCLI {
         return object
     }
 
+    /// One ply per game, uniform over its moves, from the seeded stream:
+    /// the same plies for every model and arm of a run. Every game has a
+    /// move (screening skips empty games).
+    static func reliabilityPlies(moveCounts: [Int]) -> [Int] {
+        var generator = DCMRandomStreams(masterSeed: reliabilitySeed).generator(.probe(name: reliabilityStreamName, trainerStep: 0))
+        return moveCounts.map { count in
+            precondition(count >= 1, "a screened game has at least one move")
+            return Int.random(in: 0..<count, using: &generator)
+        }
+    }
+
+    /// The `reliability` object: one position per game, per class the bins
+    /// and their expected calibration error, the Brier and log scores.
+    static func reliabilityObject(_ reliability: ValueReliability) -> [String: Any] {
+        var classes: [String: Any] = [:]
+        for (c, name) in [(WDLClass.win, "win"), (.draw, "draw"), (.loss, "loss")] {
+            guard let bins = reliability.bins[c] else { continue }
+            classes[name] = ["bins": bins.jsonObject,
+                             "expected_calibration_error": bins.expectedCalibrationError.map { $0 as Any } ?? NSNull()]
+        }
+        return ["positions": reliability.positions, "position_choice": "one per game, ply uniform over its moves "
+                    + "(stream \(reliabilityStreamName), seed \(reliabilitySeed))",
+                "brier": reliability.brier.map { $0 as Any } ?? NSNull(),
+                "log_score": reliability.logScore.map { $0 as Any } ?? NSNull(), "classes": classes]
+    }
+
     private static func record(
         of evaluation: ModelEvaluation,
         modelURL: URL,
         corpus: GameCorpusReadOnlyView,
         selection: CorpusEvaluationGameSelection,
         screening: GameScreening,
+        reliability: Bool,
         elapsedMs: Double
     ) -> [String: Any] {
         let file = evaluation.file
@@ -913,6 +984,9 @@ enum EvalCorpusCLI {
         object["skipped"] = screening.skips.jsonObject
         object["rejections"] = screening.rejections
         object["elapsed_ms"] = elapsedMs.rounded()
+        if reliability {
+            object["reliability"] = reliabilityObject(evaluation.reliability)
+        }
         if let affine = evaluation.affine {
             object["affine"] = [
                 "unit": affine.arm.unit, "g": Double(affine.arm.setting.gain), "b": Double(affine.arm.setting.meanCoefficient),

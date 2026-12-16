@@ -267,6 +267,14 @@ struct DrewsChessMachineApp: App {
         // --ablation-analysis product. Exits before SwiftUI / Metal GUI init.
         PatchingCLI.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: network-insight saliency and the two heads
+        // (NETWORK_INSIGHT_PLAN phase 9: A6 --saliency through F5's
+        // input-gradient network, A7 --head-agreement; the value head's
+        // reliability is --eval-corpus … --eval-reliability). Exit before
+        // SwiftUI / Metal GUI init.
+        SaliencyCLI.handleIfRequested(rawArgs: rawArgs)
+        HeadAgreementCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: network-insight checkpoint history (NETWORK_INSIGHT_PLAN
         // phase 3): the frozen checkpoint list and the lineage's puzzle
         // history / failure atlas / dynamics on the LR cycle

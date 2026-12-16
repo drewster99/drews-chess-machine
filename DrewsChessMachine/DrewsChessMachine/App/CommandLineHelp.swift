@@ -159,6 +159,10 @@ enum CommandLineHelp {
                                       mean from the --ablation-affine run's means of this exact model
                                       file) through the same affine network; one more line per arm, with
                                       an "affine" object. Every arm scores the plain line's batches.
+                         [--eval-reliability]
+                                      One position per game (ply uniform over its moves, seeded): every
+                                      metric over those positions, plus a "reliability" object: bins per
+                                      W/D/L class with expected calibration error, Brier and log scores.
       --engram-frequency <corpus id or folder> --engram-parameters <file> --engram-model <file>
                          --engram-seed <n> --engram-positions <n>[,<n>...] --engram-out <new folder>
                          --engram-sets all|<set>[,<set>...]
@@ -473,6 +477,26 @@ enum CommandLineHelp {
                                       controls. --patching-pilot: block 2's injection network on the whole
                                       set at the chunk given (intact and self-patch checks). Exit 120
                                       usage, 121 input, 122 output, 123 pass, 124 control failed.
+      --saliency <model> --saliency-out <new folder> [--ablation-set large|wide|200 |
+          --probe-set-file <set.json>] [--saliency-puzzles 1000] [--ablation-chunk-positions <n>]
+          [--saliency-pilot]
+                                      A6 board saliency on missed puzzles: per square, the frozen
+                                      solution-rival margin lost by a legal piece removal, by zeroing the
+                                      square's per-square planes, and gradient × input through an fp32
+                                      input-gradient network (whole-board planes apart); the same maps
+                                      from random weights (sanity check), a finite-difference check on
+                                      the halfmove-clock plane, per theme maps aligned on the solution's
+                                      from-square. --saliency-pilot: the gradient network over the whole
+                                      set at the chunk given. Exit 160 usage, 161 input, 162 output, 163
+                                      pass, 164 a check failed.
+      --head-agreement <model> --head-agreement-out <new folder> [--ablation-set large|wide|200 |
+          --probe-set-file <set.json>] [--ablation-chunk-positions <n>]
+                                      A7 policy and value heads: policy calibration (top-1 probability
+                                      against agreement with the accepted moves) over every puzzle; for
+                                      each miss, the children after the right and the played move valued
+                                      for the mover (terminal children by the rule, counted apart), by
+                                      move type, category and theme. Exit 100 usage, 101 input, 102
+                                      output, 103 pass.
       --representation-similarity <statistics folder> --similarity-out <new file>
                                       A8 from F3 statistics (CPU only): debiased linear CKA between every
                                       two sites (one model) or every A and B site (a paired pass), and for
