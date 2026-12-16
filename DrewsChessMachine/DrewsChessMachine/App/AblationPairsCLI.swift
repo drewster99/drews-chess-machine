@@ -108,6 +108,11 @@ enum AblationPairsCLI {
             fail("error: \(error.localizedDescription)", code: .usage)
         }
         do {
+            // The map's lock is held from the similarity checks to the plan's
+            // publication, so no pass recorded meanwhile can make the plan's
+            // similarity stale after it was checked.
+            let lock = try AblationRunFolder.lockExistingRun(mapURL)
+            defer { withExtendedLifetime(lock) {} }
             let opened = try OpenedMap.open(mapURL)
             let model = try opened.loadModel()
             guard let modelPath = opened.stored.manifest["model_path"] as? String,
