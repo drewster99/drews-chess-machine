@@ -21,9 +21,10 @@ import MetalPerformanceShadersGraph
 ///
 /// **Why fp32.** The gradient is wanted of the network's function, not of its
 /// bf16 rounding: a bf16 backward pass would round every activation and every
-/// partial product. The fp32 network holds the file's weights exactly (bf16
-/// values widen without loss), so it differs from production only in the
-/// activations' precision; how much is measured and bounded
+/// partial product. The fp32 network holds the checkpoint's stored weights
+/// (fp32 tensors, which bf16 production rounds), so it differs from production
+/// in the weights' and the activations' precision; how much is measured and
+/// bounded
 /// (`InputGradientNetwork.maximumSolveDifferenceFraction`), never assumed 0.
 ///
 /// **Positions are independent.** BN runs on its running statistics and SE

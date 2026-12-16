@@ -1049,19 +1049,19 @@ phase8/step_rates.py > phase8/step-rates.txt
 
 **Builds.** Code `980c1fa2`, review fixes `477fb254` and `8d0d978e`; frozen `DCM-3126-477fb254` (pilot ladder, A6),
 `DCM-3128-8d0d978e` (A7, value reliability). Superseded: `DCM-3122-980c1fa2`'s 512 rung (its plane check used a step of 1e-2,
-see below). Every GPU command ran under `phase9/run_gpu.sh` beside file-every-block and the Lichess bot, none touched
+see below). Every data command ran under `phase9/run_gpu.sh` (the plane-step diagnostic was a throwaway test, see below) beside file-every-block and the Lichess bot, none touched
 (`phase9/gpu-runs.txt`). Decisions and the review rounds: `documentation/plans-active/insight-plan-notes.md` "Phase 9".
 
 ### What the three tools measure
 
-- **F5 input gradient.** An fp32 copy of the network (the file's bf16 weights widen exactly) with the frozen margin
+- **F5 input gradient.** An fp32 graph holding the checkpoint's stored weights (fp32 tensors; bf16 production rounds them) with the frozen margin
   m = logsumexp(z_A) − z_r (A: the puzzle's accepted moves, r: production's rival on the original board) and
   ∂m/∂(input planes) built into its graph. Every pass checks the graph's margin against `PolicyMargin` on the same
   logits. Checked against central differences of the halfmove-clock plane (plane 17, the one continuous plane) on every
   position.
 - **A6 saliency.** For 1,000 missed large-set puzzles, how much of the margin each square carries, by three methods:
   removing the piece (a legal position, scored by production), zeroing the square's per-square input planes
-  (occlusion, production), and gradient × input (F5), each m(P) − m(P without it). Broadcast planes (castling, clock,
+  (occlusion, production), each m(P) − m(P without it), and gradient × input (F5), its first-order estimate. Broadcast planes (castling, clock,
   repetition, edge marker) go to one whole-board number. The same maps from a randomly initialized network of the same
   architecture are the sanity check (per-puzzle Spearman; a map that survives weight randomization reflects the input,
   not the network).
@@ -1082,7 +1082,7 @@ file-every-block ran 0.87-0.96 steps/s during the commands against 0.94-0.97 bef
 | 1,024 | 884 (0.98 %) | 0.322 | 89,810 (99.37 %) | 0.0009 / 0.067 | 267 | 68 / 195 | 316 | 3.5 GB |
 | 2,048 | 884 (0.98 %) | 0.322 | 89,810 (99.37 %) | 0.0009 / 0.067 | 135 | 171 / 311 | 372 | 4.7 GB |
 | 4,096 | 884 (0.98 %) | 0.322 | 89,810 (99.37 %) | 0.0009 / 0.067 | 69 | 324 / 503 | 371 | 7.7 GB |
-| 8,192 | 884 (0.98 %) | 0.322 | 89,810 (99.37 %) | 0.0009 / 0.067 | 36 | 642 / 1,095 | 401 | 13.8 GB |
+| 8,192 | 884 (0.98 %) | 0.322 | 89,810 (99.37 %) | 0.0009 / 0.067 | 36 | 642 (upper median) / 1,095 | 401 | 13.8 GB |
 
 Each rung: three submissions per chunk (P, plane 17 ± 1e-3), no fault, slow buffer or watcher stop; the fp32 network's
 results are the same at every chunk. 8,192 approved for A6. The fp32 network differs from bf16 production on 0.98 % of
@@ -1103,7 +1103,7 @@ the puzzles' solved bits, inside the recorded 2 % allowance.
 | fp32 network vs production | 8 of 1,000 solved bits differ; max \|Δ margin\| 0.168 |
 | Method agreement (median per-puzzle Spearman) | edits vs occlusion 1.00; edits vs gradient × input 0.71; occlusion vs gradient × input 0.64 |
 
-Saliency is m(P) − m(P without the square): positive where the square supports the solution against the rival. The
+Saliency is m(P) − m(P without the square) (gradient × input estimates it to first order): positive where the square supports the solution against the rival. The
 puzzles are misses, so m(P) < 0 (median −0.87).
 
 | | Solution's from-square | Solution's to-square | Rival's from-square | Rival's to-square |
@@ -1111,20 +1111,22 @@ puzzles are misses, so m(P) < 0 (median −0.87).
 | Occlusion: mean share of \|saliency\| (1,000 puzzles) | 0.301 | 0.028 | 0.318 | 0.052 |
 | Gradient × input: mean share (1,000) | 0.154 | 0.037 | 0.119 | 0.038 |
 | Edits: mean share (puzzles that measured the square) | — (move removed) | 0.191 (269) | — (move removed) | 0.338 (290) |
-| Square with the largest \|occlusion\| (puzzles) | 273 | 14 | 487 | 63 |
-| Square with the largest \|gradient × input\| (puzzles) | 294 | 51 | 76 | 39 |
+| Square with the largest \|occlusion\| (puzzles; a square in two roles counts in both) | 273 | 14 | 527 | 64 |
+| Square with the largest \|gradient × input\| (puzzles; same rule) | 294 | 51 | 160 | 45 |
 
 - **The two moving pieces carry the decision.** Occluding the solution's or the rival's moving piece takes about 30 %
   each of a puzzle's total |occlusion saliency|, and for 76 % of puzzles one of the two is the most salient square.
   Most other pieces push the margin the other way (56 % of non-zero occlusion values are negative: removing them
   helps the solution). This matches A9's last-block picture: a move's logit sits at its from-square column.
-- **Board edits and plane occlusion agree completely** (median Spearman 1.00): removing a piece and zeroing its planes
-  differ only where castling or en passant change, and the network reads them the same. Gradient × input ranks squares
+- **Board edits and plane occlusion nearly agree** (median Spearman 1.00; 109 of 1,000 puzzles differ on some jointly
+  measured square): removing a piece and zeroing its planes encode the same input except where castling or en passant
+  change. Gradient × input ranks squares
   differently (0.64-0.71): it credits the solution's moving piece more often (294 vs 273 puzzles) and the rival's far
-  less (76 vs 487). As a first-order estimate it misses how much removing the rival's piece changes the margin.
+  less (160 vs 527). As a first-order estimate it misses how much removing the rival's piece changes the margin.
 - **Whole-board planes** (castling, clock, repetition, the edge marker) hold 15 % of |gradient × input| on average (12 %
   in the middlegame, 19 % in endgames, 23 % for advanced-pawn puzzles), a share no per-square map can show.
-- **Edits** cannot measure the two moving pieces (removing them removes the move: 1,858 such squares) or kings (2,000);
+- **Edits** cannot measure a removal that makes a required move illegal (1,858 squares: 1,610 moving-piece origins,
+  248 elsewhere, such as a pawn capture's target) or kings (2,000);
   250 removals left the side not to move in check.
 
 ### A7 the two heads (`Insight/heads-782000-DCM-3128-8d0d978e/`; `phase9/a7-summary.md`)
@@ -1134,6 +1136,7 @@ moves; ECE 0.180; bins under 30 puzzles show counts only):
 
 | Top-1 probability | Puzzles | Mean top-1 probability | Agreement | Mean summed acceptable probability |
 |---|---:|---:|---:|---:|
+| 0.0–0.1 | 24 | — | — | — |
 | 0.1–0.2 | 4,711 | 0.172 | 0.212 | 0.105 |
 | 0.2–0.3 | 22,174 | 0.257 | 0.346 | 0.172 |
 | 0.3–0.4 | 29,143 | 0.349 | 0.517 | 0.257 |
@@ -1142,9 +1145,10 @@ moves; ECE 0.180; bins under 30 puzzles show counts only):
 | 0.6–0.7 | 3,318 | 0.640 | 0.898 | 0.585 |
 | 0.7–0.8 | 715 | 0.736 | 0.908 | 0.676 |
 | 0.8–0.9 | 96 | 0.832 | 0.885 | 0.747 |
+| 0.9–1.0 | 13 | — | — | — |
 
 - **The policy is underconfident on puzzles**: at every top-1 probability from 0.1 to 0.8 its top move is the accepted
-  one more often than it says (0.35 forecast → 0.52 agreement), by up to 0.27. Its probability is spread over the legal
+  one more often than it says (0.35 forecast → 0.52 agreement), by up to 0.28 (0.5–0.6). Its probability is spread over the legal
   moves of a game-trained policy; a puzzle's single accepted move is a stricter target.
 
 **Head agreement on the 40,265 misses** (value from the mover's side, p_win − p_loss after each move):
@@ -1160,9 +1164,10 @@ moves; ECE 0.180; bins under 30 puzzles show counts only):
 | … a check | 8,820 | 5,871 | 2,949 | 0 | 0.666 |
 | … a quiet move | 1,224 | 545 | 679 | 0 | 0.445 |
 
-- **On two thirds of the policy's misses the value head prefers the right move** (64 % of the network-valued pairs):
-  the value head holds information the policy does not use, which a one-ply value look-ahead would recover (not a
-  plan: the engine plays without search). The value head is least helpful on quiet right moves (44.5 %), where the
+- **On two thirds of the policy's misses the value head prefers the right move to the played one** (23,601 of 36,724
+  network-valued pairs): the value head holds information the policy does not use. This compares two children only;
+  whether a one-ply value choice would find the right move needs every legal child scored (not measured; the engine
+  plays without search). The value head is least helpful on quiet right moves (44.5 %), where the
   played move looks better to it too.
 - **"Sacrifice" here is the 1-ply count**: the mover's material after the move and the opponent's best single capture is
   below before it. 53 % of right moves in these tactical positions qualify (a piece is often left en prise), so the
@@ -1175,12 +1180,12 @@ moves; ECE 0.180; bins under 30 puzzles show counts only):
 | Checkpoint | Brier | Log score | Value accuracy | ECE win / draw / loss |
 |---|---:|---:|---:|---|
 | 782,000 | 0.523 | 0.886 | 0.580 | 0.042 / 0.057 / 0.031 |
-| 1,000,000 (final) | 0.537 | 0.910 | 0.567 | 0.050 / 0.087 / 0.049 |
+| 1,000,000 (final) | 0.536 | 0.910 | 0.567 | 0.050 / 0.087 / 0.049 |
 
 - **Draws are under-forecast** at both checkpoints: positions given a draw probability of 0.2-0.3 end drawn 37 % of
   the time (782,000) and 51 % (1,000,000). The final checkpoint forecasts fewer draws (mean p_draw 0.123 vs 0.155) and
   is worse calibrated on them (draw ECE 0.087 vs 0.057), with a worse Brier and log score on these held-out games.
-- **Win and loss** are slightly overconfident in the middle (forecast 0.45 → 0.40 observed) and slightly
+- **Win and loss** are slightly overconfident in the middle (forecast 0.45 → 0.40 observed) and usually
   underconfident above 0.7.
 
 ### Reproduce

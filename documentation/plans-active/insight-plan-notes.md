@@ -1161,11 +1161,11 @@ Third review (`477fb254`): fixed in the next commit unless stated —
 | 3 | Direct `run_gpu.sh` launches skip the ladder; later flags (`--help`) change dispatch | declined | `run_gpu.sh` is the low-level runner `run_data.sh` calls; the ladder gate is `run_data.sh`'s (decision: one operator, every data command in the README's Reproduce goes through `run_data.sh`) |
 | 4 | The ladder advances on exit status alone; the gate accepted a 31-position custom-set report | valid | `phase9/check_ladder.py`, one validator run after every rung and before the run: whole large set, exact chunk, three timed submissions per chunk, positive footprint, build and model SHA-256 |
 | 5 | Trainer identity by substring and log basename; `grep -q` under pipefail; the log reserved before the preflight | valid | exact executable prefix and the full log path from `lsof -Fn`, counted (whole listing read); the log reserved after the preflight |
-| 6 | `maskExcludes` compares in Float (spacing 512 near 4e9) | valid (extreme range) | the mask applied in Float as the graph does, the gap to the best accepted logit measured in Double over the excluded cells; the 4e9 case tested |
+| 6 | `maskExcludes` compares in Float (spacing 512 near 4e9) | valid (extreme range) | the −1e9 mask applied in Float to the largest excluded logit, as the graph does; a row is refused unless that masked logit is at least 50 below the best accepted logit, compared in Double; the 4e9 case tested |
 | 7 | Overall policy ECE published for a one-puzzle battery | valid | gated on 30 puzzles, the count published |
 
 The A6 run and the ladder ran from `DCM-3126-477fb254`, before fixes 6-7 (Swift). Neither can change their results: 6
-refuses only rows whose excluded logits come within 1e9 of the accepted ones (every pass's margin agreed with
+refuses only rows whose largest excluded logit, after the −1e9 mask, comes within 50 of the best accepted logit (every pass's margin agreed with
 `PolicyMargin`, and R-mxrv's logits are O(10)); 7 touches only `--head-agreement`, which ran on the later build. Fixes
 1-5 are the runner's and gate's; the ladder's rungs were re-checked with `check_ladder.py` before the run.
 
@@ -1187,3 +1187,15 @@ refuses only rows whose excluded logits come within 1e9 of the accepted ones (ev
 - A6 on solved puzzles and other checkpoints; A7 at other checkpoints.
 - An evaluator-level `--eval-reliability` fixture test (third review, T).
 - Third review item 3 (direct `run_gpu.sh` launches skip the ladder gate) declined: one operator, `run_data.sh` only.
+
+Fourth review (`8d0d978e`, `5da9711c`; code and README numbers): README fixed in the next commit — the rival-square
+counts counted inclusively (527 / 64 occlusion, 160 / 45 gradient), the largest calibration gap 0.28, the final
+Brier 0.536, the two count-only policy bins shown, "edits and occlusion nearly agree" (109 puzzles differ), the
+move-removed breakdown (1,610 moving-piece origins, 248 elsewhere), the 8,192 rung's GPU median named an upper median,
+the value-head claim limited to the two children compared, and F5 described as holding the checkpoint's stored fp32
+weights (the file's tensors are F32; the `InputGradientGraph` comment said bf16 widened, corrected). Declined, recorded:
+the runner's launch-before-attach window (phase 4-8's design; the reliability retry's first session-log line came at
+10:45:44, after the corpus screening and before any GPU work), a known-child TERM without a wait, the watcher's
+identity by command line, and `check_ladder.py`'s set check by label (the five real reports hold all 90,378 positions;
+the large set is the only one the ladder runs). `LOG_WAIT` stays exported for later stages of the same invocation;
+reliability is the last stage.
