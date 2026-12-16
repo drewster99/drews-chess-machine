@@ -1168,3 +1168,22 @@ The A6 run and the ladder ran from `DCM-3126-477fb254`, before fixes 6-7 (Swift)
 refuses only rows whose excluded logits come within 1e9 of the accepted ones (every pass's margin agreed with
 `PolicyMargin`, and R-mxrv's logits are O(10)); 7 touches only `--head-agreement`, which ran on the later build. Fixes
 1-5 are the runner's and gate's; the ladder's rungs were re-checked with `check_ladder.py` before the run.
+
+### Data run
+
+15. **Ladder** (DCM-3126, `phase9/gpu-runs.txt`, `phase9/pilot-summary.md`): 512 … 8,192 on the whole large set, every rung
+    clean (no fault, slow buffer or watcher stop; largest submission 1.1 s of GPU time at 8,192, peak footprint 13.8 GB);
+    `check_ladder.py` passed every rung. DCM-3122's 512 rung (plane-check step 1e-2) failed its plane check (46.8 %) and
+    is kept as the evidence for decision 5.
+16. **A6** at chunk 8,192 (DCM-3126): 106 s; every check passed. **A7** (DCM-3128): 73 s. **Value reliability**
+    (DCM-3128): the first try was stopped by the runner's 120 s session-log wait (`--eval-corpus` logs nothing until the
+    corpus is read and screened; no GPU work before); decision: `run_gpu.sh` takes `LOG_WAIT` (900 s for this stage),
+    and the retry ran 678 s clean.
+17. file-every-block: 0.87-0.96 steps/s during the commands, 0.94-0.97 before (`phase9/step-rates.txt`).
+
+### Left for the owner
+
+- The full test suite.
+- A6 on solved puzzles and other checkpoints; A7 at other checkpoints.
+- An evaluator-level `--eval-reliability` fixture test (third review, T).
+- Third review item 3 (direct `run_gpu.sh` launches skip the ladder gate) declined: one operator, `run_data.sh` only.

@@ -91,7 +91,9 @@ pid=$!
 cmd_log=""; child=""
 # Interrupting the runner stops the command first (the lock is released by the EXIT trap after it).
 trap '[[ -n $child ]] && interrupt $child; exit 96' INT TERM
-for i in {1..120}; do
+# LOG_WAIT: seconds to wait for the session log (default 120). A command whose first log line comes late (a long
+# corpus read before any GPU work, --eval-corpus) gets longer; nothing runs on the GPU before its log exists.
+for i in {1..${LOG_WAIT:-120}}; do
   child=$(pgrep -P $pid)
   [[ -n $child ]] && cmd_log=$(lsof -p $child 2>/dev/null | grep -o "/Users/.*dcm_log_[0-9-]*\.txt" | head -1)
   [[ -n $cmd_log ]] && break
@@ -115,7 +117,7 @@ if [[ -n $cmd_log ]]; then
   code=$?
   [[ "$(ps -p $watch -o command= 2>/dev/null)" == *gpu_watch.sh* ]] && kill $watch 2>/dev/null
 elif kill -0 $pid 2>/dev/null; then
-  problem="no session log found in 120 s (never run unwatched)"
+  problem="no session log found in ${LOG_WAIT:-120} s (never run unwatched)"
   # The command is the time wrapper's child; look again before giving up on it.
   for i in {1..30}; do [[ -n $child ]] && break; child=$(pgrep -P $pid); sleep 1; done
   [[ -n $child ]] && interrupt $child

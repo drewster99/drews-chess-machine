@@ -1,0 +1,20 @@
+[EVAL-CORPUS] reading shard-00000.dcmgames (games 0..<50000)
+time: command terminated abnormally
+      147.18 real       146.03 user         0.64 sys
+          1636745216  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              100338  page reclaims
+                  62  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   4  voluntary context switches
+               35391  involuntary context switches
+       2180206875708  instructions retired
+        348973147787  cycles elapsed
+          1601341240  peak memory footprint

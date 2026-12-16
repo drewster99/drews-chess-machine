@@ -1,0 +1,10 @@
+grad-pilot-512-DCM-3122-980c1fa2 2026-12-16 09:53:28-09:58:14 (286 s): steps/s before/during/after: file-every-block 0.971/0.961/0.948
+grad-pilot-512-DCM-3126-477fb254 2026-12-16 10:03:48-10:09:35 (347 s): steps/s before/during/after: file-every-block 0.970/0.944/0.935
+grad-pilot-1024-DCM-3126-477fb254 2026-12-16 10:09:35-10:14:51 (316 s): steps/s before/during/after: file-every-block 0.969/0.954/0.940
+grad-pilot-2048-DCM-3126-477fb254 2026-12-16 10:14:51-10:21:03 (372 s): steps/s before/during/after: file-every-block 0.961/0.932/0.943
+grad-pilot-4096-DCM-3126-477fb254 2026-12-16 10:21:03-10:27:14 (371 s): steps/s before/during/after: file-every-block 0.953/0.946/0.941
+grad-pilot-8192-DCM-3126-477fb254 2026-12-16 10:27:15-10:33:56 (401 s): steps/s before/during/after: file-every-block 0.949/0.930/0.945
+saliency-782000-DCM-3126-477fb254 2026-12-16 10:34:05-10:35:51 (106 s): steps/s before/during/after: file-every-block 0.940/0.870/0.953
+heads-782000-DCM-3128-8d0d978e 2026-12-16 10:37:53-10:39:06 (73 s): steps/s before/during/after: file-every-block 0.935/0.938/0.957
+reliability-DCM-3128-8d0d978e 2026-12-16 10:39:06-10:41:33 (147 s): steps/s before/during/after: file-every-block 0.935/0.956/0.957
+reliability-50k-DCM-3128-8d0d978e 2026-12-16 10:42:13-10:53:31 (678 s): steps/s before/during/after: file-every-block 0.936/0.955/-

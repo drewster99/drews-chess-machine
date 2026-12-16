@@ -29,8 +29,8 @@ for stage in "$@"; do
       step "saliency-782000-$tag" "$app" --saliency "$model" --saliency-out "$insight/saliency-782000-$tag" \
         --ablation-chunk-positions $chunk ;;
     heads) step "heads-782000-$tag" "$app" --head-agreement "$model" --head-agreement-out "$insight/heads-782000-$tag" ;;
-    reliability) step "reliability-$tag" "$app" --eval-corpus 20261108-100629-lahw9i --eval-model "$model" --eval-model "$final" \
-      --eval-games 50000 --eval-reliability --eval-out "$here/reliability-$tag.jsonl" ;;
+    reliability) export LOG_WAIT=900; step "reliability-50k-$tag" "$app" --eval-corpus 20261108-100629-lahw9i --eval-model "$model" --eval-model "$final" \
+      --eval-games 50000 --eval-reliability --eval-out "$here/reliability-50k-$tag.jsonl" ;;
     *) echo "unknown stage $stage"; exit 2 ;;
   esac
 done

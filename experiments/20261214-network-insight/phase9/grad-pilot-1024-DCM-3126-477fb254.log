@@ -1,0 +1,19 @@
+[SALIENCY] pilot chunk 1024: fp32 vs production 884 of 90378 solve differences, max |Δ margin| 0.3221; plane 17 finite difference agrees on 89810 of 90378; 267 submissions, largest 0.78 s wall
+      314.37 real       397.21 user         3.36 sys
+          1873477632  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              973598  page reclaims
+                  78  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  14  voluntary context switches
+              131074  involuntary context switches
+       7640787340726  instructions retired
+       1184563362656  cycles elapsed
+          3742255624  peak memory footprint

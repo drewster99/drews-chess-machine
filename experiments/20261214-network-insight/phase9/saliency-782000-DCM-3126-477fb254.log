@@ -1,0 +1,22 @@
+[SALIENCY] drew 1000 of 40265 missed puzzles with a margin
+[SALIENCY] trained maps in 47.8 s
+[SALIENCY] random-weight maps in 97.8 s
+[SALIENCY] wrote 1000 puzzles to /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/saliency-782000-DCM-3126-477fb254 in 100.1 s; sanity check passed, plane check passed, fp32 bound held
+      101.75 real       169.28 user         2.58 sys
+          2333704192  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              497866  page reclaims
+                  99  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  86  voluntary context switches
+               72491  involuntary context switches
+       2414164202477  instructions retired
+        454707824955  cycles elapsed
+         11895917376  peak memory footprint

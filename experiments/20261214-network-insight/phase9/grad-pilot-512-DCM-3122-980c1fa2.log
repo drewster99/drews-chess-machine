@@ -1,0 +1,20 @@
+[SALIENCY] pilot chunk 512: fp32 vs production 884 of 90378 solve differences, max |Δ margin| 0.3221; plane 17 finite difference agrees on 42319 of 90378; 531 submissions, largest 2.37 s wall
+error: pilot chunk 512 fails the fp32 bound or the finite-difference check (report written)
+      284.57 real       360.00 user         2.96 sys
+          1784381440  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              969056  page reclaims
+                 474  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  68  voluntary context switches
+              143066  involuntary context switches
+       6873946235337  instructions retired
+       1075427372825  cycles elapsed
+          2893744648  peak memory footprint

@@ -1,0 +1,20 @@
+[HEAD-AGREEMENT] 90378 puzzles, 40265 misses, children valued in 62.4 s
+[HEAD-AGREEMENT] wrote 40265 misses to /Users/andrew/Library/Application Support/DrewsChessMachine/Insight/heads-782000-DCM-3128-8d0d978e in 64.6 s
+       68.59 real       147.47 user         2.07 sys
+          1180745728  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              277743  page reclaims
+                 555  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  27  voluntary context switches
+              116450  involuntary context switches
+       1647233409611  instructions retired
+        331359887492  cycles elapsed
+          2710554496  peak memory footprint
