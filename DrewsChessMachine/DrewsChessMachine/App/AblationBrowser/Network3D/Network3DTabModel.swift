@@ -225,10 +225,7 @@ final class Network3DTabModel {
             return
         }
         guard let run = browser.run else { return }
-        // Before the quantity changes: its refresh must not start a second build.
         sceneState = .building
-        quantities = Network3DQuantity.available(in: run)
-        if let first = quantities.first, !quantities.contains(quantity) { quantity = first }
         let entries = glossary.networkEntries
         let planes = glossary.inputPlanes
         Self.queue.async { [weak self] in
@@ -239,6 +236,10 @@ final class Network3DTabModel {
                 case .success(let scene):
                     do {
                         self.sceneState = .ready(scene, try Network3DRenderer(scene: scene))
+                        // After the scene: availability reads its site widths
+                        // (a one-unit gate's whole-gate pass is its unit).
+                        self.quantities = Network3DQuantity.available(in: run, scene: scene)
+                        if let first = self.quantities.first, !self.quantities.contains(self.quantity) { self.quantity = first }
                     } catch {
                         self.sceneState = .unavailable(error.localizedDescription)
                     }
@@ -315,7 +316,7 @@ final class Network3DTabModel {
         }
         let inputs = Inputs(scene: scene, quantity: quantity, slice: slice, colours: colours, method: browser.method,
                             passes: run.passes, selectedPass: browser.selectedPass,
-                            filterDeltas: filterDeltas, filterLabel: filter.displayedLabel,
+                            filterDeltas: filterDeltas, filterLabel: filterDeltas == nil ? nil : filter.displayedLabel,
                             filterAbsence: filterAbsence,
                             propagationRows: browser.propagation.rows, propagationCaption: browser.propagation.caption,
                             statistics: loadedStatistics, statisticsProblems: statisticsNotes)
@@ -381,7 +382,7 @@ final class Network3DTabModel {
             // R6's board view scales single squares to the largest change shown.
             full = perSquare ? Network3DColourScale.largest(of: values) : AblationBrowserStyle.fullScale
             floorWeight = 0.12
-            scaleText = "Δ solve rate (\(inputs.method)\(filtered ? ", \(inputs.filterLabel ?? "no filter")" : ""))"
+            scaleText = "Δ solve rate (\(inputs.method)\(filtered ? ", \(inputs.filterLabel ?? "no filtered rates")" : ""))"
         case .statistic(let statistic):
             let perElement = Network3DValues.perElement(inputs.statistics.mapValues { statistic.values(of: $0) }, scene: scene)
             values = perElement.values
@@ -499,7 +500,8 @@ final class Network3DTabModel {
             guard let self else { return }
             // The request, not only the drawn frame, must be unchanged: a
             // method or selection change starts a new request first.
-            guard self.active, self.generation == frame.generation, self.published?.generation == frame.generation else {
+            guard self.active, self.generation == frame.generation, self.published?.generation == frame.generation,
+                  self.browser?.method == frame.method else {
                 self.pickText = "The view recoloured during the click; click again."
                 return
             }
@@ -554,12 +556,15 @@ final class Network3DTabModel {
         guard case .ready(_, let renderer) = sceneState, frameIsCurrent, let frame = published else {
             throw Network3DRenderer.RendererError.gpu("the view is not drawn yet or is recolouring; export again when it is done")
         }
-        guard let display = renderer.displaySize, display.width >= 1, display.height >= 1 else {
-            throw Network3DRenderer.RendererError.gpu("the view has not been drawn on screen yet")
+        // The frame on screen as drawn (its camera and size), only when its
+        // draw of the current scene succeeded.
+        guard let shown = renderer.drawnFrame else {
+            throw Network3DRenderer.RendererError.gpu("the view on screen is still drawing (or its draw failed); export again")
         }
-        let scale = Double(longSide) / Double(max(display.width, display.height))
-        let image = try await renderer.renderFrame(width: max(1, Int((Double(display.width) * scale).rounded())),
-                                                   height: max(1, Int((Double(display.height) * scale).rounded()))).image()
+        let scale = Double(longSide) / Double(max(shown.width, shown.height))
+        let image = try await renderer.renderFrame(width: max(1, Int((Double(shown.width) * scale).rounded())),
+                                                   height: max(1, Int((Double(shown.height) * scale).rounded())),
+                                                   camera: shown.camera).image()
         guard published?.generation == frame.generation, generation == frame.generation else {
             throw Network3DRenderer.RendererError.gpu("the view recoloured while exporting; export again")
         }

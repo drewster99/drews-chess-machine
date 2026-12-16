@@ -46,7 +46,7 @@ final class Network3DRendererTests: XCTestCase {
             // Three cubes in front of the element along the path (+x): no
             // other card is that close, so nothing can stand in between.
             renderer.camera = Network3DCamera(target: scene.positions[instance], distance: 3, azimuth: .pi / 2, elevation: 0)
-            let frame = try await renderer.renderFrame(width: width, height: height)
+            let frame = try await renderer.renderFrame(width: width, height: height, camera: renderer.camera)
             let pixel = try XCTUnwrap(renderer.camera.pixel(of: scene.positions[instance], width: width, height: height,
                                                             sceneRadius: renderer.sceneRadius))
             XCTAssertEqual(frame.instance(x: Int(pixel.x), y: Int(pixel.y)), instance, "\(scene.slabs[target.slab].site)")
@@ -58,7 +58,7 @@ final class Network3DRendererTests: XCTestCase {
         // centre: the target sits 1.5 cubes up and to the side of it.
         let zero = scene.positions[0]
         renderer.camera = Network3DCamera(target: zero + SIMD3(0, 1.5, 1.5), distance: 6, azimuth: .pi / 2, elevation: 0)
-        let offCentre = try await renderer.renderFrame(width: width, height: height)
+        let offCentre = try await renderer.renderFrame(width: width, height: height, camera: renderer.camera)
         let zeroPixel = try XCTUnwrap(renderer.camera.pixel(of: zero, width: width, height: height, sceneRadius: renderer.sceneRadius))
         XCTAssertGreaterThan(abs(zeroPixel.x - Float(width) / 2) + abs(zeroPixel.y - Float(height) / 2), 10, "off centre")
         XCTAssertEqual(offCentre.instance(x: Int(zeroPixel.x), y: Int(zeroPixel.y)), 0, "instance 0 is not the background")
@@ -66,7 +66,7 @@ final class Network3DRendererTests: XCTestCase {
         XCTAssertEqual(Network3DRenderer.instance(stored: 1), 0)
         // Far behind the path, looking away from it: background everywhere.
         renderer.camera = Network3DCamera(target: SIMD3(-10_000, 0, 0), distance: 3, azimuth: .pi / 2, elevation: 0)
-        let empty = try await renderer.renderFrame(width: width, height: height)
+        let empty = try await renderer.renderFrame(width: width, height: height, camera: renderer.camera)
         XCTAssertTrue(empty.instances.allSatisfy { $0 == 0 })
         XCTAssertNil(empty.instance(x: width / 2, y: height / 2))
     }
@@ -85,7 +85,7 @@ final class Network3DRendererTests: XCTestCase {
         instances[instance].positionAndScale.w = 0
         try renderer.setInstances(instances)
         renderer.camera = Network3DCamera(target: scene.positions[instance], distance: 3, azimuth: .pi / 2, elevation: 0)
-        let frame = try await renderer.renderFrame(width: 160, height: 120)
+        let frame = try await renderer.renderFrame(width: 160, height: 120, camera: renderer.camera)
         XCTAssertFalse(frame.instances.contains(UInt32(instance + 1)))
         let image = try frame.image()
         XCTAssertEqual(image.width, 160)

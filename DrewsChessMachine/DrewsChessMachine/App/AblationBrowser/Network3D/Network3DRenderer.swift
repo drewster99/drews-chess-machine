@@ -84,15 +84,19 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
     /// The display's ID attachment, sized to the drawable.
     private var idTexture: MTLTexture?
     /// Every change that alters the picture (instances, camera, size)
-    /// advances `sceneVersion`; a display frame records the version it drew,
-    /// and `drawnVersion` is the version of the last frame whose command
-    /// buffer completed without error. A pick reads `idTexture` only when
-    /// `drawnVersion == sceneVersion`: the attachment then holds a
-    /// successful draw of exactly what is on screen, never a superseded,
-    /// failed or not-yet-drawn one (a fresh texture after a resize
-    /// included).
+    /// advances `sceneVersion`. Each display draw is a submission with its
+    /// own number; `latestSubmission` is the last one committed (with the
+    /// scene version, camera and size it drew) and `succeededSubmission` the
+    /// last that completed without error. The frame on screen is readable —
+    /// a pick reads `idTexture`, an export copies its camera and size — only
+    /// when the latest submission drew the current scene and succeeded: the
+    /// attachment then holds exactly what is on screen, never a superseded,
+    /// failed, repeated-and-failed or not-yet-drawn draw (a fresh texture
+    /// after a resize included).
     private var sceneVersion = 0
-    private var drawnVersion = -1
+    private var submissionCount = 0
+    private var latestSubmission: (number: Int, version: Int, snapshot: DrawnFrame)?
+    private var succeededSubmission = -1
     /// Whether the camera is the automatic overview (refitted to the view's
     /// aspect at the next draw, and again on every resize) rather than one
     /// the person moved.
@@ -196,14 +200,26 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
         redraw()
     }
 
-    /// The display's drawable size in pixels at its last draw (the export's
-    /// aspect), or nil before the first draw.
-    private(set) var displaySize: CGSize?
+    /// What a successful display draw showed: its camera and drawable size.
+    struct DrawnFrame: Sendable, Equatable {
+        let camera: Network3DCamera
+        let width: Int
+        let height: Int
+    }
+
+    /// The frame on screen when it is a successful draw of the current
+    /// scene, else nil (being drawn, failed, or not drawn yet).
+    var drawnFrame: DrawnFrame? {
+        guard let latest = latestSubmission, latest.version == sceneVersion, latest.number == succeededSubmission else {
+            return nil
+        }
+        return latest.snapshot
+    }
 
     // MARK: - Drawing
 
     private func encode(into commandBuffer: MTLCommandBuffer, colour: MTLTexture, ids: MTLTexture, depth: MTLTexture,
-                        width: Int, height: Int) throws {
+                        width: Int, height: Int, camera: Network3DCamera) throws {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = colour
         pass.colorAttachments[0].loadAction = .clear
@@ -269,14 +285,16 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
                 DispatchQueue.main.async { view.needsDisplay = true }
                 return
             }
-            displaySize = view.drawableSize
             if needsOverview {
                 camera = .overview(minimum: sceneMinimum, maximum: sceneMaximum, aspect: Float(width) / Float(height))
                 needsOverview = false
             }
             commandBuffer.label = "Network3D frame"
-            try encode(into: commandBuffer, colour: drawable.texture, ids: ids, depth: depth, width: width, height: height)
-            let version = sceneVersion
+            try encode(into: commandBuffer, colour: drawable.texture, ids: ids, depth: depth, width: width, height: height,
+                       camera: camera)
+            submissionCount += 1
+            let number = submissionCount
+            latestSubmission = (number, sceneVersion, DrawnFrame(camera: camera, width: width, height: height))
             commandBuffer.addCompletedHandler { [weak self] buffer in
                 let failure = buffer.status == .completed ? nil
                     : (buffer.error?.localizedDescription ?? "status \(buffer.status.rawValue)")
@@ -284,8 +302,8 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
                     guard let self else { return }
                     if let failure {
                         SessionLogger.shared.log("[NETWORK-3D] a display frame failed: \(failure)")
-                    } else if version > self.drawnVersion {
-                        self.drawnVersion = version
+                    } else if number > self.succeededSubmission {
+                        self.succeededSubmission = number
                     }
                 }
             }
@@ -302,7 +320,7 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
     /// (nil: background), delivered on the main actor. Fails when no frame
     /// has been drawn since the last change, or when the read fails.
     func pick(x: Int, y: Int, completion: @escaping @MainActor (Result<Int?, Error>) -> Void) {
-        guard let ids = idTexture, drawnVersion == sceneVersion else {
+        guard let ids = idTexture, drawnFrame != nil else {
             completion(.failure(RendererError.gpu("the frame on screen is still drawing (or its draw failed); click again")))
             return
         }
@@ -342,10 +360,10 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
         commandBuffer.commit()
     }
 
-    /// Draws the scene offscreen at `width` × `height` with the current
-    /// camera and instances (the PNG export and the picking tests read this
+    /// Draws the scene offscreen at `width` × `height` with `camera` and the
+    /// current instances (the PNG export and the picking tests read this
     /// path, the display's own encoder).
-    func renderFrame(width: Int, height: Int) async throws -> Frame {
+    func renderFrame(width: Int, height: Int, camera: Network3DCamera) async throws -> Frame {
         guard width > 0, height > 0 else { throw RendererError.gpu("an empty frame (\(width) × \(height))") }
         let colour = try texture(Self.colourFormat, width: width, height: height, usage: [.renderTarget], storage: .private)
         let ids = try texture(Self.idFormat, width: width, height: height, usage: [.renderTarget], storage: .private)
@@ -357,7 +375,7 @@ final class Network3DRenderer: NSObject, MTKViewDelegate {
             throw RendererError.setup("frame buffers of \(pixels * 4) B")
         }
         commandBuffer.label = "Network3D offscreen frame"
-        try encode(into: commandBuffer, colour: colour, ids: ids, depth: depth, width: width, height: height)
+        try encode(into: commandBuffer, colour: colour, ids: ids, depth: depth, width: width, height: height, camera: camera)
         guard let blit = commandBuffer.makeBlitCommandEncoder() else { throw RendererError.gpu("no blit encoder") }
         for (texture, buffer) in [(colour, colourBuffer), (ids, idBuffer)] {
             blit.copy(from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),

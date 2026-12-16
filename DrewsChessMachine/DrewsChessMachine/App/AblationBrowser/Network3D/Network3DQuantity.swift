@@ -107,10 +107,14 @@ enum Network3DQuantity: Hashable, Sendable, Identifiable {
         }
     }
 
-    /// The quantities `run` can show: per-square cost only where it holds
-    /// R6 square units, every statistic, propagation.
-    static func available(in run: AblationRun) -> [Network3DQuantity] {
-        let hasChannels = run.passes.contains(where: Network3DPassLookup.isSingleUnit)
+    /// The quantities `run` can show on `scene`: per-channel cost where a
+    /// pass removes one unit (`Network3DPassLookup.unitIndex`), per-square
+    /// cost only where it holds R6 square units, every statistic,
+    /// propagation.
+    static func available(in run: AblationRun, scene: Network3DSceneModel) -> [Network3DQuantity] {
+        let hasChannels = run.passes.contains { pass in
+            Network3DPassLookup.unitIndex(of: pass, unitCount: scene.slabIndex(site: pass.site).map { scene.slabs[$0].units }) != nil
+        }
         let hasSquares = run.passes.contains { Network3DPassLookup.encoderSquare(ofSquareUnit: $0) != nil }
         var out: [Network3DQuantity] = []
         if hasChannels { out += [.ablationCost(perSquare: false), .filteredCost(perSquare: false)] }
