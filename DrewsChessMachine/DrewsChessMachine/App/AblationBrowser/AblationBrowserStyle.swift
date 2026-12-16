@@ -17,6 +17,17 @@ enum AblationBrowserStyle {
     /// How much a downstream unit moves when a unit is removed (R8): its own
     /// hue, never cost or gain's (the change has no sign).
     static let propagation = Color(nsColor: .systemIndigo)
+    /// Saliency (A6): a square that supports the solution against the
+    /// rival, and one that opposes it — their own pair, never cost and
+    /// gain's (saliency is not an ablation's change in solves).
+    static let saliencySupport = Color(nsColor: .systemGreen)
+    static let saliencyOppose = Color(nsColor: .systemPink)
+    /// Behind an open card (A11): the browser dimmed; a click there is a
+    /// click outside the card.
+    static let cardBackdrop = Color(nsColor: .shadowColor).opacity(0.35)
+    static let cardBackground = Color(nsColor: .windowBackgroundColor)
+    /// A field without a producer (A11 cards).
+    static let unavailable = Color(nsColor: .secondaryLabelColor)
     /// A constant downstream unit (|Δ| shown absolute, not per σ).
     static let propagationConstant = Color(nsColor: .systemGray)
     /// Mean |Δ| / σ at full color: a change as large as the unit's own spread.
@@ -52,6 +63,14 @@ enum AblationBrowserStyle {
         guard let delta else { return .clear }
         let strength = min(1, abs(delta) / scale).squareRoot()
         return (delta < 0 ? cost : gain).opacity(0.12 + 0.88 * strength)
+    }
+
+    /// A saliency square's color, full at `scale` (> 0, the map's largest
+    /// |value|); nil (not measured) is clear.
+    static func color(forSaliency value: Double?, scale: Double) -> Color {
+        guard let value, value != 0, scale > 0 else { return .clear }
+        let strength = min(1, abs(value) / scale).squareRoot()
+        return (value > 0 ? saliencySupport : saliencyOppose).opacity(0.10 + 0.70 * strength)
     }
 
     /// The propagation heat map's color of one downstream unit.

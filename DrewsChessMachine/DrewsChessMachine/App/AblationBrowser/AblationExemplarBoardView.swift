@@ -1,11 +1,13 @@
 import SwiftUI
 
 /// The selected exemplar on the board, with the right move and the network's
-/// top moves intact and ablated (as the run recorded them).
+/// top moves intact and ablated (as the run recorded them), and its puzzle
+/// card (A11).
 struct AblationExemplarBoardView: View {
-    let exemplar: AblationExemplar?
+    let model: AblationBrowserModel
 
     var body: some View {
+        let exemplar: AblationExemplar? = model.selectedExemplar
         let state = exemplar?.fen.flatMap { fen in Result { try FENParser.parse(fen) }.success } ?? GameState.starting
         VStack(alignment: .leading, spacing: 6) {
             ChessBoardView(pieces: state.board)
@@ -16,8 +18,15 @@ struct AblationExemplarBoardView: View {
                 .font(AblationBrowserStyle.caption)
             Text("Ablated: " + (exemplar.map { AblationExemplarBoardView.describe($0.ablatedTop) } ?? ""))
                 .font(AblationBrowserStyle.caption)
+            Button("Puzzle card") { openCard() }
+                .disabled(exemplar == nil)
         }
         .opacity(exemplar == nil ? 0.4 : 1)
+    }
+
+    private func openCard() {
+        guard let exemplar = model.selectedExemplar else { return }
+        model.openPuzzleCard(exemplar.puzzleIndex)
     }
 
     static func describe(_ moves: [AblationExemplar.TopMove]) -> String {

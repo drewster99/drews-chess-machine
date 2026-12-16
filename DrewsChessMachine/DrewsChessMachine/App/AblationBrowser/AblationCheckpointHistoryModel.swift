@@ -154,6 +154,7 @@ final class AblationCheckpointHistoryModel {
         state = .loading
         rows = []
         image = nil
+        pinned = nil
         Task.detached(priority: .userInitiated) {
             let result = Result { try CheckpointHistoryData.read(folder: folder) }
             await MainActor.run { [weak self] in
@@ -236,6 +237,19 @@ final class AblationCheckpointHistoryModel {
             if starts[mid] <= x { low = mid } else { high = mid - 1 }
         }
         return low
+    }
+
+    /// The puzzle a click on the raster picked (its history index and
+    /// Lichess id), for its puzzle card (A11); nil until a click.
+    private(set) var pinned: (index: Int, id: String)?
+
+    /// Picks the puzzle at a clicked point of the current page's image.
+    func pin(at point: CGPoint) {
+        guard let history else { return }
+        let row = page * Self.pageRows + Int(point.y)
+        guard row >= 0, row < rows.count else { return }
+        let puzzle = history.puzzles[rows[row]]
+        pinned = (puzzle.index, puzzle.id)
     }
 
     /// The hover text for a point of the current page's image.

@@ -98,7 +98,7 @@ final class AblationUnitStatisticsModel {
     private func present() {
         rows = Self.rows(statistics, unit: unitIndex)
         if case .loaded(let file) = quiet, let unitIndex {
-            cards = file.channels.first { $0.index == unitIndex }?.cards ?? []
+            cards = Self.cards(in: file, unit: unitIndex)
         } else {
             cards = []
         }
@@ -120,6 +120,12 @@ final class AblationUnitStatisticsModel {
                 ?? BoardPresentation(pieces: BoardPresentation.unavailable.pieces, mark: BoardPresentation.unavailable.mark,
                                      line: "—", caption: Self.matchNote(card), available: false)
         } ?? .unavailable
+    }
+
+    /// The feature cards of channel `unit` (none for a unit without a
+    /// channel entry): the feature card view's and the unit card's (A11).
+    nonisolated static func cards(in file: ActivationQuietMatches.File, unit: Int) -> [ActivationQuietMatches.Card] {
+        file.channels.first { $0.index == unit }?.cards ?? []
     }
 
     nonisolated static func matchNote(_ card: ActivationQuietMatches.Card) -> String {

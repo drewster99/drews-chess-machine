@@ -1199,3 +1199,101 @@ the runner's launch-before-attach window (phase 4-8's design; the reliability re
 identity by command line, and `check_ladder.py`'s set check by label (the five real reports hold all 90,378 positions;
 the large set is the only one the ladder runs). `LOG_WAIT` stays exported for later stages of the same invocation;
 reliability is the last stage.
+
+## Phase 10 — Cards (A11)
+
+### Decisions
+
+1. **Files.** As planned (`AblationUnitCardView`, `AblationPuzzleCardView`, `PositionMicroscopeView`, the multi-run loader
+   `AblationRunLineage` in `AblationBrowser/AblationRun.swift`), plus the pure parts the tests read: `App/AblationCards.swift`
+   (`AblationCardField`, `AblationCardSection`, `AblationCardSources`, the unit and puzzle card builders),
+   `App/AblationInsightProducts.swift` (finding and reading the phase 3-9 products of one model and set),
+   `App/PositionMicroscope.swift` (the live engine, board editing, the microscope's fields), the browser's
+   `AblationCardModel` and one-View files for the card panel, sections, rows, exports, saliency board and overlay, history
+   strip, puzzle-card header, the microscope's board, squares, controls, FEN, palette, move picker and result.
+2. **Cards open from every view** (as the browser's overlay, decision 15). The detail's header ("Unit card") serves every view that selects a unit
+   (map, strips, theme grids and lookup, filter table, compare, similarity, board heat); the puzzle board ("Puzzle card")
+   every puzzle list (filter, grid cells); the exemplar board its exemplars; the Checkpoints tab a clicked raster row
+   (`SpatialTapGesture`: a Button cannot give the clicked point), matched to the open run's puzzle by Lichess id; the
+   header's "Position microscope" the microscope; the puzzle card and the microscope link each other.
+3. **The unit card reads the browser's own unit models** (statistics, quiet matches, similarity, propagation) for the
+   selected pass, through the functions the detail view uses (`AblationOverallStatsView.rows`,
+   `AblationThemeTables.profile`, `AblationUnitStatisticsModel.rows` / `cards`, `AblationSimilarityModel.selection`
+   (split out of `select` so both read one computation), `AblationPropagationModel.rows`), so it cannot disagree with the
+   detail. Opening it selects the pass; a card of another pass reads its model-backed fields as loading.
+4. **Products are found, not configured** (`AblationInsightProducts.discover`): the Insight folder one and two levels
+   deep; a product counts only when its own manifest or summary names the run's model file SHA-256 and, for per-puzzle
+   products, the run's set fingerprint (and size); of several, the newest build is read, ties by path, and the others are
+   named. Readers decode the files as their commands wrote them and validate counts, indices and shapes; no number is
+   recomputed. The run's model is identified from the file at the manifest's path (`AblationRunModel`, refused unless
+   still the run's), which also gives the trainer step (the F2 record's name) and the lineage run ID.
+5. **A3 probes on the card** are the site's probes ranked by selectivity (score − control), six shown, with this unit's
+   weight and its rank by |w| among the site's units, labelled as a weight in a fitted readout. A site without squares
+   (value.fc1) has no square labels in `probes.json`; the reader takes that as written.
+6. **Multi-run loader** (`AblationRunLineage`): siblings of the run folder whose model file's lineage record carries the
+   run's lineage run ID (header read once per model path; the whole file hashed only for a member). Members at another
+   trainer step give the unit card's cost history; members of the same model file and set add their breaking units to
+   the puzzle card (map 6 for map 4). A sibling that cannot be placed or read is listed ("Folders not placed"). On this Mac
+   map 4's lineage has one readable map at another checkpoint, `timing-large-parallel` (484,000, block4.preact ch013-017,
+   zero); `control-ch13-484k-large` predates the current `units.jsonl` format and is listed as not read.
+7. **Breaking units** (`AblationFilterIndex.changes`): per map and method, the passes whose solved bit goes 1 → 0 at the
+   puzzle (breaks) and 0 → 1 (fixes), from the same rows as the filter's puzzle lists.
+8. **Position microscope.** A FEN or an edited board (palette placement; a castling right survives only with its king and
+   rook home; no en-passant square; a position with a king count other than one each, a back-rank pawn or the side not to
+   move in check is refused, never evaluated), encoded with no repetition history (the view says so). Live through the
+   run's model on one serial queue: production's top five and W/D/L (the puzzle scorer), the target (selected move, else
+   production's top) and rival (production's best other legal move), each lens's top move and the target's rank (raw;
+   tuned from the model's F3 statistics via `LogitLensCLI.tunedLenses`, reported not built when absent), and the three
+   saliency maps. Puzzle-only fields appear for a selected move and a run puzzle's position (its card holds them).
+9. **Saliency is measured by the command's own code.** `SaliencyCLI.maps` was split into `measure` (generic over a new
+   `SaliencyTarget` protocol: name, state, accepted, rival, planes) and `maps` (measure plus the fp32 solved bit, which
+   needs a puzzle). `--saliency`'s computation is unchanged (same passes, same order; `SaliencyTests` pass unmodified).
+10. **The microscope's probe category.** The scorer (`buildProbeResult`) takes a `TacticalProbe`, whose category it never
+    reads. A run puzzle's position carries its own; any other carries `PositionMicroscope.freePositionCategory`
+    (`.lichessMiddlegame`), as `StockfishLossCLI` scores corpus positions; never shown or written. Adding a category case
+    would change every persisted `ProbeCategory` switch.
+11. **Saliency colours** have their own pair (green supports the solution, pink opposes), never cost and gain's; a field
+    without a producer is secondary text "not available: <reason>".
+12. **Exports (S2)** on every card: CSV (section, label, value) and PNG of the fields.
+13. **No data command** in this phase (the plan lists none), so no frozen build. **Screenshots** need the GUI, which is
+    not launched unattended: the cards are rendered offscreen in `AblationCardTests` (ImageRenderer through
+    `AblationExport.png`), and on-screen checks are left for the owner.
+14. **Type-check warnings.** Builds ran beside file-every-block (load average 6-10); several new and touched bodies
+    crossed 100 ms and were split until none of this phase's files warned. Untouched files that recompiled crossed it
+    under the same load (`AblationExemplarRowView`, `AblationFilterRowView`, …): load-dependent, not this phase's.
+15. **Cards are an in-window overlay, not a sheet** (first review, finding 14): a modal sheet cannot be closed by a click
+    outside it, one of R3's four rules. The open card is the browser's one overlay (`AblationOverlayState.Kind.card`);
+    `AblationCardModel.open` follows the overlay state, so Escape, a click on the dimmed backdrop, Close and selecting
+    another cell close it through the same code as every overlay.
+16. **F3 statistics for the tuned lens**: the model's single-model statistics are preferred at any build (they are what
+    `--logit-lens` scored for 782,000); a paired pass naming the model is used only without them.
+
+### Independent review (Codex, `codex exec -s read-only`; every finding checked against the code)
+
+First review (working tree before the first commit; every fix is in the phase's code commit):
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | Missing solved bits suppress the whole puzzle card; a missing board shows the start position | valid | `puzzles.json` read on its own (`AblationCardSources.puzzles`); only breaking units need the bits; an empty board otherwise; tested |
+| 2 | A1 raster's own checkpoint-list digest unchecked | valid | raster.json's list digest, puzzle count and steps must match history.json's list |
+| 3 | Lens summary: negative blocks trap, duplicate or misnamed lenses | valid | blocks > 0, kind, in-range block, canonical name, uniqueness checked before reading |
+| 4 | Products depend on unrelated prerequisites | partly | a schema-2 manifest's model SHA finds the products when the model file cannot be read (step unknown: the probe record says so); declined: maps without a set fingerprint (every map records one) |
+| 5 | Payload checked before choosing the newest folder | valid | identified by provenance file only; a newest folder missing its data is reported; tested |
+| 6 | A7 truncated children file; F2 count and W/D/L width unchecked | valid | lines must equal summary.json's `misses`; companion puzzles must equal the set's, value classes 3 |
+| 7 | Paired F3 statistics rejected | valid | accepted; single-model preferred (decision 16) |
+| 8 | Microscope default target / rival by its own sort | valid | target = the scorer's first move, rival = `PolicyMargin.compute`'s for it |
+| 9 | Puzzle-only fields without a selection; match ignores the halfmove clock; duplicates overwritten | valid | need a selected move; matched on position + halfmove clock; several puzzles named, none guessed; tested |
+| 10 | A stale microscope result can land after A → B → A | valid | one request generation, bumped on board change, selection change and each start |
+| 11 | Unit card ignores the detail's raw / residualized mode | valid | the card takes the detail's mode and labels the coefficient |
+| 12 | Saliency label names one move for a multi-answer margin | valid | target = all legal accepted moves against the rival; solution move shown apart |
+| 13 | Undefined values shown as zero or blank | partly | selectivity formats the stored value (null: why), empty tags "none"; declined: the statistics rows' "—" (the detail view's own rows, shown as the detail shows them) |
+| 14 | Cards bypass the overlay state | valid | decision 15 |
+| 15 | PNG omits boards, saliency and history strip | valid | `AblationCardExportView` renders them; screenshots left for the owner (GUI not launched) |
+| T1 | Newest-build test passes with path order | valid | older build sorts first, an equal-build tie added |
+| T2 | Not-available test checks one puzzle field; microscope combinations | valid | a puzzle without bits tested field by field; all selection × match combinations |
+| T3 | Breaking units never read from the card | valid | the card's map-4 row counts checked on a broken and a fixed puzzle, map 6's rows present, the filter's lists agree |
+| T4 | Lens test passes if every depth is production | valid | block 0's raw and a non-identity tuned lens compared with independently built lens networks, each shown to differ from production |
+| L | Picker identity by index; card built in body | partly | picker by method id; the card stays computed in the view from the observed models (as the theme profile's rows are) |
+
+Regression tests were written with the fixes; the real-data test failed first on the concept-probe reader (value.fc1 has
+no square labels) and on the paired-statistics choice before decision 16.

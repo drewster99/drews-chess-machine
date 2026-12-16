@@ -15,8 +15,12 @@ struct AblationPuzzleBoardView: View {
             Text(position.failure ?? entry.map { "Right move \($0.accepted.joined(separator: " ")) · \($0.tags.joined(separator: " "))" }
                  ?? "Select a puzzle")
                 .font(AblationBrowserStyle.caption)
-            Button("Top moves (live pass)") { model.runLivePass() }
-                .disabled(entry == nil || model.live == .running)
+            HStack {
+                Button("Top moves (live pass)") { model.runLivePass() }
+                    .disabled(entry == nil || model.live == .running)
+                Button("Puzzle card") { if let entry { model.openPuzzleCard(entry.index) } }
+                    .disabled(entry == nil)
+            }
             AblationLivePassResultView(live: model.live)
         }
         .opacity(entry == nil ? 0.4 : 1)

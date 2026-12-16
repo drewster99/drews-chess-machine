@@ -216,6 +216,23 @@ struct AblationFilterIndex: Sendable {
     func isSolved(row: Int, puzzle: Int) -> Bool {
         rows[row * words + puzzle / 64] & (1 << UInt64(puzzle % 64)) != 0
     }
+
+    /// The passes of `passes` whose removal changes puzzle `puzzle` (A11's
+    /// puzzle card): lost, solved by the site's intact pass and missed by the
+    /// pass; gained, the reverse. Read from the same rows as a filter's
+    /// lists (`changedPuzzles`), in `passes`' order.
+    func changes(puzzle: Int, passes: [AblationFilterPass]) throws -> (lost: [AblationFilterPass], gained: [AblationFilterPass]) {
+        guard puzzles.indices.contains(puzzle) else { throw LoadError.mismatch("the run has no puzzle \(puzzle)") }
+        var lost: [AblationFilterPass] = []
+        var gained: [AblationFilterPass] = []
+        for pass in passes {
+            let pair = try rows(passID: pass.passID, site: pass.site)
+            let before = isSolved(row: pair.intact, puzzle: puzzle), after = isSolved(row: pair.ablated, puzzle: puzzle)
+            if before, !after { lost.append(pass) }
+            if !before, after { gained.append(pass) }
+        }
+        return (lost, gained)
+    }
 }
 
 /// One unit's numbers under a filter.

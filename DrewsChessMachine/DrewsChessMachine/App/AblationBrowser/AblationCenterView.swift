@@ -21,7 +21,7 @@ struct AblationCenterView: View {
                 .tabItem { Text(Tab.filter.rawValue) }.tag(Tab.filter)
             AblationCompareView(model: model, compare: model.compare, run: run)
                 .tabItem { Text(Tab.compare.rawValue) }.tag(Tab.compare)
-            AblationCheckpointsView(model: model.checkpoints)
+            AblationCheckpointsView(browser: model)
                 .tabItem { Text(Tab.checkpoints.rawValue) }.tag(Tab.checkpoints)
             AblationChannelClusterView(similarity: model.similarity, site: model.selectedPass?.site, method: model.method)
                 .tabItem { Text(Tab.similarity.rawValue) }.tag(Tab.similarity)

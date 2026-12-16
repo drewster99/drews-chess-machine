@@ -21,7 +21,7 @@ struct AblationOverallStatsView: View {
         }
     }
 
-    static func rows(_ p: AblationRun.Pass) -> [AblationStatRow] {
+    nonisolated static func rows(_ p: AblationRun.Pass) -> [AblationStatRow] {
         [
             AblationStatRow(label: "Solved", value: "\(p.solved) of \(p.puzzles) (intact \(p.intactSolved), \(AblationBrowserFormat.signed(p.deltaSolved)))"),
             AblationStatRow(label: "Lost / gained", value: "\(p.lost) / \(p.gained), McNemar p \(AblationBrowserFormat.p(p.mcnemarP))"),
@@ -38,8 +38,8 @@ struct AblationOverallStatsView: View {
     }
 }
 
-/// One labelled line of the overall statistics.
-struct AblationStatRow {
+/// One labelled line of the overall statistics (and of every A11 card field).
+struct AblationStatRow: Equatable, Sendable {
     let label: String
     let value: String
 }

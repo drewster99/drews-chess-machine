@@ -100,22 +100,36 @@ final class AblationSimilarityModel {
     /// The selected unit's neighbours and same-channel rows; profiles from
     /// `run`'s stored breakdowns of the loaded method.
     func select(unit: String?, run: AblationRun) {
-        selectionNote = nil
-        guard let file, let unit, let method, let index = file.header.units.firstIndex(where: { $0.name == unit }) else {
+        guard let file, let unit, let method else {
             neighbours = []
             sameChannel = []
-            if let unit, file != nil { selectionNote = "\(unit) is not in this similarity file" }
+            selectionNote = nil
             return
         }
-        let residualized = self.residualized
-        let entry = file.header.units[index]
-        if !entry.defined {
-            selectionNote = "\(unit): undefined (its effect is the same on every puzzle)"
-        } else if residualized && !entry.residualDefined {
-            selectionNote = "\(unit): undefined after residualizing (its effect lies on the first component); see raw r"
+        let selection = Self.selection(unit: unit, in: file, method: method, run: run, residualized: residualized,
+                                       limit: Self.neighbourCount)
+        neighbours = selection.neighbours
+        sameChannel = selection.sameChannel
+        selectionNote = selection.note
+    }
+
+    /// What the browser lists for `unit`: its nearest neighbours (at most
+    /// `limit`), the same channel across its residual-coordinate group, and a
+    /// note when the unit is missing or undefined in the chosen mode. The one
+    /// computation the detail view and the unit card (A11) both show.
+    nonisolated static func selection(unit: String, in file: AblationSimilarity.File, method: String, run: AblationRun,
+                                      residualized: Bool, limit: Int) -> (neighbours: [Row], sameChannel: [Row], note: String?) {
+        guard let index = file.header.units.firstIndex(where: { $0.name == unit }) else {
+            return ([], [], "\(unit) is not in this similarity file")
         }
-        let space = file.header.units[index].space
-        let baseline = file.baseline(space, residualized: residualized)
+        let entry = file.header.units[index]
+        var note: String?
+        if !entry.defined {
+            note = "\(unit): undefined (its effect is the same on every puzzle)"
+        } else if residualized && !entry.residualDefined {
+            note = "\(unit): undefined after residualizing (its effect lies on the first component); see raw r"
+        }
+        let baseline = file.baseline(entry.space, residualized: residualized)
         let profile = Self.profile(run.breakdowns["\(unit).\(method)"]?.cells)
         func row(_ other: Int, r: Float) -> Row {
             let name = file.header.units[other].name
@@ -123,12 +137,13 @@ final class AblationSimilarityModel {
                        profileR: AblationSimilarity.profileCorrelation(
                            profile, Self.profile(run.breakdowns["\(name).\(method)"]?.cells)))
         }
-        neighbours = AblationSimilarity.neighbours(of: index, in: file, residualized: residualized, limit: Self.neighbourCount)
+        let neighbours = AblationSimilarity.neighbours(of: index, in: file, residualized: residualized, limit: limit)
             .map { row($0.unit, r: $0.r) }
-        sameChannel = AblationSimilarity.sameChannelAcrossBlocks(index, in: file).compactMap { other in
+        let sameChannel = AblationSimilarity.sameChannelAcrossBlocks(index, in: file).compactMap { other -> Row? in
             let r = residualized ? file.residual(index, other) : file.raw(index, other)
             return r.isFinite ? row(other, r: r) : nil
         }
+        return (neighbours, sameChannel, note)
     }
 
     /// A unit's tag profile: Δ solve rate per tag with enough puzzles.

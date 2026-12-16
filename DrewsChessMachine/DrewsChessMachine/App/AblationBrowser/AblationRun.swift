@@ -9,6 +9,14 @@ struct AblationRun: Sendable {
         struct PuzzleSet: Decodable, Sendable {
             let id: String
             let puzzles: Int
+            /// The set's fingerprint; every map writes it (optional only so
+            /// a hand-made manifest without one still opens).
+            let fingerprintSHA256: String?
+
+            enum CodingKeys: String, CodingKey {
+                case id, puzzles
+                case fingerprintSHA256 = "fingerprint_sha256"
+            }
         }
         struct Site: Decodable, Sendable {
             let id: String
@@ -16,6 +24,8 @@ struct AblationRun: Sendable {
         }
         let modelID: String
         let modelPath: String
+        /// The model file's SHA-256 (schema-2 maps; nil in schema 1).
+        let modelFileSHA256: String?
         let architecture: String
         let build: Int
         let set: PuzzleSet
@@ -25,6 +35,7 @@ struct AblationRun: Sendable {
         enum CodingKeys: String, CodingKey {
             case modelID = "model_id"
             case modelPath = "model_path"
+            case modelFileSHA256 = "model_file_sha256"
             case architecture, build, set, sites, methods
         }
     }
@@ -107,29 +118,11 @@ struct AblationRun: Sendable {
     /// Reads the folder. Synchronous file work: call off the main actor
     /// (`AblationBrowserModel.open` runs it on a GCD queue).
     static func load(folder: URL) throws -> AblationRun {
-        func data(_ name: String) throws -> Data {
-            let url = folder.appendingPathComponent(name)
-            guard FileManager.default.fileExists(atPath: url.path) else { throw LoadError.missing(name) }
-            return try Data(contentsOf: url)
-        }
-        func lines<T: Decodable>(_ name: String, as type: T.Type) throws -> [T] {
-            let decoder = JSONDecoder()
-            var out: [T] = []
-            for (number, line) in try data(name).split(separator: UInt8(ascii: "\n")).enumerated() where !line.isEmpty {
-                do {
-                    out.append(try decoder.decode(T.self, from: Data(line)))
-                } catch {
-                    throw LoadError.unreadable(file: name, line: number + 1, reason: error.localizedDescription)
-                }
-            }
-            return out
-        }
-        let manifest = try JSONDecoder().decode(Manifest.self, from: data("manifest.json"))
-        let passes = try lines("units.jsonl", as: Pass.self)
+        let (manifest, passes) = try loadPasses(folder: folder)
         var breakdowns: [String: PassBreakdown] = [:]
         var themes = Set<AblationTheme>()
         var contrastsRecorded = true
-        for breakdown in try lines("breakdowns.jsonl", as: Breakdown.self) {
+        for breakdown in try lines("breakdowns.jsonl", in: folder, as: Breakdown.self) {
             breakdowns["\(breakdown.unit).\(breakdown.method)"] = PassBreakdown(cells: breakdown.cells,
                                                                                 contrasts: breakdown.contrasts)
             if breakdown.contrasts == nil { contrastsRecorded = false }
@@ -138,6 +131,33 @@ struct AblationRun: Sendable {
         let categories = themes.filter { $0.kind == AblationSummary.Kind.category }.map(\.key).sorted()
         return AblationRun(folder: folder, manifest: manifest, passes: passes, breakdowns: breakdowns,
                            categories: categories, themes: themes.sorted(), contrastsRecorded: contrastsRecorded)
+    }
+
+    /// The manifest and every pass's summary only (`units.jsonl`), without
+    /// the breakdowns (210 MB for map 4): what the multi-run loader needs of
+    /// another map. The same decoders as `load`.
+    static func loadPasses(folder: URL) throws -> (manifest: Manifest, passes: [Pass]) {
+        let manifest = try JSONDecoder().decode(Manifest.self, from: data("manifest.json", in: folder))
+        return (manifest, try lines("units.jsonl", in: folder, as: Pass.self))
+    }
+
+    private static func data(_ name: String, in folder: URL) throws -> Data {
+        let url = folder.appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: url.path) else { throw LoadError.missing(name) }
+        return try Data(contentsOf: url)
+    }
+
+    private static func lines<T: Decodable>(_ name: String, in folder: URL, as type: T.Type) throws -> [T] {
+        let decoder = JSONDecoder()
+        var out: [T] = []
+        for (number, line) in try data(name, in: folder).split(separator: UInt8(ascii: "\n")).enumerated() where !line.isEmpty {
+            do {
+                out.append(try decoder.decode(T.self, from: Data(line)))
+            } catch {
+                throw LoadError.unreadable(file: name, line: number + 1, reason: error.localizedDescription)
+            }
+        }
+        return out
     }
 
     /// The passes of one site and method, single units only: channels by
@@ -167,7 +187,138 @@ struct AblationRun: Sendable {
     /// Every pass of `method` (single units, groups and whole sites), the
     /// filter's units.
     func filterPasses(method: String) -> [AblationFilterPass] {
+        Self.filterPasses(passes, method: method)
+    }
+
+    /// `passes`' filter units of `method` (any run's passes, the multi-run
+    /// loader's included).
+    static func filterPasses(_ passes: [Pass], method: String) -> [AblationFilterPass] {
         passes.filter { $0.method == method }
             .map { AblationFilterPass(passID: $0.id, unit: $0.unit, site: $0.site, index: $0.index) }
+    }
+}
+
+/// The model a run mapped, identified from the file at the manifest's path:
+/// the file must still be the run's (`StoredRun.requireSameModel`); its
+/// whole-file SHA-256 names the run's insight products, and its header's
+/// lineage record and trainer step place the run in its lineage.
+struct AblationRunModel: Sendable, Equatable {
+    let fileSHA256: String
+    let modelID: String
+    /// The lineage run every exact resume inherits (nil: the file predates
+    /// lineage records).
+    let lineageRunID: String?
+    /// The trainer step the file's header reads (`ModelFileStepReading`).
+    let trainerStep: Int?
+    let path: String
+
+    /// The run's model. Throws when the manifest names no model, the file is
+    /// missing, or it is no longer the run's. Synchronous file work (the whole
+    /// file is read and hashed).
+    static func read(runFolder: URL) throws -> AblationRunModel {
+        let run = try AblationRunFolder.readStoredRun(runFolder)
+        guard let path = run.manifest["model_path"] as? String else { throw AblationRunFolder.FolderError.manifest("no model_path") }
+        let url = URL(fileURLWithPath: path)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw AblationRunFolder.FolderError.mismatch("the run's model file \(path) is missing")
+        }
+        let (_, identity) = try AblationRunFolder.loadModel(at: url)
+        try run.requireSameModel(identity)
+        let description = try ModelDescription.describe(fileAt: url)
+        return AblationRunModel(fileSHA256: identity.fileSHA256, modelID: identity.modelID,
+                                lineageRunID: description.lineage.record?.run.lineageRunID,
+                                trainerStep: description.stepReading.trainerStep, path: path)
+    }
+}
+
+/// The other maps of a run's model lineage (`NETWORK_INSIGHT_PLAN.md` A11,
+/// the multi-run loader): every run folder beside the run (same parent)
+/// whose model file — still that run's — carries the same lineage run ID.
+/// A unit's cost at other checkpoints and the puzzle card's breaking units
+/// from other maps of the same model come from here.
+///
+/// Membership is decided by the model file's lineage record, never by a
+/// folder or file name (a name's step can be a segment's own; a resumed
+/// segment's files carry another writer's model ID). A sibling whose model
+/// file is missing or changed is skipped and named in `notes`: its passes
+/// cannot be placed in the lineage. Only each map's manifest and pass
+/// summaries are read (`AblationRun.loadPasses`).
+struct AblationRunLineage: Sendable {
+    struct Member: Sendable {
+        let folder: URL
+        let model: AblationRunModel
+        let setID: String
+        let setFingerprintSHA256: String?
+        let puzzles: Int
+        let passes: [AblationRun.Pass]
+
+        /// The pass of `unit` and `method`, or nil when the map has none.
+        func pass(unit: String, method: String) -> AblationRun.Pass? {
+            passes.first { $0.unit == unit && $0.method == method }
+        }
+    }
+
+    /// The run's own model.
+    let model: AblationRunModel
+    /// The lineage's other maps, by trainer step, then folder.
+    let members: [Member]
+    /// Siblings that look like maps but could not be placed, and why.
+    let notes: [String]
+
+    /// Members at another trainer step than the run's: the unit card's cost
+    /// history.
+    var otherCheckpoints: [Member] {
+        members.filter { $0.model.trainerStep != model.trainerStep }
+    }
+
+    /// Members of the run's own model file on the set `fingerprint`: their
+    /// passes break and fix the same puzzles' rows.
+    func sameModel(setFingerprintSHA256 fingerprint: String) -> [Member] {
+        members.filter { $0.model.fileSHA256 == model.fileSHA256 && $0.setFingerprintSHA256 == fingerprint }
+    }
+
+    /// Reads every sibling of `runFolder`. A model file shared by several
+    /// maps is read once; a sibling of another lineage is left after reading
+    /// only its model's header. Synchronous file work: call off the main
+    /// actor.
+    static func load(runFolder: URL, model: AblationRunModel) -> AblationRunLineage {
+        let parent = runFolder.deletingLastPathComponent()
+        let ownPath = runFolder.standardizedFileURL.path
+        let siblings: [URL]
+        var notes: [String] = []
+        do {
+            siblings = try FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+                .filter { $0.standardizedFileURL.path != ownPath }
+                .filter { FileManager.default.fileExists(atPath: $0.appendingPathComponent("units.jsonl").path) }
+                .sorted { $0.path < $1.path }
+        } catch {
+            return AblationRunLineage(model: model, members: [], notes: ["\(parent.path) cannot be listed: \(error.localizedDescription)"])
+        }
+        // Lineage by model path, from the header alone (cheap); the whole
+        // file is hashed only for a model of this lineage.
+        var lineageOfPath: [String: String?] = [:]
+        var members: [Member] = []
+        for folder in siblings {
+            do {
+                let stored = try AblationRunFolder.readStoredRun(folder)
+                guard let path = stored.manifest["model_path"] as? String else { throw AblationRunFolder.FolderError.manifest("no model_path") }
+                guard FileManager.default.fileExists(atPath: path) else {
+                    throw AblationRunFolder.FolderError.mismatch("its model file \(path) is missing (lineage unknown)")
+                }
+                if lineageOfPath[path] == nil {
+                    lineageOfPath[path] = try ModelDescription.describe(fileAt: URL(fileURLWithPath: path)).lineage.record?.run.lineageRunID
+                }
+                guard let lineage = lineageOfPath[path] ?? nil, lineage == model.lineageRunID else { continue }
+                let memberModel = try AblationRunModel.read(runFolder: folder)
+                let (manifest, passes) = try AblationRun.loadPasses(folder: folder)
+                members.append(Member(folder: folder, model: memberModel, setID: manifest.set.id,
+                                      setFingerprintSHA256: manifest.set.fingerprintSHA256, puzzles: manifest.set.puzzles,
+                                      passes: passes))
+            } catch {
+                notes.append("\(folder.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        members.sort { ($0.model.trainerStep ?? -1, $0.folder.path) < ($1.model.trainerStep ?? -1, $1.folder.path) }
+        return AblationRunLineage(model: model, members: members, notes: notes)
     }
 }

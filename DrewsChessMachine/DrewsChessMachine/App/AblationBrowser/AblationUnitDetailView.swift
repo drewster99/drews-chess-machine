@@ -13,14 +13,12 @@ struct AblationUnitDetailView: View {
         let breakdown = pass.flatMap { run.breakdowns[$0.id] }
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text(pass.map { "\($0.unit) · \($0.method)" } ?? "Select a unit in the map or a list")
-                    .font(AblationBrowserStyle.sectionTitle)
-                    .help(pass.map { model.glossary?.help(forUnit: $0.unit, site: $0.site, index: $0.index, spatial: $0.spatial) ?? "Reading the glossary…" } ?? "")
+                AblationUnitDetailHeaderView(pass: pass, model: model)
                 AblationOverallStatsView(pass: pass)
                 AblationUnitStatisticsView(statistics: model.unitStatistics, pass: pass)
                 AblationFeatureCardView(statistics: model.unitStatistics)
                 AblationPropagationView(propagation: model.propagation, pass: pass)
-                AblationExemplarBoardView(exemplar: model.selectedExemplar)
+                AblationExemplarBoardView(model: model)
                 AblationExemplarsView(model: model)
                 AblationThemeProfileView(model: model, run: run, pass: pass, breakdown: breakdown)
                 AblationNeighboursView(similarity: model.similarity, model: model, run: run, pass: pass)

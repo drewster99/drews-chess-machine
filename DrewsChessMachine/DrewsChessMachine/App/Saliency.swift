@@ -34,6 +34,24 @@ import Foundation
 /// a method is 0 by construction in both networks (empty squares for
 /// occlusion and gradient × input; unmeasured edits) are left out of the
 /// correlation: shared structural zeros would make any two networks agree.
+/// What a saliency measurement needs of its subject: the position, its
+/// encoded planes, the moves the frozen margin favours (A) and the rival it
+/// is measured against. A puzzle's `SaliencyCLI.Target` is one; the browser's
+/// position microscope (A11) measures a free position through the same code
+/// with its own.
+protocol SaliencyTarget: Sendable {
+    /// Named in a refused pass's message.
+    var name: String { get }
+    var state: GameState { get }
+    var accepted: [ActivationPatching.MoveIndex] { get }
+    var rival: ActivationPatching.MoveIndex { get }
+    var planes: [Float] { get }
+}
+
+extension SaliencyTarget {
+    var mover: PieceColor { state.currentPlayer }
+}
+
 enum Saliency {
     /// The largest median Spearman between trained and random maps the
     /// sanity check accepts.

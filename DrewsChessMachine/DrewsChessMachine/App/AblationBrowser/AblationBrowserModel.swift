@@ -84,6 +84,8 @@ final class AblationBrowserModel {
     let propagation: AblationPropagationModel
     /// R6's board heat maps of the run's spatial passes.
     let boardHeat = AblationBoardHeatModel()
+    /// A11's unit card, puzzle cards and position microscope.
+    let cards = AblationCardModel()
 
     /// A pass's puzzles under a filter: the puzzles it loses and gains.
     struct PuzzleList: Equatable {
@@ -278,6 +280,10 @@ final class AblationBrowserModel {
     /// The map's preview exists exactly while a hover-preview overlay is
     /// open (one source: the overlay state).
     private func syncPreview() {
+        // The open card exists exactly while a card overlay is open (one
+        // source: the overlay state), so a card closes on the same four
+        // paths as every overlay.
+        if overlay.overlay?.kind != .card { cards.open = nil }
         guard overlay.overlay?.kind != .hoverPreview else { return }
         filter.clearPreview()
     }
@@ -334,6 +340,52 @@ final class AblationBrowserModel {
         return nil
     }
 
+    // MARK: - Cards (A11)
+
+    /// Opens the unit card of pass `passID`, selecting it first: the card
+    /// reads the unit models the selection drives.
+    func openUnitCard(passID: String) {
+        selectedPassID = passID
+        openCard(.unit(passID: passID))
+    }
+
+    /// Opens the card of puzzle `index` (row of `puzzles.json`).
+    func openPuzzleCard(_ index: Int) {
+        openCard(.puzzle(index: index))
+    }
+
+    /// Opens `card` as the browser's one overlay (R3's rules close it).
+    private func openCard(_ card: AblationCardModel.Card) {
+        guard let run else { return }
+        overlay.open(AblationOverlayState.Overlay(kind: .card, anchor: card.id))
+        cards.show(card, run: run, index: filter.index)
+    }
+
+    /// Why the last link to a card found no puzzle, or nil.
+    private(set) var cardLinkProblem: String?
+
+    /// Opens the run's card of the Lichess puzzle `lichessID`: the run's row
+    /// `historyIndex` when it holds that puzzle (same set), else the row
+    /// holding it. Needs the run's index (read on the first request).
+    func openPuzzleCard(lichessID: String, historyIndex: Int) {
+        guard let index = filter.index else {
+            filter.loadIndexIfNeeded()
+            cardLinkProblem = "Reading the run's index… click again once it is loaded."
+            return
+        }
+        guard let row = index.puzzle(historyIndex).flatMap({ $0.id == lichessID ? $0.index : nil })
+                ?? index.puzzles.first(where: { $0.id == lichessID })?.index else {
+            cardLinkProblem = "The open run has no puzzle \(lichessID)."
+            return
+        }
+        cardLinkProblem = nil
+        openPuzzleCard(row)
+    }
+
+    func openMicroscope() {
+        openCard(.microscope)
+    }
+
     var selectedPass: AblationRun.Pass? {
         guard let run, let id = selectedPassID else { return nil }
         return run.passes.first { $0.id == id }
@@ -347,12 +399,12 @@ final class AblationBrowserModel {
     }
 
     /// The category label (`ProbeCategory.lichessThemeID`, else the raw key).
-    static func categoryLabel(_ key: String) -> String {
+    nonisolated static func categoryLabel(_ key: String) -> String {
         ProbeCategory(rawValue: key)?.lichessThemeID ?? key
     }
 
     /// A breakdown group's label (`AblationTheme.label`).
-    static func groupLabel(kind: String, key: String) -> String {
+    nonisolated static func groupLabel(kind: String, key: String) -> String {
         AblationTheme(kind: kind, key: key).label
     }
 }

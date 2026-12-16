@@ -18,6 +18,8 @@ struct AblationCheckpointsRasterView: View {
                     case .ended: model.hover(at: nil)
                     }
                 }
+                // A click names a row by its point, which a Button cannot give.
+                .gesture(SpatialTapGesture().onEnded { model.pin(at: $0.location) })
         }
     }
 

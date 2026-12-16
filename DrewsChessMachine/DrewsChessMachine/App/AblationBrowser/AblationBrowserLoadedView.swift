@@ -9,7 +9,7 @@ struct AblationBrowserLoadedView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            AblationBrowserHeaderView(run: run, method: $model.method)
+            AblationBrowserHeaderView(run: run, method: $model.method) { model.openMicroscope() }
             AblationFilterBarView(model: model, run: run)
                 .background(AblationEscapeShortcutView(model: model))
             HSplitView {
@@ -22,5 +22,6 @@ struct AblationBrowserLoadedView: View {
             }
         }
         .padding(12)
+        .overlay { AblationCardPanelView(model: model, run: run) }
     }
 }

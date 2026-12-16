@@ -100,14 +100,15 @@ enum SaliencyCLI {
     }
 
     /// One puzzle's frozen target: P, its legal accepted moves and the rival.
-    struct Target: Sendable {
+    struct Target: SaliencyTarget {
         let puzzleIndex: Int
         let probe: TacticalProbe
         let accepted: [ActivationPatching.MoveIndex]
         let rival: ActivationPatching.MoveIndex
         let planes: [Float]
 
-        var mover: PieceColor { probe.state.currentPlayer }
+        var name: String { probe.name }
+        var state: GameState { probe.state }
     }
 
     /// One network's maps of one puzzle (saliency = m(P) − m(variant), by
@@ -219,7 +220,7 @@ enum SaliencyCLI {
     }
 
     /// The frozen margin of row `row` of `policy`.
-    static func margin(_ policy: [Float], row: Int, target: Target) -> Double {
+    static func margin<T: SaliencyTarget>(_ policy: [Float], row: Int, target: T) -> Double {
         policy.withUnsafeBufferPointer { all in
             let size = ChessNetwork.policySize
             return ActivationPatching.frozenMargin(logits: UnsafeBufferPointer(rebasing: all[(row * size)..<((row + 1) * size)]),
@@ -236,7 +237,7 @@ enum SaliencyCLI {
 
     /// One input-gradient pass, non-finite outputs refused, and each margin
     /// checked against `PolicyMargin` on the pass's own logits.
-    static func gradientPass(_ network: ChessNetwork, boards: [Float], targets: ArraySlice<Target>)
+    static func gradientPass<T: SaliencyTarget>(_ network: ChessNetwork, boards: [Float], targets: ArraySlice<T>)
         throws -> (result: ChessNetwork.InputGradientPassResult, time: SubmissionTime) {
         let accepted = try InputGradientNetwork.acceptedTargets(targets.map { $0.accepted.map(\.policyIndex) })
         let rivals = targets.map { Int32($0.rival.policyIndex) }
@@ -257,12 +258,12 @@ enum SaliencyCLI {
         for (row, target) in targets.enumerated() {
             guard InputGradientNetwork.maskExcludes(logits: result.policy[(row * size)..<((row + 1) * size)],
                                                     accepted: target.accepted.map(\.policyIndex)) else {
-                throw AblationError.passFailed("puzzle \(target.probe.name): a logit within 1e9 of the accepted moves "
+                throw AblationError.passFailed("puzzle \(target.name): a logit within 1e9 of the accepted moves "
                     + "defeats the margin's mask")
             }
             let reference = margin(result.policy, row: row, target: target)
             guard InputGradientNetwork.marginsAgree(graph: Double(result.margins[row]), reference: reference) else {
-                throw AblationError.passFailed("puzzle \(target.probe.name): the graph's margin \(result.margins[row]) is not "
+                throw AblationError.passFailed("puzzle \(target.name): the graph's margin \(result.margins[row]) is not "
                     + "PolicyMargin's \(reference) on the same logits")
             }
         }
@@ -313,7 +314,7 @@ enum SaliencyCLI {
     /// The input-gradient passes of `targets` in submissions of `chunk`:
     /// each chunk's result handed to `onChunk` with its first target's
     /// index, then the plane check and every submission's time.
-    static func gradientPasses(_ network: ChessNetwork, targets: [Target], chunk: Int, plane: Int, planesPerPosition: Int,
+    static func gradientPasses<T: SaliencyTarget>(_ network: ChessNetwork, targets: [T], chunk: Int, plane: Int, planesPerPosition: Int,
                                onChunk: (Int, ChessNetwork.InputGradientPassResult) throws -> Void) throws -> GradientPasses {
         var gradient: [Double] = []
         var finiteDifference: [Double] = []
@@ -440,9 +441,54 @@ enum SaliencyCLI {
 
     // MARK: - The run
 
-    /// One network's maps of every target.
+    /// One network's maps of every target: `measure`, with the fp32
+    /// network's own solved bit of each puzzle (its top legal move accepted,
+    /// scored by the puzzle scorer over every legal move), which the
+    /// allowance against production compares.
     static func maps(production: ChessMPSNetwork, gradient: ChessNetwork, targets: [Target], encoding: InputEncoding,
                      planesPerPosition: Int, chunk: Int, plane: Int, solutionFrom reference: [Int]?) throws -> [Maps] {
+        var gradientRecord = AblationPassRecord(classes: 3)
+        let measured = try measure(production: production, gradient: gradient, targets: targets, encoding: encoding,
+                                   planesPerPosition: planesPerPosition, chunk: chunk, plane: plane,
+                                   solutionFrom: reference) { start, result in
+            _ = try gradientRecord.append(probes: ArraySlice(targets[start..<(start + result.margins.count)].map(\.probe)),
+                                          policy: result.policy, valueProbs: result.valueProbs)
+        }
+        return measured.indices.map { k in
+            let m = measured[k]
+            return Maps(occlusionBaseline: m.occlusionBaseline, editBaseline: m.editBaseline, occlusion: m.occlusion,
+                        edits: m.edits, editStatus: m.editStatus, gradientTimesInput: m.gradientTimesInput,
+                        wholeBoard: m.wholeBoard, gradientMargin: m.gradientMargin,
+                        gradientSolved: gradientRecord.solved[k] == 1,
+                        continuousPlaneGradient: m.continuousPlaneGradient,
+                        continuousPlaneFiniteDifference: m.continuousPlaneFiniteDifference,
+                        solutionPolicyIndex: m.solutionPolicyIndex)
+        }
+    }
+
+    /// One target's three maps without the fp32 network's solved bit (which
+    /// needs a puzzle to score): what `maps` and the browser's position
+    /// microscope (A11) both measure.
+    struct Measured: Sendable {
+        let occlusionBaseline: Double
+        let editBaseline: Double
+        let occlusion: [Double?]
+        let edits: [Double?]
+        let editStatus: [Saliency.EditStatus]
+        let gradientTimesInput: [Double?]
+        let wholeBoard: Double
+        let gradientMargin: Double
+        let continuousPlaneGradient: Double
+        let continuousPlaneFiniteDifference: Double
+        let solutionPolicyIndex: Int
+    }
+
+    /// Every target's occlusion, edit and gradient × input maps, the
+    /// plane check, and each gradient chunk handed to `onGradientChunk`
+    /// (with its first target's index) as it is measured.
+    static func measure<T: SaliencyTarget>(production: ChessMPSNetwork, gradient: ChessNetwork, targets: [T], encoding: InputEncoding,
+                                           planesPerPosition: Int, chunk: Int, plane: Int, solutionFrom reference: [Int]?,
+                                           onGradientChunk: (Int, ChessNetwork.InputGradientPassResult) throws -> Void) throws -> [Measured] {
         let size = ChessNetwork.policySize
         // Occlusion: P then its 64 occlusions per puzzle.
         var occlusionBaseline = [Double](repeating: .nan, count: targets.count)
@@ -467,7 +513,7 @@ enum SaliencyCLI {
             }
         }
         // Edits: P then its measured edits per puzzle.
-        let edits = targets.map { Saliency.edits(of: $0.probe.state, accepted: $0.accepted, rival: $0.rival) }
+        let edits = targets.map { Saliency.edits(of: $0.state, accepted: $0.accepted, rival: $0.rival) }
         let measured = edits.map { $0.filter { $0.status == .measured } }
         var editBaseline = [Double](repeating: .nan, count: targets.count)
         var editMaps = [[Double?]](repeating: Array(repeating: nil, count: 64), count: targets.count)
@@ -496,14 +542,10 @@ enum SaliencyCLI {
         // Gradient × input, and the plane check.
         var attributions = [InputGradientNetwork.Attribution?](repeating: nil, count: targets.count)
         var gradientMargins = [Double](repeating: .nan, count: targets.count)
-        // The fp32 network's own solved bit (top move accepted, over every
-        // legal move): what the allowance against production compares.
-        var gradientRecord = AblationPassRecord(classes: 3)
         let width = planesPerPosition * 64
         let check = try gradientPasses(gradient, targets: targets, chunk: chunk, plane: plane,
                                        planesPerPosition: planesPerPosition) { start, result in
-            _ = try gradientRecord.append(probes: ArraySlice(targets[start..<(start + result.margins.count)].map(\.probe)),
-                                          policy: result.policy, valueProbs: result.valueProbs)
+            try onGradientChunk(start, result)
             for row in 0..<(result.margins.count) {
                 let k = start + row
                 gradientMargins[k] = Double(result.margins[row])
@@ -514,12 +556,12 @@ enum SaliencyCLI {
         }.check
         return try targets.indices.map { k in
             guard let attribution = attributions[k] else { throw AblationError.passFailed("no gradient for target \(k)") }
-            return Maps(occlusionBaseline: occlusionBaseline[k], editBaseline: editBaseline[k], occlusion: occlusion[k],
-                        edits: editMaps[k], editStatus: edits[k].map(\.status), gradientTimesInput: attribution.squares.map { Optional($0) },
-                        wholeBoard: attribution.wholeBoard, gradientMargin: gradientMargins[k],
-                        gradientSolved: gradientRecord.solved[k] == 1,
-                        continuousPlaneGradient: check.gradient[k], continuousPlaneFiniteDifference: check.finiteDifference[k],
-                        solutionPolicyIndex: reference?[k] ?? solution[k])
+            return Measured(occlusionBaseline: occlusionBaseline[k], editBaseline: editBaseline[k], occlusion: occlusion[k],
+                            edits: editMaps[k], editStatus: edits[k].map(\.status),
+                            gradientTimesInput: attribution.squares.map { Optional($0) },
+                            wholeBoard: attribution.wholeBoard, gradientMargin: gradientMargins[k],
+                            continuousPlaneGradient: check.gradient[k], continuousPlaneFiniteDifference: check.finiteDifference[k],
+                            solutionPolicyIndex: reference?[k] ?? solution[k])
         }
     }
 
