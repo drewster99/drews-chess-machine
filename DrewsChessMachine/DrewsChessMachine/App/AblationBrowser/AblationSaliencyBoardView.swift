@@ -20,7 +20,7 @@ struct AblationSaliencyBoardView: View {
             .pickerStyle(.segmented)
             .frame(width: 300, height: maps.isEmpty ? 0 : nil)
             .opacity(maps.isEmpty ? 0 : 1)
-            AblationSaliencyMapBoardView(pieces: pieces, map: maps.first { $0.method == method })
+            AblationSaliencyMapBoardView(pieces: pieces, map: maps.first { $0.method == method } ?? maps.first)
         }
         .opacity(maps.isEmpty ? 0.4 : 1)
         .task(id: maps.map(\.id)) {

@@ -733,9 +733,14 @@ struct AblationCardExportContent: Sendable {
     }
 
     /// The boards the export draws: the position under each saliency map,
-    /// or once without a map; none without a position (the unit card).
+    /// or once without a map; the maps over an empty board when the position
+    /// did not parse (as the card shows them); none for a card without either
+    /// (the unit card).
     var boards: [Board] {
-        guard let pieces else { return [] }
+        guard let pieces else {
+            let empty = [Piece?](repeating: nil, count: 64)
+            return saliency.map { Board(pieces: empty, map: $0) }
+        }
         return saliency.isEmpty ? [Board(pieces: pieces, map: nil)] : saliency.map { Board(pieces: pieces, map: $0) }
     }
 

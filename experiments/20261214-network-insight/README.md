@@ -1220,12 +1220,14 @@ none). Decisions and both review rounds: `documentation/plans-active/insight-pla
 ### What the cards are
 
 One place for every lens on a unit or a puzzle, inside the Ablation Browser. Every field names its producer and shows
-the producer's numbers or "not available: <reason>" — never a blank, a zero or a guess. No number is recomputed: the
-unit card summarizes the detail view through the detail's own functions, and the products are read as their commands
-wrote them.
+the producer's numbers or "not available: <reason>". Stored measurements are read as their commands wrote them; the
+unit card's statistics, neighbours and propagation rows come from the detail view's own functions (with the detail's
+formatting, "—" for a weight statistic a site does not map); the card derives only summaries of them (a probe weight's
+rank by |w|, the count of downstream units changed above their floor, the specialist themes).
 
 - **Unit card** (detail header ▸ Unit card): both methods' ablation rows; the specialist themes (R1); R7 statistics; the
-  A5 feature card's strongest board and its quiet match; the five nearest units (R2, in the detail's raw or residualized
+  A5 feature card's strongest board (square, activation, game) and how its quiet match differs (the boards themselves
+  are in the detail's feature card); the five nearest units (R2, in the detail's raw or residualized
   mode); the downstream sites the removal moves most (R8, relative L2 and the units changed above twice their floor);
   the site's six most selective concept probes (A3) with this unit's weight and its rank by |w| (a weight in a fitted
   readout, not "the unit that carries the concept"); and the same unit's cost in maps of the same lineage at other
@@ -1237,10 +1239,12 @@ wrote them.
   every loaded map of the model on the set; its checkpoint history (A1: classes, first and last solve, flips, the rank
   strip over 895 checkpoints); and the value head's view of the right and played children (A7) for missed puzzles.
 - **Position microscope** (browser header): any FEN or edited board (palette, side to move; castling rights kept only
-  while their king and rook stand home; impossible positions refused), evaluated live through the run's model: top
+  while their king and rook stand home; refused: a king count other than one per side, a pawn on the first or last
+  rank, the side not to move in check), evaluated live through the run's model: top
   five and W/D/L, the target's rank and top move per lens, and the three saliency maps of the target (the selected move,
   else production's top) against production's best other move. A FEN carries no repetition history. The accepted
-  move, history and breaking units appear only for a selected move on a run puzzle's position, which links its card.
+  move appears for a selected move; history and breaking units live on the puzzle card, linked when a move is selected
+  and exactly one run puzzle has this position (halfmove clock included).
 
 Cards open as the browser's one overlay: Escape, a click outside, Close or selecting another cell closes them (R3).
 Each exports its fields as CSV and the card (boards, maps, strip, fields) as PNG.
@@ -1249,17 +1253,19 @@ Each exports its fields as CSV and the card (boards, maps, strip, fields) as PNG
 
 Products are found under `~/Library/Application Support/DrewsChessMachine/Insight/` by their own provenance: the
 manifest or summary must name the run's model file SHA-256 and, for per-puzzle products, its set fingerprint; the
-newest build is read and older folders are named. For map 4 (R-mxrv 782,000, large set) that is:
+newest build is read and the others are named. Exceptions: the F2 record is found by its companion file's name (model
+ID, trainer step, set) and checked against it; a history counts only when its frozen checkpoint list holds the model
+file; F3 statistics prefer the model's single-model folder at any build. For map 4 (R-mxrv 782,000, large set) that is:
 
-| Field | Folder read | Not read (named on the card) |
+| Field | Folder read | Not read |
 |---|---|---|
 | A3 probes | `concept-probes/DCM-3076-b470d873-782000` | an older build's folder of the same model, if readable (`DCM-3072-de03c390-782000`) |
-| A4 lens | `logit-lens/DCM-3076-b470d873-782000` | the DCM-3065 pilot rungs (raw lens only, older build) |
+| A4 lens | `logit-lens/DCM-3076-b470d873-782000` | the five DCM-3065 pilot rungs (older build; named on the card) |
 | A6 saliency | `saliency-782000-DCM-3126-477fb254` (1,000 missed puzzles) | — |
 | A7 heads | `heads-782000-DCM-3128-8d0d978e` (40,265 misses) | — |
-| F2 moves | `probe-records/20261210-1628-iEMZ-step782000.lichess-large` | — |
+| F2 moves | `probe-records` (record `20261210-1628-iEMZ-step782000.lichess-large`) | — |
 | A1 history | `history-rmxrv` (its frozen list holds the 782,000 file) | — |
-| F3 for the microscope's tuned lens | `activation-stats/DCM-3045-fef5d724-782000` (single-model, preferred) | the 772k/782k paired pass |
+| F3 for the microscope's tuned lens | `activation-stats/DCM-3045-fef5d724-782000` (single-model, preferred) | the same-build pilot statistics, the 772k/782k and 782k/twin paired passes |
 
 The multi-run loader places a sibling map in the run's lineage by its model file's lineage record. Map 4's lineage
 holds the other maps of the 782,000 file (maps 1, 2, 5, 6 and earlier smoke runs; map 6, same model and set, adds its

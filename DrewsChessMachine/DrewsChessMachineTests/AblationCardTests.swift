@@ -184,19 +184,19 @@ final class AblationCardTests: XCTestCase {
         }
     }
 
-    /// Protects: a newest lens folder whose lens list is malformed (a name
-    /// that is not its kind and block) is reported, never passed over for an
-    /// older valid build.
+    /// Protects: a newest lens folder whose lens list is malformed (a block
+    /// that is not a number) is reported, never passed over for an older valid
+    /// build.
     /// Fails if: identification decodes the whole summary (the malformed one
     /// would throw there and the older folder would be read).
     func testAMalformedNewestLensIsReportedNotReplaced() throws {
         let root = try folder()
         try writeLens(in: root, name: "a-old", build: 10, lenses: [["name": "raw.block1", "kind": "raw", "block": 1]], rows: 10)
-        try writeLens(in: root, name: "b-new", build: 12, lenses: [["name": "raw.block0", "kind": "raw", "block": 1]], rows: 10)
+        try writeLens(in: root, name: "b-new", build: 12, lenses: [["name": "raw.block0", "kind": "raw", "block": "zero"]], rows: 10)
         guard case .notAvailable(let reason) = AblationInsightProducts.discover(root: root, subject: subject).logitLens else {
             return XCTFail("the newest folder's malformed list must be reported")
         }
-        XCTAssertTrue(reason.contains("b-new") && reason.contains("is not a distinct lens"), reason)
+        XCTAssertTrue(reason.contains("b-new") && reason.contains("is unreadable"), reason)
     }
 
     // MARK: - Not available
@@ -281,6 +281,10 @@ final class AblationCardTests: XCTestCase {
         XCTAssertEqual(export.boards.count, 1)
         XCTAssertNil(export.boards.first?.map)
         XCTAssertFalse(try AblationExport.png(AblationCardExportView(content: export)).isEmpty)
+        // Without a position the maps are still drawn, over an empty board.
+        let map = AblationPuzzleCard.SaliencyMap(method: "edits", values: Array(repeating: 0.1, count: 64))
+        let unparsed = AblationCardExportContent(title: "t", sections: [], pieces: nil, saliency: [map])
+        XCTAssertEqual(unparsed.boards.map(\.map), [map])
     }
 
     /// `states` as the run's `puzzles.json` (the app's own writer), each

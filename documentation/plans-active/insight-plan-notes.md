@@ -1311,3 +1311,10 @@ Second review (`77173571`): fixed in the next commit unless stated —
 | 7 | Provenance calls every unread folder an older build | valid | names the unread folders |
 | 8 | Saliency picker can show no selection | valid | the selection follows the maps; no picker without maps |
 | T | No test of the position index's clock and duplicates; none of the request generation | partly | the index tested (shown failing with the clock removed); the generation guard has no test (it needs the model's GPU completion ordered by hand; left open) |
+
+Third review (`8c6570f6`): fixed in the next commit — the PNG dropped the maps of a puzzle whose FEN did not parse (now
+over an empty board, tested); the malformed-lens fixture passed with the fix reverted too (a mismatched name decodes;
+now a non-numeric block, shown failing with the fix reverted); the board under a picker with no valid selection shows
+the first map at once; README wording (what is derived, the microscope's actual refusals, the product-choice
+exceptions, the folders not read). Declined: a fixture of a missing open-map index beside a readable sibling (the field
+lists each map from its own index in one loop; the real-data test reads map 6 beside map 4).
