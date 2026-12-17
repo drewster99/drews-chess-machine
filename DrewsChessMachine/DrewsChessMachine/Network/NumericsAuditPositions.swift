@@ -3,12 +3,15 @@ import Foundation
 extension NumericsAudit {
 
     /// One audited position: its encoded board, the policy indices of its
-    /// legal moves, and — when the game's result is known — the value
-    /// target from the side to move (0 win, 1 draw, 2 loss).
+    /// legal moves, — when the game's result is known — the value target
+    /// from the side to move (0 win, 1 draw, 2 loss), and — when it comes from
+    /// a game — the policy index of the move played from it (the training
+    /// target the gradient checks feed).
     struct AuditPosition: Sendable {
         let board: [Float]
         let legalPolicyIndices: [Int]
         let valueTarget: Int?
+        let playedPolicyIndex: Int?
     }
 
     /// The fixed position set the dynamic checks run on. Deterministic: the
@@ -57,7 +60,7 @@ extension NumericsAudit {
         var positions: [AuditPosition] = []
 
         let startEngine = ChessGameEngine(state: .starting, adjudication: .serverAuthoritative)
-        positions.append(position(from: startEngine, encoding: encoding, valueTarget: nil))
+        positions.append(position(from: startEngine, encoding: encoding, valueTarget: nil, played: nil))
 
         var corpusCount = 0
         var corpusSource: String?
@@ -129,11 +132,15 @@ extension NumericsAudit {
         return PositionSet(positions: positions, summary: summary)
     }
 
-    private static func position(from engine: ChessGameEngine, encoding: InputEncoding, valueTarget: Int?) -> AuditPosition {
+    private static func position(
+        from engine: ChessGameEngine, encoding: InputEncoding, valueTarget: Int?, played: ChessMove?
+    ) -> AuditPosition {
         let state = engine.state
         let board = BoardEncoder.encode(state, history: engine.recentStates, encoding: encoding)
         let indices = engine.currentLegalMoves.map { PolicyEncoding.policyIndex($0, currentPlayer: state.currentPlayer) }
-        return AuditPosition(board: board, legalPolicyIndices: indices, valueTarget: valueTarget)
+        return AuditPosition(
+            board: board, legalPolicyIndices: indices, valueTarget: valueTarget,
+            playedPolicyIndex: played.map { PolicyEncoding.policyIndex($0, currentPlayer: state.currentPlayer) })
     }
 
     /// The value target for the side to move, from a game result given from
@@ -157,7 +164,7 @@ extension NumericsAudit {
                 wanted = wanted.dropFirst()
                 if !engine.currentLegalMoves.isEmpty {
                     let target = valueTarget(whiteScore: game.outcome, sideToMove: engine.state.currentPlayer)
-                    out.append(position(from: engine, encoding: encoding, valueTarget: target))
+                    out.append(position(from: engine, encoding: encoding, valueTarget: target, played: move))
                 }
             }
             try engine.applyMoveAndAdvance(move)
@@ -182,10 +189,10 @@ extension NumericsAudit {
         for move in record.moves where out.count < cap {
             guard !engine.currentLegalMoves.isEmpty else { break }
             let target = outcome.map { valueTarget(whiteScore: $0, sideToMove: engine.state.currentPlayer) }
-            out.append(position(from: engine, encoding: encoding, valueTarget: target))
             guard let parsed = ChessMove.parseUCI(move.uciAsGiven, legal: engine.currentLegalMoves, state: engine.state) else {
                 throw NumericsAuditError.recordReplayFailed("Lichess game \(record.gameID): move \(move.uciAsGiven) at ply \(move.ply) does not replay")
             }
+            out.append(position(from: engine, encoding: encoding, valueTarget: target, played: parsed))
             try engine.applyMoveAndAdvance(parsed)
         }
         return out

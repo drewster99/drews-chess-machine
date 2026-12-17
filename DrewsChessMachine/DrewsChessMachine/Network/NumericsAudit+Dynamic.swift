@@ -127,6 +127,14 @@ extension NumericsAudit {
         let valueHeadNote: String?
         let policyHead: [PolicyHeadFormatReport]
         let taps: [TapReport]
+        /// The training loss's gradients per build (`NumericsAudit+Gradients.swift`);
+        /// nil with `lossGradientsNote` saying why.
+        var lossGradients: GradientResult? = nil
+        var lossGradientsNote: String? = nil
+        /// Why the gradient checks failed, when they did: a failure there
+        /// (memory, a build error) costs the gradients, not the forward
+        /// checks already done.
+        var lossGradientsError: String? = nil
     }
 
     // MARK: Run
@@ -175,7 +183,18 @@ extension NumericsAudit {
             start += batch.count
         }
 
-        return try accumulator.result(positions: positions.summary, buildsBuilt: networks.map(\.build), buildErrors: buildErrors)
+        var result = try accumulator.result(positions: positions.summary, buildsBuilt: networks.map(\.build), buildErrors: buildErrors)
+        // The forward networks are done; the gradient pass builds its own
+        // trainers, one at a time.
+        networks.removeAll()
+        do {
+            let gradients = try await runGradients(weights: weights, arch: arch, positions: positions)
+            result.lossGradients = gradients.result
+            result.lossGradientsNote = gradients.note
+        } catch {
+            result.lossGradientsError = "\(error)"
+        }
+        return result
     }
 
     /// Build an audit network off the cooperative pool (graph construction
@@ -196,7 +215,7 @@ extension NumericsAudit {
 
     /// The per-batch statistics pass is plain CPU work over every tap, so it
     /// runs on a serial queue rather than a cooperative thread.
-    private static let accumulationQueue = DispatchQueue(label: "drewschess.numericsaudit.accumulate", qos: .userInitiated)
+    static let accumulationQueue = DispatchQueue(label: "drewschess.numericsaudit.accumulate", qos: .userInitiated)
 
     private static func accumulate(
         accumulator: DynamicAccumulator,
@@ -236,6 +255,13 @@ extension NumericsAudit {
                 detail: "KL \(fmt(report.klMean)), top-2 ties \(fmt(report.top2TieFraction)), top-1 changed \(fmt(report.top1ChangedFraction)), legal level median \(fmt(report.legalMeanPercentiles.count > 2 ? report.legalMeanPercentiles[2] : nil))"
             ))
         }
+        if let gradients = result.lossGradients {
+            findings.append(contentsOf: gradientFindings(gradients))
+        }
+        if let error = result.lossGradientsError {
+            findings.append(Finding(area: "gradients", subject: "gradient check", format: nil, verdict: .bad,
+                                    detail: "not computed: \(error)"))
+        }
         for tap in result.taps {
             for report in tap.perFormat where report.verdict != .fine {
                 findings.append(Finding(
@@ -249,7 +275,7 @@ extension NumericsAudit {
 
     /// ` (policy tail <value>)` for a reduced-precision build's finding, so
     /// the two tails' findings for one format stay apart; empty for fp32.
-    private static func tailSuffix(_ tail: PolicyTailPrecisionSetting) -> String {
+    static func tailSuffix(_ tail: PolicyTailPrecisionSetting) -> String {
         tail == .doesNotApply ? "" : " (policy tail \(tail.rawValue))"
     }
 }

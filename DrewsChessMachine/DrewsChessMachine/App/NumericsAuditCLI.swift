@@ -274,6 +274,26 @@ enum NumericsAuditCLI {
                 line["policy_top2_ties_\(suffix)"] = report.top2TieFraction
                 if let kl = report.klMean { line["policy_kl_\(suffix)"] = kl }
             }
+            // Per reduced build: the largest gradient error against fp32 and
+            // how many tensors' gradients are BAD / degraded.
+            if let gradients = dynamic.lossGradients {
+                line["gradient_positions"] = gradients.batches * gradients.batchSize
+                for loss in gradients.losses where loss.format != .fp32 {
+                    let suffix = "\(loss.format.rawValue)_\(loss.policyTail.rawValue)"
+                    let reports = gradients.tensors.compactMap { tensor in
+                        tensor.perFormat.first { $0.format == loss.format && $0.policyTail == loss.policyTail }
+                    }
+                    if let worst = reports.compactMap(\.relativeErrorVsFP32).max() {
+                        line["gradient_max_relative_error_\(suffix)"] = worst
+                    }
+                    line["gradient_bad_tensors_\(suffix)"] = reports.filter { $0.verdict == .bad }.count
+                    line["gradient_degraded_tensors_\(suffix)"] = reports.filter { $0.verdict == .degraded }.count
+                }
+            } else if let error = dynamic.lossGradientsError {
+                line["gradient_error"] = error
+            } else if let note = dynamic.lossGradientsNote {
+                line["gradient_note"] = note
+            }
         }
         return line
     }

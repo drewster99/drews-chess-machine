@@ -57,6 +57,16 @@ enum NumericsAudit {
         /// Relative RMS error of an analysis tap against the fp32 build.
         static let tapRelativeErrorDegraded = 0.05
         static let tapRelativeErrorBad = 0.2
+        /// Relative L2 error of a training-loss gradient against the fp32
+        /// build's, ‖g − g₃₂‖ / ‖g₃₂‖. Starting points equal to the activation
+        /// taps'; adjust as evidence grows. A gradient's headroom, underflow
+        /// and flush-to-zero use the weights' thresholds above.
+        static let gradientRelativeErrorDegraded = 0.05
+        static let gradientRelativeErrorBad = 0.2
+        /// Fraction of a gradient's nonzero fp32 values a build makes exactly
+        /// zero for any reason (degraded; the underflow-attributable part uses
+        /// `flushToZeroFractionBad`).
+        static let gradientZeroedFractionDegraded = 0.01
     }
 
     // MARK: - Result types
@@ -739,6 +749,8 @@ enum NumericsAuditError: LocalizedError {
     case formatBuildFailed(format: NumericFormat, error: String)
     /// The init reference was built for another architecture.
     case initReferenceArchitectureMismatch
+    /// The gradient checks met inputs or results they cannot compare.
+    case gradientCheckFailed(String)
 
     var errorDescription: String? {
         switch self {
@@ -756,6 +768,8 @@ enum NumericsAuditError: LocalizedError {
             return "numerics audit: the position set is empty"
         case .recordReplayFailed(let detail):
             return "numerics audit: \(detail)"
+        case .gradientCheckFailed(let detail):
+            return "numerics audit: gradients: \(detail)"
         case .formatBuildFailed(let format, let error):
             return "numerics audit: could not build the \(format.rawValue) network: \(error)"
         }

@@ -401,6 +401,8 @@ enum GPUStage: String, Sendable, CaseIterable {
     case dropoutStateDerive = "dropout state derivation"
     case graphAudit = "fp64 graph audit"
     case inputGradient = "input gradient"
+    /// The numerics audit's training-loss gradients (`ChessTrainer.lossGradients`).
+    case lossGradient = "loss gradient"
 }
 
 /// An `NSError` from Metal or MPSGraph, kept as the facts a log line and a

@@ -67,6 +67,13 @@ extension NumericsAudit.Result {
                 lines.append("policy \(A.AuditBuild(format: report.format, policyTail: report.policyTail).label): KL \(A.fmt(report.klMean)), top-2 ties \(A.fmt(report.top2TieFraction)), top-1 changed \(A.fmt(report.top1ChangedFraction)), legal level median \(A.fmt(level)), legal spread median \(A.fmt(report.legalSpreadMedian)), all-move mean median \(A.fmt(report.allMoveMeanMedian)) -> \(report.verdict.rawValue)")
             }
             lines.append("activation taps: \(dynamic.taps.count)")
+            if let gradients = dynamic.lossGradients {
+                lines.append(contentsOf: Self.gradientSummaryLines(gradients))
+            } else if let error = dynamic.lossGradientsError {
+                lines.append("loss gradients not computed: \(error)")
+            } else if let note = dynamic.lossGradientsNote {
+                lines.append("loss gradients: \(note)")
+            }
         } else if let reason = dynamicSkippedReason {
             lines.append("dynamic checks skipped: \(reason)")
         }
@@ -82,5 +89,43 @@ extension NumericsAudit.Result {
             lines.append("  (\(findings.count - Self.summaryFindingLimit) more in the JSON)")
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// The gradient checks' headline: the batches, then per build its loss
+    /// and its worst tensor by error, flush-to-zero and headroom.
+    static func gradientSummaryLines(_ gradients: NumericsAudit.GradientResult) -> [String] {
+        typealias A = NumericsAudit
+        var lines = ["loss gradients: \(gradients.batches) batch(es) of \(gradients.batchSize) positions "
+            + "(\(gradients.eligiblePositions) with a played move and a game result, \(gradients.positionsLeftOut) left out), "
+            + "\(gradients.tensors.count) tensors"]
+        for (label, error) in gradients.buildErrors.sorted(by: { $0.key < $1.key }) {
+            lines.append("gradients \(label) not computed: \(error)")
+        }
+        for loss in gradients.losses {
+            let build = A.AuditBuild(format: loss.format, policyTail: loss.policyTail)
+            let reports = gradients.tensors.compactMap { tensor in
+                tensor.perFormat.first { $0.format == loss.format && $0.policyTail == loss.policyTail }.map { (tensor.name, $0) }
+            }
+            func worst(_ value: (A.GradientFormatReport) -> Double?, largest: Bool) -> String {
+                let candidates = reports.compactMap { entry in value(entry.1).map { (entry.0, $0) } }
+                let pick = largest ? candidates.max { $0.1 < $1.1 } : candidates.min { $0.1 < $1.1 }
+                return pick.map { "\(A.fmt($0.1)) at \($0.0)" } ?? "-"
+            }
+            let bad = reports.filter { $0.1.verdict == .bad }.count
+            let degraded = reports.filter { $0.1.verdict == .degraded }.count
+            var line = "gradients \(build.label): loss \(A.fmt(loss.totalLoss))"
+            if let delta = loss.totalLossDeltaVsFP32 { line += " (delta \(A.fmt(delta)))" }
+            if loss.nonFinite { line += " (non-finite)" }
+            if build != .reference {
+                line += ", worst error vs fp32 \(worst({ $0.relativeErrorVsFP32 }, largest: true))"
+                line += ", most flushed \(worst({ $0.flushToZeroFraction }, largest: true))"
+                line += ", most zeroed \(worst({ $0.zeroedFraction }, largest: true))"
+            }
+            line += ", most underflow \(worst({ $0.underflowFraction }, largest: true))"
+            line += ", least headroom \(worst({ $0.headroomToFormatMax }, largest: false))"
+            line += " -> \(bad) BAD, \(degraded) degraded of \(reports.count)"
+            lines.append(line)
+        }
+        return lines
     }
 }

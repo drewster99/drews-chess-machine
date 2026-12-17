@@ -63,9 +63,66 @@ activation-gated merge (pre and post) and each policy style under both reduced-p
 
 ## Phase B: training-loss gradients, analyzer-only
 
-See the "Gradients" section below (added with Phase B).
+`Network/NumericsAudit+Gradients.swift`, `ChessTrainer.lossGradients`.
+
+**One loss definition.** For each audit build (fp32, then bf16 and fp16 under each reduced-precision policy tail) the
+audit builds its own `ChessTrainer` at that build's architecture (`AuditBuild.architecture(from:)`), loads the audited
+weights (`loadBaseWeightsResetVelocity`), and runs the training graph's own gradient tensors — the ones the update
+consumes (`trainableGradientTensors`, kept from `buildTrainingOps`; already in the graph, so storing them adds no
+node or work to training) — fed exactly as a training step feeds them: `buildFeeds`, the step's value baseline
+(`computeValueBaselineGPU`, verified after the pass as a step verifies it), the draw penalty, the legal mask, the
+label-smoothing and loss-weight scalars. Training-mode BatchNorm (batch statistics), as in a step.
+
+**Nothing changes.** No assign runs (weights, masters, velocity, BatchNorm running statistics); dropout is bound to its
+zero rate and the RNG state is never advanced; the step clock, gradient-norm history and telemetry are untouched
+(`NumericsAuditGradientTests.testReadingGradientsChangesNoTrainerState`). The trainers are the audit's own, built from
+the training parameters' **declared defaults** (no live setting is read), one at a time, and dropped after; no live
+trainer, optimizer, replay buffer or stream is read (probe isolation). Engram tables use dense table updates, so each
+table's gradient is whole.
+
+**Positions and batches.** The positions with a played move and a game result (the corpus sample and the Lichess
+bot's finished games; `AuditPosition.playedPolicyIndex` is new), z from the side to move (+1 / 0 / −1, the replay
+buffer's convention). Batches of the planned training batch (4096) — the batch size sets the per-position scale of the
+mean loss's gradient, which decides underflow in a narrow format — or every eligible position when there are fewer;
+positions past the last whole batch are left out and counted.
+
+**Per trainable, per build** (`GradientFormatReport`), against the fp32 build:
+
+| Field | Meaning |
+| --- | --- |
+| `gradientFormat` | the dtype the build computes this gradient in (a table stored fp32 in a bf16 model has an fp32 gradient) |
+| `maxAbs`, `nonFiniteFraction` | this build's largest finite \|g\| and its non-finite share |
+| `headroomToFormatMax` | `gradientFormat` max over the larger of this build's and fp32's largest \|g\| |
+| `underflowFraction` | fp32's finite nonzero values below `gradientFormat`'s normal range |
+| `zeroedFraction` | fp32's finite nonzero values this build makes exactly 0, any cause (underflow, cancellation, a flipped ReLU gate) |
+| `flushToZeroFraction` | the zeroed ones whose fp32 value is below the normal range: zeroed by underflow |
+| `nonzeroWhereFP32IsZero` | values this build has nonzero where fp32 has 0 |
+| `relativeErrorVsFP32` | ‖g − g₃₂‖ / ‖g₃₂‖ over the batches |
+
+Verdicts (`NumericsAudit.Threshold`): **BAD** — any non-finite value, headroom < 1, flush-to-zero ≥ 1%
+(`flushToZeroFractionBad`), relative error ≥ 0.2 (`gradientRelativeErrorBad`); **degraded** — headroom < 16,
+underflow ≥ 1%, zeroed ≥ 1% (`gradientZeroedFractionDegraded`), relative error ≥ 0.05
+(`gradientRelativeErrorDegraded`), or a nonzero gradient where fp32's is all zero. The relative-error thresholds start
+at the activation taps' values; adjust as evidence grows. Per build also the mean total / policy / value loss and the
+total's change against fp32 (a non-finite loss is BAD).
+
+**Output.** `dynamicChecks.lossGradients` in the JSON (`lossGradientsNote` when no position qualifies,
+`lossGradientsError` when the check failed — memory, a build error — without losing the forward checks); findings
+with area `gradients`, subject `<tensor> (policy tail <tail>)`; one summary line per build in the stderr / `[NUMERICS]`
+block; CLI line keys `gradient_positions`, `gradient_max_relative_error_<format>_<tail>`,
+`gradient_bad_tensors_<…>`, `gradient_degraded_tensors_<…>`, `gradient_note` / `gradient_error`.
+
+**Why the policy term can't be checked by finite differences.** The value baseline is computed from the current
+weights and fed as a constant (MPSGraph has no stop-gradient; the placeholder is the boundary), so the loss as a
+function of the weights has a baseline term the training gradient deliberately leaves out. The finite-difference test
+therefore weights the policy term 0; with it, a central difference matches ε·‖g‖² (measured ratio 0.59 with the
+policy term in, which is that term).
 
 ## Validation
 
 - Phase A: `AnalysisTapCoverageTests`, `AnalyzerCoverageTests`, `NumericsAuditStaticTests` pass; the app builds with
   no new warnings.
+- Phase B: `NumericsAuditGradientTests` (finite-difference check of the gradient, no trainer state changed, malformed
+  batch refused, every build compared with fp32, hand-made verdicts, dense Engram table gradients, the no-position
+  note) pass; `NumericsAuditStaticTests`, `AnalysisTapCoverageTests`, `DropoutRNGStateTests` pass; the app builds with no
+  new warnings.

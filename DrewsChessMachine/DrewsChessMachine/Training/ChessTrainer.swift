@@ -43,6 +43,9 @@ enum ChessTrainerError: LocalizedError {
     /// table without its gathered rows, a missing compact gradient) — a
     /// graph-construction defect.
     case engramTouchedRowsGraph(String)
+    /// `lossGradients` was given a malformed batch, or its pass returned
+    /// something it cannot read.
+    case lossGradientBatchMalformed(String)
 
     var errorDescription: String? {
         switch self {
@@ -75,6 +78,8 @@ enum ChessTrainerError: LocalizedError {
                 + "\(built.logFields); the trainer must be rebuilt for the settings before it trains"
         case .engramTouchedRowsGraph(let detail):
             return "Engram touched-rows training graph: \(detail)"
+        case .lossGradientBatchMalformed(let detail):
+            return "loss gradients: \(detail)"
         }
     }
 }
@@ -2165,6 +2170,11 @@ final class ChessTrainer: @unchecked Sendable {
     /// to seed the masters from the working copies.
     private var syncMastersOps: [MPSGraphOperation] = []
     private var totalLoss: MPSGraphTensor               // scalar
+    /// Each trainable's loss gradient as the update consumes it, parallel to
+    /// `network.trainableVariables` (a `touched_rows` table's entry is its
+    /// compact row gradient). Read only by `lossGradients`; the update ops
+    /// already depend on these tensors, so keeping them adds nothing.
+    private var trainableGradientTensors: [MPSGraphTensor]
     private var policyLossTensor: MPSGraphTensor        // scalar
     private var valueLossTensor: MPSGraphTensor         // scalar
     private var policyEntropyTensor: MPSGraphTensor     // scalar (diagnostic)
@@ -2699,6 +2709,7 @@ final class ChessTrainer: @unchecked Sendable {
         self.policyNonNegCountTensor = built.policyNonNegCount
         self.policyNonNegIllegalCountTensor = built.policyNonNegIllegalCount
         self.gradGlobalNormTensor = built.gradGlobalNorm
+        self.trainableGradientTensors = built.trainableGradients
         self.valueMeanTensor = built.valueMean
         self.valueAbsMeanTensor = built.valueAbsMean
         self.valueProbWinTensor = built.valueProbWin
@@ -3021,6 +3032,7 @@ final class ChessTrainer: @unchecked Sendable {
         self.policyNonNegCountTensor = built.policyNonNegCount
         self.policyNonNegIllegalCountTensor = built.policyNonNegIllegalCount
         self.gradGlobalNormTensor = built.gradGlobalNorm
+        self.trainableGradientTensors = built.trainableGradients
         self.valueMeanTensor = built.valueMean
         self.valueAbsMeanTensor = built.valueAbsMean
         self.valueProbWinTensor = built.valueProbWin
@@ -3637,6 +3649,10 @@ final class ChessTrainer: @unchecked Sendable {
         policyNonNegCount: MPSGraphTensor,
         policyNonNegIllegalCount: MPSGraphTensor,
         gradGlobalNorm: MPSGraphTensor,
+        /// Each trainable's gradient of the total loss as the update uses it
+        /// (parallel to `trainableVariables`), kept for the numerics audit's
+        /// `lossGradients`; already in the graph for the update.
+        trainableGradients: [MPSGraphTensor],
         valueMean: MPSGraphTensor,
         valueAbsMean: MPSGraphTensor,
         valueProbWin: MPSGraphTensor,
@@ -5578,7 +5594,8 @@ final class ChessTrainer: @unchecked Sendable {
             velLoadPlaceholders, velLoadAssignOps, velLoadStaging,
             masterVariables, masterLoadPlaceholders, masterLoadAssignOps, masterLoadStaging, syncMastersOps,
             totalLossTensor, policyLoss, valueLoss,
-            policyEntropy, softmaxLegal, illegalMassPenalty, policyNonNegCount, policyNonNegIllegalCount, gradGlobalNorm, valueMean, valueAbsMean,
+            policyEntropy, softmaxLegal, illegalMassPenalty, policyNonNegCount, policyNonNegIllegalCount, gradGlobalNorm,
+            tensorGradients, valueMean, valueAbsMean,
             valueProbWin, valueProbDraw, valueProbLoss,
             policyHeadWeightNormTensor,
             policyLogitAbsMax, playedMoveProbTensor,
@@ -5596,6 +5613,157 @@ final class ChessTrainer: @unchecked Sendable {
             engramBranchStatisticsTensor,
             ops
         )
+    }
+
+    // MARK: - Loss gradients (numerics audit only)
+
+    /// One batch's training-loss gradients, read back without applying them.
+    struct LossGradientReadback: Sendable {
+        /// Per trainable, in `network.trainableVariables` order, widened to
+        /// fp32 from the graph's own gradient dtype.
+        let gradients: [[Float]]
+        /// The dtype each gradient was computed in.
+        let gradientFormats: [NumericFormat]
+        let totalLoss: Float
+        let policyLoss: Float
+        let valueLoss: Float
+    }
+
+    /// The training loss's gradient for every trainable on one batch, as a
+    /// training step computes it — the training graph's own gradient tensors,
+    /// fed by `buildFeeds`, the step's value baseline
+    /// (`computeValueBaselineGPU`), its draw penalty and the caller's legal
+    /// masks — read back without running the update: no weight, velocity,
+    /// master or BatchNorm running-statistic assign runs, dropout is bound to
+    /// its zero rate and its RNG state is never advanced, and the step clock,
+    /// gradient-norm history and telemetry are untouched.
+    ///
+    /// For the numerics audit's backward-pass check only
+    /// (`NumericsAudit+Gradients.swift`), on a trainer the audit builds for
+    /// itself. A training step never calls it; the gradient tensors it reads
+    /// are the ones the update already builds (`trainableGradientTensors`), so
+    /// it adds nothing to the training graph.
+    ///
+    /// `boards`: `moves.count` positions' planes; `moves`: each position's
+    /// played move (policy index); `zs`: the game result from the side to
+    /// move (+1 / 0 / −1, before the draw penalty); `legalMasks`:
+    /// `moves.count × policySize`, 1 at each legal move.
+    func lossGradients(boards: [Float], moves: [Int32], zs: [Float], legalMasks: [Float]) async throws -> LossGradientReadback {
+        let batchSize = moves.count
+        // A `touched_rows` table's gradient is its compact row form, not the
+        // table's; the audit compares whole-tensor gradients.
+        guard touchedRowTables.isEmpty else {
+            throw ChessTrainerError.lossGradientBatchMalformed(
+                "the trainer updates Engram tables by touched rows; build it with dense table updates")
+        }
+        let floatsPerBoard = arch.inputPlanes * ChessNetwork.boardSize * ChessNetwork.boardSize
+        guard batchSize > 0, boards.count == batchSize * floatsPerBoard, zs.count == batchSize,
+              legalMasks.count == batchSize * ChessNetwork.policySize else {
+            throw ChessTrainerError.lossGradientBatchMalformed(
+                "\(batchSize) moves, \(boards.count) plane values (\(floatsPerBoard) per position), \(zs.count) outcomes, "
+                + "\(legalMasks.count) legal-mask values")
+        }
+        // The batch's Engram indices, computed once and fed to both the
+        // baseline and the gradient pass, as a training step does.
+        let engramIndices: [Int32]? = try await enqueue { [self] in
+            try network.requireLoadedWeights("lossGradients")
+            return try network.engramIndexInput.map { input in
+                var indices = [Int32](repeating: 0, count: try input.indexer.outputCount(positions: batchSize))
+                try boards.withUnsafeBufferPointer { planes in
+                    try indices.withUnsafeMutableBufferPointer { out in
+                        try input.indexer.computeIndices(positions: batchSize, planes: planes, into: out)
+                    }
+                }
+                return indices
+            }
+        }
+        nonisolated(unsafe) var baselineResult: MPSGraphTensorData? = nil
+        try await network.computeValueBaselineGPU(batchBoards: boards, count: batchSize, engramIndices: engramIndices) { td in
+            baselineResult = td
+        }
+        guard let baselineResult else {
+            throw ChessTrainerError.lossGradientBatchMalformed("the value-baseline forward yielded no result")
+        }
+        let baseline = VBaselineHandoff(tensorData: baselineResult)
+        return try await enqueue { [self, baseline] in
+            try network.convolutionWeightGradientSplit.requireCorrectWeightGradients(batchSize: batchSize)
+            var outcomes = zs
+            var feeds: [MPSGraphTensor: MPSGraphTensorData] = try outcomes.withUnsafeMutableBufferPointer { outcomeBuffer in
+                guard let outcomePointer = outcomeBuffer.baseAddress else {
+                    throw ChessTrainerError.lossGradientBatchMalformed("no outcomes")
+                }
+                Self.applyDrawPenalty(drawPenalty, to: outcomePointer, count: batchSize)
+                return try boards.withUnsafeBufferPointer { boardBuffer in
+                    try moves.withUnsafeBufferPointer { moveBuffer in
+                        try legalMasks.withUnsafeBufferPointer { maskBuffer in
+                            guard let boardPointer = boardBuffer.baseAddress, let movePointer = moveBuffer.baseAddress,
+                                  let maskPointer = maskBuffer.baseAddress else {
+                                throw ChessTrainerError.lossGradientBatchMalformed("an empty batch buffer")
+                            }
+                            return try Self.withOptionalBuffer(engramIndices) { indexPointer in
+                                try buildFeeds(BatchFeedsInput(
+                                    batchSize: batchSize, boards: boardPointer, moves: movePointer,
+                                    zs: UnsafePointer(outcomePointer), vBaselines: nil, legalMasks: maskPointer,
+                                    engramIndices: indexPointer, gradientCapFeed: gradClipMaxNorm))
+                            }
+                        }
+                    }
+                }
+            }
+            feeds[vBaselinePlaceholder] = baseline.tensorData
+            // The zero rate: this pass never drops a channel, so it draws
+            // nothing from the dropout stream and leaves its state alone.
+            if let ratePlaceholder = network.dropoutRateFeedPlaceholder, let zeroRate = network.dropoutRateZeroTensorData {
+                feeds[ratePlaceholder] = zeroRate
+            }
+            let lossTensors = [totalLoss, policyLossTensor, valueLossTensor]
+            return try autoreleasepool {
+                // On the large-stack thread: compiling the gradient ops
+                // traverses the whole training DAG, like the step's compile.
+                let graph = network.graph, queue = network.commandQueue
+                let targets = trainableGradientTensors + lossTensors, runFeeds = feeds
+                let results = try withLargeBuildStack {
+                    try GPUSubmission.runGraph(
+                        graph, on: queue, feeds: runFeeds, targetTensors: targets, targetOperations: nil,
+                        stage: .lossGradient, work: .positions(batchSize))
+                }
+                // The baseline this pass read was committed without a wait;
+                // a failed baseline fails the pass, as it fails a step.
+                try network.verifyPendingValueBaseline()
+                func values(_ tensor: MPSGraphTensor, _ what: String) throws -> (values: [Float], format: NumericFormat) {
+                    guard let data = results[tensor] else { throw ChessTrainerError.gradientMissing(what) }
+                    let count = data.shape.reduce(1) { $0 * $1.intValue }
+                    let format: NumericFormat
+                    switch data.dataType {
+                    case .float32: format = .fp32
+                    case .bFloat16: format = .bf16
+                    case .float16: format = .fp16
+                    default: throw ChessTrainerError.lossGradientBatchMalformed("\(what) has data type \(data.dataType)")
+                    }
+                    return (ChessNetwork.readFloats(from: data, count: count, dataType: data.dataType), format)
+                }
+                var gradients: [[Float]] = []
+                var formats: [NumericFormat] = []
+                gradients.reserveCapacity(trainableGradientTensors.count)
+                for (index, tensor) in trainableGradientTensors.enumerated() {
+                    let variable = network.trainableVariables[index].operation.name
+                    let read = try values(tensor, "∂L/∂\(variable)")
+                    gradients.append(read.values)
+                    formats.append(read.format)
+                }
+                func scalar(_ tensor: MPSGraphTensor, _ what: String) throws -> Float {
+                    guard let first = try values(tensor, what).values.first else {
+                        throw ChessTrainerError.lossGradientBatchMalformed("\(what) is empty")
+                    }
+                    return first
+                }
+                return LossGradientReadback(
+                    gradients: gradients, gradientFormats: formats,
+                    totalLoss: try scalar(totalLoss, "total loss"),
+                    policyLoss: try scalar(policyLossTensor, "policy loss"),
+                    valueLoss: try scalar(valueLossTensor, "value loss"))
+            }
+        }
     }
 
     // MARK: - Training Step
