@@ -1,17 +1,17 @@
 {
   "dcm-master-dashboard.html": {
-    "published_at": "2026-12-17T11:39:46",
-    "sha256": "85f2faddc79726a8f473597a29a018c965c825af77d84caf6abb5db2c4938c61",
+    "published_at": "2026-12-17T12:40:29",
+    "sha256": "a166bc9c443e5b38c511ab3d2defbd0d6a05c76918448f9e41d4f232afb80a72",
     "url": "https://claude.ai/artifact/LfMS23HF3QEVo1r2N4GYaU"
   },
   "dcm-training-step-tables.html": {
-    "published_at": "2026-12-17T11:39:46",
-    "sha256": "b8d9172553a191b9b18f18733e3fc29f74acbe6ced2ba42feb9a1b24ac208176",
+    "published_at": "2026-12-17T12:40:29",
+    "sha256": "6a746384aca8b93f623efb72be11e821e634b735cee1542aa80db27c3654ca18",
     "url": "https://claude.ai/artifact/JBDkj3xWshHd6RARZ1HwLe"
   },
   "engram-series-report.html": {
-    "published_at": "2026-12-17T11:39:46",
-    "sha256": "331d491048e4dd454c85975836bece2d85a4ec25469468739aa6871610cad2f9",
+    "published_at": "2026-12-17T12:40:29",
+    "sha256": "3d015320246c26ac0d83e5e37e12c28a0d9b77d7f109c00c0f8cf003d85ac412",
     "url": "https://claude.ai/artifact/AaMq6FqoZbU9JHQgPE5hMX"
   }
 }
