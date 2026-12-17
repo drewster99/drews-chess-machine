@@ -17,7 +17,7 @@ Steps, in order:
 2. `refresh_dashboard.py` (live corpus-replay runs): probe missing checkpoints, log-backfill, render, copy the master
    dashboard to documentation/artifacts/.
    Then `replay.py render` redraws the static dashboard (documentation/dashboards/dcm_dashboard.html).
-3. The step tables (`experiments/20261008-zlra-selfplay-lr/tables/refresh.sh`).
+3. The step tables (`experiments/20261008-zlra-selfplay-lr/tables/refresh.sh`), and that every run ordered to run has one.
 4. Health of the two background feeders: the dashboard cron tick (`cron_tick.log`, every 5 min) and the Engram series
    loop (`hourly.sh` / `hourly.log`, every hour). Neither is started or restarted here.
 5. Artifacts: each live artifact's repo copy is hashed and compared with the hash recorded when it was last published
@@ -158,6 +158,22 @@ def main():
     code, _ = run("step tables", ["/bin/zsh", os.path.join(TABLES, "refresh.sh")])
     if code:
         actions.append(f"tables: refresh.sh exited {code}")
+    # 3b. Step-table coverage: the tables' run list is hand-kept, and file-every-block trained 269,000 steps before
+    # anyone noticed it was missing. Every run ordered to run must be wired to a table (step_table.py
+    # `registry_replay("<registry key>")`) and listed on the page (a tables_html.py `runs` entry).
+    with open(os.path.join(REPO, "documentation", "dashboards", "run_orders.json")) as f:
+        ordered = [k for k, v in json.load(f)["runs"].items() if v.get("state") == "run"]
+    with open(os.path.join(TABLES, "step_table.py")) as f:
+        wired = {reg: table for table, reg in
+                 re.findall(r'if which=="(\w+)": registry_replay\("(\w+)"\)', f.read())}
+    with open(os.path.join(TABLES, "tables_html.py")) as f:
+        listed = set(re.findall(r'^\s*\("(\w+)", "', f.read(), re.M))
+    for key in ordered:
+        if key not in wired:
+            actions.append(f"tables: run {key} is ordered to run but has no step table "
+                           f"(add `if which==\"{key}\": registry_replay(\"{key}\")` to {os.path.relpath(TABLES, REPO)}/step_table.py)")
+        elif wired[key] not in listed:
+            actions.append(f"tables: run {key}'s table `{wired[key]}` is not listed in tables_html.py `runs`")
 
     # 4. Background feeders.
     now = datetime.datetime.now()
