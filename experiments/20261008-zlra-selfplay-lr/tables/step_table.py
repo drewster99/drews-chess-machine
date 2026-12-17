@@ -32,7 +32,9 @@ def dated(log,lines):
             last=t
         out.append(f"{d:%m-%d} {l[:5]}")
     return out
-def replay(logs,glob_):
+def replay(logs,glob_,compare=None):
+    # compare: another run's key in the wide-pElo record whose checkpoints saw the same batches (batch hashes match),
+    # so its value at the same trainer step is a row-for-row comparison.
     if isinstance(logs,str): logs=[logs]
     lines=[]; stamps=[]; segstart=[]
     for log in logs:
@@ -54,8 +56,14 @@ def replay(logs,glob_):
         for k in [k for k in rows if k>s]: del rows[k]; seg.pop(k,None)
         if s%1000==0 or int(kv(l,"step"))==1:
             rows[s]=(stamps[i],l); seg[s]=sum(1 for b in segstart if b<=i)-1
-    print("| step | time | wide pElo | NLL | pLoss | vLoss | pEnt | pD | gNorm | LR | mom | ms/step | rv max/med | buffer avg plies/game |")
-    print("|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    cmp={int(k):tuple(v) for k,v in rec.get(compare,{}).items()} if compare else {}
+    cname={"mxrv":"R-mxrv"}.get(compare,compare)
+    extra=f" | {cname} pElo | Δ pElo | Δ pElo 10k mean | {cname} NLL | Δ NLL" if compare else ""
+    print("| step | time | wide pElo | NLL | pLoss | vLoss | pEnt | pD | gNorm | LR | mom | ms/step | rv max/med | buffer avg plies/game"+extra+" |")
+    print("|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"+("---:|"*5 if compare else ""))
+    # Δ = this run minus the comparison run; the 10k mean averages Δ over the steps in (s − 10,000, s] where both have a value
+    # (single checkpoints swing about ±30 pElo with the LR cycle).
+    deltas={k:pe[k][0]-cmp[k][0] for k in pe if k in cmp}
     pg=pp=None
     for s in sorted(rows):
         st,l=rows[s]; g,p=int(kv(l,"games")),int(kv(l,"plies"))
@@ -63,7 +71,12 @@ def replay(logs,glob_):
         apg=f"{(p-pp)/(g-pg):.1f}" if pg is not None and g>pg else ""
         pg,pp=g,p
         e=pe.get(s); 
-        print(f"| {s:,} | {st} | {f(e[0],0) if e else ''} | {f(e[1]) if e else ''} | {f(kv(l,'pLoss'))} | {f(kv(l,'vLoss'))} | {f(kv(l,'pEnt'))} | {kv(l,'pD')} | {f(kv(l,'gNorm'))} | {kv(l,'lr')} | {kv(l,'mom')} | {f(kv(l,'ms'),0)} | {near(rv,s)} | {apg} |")
+        tail=""
+        if compare:
+            c=cmp.get(s); win=[d for k,d in deltas.items() if s-10000<k<=s]
+            tail=(f" | {f(c[0],0) if c else ''} | {f(e[0]-c[0],1) if e and c else ''} | {f(sum(win)/len(win),1) if win and s>=10000 else ''}"
+                  f" | {f(c[1]) if c else ''} | {f(e[1]-c[1],4) if e and c else ''}")
+        print(f"| {s:,} | {st} | {f(e[0],0) if e else ''} | {f(e[1]) if e else ''} | {f(kv(l,'pLoss'))} | {f(kv(l,'vLoss'))} | {f(kv(l,'pEnt'))} | {kv(l,'pD')} | {f(kv(l,'gNorm'))} | {kv(l,'lr')} | {kv(l,'mom')} | {f(kv(l,'ms'),0)} | {near(rv,s)} | {apg}{tail} |")
 def gui(logs,runid):
     if isinstance(logs,str): logs=[logs]
     lines=[]; stamps=[]
@@ -103,12 +116,12 @@ if which=="lsB": replay(["dcm_log_20261122-115904-3.txt","dcm_log_20261122-15392
 if which=="lsC": replay(["dcm_log_20261122-115904.txt","dcm_log_20261122-153923.txt"],"Models/20261122-lsmode-C-*step*.safetensors")
 # Runs from R-mxrv on take their segment logs and checkpoint stem from the dashboard registry (one list, kept up to
 # date there), not a copy here.
-def registry_replay(registry_key):
+def registry_replay(registry_key,compare=None):
     reg=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),"../../../documentation/dashboards/registry.json")))["runs"][registry_key]
     stem=reg["out_model"].removesuffix(".safetensors")
-    replay([seg["log"] for seg in reg["segments"]], f"Models/{stem}-step*.safetensors")
+    replay([seg["log"] for seg in reg["segments"]], f"Models/{stem}-step*.safetensors", compare)
 if which=="mxrv": registry_replay("rmxrv")
-if which=="file_every_block": registry_replay("file_every_block")
+if which=="file_every_block": registry_replay("file_every_block", compare="mxrv")
 if which=="unlik": replay(["dcm_log_20261122-235822.txt","dcm_log_20261124-181200.txt","dcm_log_20261126-155001.txt","dcm_log_20261127-192648.txt", "dcm_log_20261130-140213.txt"],"Models/20261123-zlra-elitecyc-unlik-latest-step*.safetensors")
 if which=="anneal": replay("dcm_log_20261025-142424.txt","Models/20261025-zlra-elitecyc-anneal-latest-step*.safetensors")
 if which=="elitefresh": replay(["dcm_log_20261012-153151.txt","dcm_log_20261014-201112-2.txt","dcm_log_20261017-145133.txt","dcm_log_20261017-201253-2.txt","dcm_log_20261017-235728-2.txt","dcm_log_20261018-142539.txt","dcm_log_20261018-190000.txt","dcm_log_20261019-230141.txt","dcm_log_20261023-072631.txt","dcm_log_20261024-224808-3.txt","dcm_log_20261028-213703.txt","dcm_log_20261029-230847.txt","dcm_log_20261101-193002.txt"],"Models/20261012-zlra-elitefresh-latest-step*.safetensors")
