@@ -6,6 +6,14 @@ every intermediate activation, and the backward pass. **Hard constraint:** every
 analyzer run. Nothing may add work, graph nodes or cost to training graphs, production inference, self-play, arena,
 UCI or the Lichess bot.
 
+Status (2026-12-17): **both phases done** — `d8bcee19` (A), `14818b61` (B), frozen as `DCM-3201-14818b61`
+(`f07354c6`). First run on R-mxrv file-every-block 321,000 (bf16, tail `fp32_from_pre_bn`): 99 taps (56 before);
+gradients on 4096 Lichess positions: bf16 under its own tail 7 BAD / 10 degraded of 82 tensors, all by relative error
+(stem BN β 0.56, residual LayerNorm β 0.25–0.56, γ 0.13–0.29; median over tensors 0.026; no underflow, flush or
+headroom problem), fp16 71 BAD (underflow of small gradients; no loss scaling); total loss within 2.1e-4 of fp32.
+145 s, peak footprint 16.9 GB. Open question for the owner: whether the relative-error thresholds (now the taps'
+0.05 / 0.2) should be looser for BatchNorm / LayerNorm β and γ, whose gradients are batch sums that largely cancel.
+
 ## Phase A: activation taps everywhere
 
 Before: 56 taps on R-mxrv file-every-block (stem output, block outputs, tower output, every BatchNorm / LayerNorm

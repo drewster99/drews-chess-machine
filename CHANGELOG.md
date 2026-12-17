@@ -9,6 +9,13 @@ empirical outcome of a training run (no source change) are tagged `(FINDING)`.
 
 ---
 
+## 2026-12-17 11:34 — Numerics audit: every intermediate activation, and training-loss gradients per build `d8bcee19` `14818b61` `f07354c6`
+
+- Activation taps on every intermediate site (BatchNorm outputs, block activations, SE internals, residual branch before and after ReZero, skip projections, gated sums, compress feature skip, policy final projection, value FC1 pre-activation and scalar, Engram rows / gate logit / after-stem output): 99 taps on R-mxrv file-every-block (56 before). Taps are record-only: an audit network's forward graph equals production's (`AnalysisTapCoverageTests`); two taps of one name refuse the build.
+- Backward pass, analyzer only: for fp32 and bf16 / fp16 under both policy tails the audit builds its own trainer and reads the training graph's own loss gradients on the positions with a played move and a result (batch 4096; nothing assigned, dropout off, declared-default parameters), reporting per trainable max |g|, headroom, underflow, zeroed / flush-to-zero fractions and relative error vs fp32 (`gradients` findings).
+- Frozen as `DCM-3201-14818b61`. On file-every-block 321,000: bf16 under the model's own tail `fp32_from_pre_bn` has 7 BAD and 10 degraded gradient tensors (median relative error 0.026; the worst are the stem BN β and the residual LayerNorm β/γ, small cancelling sums), fp16 71 BAD; total loss within 2.1e-4 of fp32 in bf16. Run time 145 s, peak footprint 16.9 GB.
+- Plan and decisions: `documentation/plans-active/NUMERICS_AUDIT_FULL_COVERAGE_PLAN.md`.
+
 ## 2026-12-06 14:20 — Model structure view: one layout for the diagram, `--model-structure` text and HTML; GUI Engram editor `f3bf1c10` `39ed8546` `60aaa252` `580dfe64`
 
 - `ArchitectureDescription` → `ArchitectureLayout` is the one source of every structure view's text, counts and geometry; the Build New Model / About diagram (SwiftUI), `--model-structure` (text) and `--model-structure-html --out <file.html> [--overwrite]` (one self-contained page: inline stylesheet and SVG, no script or URL, light and dark) all render it. Engram branches are drawn beside the trunk, joined at their insertion point; a group a branch joins inside is split with exact per-part counts (`checkedGroupBlocksParameterCount`). Projection markers now follow the final-block feature skip.
