@@ -20,6 +20,8 @@ Steps, in order:
 3. The step tables (`experiments/20261008-zlra-selfplay-lr/tables/refresh.sh`), and that every run ordered to run has one.
 4. Health of the two background feeders: the dashboard cron tick (`cron_tick.log`, every 5 min) and the Engram series
    loop (`hourly.sh` / `hourly.log`, every hour). Neither is started or restarted here.
+4c. Numerics audit (`--analyze-numerics`) of each ordered run's newest checkpoint not yet audited, judged in the
+   run's own compute format and policy tail (see `numerics_audit`).
 5. Artifacts: each live artifact's repo copy is hashed and compared with the hash recorded when it was last published
    (`documentation/artifacts/published.json`). Record a publish with `--mark-published <file>` right after it.
 6. Generated outputs with uncommitted changes.
@@ -67,6 +69,19 @@ GENERATED_OUTPUTS = [
     "experiments/20261209-engram-series-analysis/report.html",
 ]
 CRON_TICK_MAX_AGE = datetime.timedelta(minutes=15)
+# The numerics audit runs on this build, not on --build: --build is the one the dashboards describe files with, and
+# the audit's checks were only made to cover every network feature (Engram branches, LayerNorm, attenuate-only SE) in
+# build 2917 (documentation/plans-active/ANALYZER_COVERAGE_PLAN.md; the dcm-network-analysis skill uses it for the
+# same reason). A missing binary is an ACTION, never a quiet fallback to --build.
+NUMERICS_BUILD = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/FrozenBuilds/"
+                                    "DCM-2917-2deaf56e.app/Contents/MacOS/DrewsChessMachine")
+MODELS = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/Models")
+# Full audit JSON (about 320 KB each, one per audited checkpoint) is kept beside the models, not in the scratchpad
+# (cleanup deleted the Engram records from there once) and not in the repo; the repo keeps one summary line per audit.
+NUMERICS_DIR = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/NumericsAudits")
+NUMERICS_LOG = os.path.join(DASH, "data", "numerics_audits.jsonl")
+# The audit's `computeDataType` (ComputeDataType raw value) -> its findings' `format` (NumericFormat raw value).
+AUDIT_FORMAT = {"float32": "fp32", "bfloat16": "bf16", "float16": "fp16"}
 SERIES_TICK_MAX_AGE = datetime.timedelta(minutes=75)
 
 
@@ -117,6 +132,94 @@ def last_header_time(log_path, pattern):
         if m:
             return datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"), lines[i + 1:]
     return None, []
+
+
+def applicable_findings(audit):
+    """The audit's findings that apply to the network as the run builds it.
+
+    The audit builds the same weights as fp32, bf16 and fp16, the reduced formats under both policy tails, so most of
+    its findings describe networks the run never builds (on file-every-block 320,000 the one finding was fp16
+    underflow in a bf16 run). A finding applies when it names no format, or names the run's format and either no tail
+    or the run's own tail (`NumericsAudit.tailSuffix`). An unknown compute type raises: guessing which findings apply
+    would hide some.
+    """
+    fmt = AUDIT_FORMAT.get(audit["computeDataType"])
+    if fmt is None:
+        raise ValueError(f"unknown computeDataType {audit['computeDataType']!r} (add it to AUDIT_FORMAT)")
+    tail = audit["policyTailPrecision"]
+    out = []
+    for f in audit["findings"]:
+        if f.get("format") not in (None, fmt):
+            continue
+        m = re.search(r" \(policy tail (\S+)\)$", f["subject"])
+        if m and m.group(1) != tail:
+            continue
+        out.append(f)
+    return out
+
+
+def numerics_audit(actions):
+    """Audit each ordered run's newest checkpoint once, and flag what applies to the run.
+
+    Nothing else watches representability while a run trains: the health rules see NaN / Inf only after an overflow,
+    and a value absorbed by a larger one (bf16 600 + 0.5 = 600) is never seen at all. The audit measures headroom,
+    underflow, channel offset against spread and error against fp32 on real positions. One audit per hourly pass at
+    most per run, of the newest checkpoint; a checkpoint already in NUMERICS_LOG is not audited again. The newest
+    audit's applicable findings stay in the ACTION list until a newer audit is clean.
+    """
+    print("\n== numerics audit")
+    if not os.access(NUMERICS_BUILD, os.X_OK):
+        actions.append(f"numerics audit: build {NUMERICS_BUILD} is missing; no audit ran")
+        return
+    with open(os.path.join(DASH, "run_orders.json")) as f:
+        ordered = [k for k, v in json.load(f)["runs"].items() if v.get("state") == "run"]
+    with open(os.path.join(DASH, "registry.json")) as f:
+        registry = json.load(f)["runs"]
+    logged = []
+    if os.path.exists(NUMERICS_LOG):
+        with open(NUMERICS_LOG) as f:
+            logged = [json.loads(line) for line in f if line.strip()]
+    for key in ordered:
+        if key not in registry:
+            continue  # step 1 already reports an untracked run
+        # Same checkpoint naming as the step tables (step_table.py registry_replay): <out-model stem>-step<N>.
+        stem = registry[key]["out_model"].removesuffix(".safetensors")
+        steps = {}
+        for name in os.listdir(MODELS):
+            m = re.fullmatch(re.escape(stem) + r"-step(\d+)\.safetensors", name)
+            if m:
+                steps[int(m.group(1))] = os.path.join(MODELS, name)
+        if not steps:
+            actions.append(f"numerics audit: run {key} has no checkpoint matching {stem}-step*.safetensors")
+            continue
+        newest = max(steps)
+        mine = [e for e in logged if e["run"] == key]
+        if not any(e["step"] == newest for e in mine):
+            outdir = os.path.join(NUMERICS_DIR, key)
+            os.makedirs(outdir, exist_ok=True)
+            code, out = run(f"numerics audit {key} {newest:,}",
+                            [NUMERICS_BUILD, "--analyze-numerics", steps[newest], "--numerics-out", outdir], cwd=outdir)
+            line = next((json.loads(l) for l in out.splitlines() if l.startswith('{"event":"numerics"')), None)
+            if code or line is None:
+                actions.append(f"numerics audit: {key} {newest:,} exited {code} without a result (see output above)")
+                continue
+            with open(line["json"]) as f:
+                audit = json.load(f)
+            entry = {"run": key, "step": newest, "audited_at": datetime.datetime.now().isoformat(timespec="seconds"),
+                     "build": os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(NUMERICS_BUILD)))),
+                     "compute": audit["computeDataType"], "policy_tail": audit["policyTailPrecision"],
+                     "overall_all_formats": audit["overallVerdict"], "json": line["json"],
+                     "applicable_findings": applicable_findings(audit)}
+            with open(NUMERICS_LOG, "a") as f:
+                f.write(json.dumps(entry, sort_keys=True) + "\n")
+            mine.append(entry)
+        latest = max(mine, key=lambda e: e["step"])
+        found = latest["applicable_findings"]
+        print(f"{key}: newest audit {latest['step']:,} ({latest['compute']}, tail {latest['policy_tail']}): "
+              f"{len(found)} applicable finding(s)")
+        for f in found:
+            actions.append(f"numerics audit: {key} {latest['step']:,} {f['verdict']} {f['area']} {f['subject']} "
+                           f"[{f.get('format') or 'any format'}]: {f['detail'][:200]}")
 
 
 def main():
@@ -226,6 +329,9 @@ def main():
         if newest is not None and reported != newest:
             actions.append(f"engram report: {series_run} reported to {reported}, newest checkpoint {newest} "
                            "(the hourly loop catches up within the hour; if it stays behind, check hourly.log)")
+
+    # 4c. Numerics audit.
+    numerics_audit(actions)
 
     # 5. Artifacts.
     print("\n== artifacts")
