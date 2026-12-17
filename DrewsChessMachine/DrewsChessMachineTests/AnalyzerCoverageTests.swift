@@ -493,8 +493,9 @@ final class AnalyzerCoverageTests: XCTestCase {
     /// block styles, the three SE styles, ReZero off, a LayerNorm output
     /// norm, a width staircase, both feature-skip fusions and destinations,
     /// the three policy styles, both value styles, every input encoding,
-    /// bf16, and Engram with two feature sets and both gate modes.
-    private static func coverageArchitectures() throws -> [(String, NetworkArchitecture)] {
+    /// bf16, and Engram with two feature sets and both gate modes. Also the
+    /// base of `AnalysisTapCoverageTests`' architecture set.
+    static func coverageArchitectures() throws -> [(String, NetworkArchitecture)] {
         let base = architecture(seStyle: .scaleAndBias)
         var models: [(String, NetworkArchitecture)] = [("base", base)]
         func variant(_ name: String, _ change: (inout NetworkArchitecture) throws -> Void) rethrows {

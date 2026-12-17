@@ -12,6 +12,10 @@ enum ChessNetworkError: LocalizedError {
     case descriptorCreationFailed
     case randomDescriptorCreationFailed
     case outputMissing(String)
+    /// Two analysis taps of one audit network got the same name (an Engram
+    /// branch named like a tap, e.g. `tower`): the audit would read one
+    /// tensor under both and lose the other.
+    case analysisTapNameCollision(String)
     case weightLoadMismatch(String)
     case variableShapeMissing(String)
     /// The graph's weight variables disagree with `weightTensorPlan()` — the
@@ -74,6 +78,8 @@ enum ChessNetworkError: LocalizedError {
             return "Failed to create random-op descriptor for dropout"
         case .outputMissing(let name):
             return "Inference output missing: \(name)"
+        case .analysisTapNameCollision(let name):
+            return "numerics audit: two analysis taps are named '\(name)' (rename the Engram branch whose taps collide)"
         case .weightLoadMismatch(let detail):
             return "Weight load mismatch: \(detail)"
         case .variableShapeMissing(let name):
@@ -907,7 +913,14 @@ final class ChessNetwork: @unchecked Sendable {
         let stemConvDescriptor = try Self.makeConvDescriptor(kernelSize: arch.stemConvKernelSize)
 
         // Numerics-audit taps: nil (the production default) records nothing and
-        // adds no graph nodes, so every production graph is unchanged.
+        // adds no graph nodes, so every production graph is unchanged. Every
+        // tap site is a bare `taps?.record(name, tensor)` of a tensor the
+        // forward pass builds anyway — never an op built for the tap — so even
+        // an audit network's forward graph is production's; only its fp32
+        // readback casts (below, after the heads) are extra, and they exist
+        // only on an audit network. Training, self-play, arena, UCI and the bot
+        // never pay for a tap (owner requirement: the audit's cost lives in the
+        // audit run). `AnalysisTapCoverageTests` pins both.
         let taps: AnalysisTapRecorder? = analysisTaps ? AnalysisTapRecorder() : nil
         // Ablation sites (`AblationSiteRecorder`): nil (the production default)
         // builds no mask nodes, so every production graph is unchanged.
@@ -1266,6 +1279,7 @@ final class ChessNetwork: @unchecked Sendable {
                 runningStats: &runningStats, runningStatsAssignOps: &runningStatsAssigns,
                 batchMeans: &batchMeans, batchVars: &batchVars)
             f = Self.activation(ops, f, arch.featureSkipActivation, name: "feature_skip_act")
+            taps?.record("feature_skip_output", f)
             policyHeadInput = arch.featureSkipToPolicyHead ? f : x
             valueHeadInput = arch.featureSkipToValueHead ? f : x
         } else if arch.featureSkipEnabled, arch.featureSkipFusion == .concatDirect,
@@ -1321,6 +1335,10 @@ final class ChessNetwork: @unchecked Sendable {
             taps.record("policy_logits", policy.output)
             taps.record("value_logits", valueHeadOut.logits)
             taps.record("value_probs", valueHeadOut.probs)
+            taps.record("value_output", valueHeadOut.scalar)
+            if let collision = taps.duplicateNames.first {
+                throw ChessNetworkError.analysisTapNameCollision(collision)
+            }
             analysisTapReadbacks = taps.taps.map { tap in
                 let readback = tap.tensor.dataType == .float32
                     ? tap.tensor
@@ -3895,7 +3913,7 @@ final class ChessNetwork: @unchecked Sendable {
         // for the policy pre-block): `meanTensor`/`varianceTensor` are
         // already in it (running stats cast in `.inference`; the batch stats
         // in `.training`), and gamma/beta are cast above.
-        return ops.normalize(
+        let normalized = ops.normalize(
             input,
             mean: meanTensor,
             variance: varianceTensor,
@@ -3904,6 +3922,10 @@ final class ChessNetwork: @unchecked Sendable {
             epsilon: 1e-5,
             name: name
         )
+        // The normalized values before any activation (an activation can hide
+        // an overflow here, e.g. ReLU of −∞).
+        taps?.record("\(name)_output", normalized)
+        return normalized
     }
 
     /// Channel-wise LayerNorm over the C dimension at each board square
@@ -4078,6 +4100,8 @@ final class ChessNetwork: @unchecked Sendable {
         if joined.dataType != context.computeDataType {
             joined = ops.cast(joined, to: context.computeDataType, name: "\(name)_rows_cast")
         }
+        // The gathered rows as both projections read them (compute dtype).
+        context.taps?.record("\(name)_rows", joined)
         let ablationPosition: Int
         switch branch.insertion {
         case .afterStem: ablationPosition = -1
@@ -4160,7 +4184,7 @@ final class ChessNetwork: @unchecked Sendable {
                 ops: ops, joined, weights: rowMaskedKeyWeights, descriptor: context.conv1x1, name: "\(name)_key",
                 weightName: branch.keyTensorName, bnMode: context.bnMode, split: context.convolutionSplit)
             context.taps?.record("\(name)_key", key)
-            var gate = engramGate(ops: ops, trunk: trunk, key: key, channels: channels, name: name)
+            var gate = engramGate(ops: ops, trunk: trunk, key: key, channels: channels, name: name, taps: context.taps)
             if let ablation = context.ablation {
                 gate = ablation.mask(gate, at: .engramGate(branch: name, position: ablationPosition), layout: .channels,
                                      units: 1, ops: ops)
@@ -4174,7 +4198,13 @@ final class ChessNetwork: @unchecked Sendable {
         }
         context.taps?.record("\(name)_contribution", contribution)
         built.append(EngramBranchTensors(name: name, firstIndexPlane: placed.firstHead, tables: tables, headRows: headRows, trunk: trunk, gate: gateTensor, contribution: contribution))
-        return ops.addition(trunk, contribution, name: "\(name)_output")
+        let output = ops.addition(trunk, contribution, name: "\(name)_output")
+        // After a block, that block's output tap reads this same tensor; after
+        // the stem nothing else does (`stem_output` is the trunk before it).
+        if branch.insertion == .afterStem {
+            context.taps?.record("\(name)_output", output)
+        }
+        return output
     }
 
     /// The `key_value_dot` gate, `[B, 1, 8, 8]` fp32:
@@ -4189,7 +4219,8 @@ final class ChessNetwork: @unchecked Sendable {
     /// — (t − 0)/√(ms + ε)·1 + 0 — so it uses only ops the recording already
     /// has a form for.
     private static func engramGate(
-        ops: ForwardGraphOps, trunk: MPSGraphTensor, key: MPSGraphTensor, channels: Int, name: String
+        ops: ForwardGraphOps, trunk: MPSGraphTensor, key: MPSGraphTensor, channels: Int, name: String,
+        taps: AnalysisTapRecorder?
     ) -> MPSGraphTensor {
         let unit: [NSNumber] = [1, 1, 1, 1]
         let zero = ops.constant(0, shape: unit, dataType: .float32)
@@ -4207,6 +4238,8 @@ final class ChessNetwork: @unchecked Sendable {
         let dot = ops.reductionSum(with: product, axis: 1, name: "\(name)_gate_dot")
         let inverseRootChannels = ops.constant(1 / Double(channels).squareRoot(), dataType: .float32)
         let logit = ops.multiplication(dot, inverseRootChannels, name: "\(name)_gate_logit")
+        // The gate before its sigmoid (σ saturates; the logit shows how far).
+        taps?.record("\(name)_gate_logit", logit)
         return ops.sigmoid(with: logit, name: "\(name)_gate")
     }
 
@@ -4395,6 +4428,7 @@ final class ChessNetwork: @unchecked Sendable {
             if let ablation {
                 h = ablation.mask(h, at: .blockPreactivation(block: blockIndex), layout: .channels, units: inC, ops: ops)
             }
+            taps?.record("\(prefix)_act1", h)
             skipProjInput = h
             let conv1W = try makeConvWeight("\(prefix)_conv1", planName: "\(planPrefix).conv1.weight", spec.conv1KernelSize, inC, outC)
             trainables.append(conv1W); shouldDecay.append(true)
@@ -4409,6 +4443,7 @@ final class ChessNetwork: @unchecked Sendable {
             if let ablation {
                 h = ablation.mask(h, at: .blockMid(block: blockIndex), layout: .channels, units: outC, ops: ops)
             }
+            taps?.record("\(prefix)_act2", h)
             let conv2W = try makeConvWeight("\(prefix)_conv2", planName: "\(planPrefix).conv2.weight", spec.conv2KernelSize, outC, outC)
             trainables.append(conv2W); shouldDecay.append(true)
             z = try Self.convolution(ops: ops, h, weights: conv2W, descriptor: conv2Desc, name: "\(prefix)_conv2",
@@ -4427,6 +4462,7 @@ final class ChessNetwork: @unchecked Sendable {
             if let ablation {
                 h = ablation.mask(h, at: .blockMid(block: blockIndex), layout: .channels, units: outC, ops: ops)
             }
+            taps?.record("\(prefix)_act1", h)
             let conv2W = try makeConvWeight("\(prefix)_conv2", planName: "\(planPrefix).conv2.weight", spec.conv2KernelSize, outC, outC)
             trainables.append(conv2W); shouldDecay.append(true)
             h = try Self.convolution(ops: ops, h, weights: conv2W, descriptor: conv2Desc, name: "\(prefix)_conv2",
@@ -4443,15 +4479,24 @@ final class ChessNetwork: @unchecked Sendable {
         dropoutRngState = dropoutStateLocal
 
         // SE channel attention (style-dependent; identity when .none).
+        // With SE, its input is tapped apart from the branch output (the
+        // two differ); without SE they are one tensor, tapped once below as
+        // `_branch`.
+        if spec.hasSEFC1 {
+            taps?.record("\(prefix)_branch_before_se", z)
+        }
         var seOut = try applySE(ops: ops, arch: arch, spec: spec, z: z, prefix: prefix, planPrefix: planPrefix,
             variableDataType: variableDataType,
             initializer: initializer,
+            taps: taps,
             ablation: ablation, blockIndex: blockIndex,
             trainables: &trainables, shouldDecay: &shouldDecay)
         // Ablation site: the whole SE module bypassed (its input in its place).
         if let ablation, spec.hasSEFC1 {
             seOut = ablation.bypass(seOut, with: z, at: .blockSE(block: blockIndex), ops: ops)
         }
+        // The residual branch's output before the ReZero scale.
+        taps?.record("\(prefix)_branch", seOut)
 
         // ReZero branch scalar (optional), init `rezeroAlphaInit`, no weight decay.
         // Stored in `variableDataType`, the compute dtype of the branch it
@@ -4507,6 +4552,8 @@ final class ChessNetwork: @unchecked Sendable {
                 name: "\(prefix)_res_scale_tanh"
             )
             branch = ops.multiplication(seOut, alphaBounded, name: "\(prefix)_res_scaled")
+            // What the skip add receives: the branch after the bounded scale.
+            taps?.record("\(prefix)_branch_scaled", branch)
         }
         // Ablation site: the branch's contribution, after SE and ReZero,
         // before the skip add (the skip path still runs).
@@ -4542,6 +4589,7 @@ final class ChessNetwork: @unchecked Sendable {
                 skipSource = ablation.mask(skipSource, at: .blockSkipProjection(block: blockIndex), layout: .channels,
                                            units: outC, ops: ops)
             }
+            taps?.record("\(prefix)_skip_proj", skipSource)
         }
 
         // Merge with the skip.
@@ -4553,6 +4601,9 @@ final class ChessNetwork: @unchecked Sendable {
         case .activationGated:
             // out = activation(skip + F(input)) — the v3 gated merge.
             let sum = ops.addition(skipSource, branch, name: "\(prefix)_skip_sum")
+            // The sum before the gating activation (the block output tap
+            // reads it after).
+            taps?.record("\(prefix)_skip_sum", sum)
             merged = activation(ops, sum, spec.activationFunction, name: "\(prefix)_skip")
         }
         if let skipProjWeight {
@@ -4582,6 +4633,7 @@ final class ChessNetwork: @unchecked Sendable {
         planPrefix: String,
         variableDataType: MPSDataType,
         initializer: TensorInitializer,
+        taps: AnalysisTapRecorder?,
         ablation: AblationSiteRecorder?,
         blockIndex: Int,
         trainables: inout [MPSGraphTensor], shouldDecay: inout [Bool]
@@ -4598,6 +4650,7 @@ final class ChessNetwork: @unchecked Sendable {
         // Squeeze: global average pool over [H, W] -> [B, C, 1, 1] -> [B, C].
         var s = ops.mean(of: z, axes: [2, 3], name: "\(prefix)_se_squeeze")
         s = ops.reshape(s, shape: [-1, NSNumber(value: channels)], name: "\(prefix)_se_squeeze_flatten")
+        taps?.record("\(prefix)_se_squeeze", s)
 
         // Excite FC1: C -> C/r (He), + the group's SE activation
         // (`seActivation`, which may differ from the main path's — a leaky
@@ -4616,10 +4669,12 @@ final class ChessNetwork: @unchecked Sendable {
         trainables.append(fc1b); shouldDecay.append(false)
         s = ops.matrixMultiplication(primary: s, secondary: fc1, name: "\(prefix)_se_fc1")
         s = ops.addition(s, fc1b, name: "\(prefix)_se_fc1_bias_add")
+        taps?.record("\(prefix)_se_fc1_pre_act", s)
         s = activation(ops, s, spec.seActivation, name: "\(prefix)_se_act")
         if let ablation {
             s = ablation.mask(s, at: .blockSEFC1(block: blockIndex), layout: .hiddenUnits, units: seReduced, ops: ops)
         }
+        taps?.record("\(prefix)_se_fc1_act", s)
 
         // Excite FC2: C/r -> seExpand (Glorot, feeds the sigmoid gate). A
         // zero-β group draws the same Glorot matrix and then zeroes its β
@@ -4643,18 +4698,23 @@ final class ChessNetwork: @unchecked Sendable {
         trainables.append(fc2b); shouldDecay.append(false)
         s = ops.matrixMultiplication(primary: s, secondary: fc2, name: "\(prefix)_se_fc2")
         s = ops.addition(s, fc2b, name: "\(prefix)_se_fc2_bias_add")
+        // FC2's output before the gate's sigmoid: the γ logits, and for
+        // `scaleAndBias` also the additive β half.
+        taps?.record("\(prefix)_se_fc2", s)
 
         switch spec.seStyle {
         case .none:
             return z
         case .attenuateOnly:
             var gate = ops.sigmoid(with: s, name: "\(prefix)_se_gate")
+            taps?.record("\(prefix)_se_gate", gate)
             gate = ops.reshape(gate, shape: [-1, NSNumber(value: channels), 1, 1], name: "\(prefix)_se_gate_reshape")
             return ops.multiplication(z, gate, name: "\(prefix)_se_scaled")
         case .scaleAndBias:
             let gammas = ops.sliceTensor(s, dimension: 1, start: 0, length: channels, name: "\(prefix)_se_gammas")
             let betas = ops.sliceTensor(s, dimension: 1, start: channels, length: channels, name: "\(prefix)_se_betas")
             var scale = ops.sigmoid(with: gammas, name: "\(prefix)_se_gate")
+            taps?.record("\(prefix)_se_gate", scale)
             scale = ops.reshape(scale, shape: [-1, NSNumber(value: channels), 1, 1], name: "\(prefix)_se_scale_reshape")
             let bias = ops.reshape(betas, shape: [-1, NSNumber(value: channels), 1, 1], name: "\(prefix)_se_bias_reshape")
             var seOut = ops.multiplication(z, scale, name: "\(prefix)_se_scaled")
@@ -4748,10 +4808,12 @@ final class ChessNetwork: @unchecked Sendable {
                     ops: ops, tailInput, weights: widenToHeadTail(convW, ops: ops, name: nil),
                     descriptor: descriptor, name: "policy_conv", weightName: "policy.conv.weight",
                     bnMode: bnMode, split: convolutionSplit)
+                taps?.record("policy_final_projection", x)
             case .mixedFinalProjection, .doesNotApply:
                 x = try Self.convolution(
                     ops: ops, input, weights: convW, descriptor: descriptor, name: "policy_conv",
                     weightName: "policy.conv.weight", bnMode: bnMode, split: convolutionSplit)
+                taps?.record("policy_final_projection", x)
                 x = widenToHeadTail(x, ops: ops, name: "policy_conv_output_f32")
             }
             x = ops.addition(x, widenToHeadTail(convBias, ops: ops, name: nil), name: "policy_conv_bias_add")
@@ -4812,10 +4874,12 @@ final class ChessNetwork: @unchecked Sendable {
                     ops: ops, x, weights: widenToHeadTail(convW, ops: ops, name: nil),
                     descriptor: descriptor, name: "policy_conv", weightName: "policy.conv.weight",
                     bnMode: bnMode, split: convolutionSplit)
+                taps?.record("policy_final_projection", x)
             case .mixedFinalProjection, .doesNotApply:
                 x = try Self.convolution(
                     ops: ops, x, weights: convW, descriptor: descriptor, name: "policy_conv",
                     weightName: "policy.conv.weight", bnMode: bnMode, split: convolutionSplit)
+                taps?.record("policy_final_projection", x)
                 x = widenToHeadTail(x, ops: ops, name: "policy_conv_output_f32")
             }
             x = ops.addition(x, widenToHeadTail(convBias, ops: ops, name: nil), name: "policy_conv_bias_add")
@@ -4872,8 +4936,10 @@ final class ChessNetwork: @unchecked Sendable {
             case .float32FromPreBatchNorm:
                 x = ops.matrixMultiplication(
                     primary: x, secondary: widenToHeadTail(fcW, ops: ops, name: nil), name: "policy_fc")
+                taps?.record("policy_final_projection", x)
             case .mixedFinalProjection, .doesNotApply:
                 x = ops.matrixMultiplication(primary: x, secondary: fcW, name: "policy_fc")
+                taps?.record("policy_final_projection", x)
                 x = widenToHeadTail(x, ops: ops, name: "policy_fc_output_f32")
             }
             let logits = ops.addition(x, widenToHeadTail(fcBias, ops: ops, name: nil), name: "policy_fc_bias_add")
@@ -4965,6 +5031,7 @@ final class ChessNetwork: @unchecked Sendable {
         if let ablation {
             x = ablation.mask(x, at: .valueConv, layout: .channels, units: convChannels, ops: ops)
         }
+        taps?.record("value_conv_act", x)
 
         // Flatten: [batch, convChannels, 8, 8] -> [batch, convChannels*64]
         let flattenSize = Self.boardSize * Self.boardSize * convChannels
@@ -4992,6 +5059,7 @@ final class ChessNetwork: @unchecked Sendable {
         shouldDecay.append(false)
         x = ops.matrixMultiplication(primary: x, secondary: fc1W, name: "value_fc1")
         x = ops.addition(x, fc1Bias, name: "value_fc1_bias_add")
+        taps?.record("value_fc1_pre_act", x)
         x = activation(ops, x, arch.valueHeadFC1HiddenActivation, name: "value_fc1_act")
         if let ablation {
             x = ablation.mask(x, at: .valueFC1, layout: .hiddenUnits, units: hidden, ops: ops)
