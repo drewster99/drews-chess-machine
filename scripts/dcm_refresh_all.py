@@ -165,7 +165,7 @@ def main():
         ordered = [k for k, v in json.load(f)["runs"].items() if v.get("state") == "run"]
     with open(os.path.join(TABLES, "step_table.py")) as f:
         wired = {reg: table for table, reg in
-                 re.findall(r'if which=="(\w+)": registry_replay\("(\w+)"\)', f.read())}
+                 re.findall(r'if which=="(\w+)": registry_replay\("(\w+)"[,)]', f.read())}
     with open(os.path.join(TABLES, "tables_html.py")) as f:
         listed = set(re.findall(r'^\s*\("(\w+)", "', f.read(), re.M))
     for key in ordered:
