@@ -187,7 +187,14 @@ def main():
         if "not tracked" in line or "[ALARM]" in line or "exited with status" in line:
             actions.append("cron tick: " + line.strip()[:300])
     print(f"cron tick: last {tick}")
-    series, _ = last_header_time(os.path.join(SERIES, "hourly.log"), r"^=== (\S+ \S+) tick")
+    series, series_after = last_header_time(os.path.join(SERIES, "hourly.log"), r"^=== (\S+ \S+) tick")
+    # Same trap as the cron tick: from 2026-12-14 00:09 to 12-17 05:00 every hourly tick failed in report.py (missing
+    # per-puzzle records) while analysis.json still advanced, so the coverage check below passed and the published
+    # report went stale unflagged.
+    if any("pipeline step failed" in line for line in series_after):
+        errors = [line.strip() for line in series_after if re.match(r"^\w*(Error|Exception)\b", line.strip())]
+        actions.append("engram series: last hourly tick failed (" + (errors[-1][:200] if errors else "see hourly.log") +
+                       "); the published report is stale until it succeeds")
     alive = subprocess.run(["pgrep", "-f", "hourly.sh"], capture_output=True).returncode == 0
     if not alive:
         actions.append("engram series: hourly.sh is not running (restart: `nohup ./hourly.sh >> hourly.log 2>&1 &` "
