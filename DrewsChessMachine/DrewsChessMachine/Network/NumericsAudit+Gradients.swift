@@ -29,6 +29,13 @@ import Foundation
 // sets the per-position scale of the mean loss's gradient, which is what
 // decides whether a gradient underflows a narrow format. Positions past the
 // last whole batch are left out (reported).
+//
+// Small tensors (at most `gradientValuesElementLimit` elements: every
+// BatchNorm / LayerNorm γ and β, biases, ReZero α) also report each build's
+// gradient element by element (`GradientFormatReport.elementGradients`), so a
+// relative error can be read channel by channel against fp32 instead of only
+// as one norm. Larger tensors report the summary statistics alone: their
+// values would dwarf the rest of the audit file.
 
 extension NumericsAudit {
 
@@ -60,7 +67,18 @@ extension NumericsAudit {
         /// all-zero reference.
         let relativeErrorVsFP32: Double?
         let verdict: NumericsVerdict
+        /// This build's gradient of the tensor, element by element in the
+        /// tensor's own layout, averaged over the audited batches; an element
+        /// that is not finite in any batch is nil. Present only for tensors of
+        /// at most `gradientValuesElementLimit` elements; nil for larger ones
+        /// and in audit files written before this field existed.
+        let elementGradients: [Double?]?
     }
+
+    /// The largest tensor whose gradient the audit reports element by
+    /// element: per-channel vectors (γ, β, biases, α) of towers up to 1024
+    /// channels wide, small enough that the audit file stays a few MB.
+    static let gradientValuesElementLimit = 1024
 
     struct GradientTensorReport: Codable, Sendable {
         /// The trainable's graph variable name (the audit's tensor names).
@@ -324,6 +342,9 @@ final class GradientAccumulator: @unchecked Sendable {
     private var reference: [[[Float]]] = []
     private var stats: [AuditBuild: [Stats]] = [:]
     private var losses: [AuditBuild: Losses] = [:]
+    /// Per build, per small tensor (index into `names`): the element-wise sum
+    /// of its gradient over the batches; nil where a batch was not finite.
+    private var elementSums: [AuditBuild: [Int: [Double?]]] = [:]
 
     init(names: [String]) {
         self.names = names
@@ -342,6 +363,7 @@ final class GradientAccumulator: @unchecked Sendable {
         }
         var perTensor = [Stats](repeating: Stats(), count: names.count)
         var loss = Losses()
+        var sums: [Int: [Double?]] = [:]
         for (batch, readback) in readbacks.enumerated() {
             guard readback.gradients.count == names.count, readback.gradientFormats.count == names.count else {
                 throw NumericsAuditError.gradientCheckFailed("\(build.label): \(readback.gradients.count) gradients for \(names.count) trainables")
@@ -397,10 +419,19 @@ final class GradientAccumulator: @unchecked Sendable {
                     }
                 }
                 perTensor[tensor] = s
+                if values.count <= NumericsAudit.gradientValuesElementLimit {
+                    var sum = sums[tensor] ?? [Double?](repeating: 0, count: values.count)
+                    for i in values.indices {
+                        let v = values[i]
+                        sum[i] = v.isFinite ? sum[i].map { $0 + Double(v) } : nil
+                    }
+                    sums[tensor] = sum
+                }
             }
         }
         stats[build] = perTensor
         losses[build] = loss
+        elementSums[build] = sums
     }
 
     func result(builds: [AuditBuild]) -> (losses: [NumericsAudit.GradientLossReport], tensors: [NumericsAudit.GradientTensorReport]) {
@@ -456,11 +487,20 @@ final class GradientAccumulator: @unchecked Sendable {
                     maxAbs: s.maxAbs, nonFiniteFraction: nonFinite, headroomToFormatMax: headroom,
                     underflowFraction: underflow, zeroedFraction: zeroed, flushToZeroFraction: flush,
                     nonzeroWhereFP32IsZero: spurious, relativeErrorVsFP32: relativeError,
-                    verdict: verdict)
+                    verdict: verdict,
+                    elementGradients: elementGradients(build: build, tensor: index))
             }
             let elementCount = reference.first.map { $0.indices.contains(index) ? $0[index].count : 0 } ?? 0
             tensorReports.append(NumericsAudit.GradientTensorReport(name: name, elementCount: elementCount, perFormat: perFormat))
         }
         return (lossReports, tensorReports)
+    }
+
+    /// `build`'s batch-mean gradient of tensor `tensor`, element by element;
+    /// nil for a tensor above the element limit.
+    private func elementGradients(build: AuditBuild, tensor: Int) -> [Double?]? {
+        guard let sums = elementSums[build]?[tensor] else { return nil }
+        let batches = Double(reference.count)
+        return sums.map { sum in sum.map { $0 / batches } }
     }
 }

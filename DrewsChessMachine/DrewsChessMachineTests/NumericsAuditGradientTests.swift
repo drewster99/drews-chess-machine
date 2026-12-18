@@ -275,6 +275,37 @@ final class NumericsAuditGradientTests: XCTestCase {
         XCTAssertEqual(try verdict(reference: base, own: nonFinite).verdict, .bad)
     }
 
+    /// Protects: a small tensor's report carries each build's gradient element
+    /// by element (the batch mean), so a relative error can be read per channel.
+    /// Fails if: the values are summed instead of averaged, taken from one
+    /// batch, taken from the fp32 reference for every build, carry a non-finite
+    /// value instead of nil (which would fail the audit's JSON encode), or are
+    /// reported for a tensor above the element limit.
+    func testSmallTensorsReportEachBuildsGradientElementByElement() throws {
+        let bf16Build = NumericsAudit.AuditBuild(format: .bf16, policyTail: .float32FromPreBatchNorm)
+        let limit = NumericsAudit.gradientValuesElementLimit
+        let names = ["small", "large"]
+        func readback(_ small: [Float], _ large: [Float], format: NumericFormat) -> ChessTrainer.LossGradientReadback {
+            ChessTrainer.LossGradientReadback(gradients: [small, large], gradientFormats: [format, format],
+                                              totalLoss: 1, policyLoss: 0.5, valueLoss: 0.5)
+        }
+        let large = [Float](repeating: 1e-3, count: limit + 1)
+        let accumulator = GradientAccumulator(names: names)
+        try accumulator.add(build: .reference, names: names, readbacks: [
+            readback([1, 2, 3], large, format: .fp32), readback([3, 4, 5], large, format: .fp32)])
+        try accumulator.add(build: bf16Build, names: names, readbacks: [
+            readback([1, 2, .nan], large, format: .bf16), readback([5, 2, 5], large, format: .bf16)])
+        let tensors = accumulator.result(builds: [.reference, bf16Build]).tensors
+        func values(_ name: String, _ format: NumericFormat) throws -> [Double?]? {
+            let tensor = try XCTUnwrap(tensors.first { $0.name == name })
+            return try XCTUnwrap(tensor.perFormat.first { $0.format == format }).elementGradients
+        }
+        XCTAssertEqual(try values("small", .fp32), [2, 3, 4])
+        XCTAssertEqual(try values("small", .bf16), [3, 2, nil])
+        XCTAssertNil(try values("large", .fp32))
+        XCTAssertNil(try values("large", .bf16))
+    }
+
     /// An Engram model's dense table gradients come back whole, nonzero only
     /// in rows the batch looked up (and nowhere for a branch whose value
     /// projection starts at zero).

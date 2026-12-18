@@ -9,6 +9,10 @@ empirical outcome of a training run (no source change) are tagged `(FINDING)`.
 
 ---
 
+## 2026-12-18 01:30 — Numerics audit: per-element gradients for small tensors
+
+- `GradientFormatReport.elementGradients`: for every tensor of at most 1024 elements (BN / LayerNorm γ and β, biases, ReZero α), each build's batch-mean gradient element by element (fp32 and every reduced build; a non-finite element is `null`), so a BAD relative error can be read channel by channel against fp32. Larger tensors keep the summary statistics only. Analyzer only; nothing in training or inference changes. Owner request 2026-12-18.
+
 ## 2026-12-17 11:34 — Numerics audit: every intermediate activation, and training-loss gradients per build `d8bcee19` `14818b61` `f07354c6`
 
 - Activation taps on every intermediate site (BatchNorm outputs, block activations, SE internals, residual branch before and after ReZero, skip projections, gated sums, compress feature skip, policy final projection, value FC1 pre-activation and scalar, Engram rows / gate logit / after-stem output): 99 taps on R-mxrv file-every-block (56 before). Taps are record-only: an audit network's forward graph equals production's (`AnalysisTapCoverageTests`); two taps of one name refuse the build.
