@@ -72,10 +72,11 @@ CRON_TICK_MAX_AGE = datetime.timedelta(minutes=15)
 # The numerics audit runs on this build, not on --build: --build is the one the dashboards describe files with, and
 # the audit's checks were only made to cover every network feature (Engram branches, LayerNorm, attenuate-only SE) in
 # build 2917 (documentation/plans-active/ANALYZER_COVERAGE_PLAN.md), and to tap every intermediate site and check
-# training gradients in build 3201 (documentation/plans-active/NUMERICS_AUDIT_FULL_COVERAGE_PLAN.md).
+# training gradients in build 3201 (documentation/plans-active/NUMERICS_AUDIT_FULL_COVERAGE_PLAN.md), and to report
+# small tensors' gradients element by element in build 3204 (CHANGELOG 2026-12-18).
 # A missing binary is an ACTION, never a quiet fallback to --build.
 NUMERICS_BUILD = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/FrozenBuilds/"
-                                    "DCM-3201-14818b61.app/Contents/MacOS/DrewsChessMachine")
+                                    "DCM-3204-2a118779.app/Contents/MacOS/DrewsChessMachine")
 MODELS = os.path.expanduser("~/Library/Application Support/DrewsChessMachine/Models")
 # Full audit JSON (about 320 KB each, one per audited checkpoint) is kept beside the models, not in the scratchpad
 # (cleanup deleted the Engram records from there once) and not in the repo; the repo keeps one summary line per audit.
