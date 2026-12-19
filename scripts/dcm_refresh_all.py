@@ -265,18 +265,18 @@ def main():
         actions.append(f"tables: refresh.sh exited {code}")
     # 3b. Step-table coverage: the tables' run list is hand-kept, and file-every-block trained 269,000 steps before
     # anyone noticed it was missing. Every run ordered to run must be wired to a table (step_table.py
-    # `registry_replay("<registry key>")`) and listed on the page (a tables_html.py `runs` entry).
+    # `replay(*registry_run("<registry key>")…)`) and listed on the page (a tables_html.py `runs` entry).
     with open(os.path.join(REPO, "documentation", "dashboards", "run_orders.json")) as f:
         ordered = [k for k, v in json.load(f)["runs"].items() if v.get("state") == "run"]
     with open(os.path.join(TABLES, "step_table.py")) as f:
         wired = {reg: table for table, reg in
-                 re.findall(r'if which=="(\w+)": registry_replay\("(\w+)"[,)]', f.read())}
+                 re.findall(r'if which=="(\w+)": replay\(\*registry_run\("(\w+)"\)', f.read())}
     with open(os.path.join(TABLES, "tables_html.py")) as f:
         listed = set(re.findall(r'^\s*\("(\w+)", "', f.read(), re.M))
     for key in ordered:
         if key not in wired:
             actions.append(f"tables: run {key} is ordered to run but has no step table "
-                           f"(add `if which==\"{key}\": registry_replay(\"{key}\")` to {os.path.relpath(TABLES, REPO)}/step_table.py)")
+                           f"(add `if which==\"{key}\": replay(*registry_run(\"{key}\"))` to {os.path.relpath(TABLES, REPO)}/step_table.py)")
         elif wired[key] not in listed:
             actions.append(f"tables: run {key}'s table `{wired[key]}` is not listed in tables_html.py `runs`")
 
