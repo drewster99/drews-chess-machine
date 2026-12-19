@@ -71,6 +71,29 @@ def app_out(cmd, out_path, label):
         raise SystemExit(f"{label} failed (exit {code}); see {out_path}.stdout")
 
 
+def app_out_models(make_cmd, paths, out_path, label):
+    """Run a multi-checkpoint command (--eval-corpus, --sharpness) for only the checkpoints `out_path` lacks, then
+    append their records to it. A checkpoint added to an existing analysis is measured; one already there is not."""
+    have = set()
+    if os.path.exists(out_path):
+        with open(out_path) as f:
+            have = {json.loads(line)["model"] for line in f if line.strip()}
+    missing = [p for p in paths if p not in have]
+    if not missing:
+        return
+    part = f"{out_path}.part-{len(have)}.jsonl"
+    if os.path.exists(part):
+        raise SystemExit(f"{label}: leftover {part} from an interrupted run; inspect it, then move it aside")
+    print(f"  {label} ({len(missing)} checkpoint(s))", flush=True)
+    with open(part + ".stdout", "w") as out:
+        code = subprocess.run(make_cmd(missing, part), stdout=out, stderr=subprocess.STDOUT).returncode
+    if code != 0:
+        raise SystemExit(f"{label} failed (exit {code}); see {part}.stdout")
+    with open(part) as src, open(out_path, "a") as dst:
+        dst.write(src.read())
+    os.replace(part, part + ".appended")
+
+
 def supports(binary, flag):
     """Whether this build's --help lists `flag` (older frozen builds lack newer commands)."""
     out = subprocess.run([binary, "--help"], capture_output=True, text=True)
@@ -91,20 +114,20 @@ def collect(a, tags):
         command = "--analyze-network" if supports(nb, "--analyze-network") else "--analyze-numerics"
         sh([nb, command, path, "--numerics-out", os.path.join(a.out, f"json-{tag}")],
            base + ".numerics.stdout", command.removeprefix("--"))
-    models = [x for _, p in tags for x in ("--eval-model", p)]
+    paths = [p for _, p in tags]
     if a.eval:
-        app_out([B, "--eval-corpus", HELDOUT_CORPUS, "--eval-games", str(EVAL_GAMES), *models,
-                 "--eval-out", os.path.join(a.out, "eval_heldout.jsonl")], os.path.join(a.out, "eval_heldout.jsonl"),
-                "held-out loss (all checkpoints)")
-        app_out([B, "--eval-corpus", a.corpus, "--eval-games", str(EVAL_GAMES), "--eval-from-end", *models,
-                 "--eval-out", os.path.join(a.out, "eval_seen.jsonl")], os.path.join(a.out, "eval_seen.jsonl"),
-                "seen loss (all checkpoints)")
+        app_out_models(lambda ms, out: [B, "--eval-corpus", HELDOUT_CORPUS, "--eval-games", str(EVAL_GAMES),
+                                        *[x for m in ms for x in ("--eval-model", m)], "--eval-out", out],
+                       paths, os.path.join(a.out, "eval_heldout.jsonl"), "held-out loss")
+        app_out_models(lambda ms, out: [B, "--eval-corpus", a.corpus, "--eval-games", str(EVAL_GAMES), "--eval-from-end",
+                                        *[x for m in ms for x in ("--eval-model", m)], "--eval-out", out],
+                       paths, os.path.join(a.out, "eval_seen.jsonl"), "seen loss")
     if a.sharpness:
-        app_out([B, "--sharpness", *[x for _, p in tags for x in ("--sharpness-model", p)],
-                 "--sharpness-corpus", a.corpus, "--sharpness-batch-size", "256", "--sharpness-batches", "16",
-                 "--sharpness-max-footprint-gb", "7", "--sharpness-out", os.path.join(a.out, "sharpness.jsonl")],
-                os.path.join(a.out, "sharpness.jsonl"), "sharpness (all checkpoints)")
-
+        app_out_models(lambda ms, out: [B, "--sharpness", *[x for m in ms for x in ("--sharpness-model", m)],
+                                        "--sharpness-corpus", a.corpus, "--sharpness-batch-size", "256",
+                                        "--sharpness-batches", "16", "--sharpness-max-footprint-gb", "7",
+                                        "--sharpness-out", out],
+                       paths, os.path.join(a.out, "sharpness.jsonl"), "sharpness")
 
 # ---------- report ----------
 def jsonl(path):

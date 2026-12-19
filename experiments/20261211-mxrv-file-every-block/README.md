@@ -19,3 +19,9 @@ target trainer step 1,000,000. Owner order 2026-12-11, after Rays-file and Early
 - Graft: `graft.log` (init seed 6460695182397697709, model `20261212-1087-eOrI`).
 - Same batches as R-mxrv / Rays-file: `[BATCH-HASH] trainerStep=100 batchHash=1a4b858f03230ea7` matches Rays-file's.
 - `parameters-lr250.json` = `../20261201-mxrv-5x3x3-elite/parameters.json` + `"engram_table_lr_multiplier": 250`.
+
+## Results
+
+| Date | What | Where |
+|---|---|---|
+| 2026-12-19 | Network analysis at 100k, 200k, 300k, 400k, 450k, 471k, 484k, 500k (puzzle sets, held-out vs seen loss, sharpness, layer health, numerics audit, weight analyzers), compared with R-mxrv's analysis at the same steps; Engram analyzer at 100k–500k (table drift, collisions, gates, memory-off test sets) | `network-analysis-20261219/` (`analysis.md`, `engram-pre500k.txt`, `engram-500k.txt`); R-mxrv: `../20261201-mxrv-5x3x3-elite/network-analysis-20261212/` |

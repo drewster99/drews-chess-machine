@@ -1,0 +1,293 @@
+[NUMERICS] 1 checkpoint(s), bf16/fp16 under both policy tails, no corpus shard
+[NETW] /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step450000.safetensors
+Network weight analysis (model: file:20261201-mxrv-elite-unlik-latest-step450000.safetensors)
+  produced:   2026-12-19T22:47:33Z
+  total params: 1,788,975
+
+Per-section summary (L2 over trainable tensors; running stats apart):
+  (~ = init figure includes draws of the same distribution, not the model's own initial values; -- = none: started at zero, or a BN running statistic, whose start depends on how the model was built)
+  section         params      L2          init_L2     ratio
+  stem                80,512      16.814      19.615    0.857
+  block_0            296,192      25.703      29.922    0.859
+  block_1            296,192      25.743      29.935    0.860
+  block_2            296,192      25.381      29.910    0.849
+  block_3            296,192      25.490      29.981    0.850
+  block_4            296,192      26.085      29.895    0.873
+  tower_final            512      12.472      11.314    1.102
+  policy              26,700      19.749      23.088    0.855
+  value              200,291      11.235      18.379    0.611
+
+Section: stem (80,512 params)
+  variable                              count      L2       init_L2  ratio   drift   mean|w|   min       max
+  stem_conv_weights                        80,000    13.556    16.023    0.846   16.297    0.0292     -0.589     +1.301
+  stem_bn_gamma                               128     9.774    11.314    0.864    2.795    0.8427     +0.549     +1.532
+  stem_bn_beta                                128     1.843     0.000     --      1.843    0.1296     -0.473     +0.294
+  stem_bn_running_mean                        128     2.922      --       --       --      0.2042     -0.734     +0.475
+  stem_bn_running_var                         128     0.576      --       --       --      0.0487     +0.028     +0.130
+
+Section: block_0 (296,192 params)
+  variable                              count      L2       init_L2  ratio   drift   mean|w|   min       max
+  block0_bn1_gamma                            128    11.206    11.314    0.991    1.986    0.9752     +0.660     +2.449
+  block0_bn1_beta                             128     1.812     0.000     --      1.812    0.1130     -0.857     +0.252
+  block0_conv1_weights                    147,456    10.488    16.018    0.655   15.104    0.0211     -0.299     +0.488
+  block0_bn2_gamma                            128    12.822    11.314    1.133    2.200    1.1233     +0.867     +1.687
+  block0_bn2_beta                             128     2.728     0.000     --      2.728    0.1846     -0.971     +0.600
+  block0_conv2_weights                    147,456    11.179    15.961    0.700   15.587    0.0225     -0.372     +0.484
+  block0_res_ln_gamma                         128    11.088    11.314    0.980    1.916    0.9659     +0.625     +1.684
+  block0_res_ln_beta                          128     1.414     0.000     --      1.414    0.0965     -0.438     +0.216
+  block0_bn1_running_mean                     128     1.843      --       --       --      0.1295     -0.472     +0.295
+  block0_bn1_running_var                      128     9.422      --       --       --      0.7461     +0.299     +2.344
+  block0_bn2_running_mean                     128     2.569      --       --       --      0.1723     -0.805     +0.406
+  block0_bn2_running_var                      128     4.649      --       --       --      0.3652     +0.160     +1.146
+
+Section: block_1 (296,192 params)
+  variable                              count      L2       init_L2  ratio   drift   mean|w|   min       max
+  block1_bn1_gamma                            128    11.065    11.314    0.978    1.286    0.9718     +0.765     +1.418
+  block1_bn1_beta                             128     2.234     0.000     --      2.234    0.1357     -0.816     +0.142
+  block1_conv1_weights                    147,456    11.048    15.984    0.691   15.583    0.0220     -0.804     +0.349
+  block1_bn2_gamma                            128    12.423    11.314    1.098    2.651    1.0754     +0.864     +3.136
+  block1_bn2_beta                             128     2.990     0.000     --      2.990    0.1855     -1.386     +0.252
+  block1_conv2_weights                    147,456    11.081    16.019    0.692   15.683    0.0220     -0.796     +0.330
+  block1_res_ln_gamma                         128    11.158    11.314    0.986    1.872    0.9726     +0.620     +1.534
+  block1_res_ln_beta                          128     1.640     0.000     --      1.640    0.1111     -0.477     +0.195
+  block1_bn1_running_mean                     128    11.587      --       --       --      0.7875     -2.922     +2.305
+  block1_bn1_running_var                      128     5.213      --       --       --      0.2766     +0.059     +3.713
+  block1_bn2_running_mean                     128     2.295      --       --       --      0.1590     -0.521     +0.334
+  block1_bn2_running_var                      128     5.744      --       --       --      0.3760     +0.180     +3.959
+
+Section: block_2 (296,192 params)
+  variable                              count      L2       init_L2  ratio   drift   mean|w|   min       max
+  block2_bn1_gamma                            128    10.966    11.314    0.969    1.766    0.9575     +0.747     +1.693
+  block2_bn1_beta                             128     4.227     0.000     --      4.227    0.2389     -1.692     +0.053
+  block2_conv1_weights                    147,456    10.866    15.985    0.680   15.525    0.0217     -0.585     +0.562
+  block2_bn2_gamma                            128    11.906    11.314    1.052    1.750    1.0418     +0.864     +2.294
+  block2_bn2_beta                             128     3.467     0.000     --      3.467    0.2113     -1.056     +0.215
+  block2_conv2_weights                    147,456    10.700    15.972    0.670   15.490    0.0215     -0.451     +0.441
+  block2_res_ln_gamma                         128    10.875    11.314    0.961    1.711    0.9505     +0.545     +1.518
+  block2_res_ln_beta                          128     1.212     0.000     --      1.212    0.0857     -0.336     +0.179
+  block2_bn1_running_mean                     128    12.488      --       --       --      0.8316     -3.609     +2.547
+  block2_bn1_running_var                      128     3.974      --       --       --      0.1931     +0.042     +3.008
+  block2_bn2_running_mean                     128     1.895      --       --       --      0.1336     -0.444     +0.224
+  block2_bn2_running_var                      128     3.482      --       --       --      0.2616     +0.136     +1.834
+
+Section: block_3 (296,192 params)
+  variable                              count      L2       init_L2  ratio   drift   mean|w|   min       max
+  block3_bn1_gamma                            128    11.253    11.314    0.995    1.665    0.9838     +0.780     +1.777
+  block3_bn1_beta                             128     3.674     0.000     --      3.674    0.2128     -1.305     +0.106
+  block3_conv1_weights                    147,456    10.840    16.016    0.677   15.574    0.0216     -0.703     +0.320
+  block3_bn2_gamma                            128    12.154    11.314    1.074    1.751    1.0650     +0.777     +2.064
+  block3_bn2_beta                             128     2.147     0.000     --      2.147    0.1301     -0.854     +0.199
+  block3_conv2_weights                    147,456    10.810    16.074    0.672   15.632    0.0215     -0.621     +0.472
+  block3_res_ln_gamma                         128    11.042    11.314    0.976    1.745    0.9644     +0.643     +1.717
+  block3_res_ln_beta                          128     0.995     0.000     --      0.995    0.0713     -0.229     +0.246
+  block3_bn1_running_mean                     128    11.243      --       --       --      0.7597     -2.688     +2.592
+  block3_bn1_running_var                      128     3.337      --       --       --      0.1689     +0.032     +2.509
+  block3_bn2_running_mean                     128     2.022      --       --       --      0.1408     -0.483     +0.287
+  block3_bn2_running_var                      128     4.035      --       --       --      0.3232     +0.193     +1.250
+
+Section: block_4 (296,192 params)
+  variable                              count      L2       init_L2  ratio   drift   mean|w|   min       max
+  block4_bn1_gamma                            128    11.050    11.314    0.977    1.656    0.9663     +0.757     +1.800
+  block4_bn1_beta                             128     2.193     0.000     --      2.193    0.1407     -0.839     +0.319
+  block4_conv1_weights                    147,456    10.897    15.935    0.684   15.755    0.0214     -0.532     +0.429
+  block4_bn2_gamma                            128    12.244    11.314    1.082    1.659    1.0748     +0.861     +1.587
+  block4_bn2_beta                             128     1.756     0.000     --      1.756    0.1195     -0.769     +0.327
+  block4_conv2_weights                    147,456    11.743    15.993    0.734   16.276    0.0228     -0.579     +0.551
+  block4_res_ln_gamma                         128    11.992    11.314    1.060    0.966    1.0581     +0.982     +1.345
+  block4_res_ln_beta                          128     0.195     0.000     --      0.195    0.0139     -0.026     +0.054
+  block4_bn1_running_mean                     128    10.024      --       --       --      0.6769     -1.781     +2.875
+  block4_bn1_running_var                      128     8.682      --       --       --      0.3237     +0.068     +7.761
+  block4_bn2_running_mean                     128     3.293      --       --       --      0.2390     -0.744     +0.497
+  block4_bn2_running_var                      128     5.783      --       --       --      0.4574     +0.225     +1.718
+
+Section: tower_final (512 params)
+  variable                              count      L2       init_L2  ratio   drift   mean|w|   min       max
+  tower_final_bn_gamma                        128    12.098    11.314    1.069    2.502    1.0473     +0.771     +2.028
+  tower_final_bn_beta                         128     3.031     0.000     --      3.031    0.2293     -0.437     +0.827
+  tower_final_bn_running_mean                 128     8.793      --       --       --      0.5653     -1.717     +3.078
+  tower_final_bn_running_var                  128     8.347      --       --       --      0.5272     +0.199     +5.359
+
+Section: policy (26,700 params)
+  variable                              count      L2       init_L2  ratio   drift   mean|w|   min       max
+  policy_pre_conv_weights                  16,384     9.355    15.999    0.585   12.902    0.0545     -0.714     +0.386
+  policy_pre_bn_gamma                         128    13.546    11.314    1.197    3.078    1.1798     +0.932     +2.300
+  policy_pre_bn_beta                          128     1.498     0.000     --      1.498    0.0931     -0.233     +0.629
+  policy_conv_weights                       9,728    10.744    12.210    0.880   10.571    0.0698     -1.234     +0.889
+  policy_conv_bias                             76     1.159     0.000     --      1.159    0.0745     -0.094     +0.828
+  policy_pre_bn_running_mean                  128     6.599      --       --       --      0.4509     -1.735     +0.578
+  policy_pre_bn_running_var                   128     6.306      --       --       --      0.4104     +0.086     +3.300
+
+Section: value (200,291 params)
+  variable                              count      L2       init_L2  ratio   drift   mean|w|   min       max
+  value_conv_weights                        3,072     3.565     6.942    0.514    5.006    0.0480     -0.289     +0.484
+  value_bn_gamma                               24     6.396     4.899    1.306    1.686    1.2931     +0.855     +1.643
+  value_bn_beta                                24     0.906     0.000     --      0.906    0.1152     -0.730     +0.061
+  value_fc1_weights                       196,608     7.952    16.009    0.497   13.745    0.0136     -0.206     +0.193
+  value_fc1_bias                              128     0.466     0.000     --      0.466    0.0326     -0.120     +0.053
+  value_wdl_fc2_weights                       384     2.544     2.477    1.027    1.943    0.0974     -0.325     +0.596
+  value_wdl_fc2_bias                            3     1.360     1.789    0.760    0.579    0.5973     +0.229     +1.317
+  value_bn_running_mean                        24     1.337      --       --       --      0.2144     -0.712     +0.445
+  value_bn_running_var                         24     0.909      --       --       --      0.1783     +0.123     +0.300
+
+Stem per-input-channel L2 (each plane against its own L2 at init):
+   0 mover_pawn                   L2= 3.460   init= 3.151   ratio= 1.098
+   1 mover_knight                 L2= 3.287   init= 3.214   ratio= 1.023
+   2 mover_bishop                 L2= 3.478   init= 3.230   ratio= 1.077
+   3 mover_rook                   L2= 3.422   init= 3.193   ratio= 1.072
+   4 mover_queen                  L2= 4.398   init= 3.261   ratio= 1.349
+   5 mover_king                   L2= 3.270   init= 3.261   ratio= 1.003
+   6 opp_pawn                     L2= 3.553   init= 3.172   ratio= 1.120
+   7 opp_knight                   L2= 3.776   init= 3.212   ratio= 1.176
+   8 opp_bishop                   L2= 3.614   init= 3.200   ratio= 1.130
+   9 opp_rook                     L2= 3.585   init= 3.236   ratio= 1.108
+  10 opp_queen                    L2= 4.619   init= 3.213   ratio= 1.438
+  11 opp_king                     L2= 3.393   init= 3.221   ratio= 1.054
+  12 mover_kingside_castle        L2= 1.279   init= 3.194   ratio= 0.401
+  13 mover_queenside_castle       L2= 1.201   init= 3.206   ratio= 0.375
+  14 opp_kingside_castle          L2= 1.135   init= 3.229   ratio= 0.351
+  15 opp_queenside_castle         L2= 1.087   init= 3.167   ratio= 0.343
+  16 en_passant                   L2= 1.836   init= 3.225   ratio= 0.569
+  17 halfmove_clock               L2= 1.853   init= 3.145   ratio= 0.589
+  18 rep_>=1                      L2= 0.971   init= 3.180   ratio= 0.305
+  19 rep_>=2                      L2= 0.994   init= 3.206   ratio= 0.310
+  20 rep_4_plies_ago              L2= 0.917   init= 3.176   ratio= 0.289
+  21 rep_6_plies_ago              L2= 0.983   init= 3.239   ratio= 0.303
+  22 rep_8_plies_ago              L2= 0.924   init= 3.142   ratio= 0.294
+  23 rep_10_plies_ago             L2= 1.006   init= 3.282   ratio= 0.307
+  24 constant_one_board_edge      L2= 1.884   init= 3.157   ratio= 0.597   (constant 1: a per-square bias)
+
+Per-conv output-channel health (dead/weak counts vs each channel's L2 at init; channels that started at zero are left out):
+  variable                              channels  dead(<0.05)  weak(<0.25)  p10ratio  p50ratio  p90ratio  initL2
+  stem_conv_weights                            128        0        0     0.661     0.777     1.088     1.416
+  block0_conv1_weights                         128        0        0     0.595     0.642     0.713     1.415
+  block0_conv2_weights                         128        0        0     0.628     0.679     0.783     1.410
+  block1_conv1_weights                         128        0        0     0.621     0.670     0.749     1.413
+  block1_conv2_weights                         128        0        0     0.612     0.671     0.780     1.416
+  block2_conv1_weights                         128        0        0     0.625     0.663     0.743     1.413
+  block2_conv2_weights                         128        0        0     0.609     0.658     0.729     1.412
+  block3_conv1_weights                         128        0        0     0.626     0.660     0.727     1.415
+  block3_conv2_weights                         128        0        0     0.614     0.662     0.722     1.420
+  block4_conv1_weights                         128        0        0     0.628     0.666     0.731     1.408
+  block4_conv2_weights                         128        0        0     0.633     0.734     0.817     1.413
+  policy_pre_conv_weights                      128        0        0     0.429     0.580     0.704     1.412
+  policy_conv_weights                           76        0        0     0.460     0.897     1.067     1.398
+  value_conv_weights                            24        0        0     0.438     0.502     0.577     1.415
+
+BN sites (dead / off / on: beta/|gamma| for relu and leaky_relu; parked: activation-aware pass-through; -- = not classified: no activation, or a smooth one):
+  layer                  ch   act         dead   off    on     parked  |gamma|p10  |gamma|p50  |gamma|p90  beta p10    beta p50    beta p90
+  stem.bn                128  none           --     --     --      --       0.631       0.809       1.077      -0.216      +0.012      +0.195
+  blocks.0.bn1           128  silu           --     --     --       0       0.852       0.949       1.069      -0.176      -0.029      +0.143
+  blocks.0.bn2           128  silu           --     --     --       0       0.980       1.078       1.332      -0.220      +0.051      +0.329
+  blocks.1.bn1           128  silu           --     --     --       0       0.852       0.959       1.117      -0.274      -0.068      +0.070
+  blocks.1.bn2           128  silu           --     --     --       0       0.935       1.041       1.193      -0.399      -0.102      +0.060
+  blocks.2.bn1           128  silu           --     --     --       0       0.823       0.914       1.132      -0.461      -0.156      -0.029
+  blocks.2.bn2           128  silu           --     --     --       0       0.933       1.020       1.162      -0.500      -0.111      +0.087
+  blocks.3.bn1           128  silu           --     --     --       0       0.854       0.951       1.166      -0.411      -0.142      -0.008
+  blocks.3.bn2           128  silu           --     --     --       0       0.955       1.039       1.200      -0.283      -0.055      +0.100
+  blocks.4.bn1           128  silu           --     --     --       0       0.841       0.923       1.142      -0.231      +0.003      +0.175
+  blocks.4.bn2           128  silu           --     --     --       0       0.967       1.047       1.200      -0.107      +0.071      +0.207
+  tower_final_bn         128  silu           --     --     --       0       0.848       0.980       1.256      +0.046      +0.205      +0.400
+  policy.pre_bn          128  silu           --     --     --       0       1.009       1.140       1.364      -0.074      +0.032      +0.212
+  value.bn                24  silu           --     --     --       0       1.114       1.304       1.549      -0.212      -0.079      +0.048
+
+Residual LayerNorms (gamma / beta spread; no running statistics, not classified):
+  layer                  ch   gamma p10   gamma p50   gamma p90   beta p10    beta p50    beta p90
+  blocks.0.res_ln        128      +0.779      +0.948      +1.149      -0.186      -0.013      +0.124
+  blocks.1.res_ln        128      +0.776      +0.963      +1.163      -0.231      -0.060      +0.097
+  blocks.2.res_ln        128      +0.795      +0.937      +1.079      -0.181      -0.046      +0.071
+  blocks.3.res_ln        128      +0.816      +0.938      +1.169      -0.104      +0.021      +0.117
+  blocks.4.res_ln        128      +1.004      +1.040      +1.136      -0.005      +0.012      +0.027
+
+
+
+[VHEAD] /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step450000.safetensors
+Value head weight analysis (model: file:20261201-mxrv-elite-unlik-latest-step450000.safetensors)
+  produced: 2026-12-19T22:47:33Z
+
+Per-variable stats:
+  (~ = init figure includes draws of the same distribution, not the model's own initial values; -- = none: started at zero, or a BN running statistic, whose start depends on how the model was built)
+  name                        count    L2         init_L2   ratio    meanAbs   min        max        p10/p50/p90         
+  value_conv_weights          3072       3.565     6.942     0.514   0.0480     -0.289     +0.484    -0.077/-0.003/+0.074
+  value_bn_gamma              24         6.396     4.899     1.306   1.2931     +0.855     +1.643    +1.114/+1.304/+1.549
+  value_bn_beta               24         0.906     0.000      --     0.1152     -0.730     +0.061    -0.212/-0.079/+0.048
+  value_fc1_weights           196608     7.952    16.009     0.497   0.0136     -0.206     +0.193    -0.023/-0.001/+0.020
+  value_fc1_bias              128        0.466     0.000      --     0.0326     -0.120     +0.053    -0.067/-0.027/+0.004
+  value_wdl_fc2_weights       384        2.544     2.477     1.027   0.0974     -0.325     +0.596    -0.138/-0.006/+0.146
+  value_wdl_fc2_bias          3          1.360     1.789     0.760   0.5973     +0.229     +1.317    +0.233/+0.245/+1.103
+  value_bn_running_mean       24         1.337      --        --     0.2144     -0.712     +0.445    -0.399/-0.081/+0.157
+  value_bn_running_var        24         0.909      --        --     0.1783     +0.123     +0.300    +0.125/+0.162/+0.267
+
+value_fc2_bias (the head's prediction is pW/pD/pL on [STATS], not these softmaxes):
+  current values             : +0.2293, +1.3174, +0.2452
+  softmax of bias alone (WDL): 0.2006, 0.5956, 0.2038
+  initial values             : +0.0000, +1.7891, +0.0000
+  initial bias softmax (WDL) : 0.1253, 0.7495, 0.1253
+  delta from initial         : +0.2293, -0.4716, +0.2452
+
+value fc1 hidden units (128): L2 / init L2 p10=0.368 p50=0.457 p90=0.623; below 0.1: 0
+
+value_fc2_weights — per-output-column L2 norms (each against its own L2 at init):
+  win  : L2= 1.207  init= 1.344  ratio= 0.898
+  draw : L2= 1.843  init= 1.534  ratio= 1.202
+  loss : L2= 1.272  init= 1.407  ratio= 0.904
+
+
+[NUMERICS] /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step450000.safetensors
+model file:20261201-mxrv-elite-unlik-latest-step450000.safetensors id 20261205-103-hWOT step 450000, compute bfloat16, policy tail fp32_from_pre_bn
+overall: fine
+value fc2 shared offset: mean-row ratio 0.1969 = 0.2785x init, bias mean 0.5973 (init 0.5964) -> fine
+policy final shared offset: mean-row ratio 0.2911 = 2.521x init, bias mean 1.662e-05 -> fine
+batch-norm stats: worst |mean|/std 12.27 at block2_bn1 channel 21 -> fine
+masters vs working: not compared (a saved model file holds one set of weights)
+layer health: scope=all_tensors reluSites=0/14 dead=n/a off=n/a alwaysOn=n/a (no relu/leaky_relu BN sites) rvMaxOverMedian=36.9@blocks.4.bn1[13] rvOver10xMedian=7 rezero=none nonFinite=0 parkedSites=13/14 parkedCh=1560 parked=0 parkedOff=0 parkedBy=none seZeroVel=none valueFC1ZeroVel=0/128 maxAbs=7.761@blocks.4.bn1.running_var
+  batch-norm sites — β/|γ|: dead < -3.00, mostly off < -2.00, always on > +3.00; classified for relu/leaky_relu only
+    site            act            ch   dead    off     on  zeroγ nonfin  min β/|γ| [ch]     max β/|γ| [ch]     rv max/median [ch]  rv≥10x
+    stem.bn         -             128    n/a    n/a    n/a      0      0     -0.57 [15]         +0.35 [114]           2.9 [89]           0
+    blocks.0.bn1    silu          128    n/a    n/a    n/a      0      0     -0.47 [90]         +0.27 [27]            3.6 [90]           0
+    blocks.0.bn2    silu          128    n/a    n/a    n/a      0      0     -0.58 [40]         +0.57 [108]           3.7 [113]          0
+    blocks.1.bn1    silu          128    n/a    n/a    n/a      0      0     -0.69 [2]          +0.15 [16]           19.9 [90]           1
+    blocks.1.bn2    silu          128    n/a    n/a    n/a      0      0     -1.17 [123]        +0.25 [45]           12.2 [49]           1
+    blocks.2.bn1    silu          128    n/a    n/a    n/a      0      0     -1.45 [21]         +0.06 [27]           24.4 [90]           1
+    blocks.2.bn2    silu          128    n/a    n/a    n/a      0      0     -0.92 [34]         +0.21 [73]            8.0 [107]          0
+    blocks.3.bn1    silu          128    n/a    n/a    n/a      0      0     -1.09 [68]         +0.11 [95]           20.9 [90]           1
+    blocks.3.bn2    silu          128    n/a    n/a    n/a      0      0     -0.51 [111]        +0.26 [22]            4.5 [45]           0
+    blocks.4.bn1    silu          128    n/a    n/a    n/a      0      0     -0.66 [94]         +0.34 [102]          36.9 [13]           1
+    blocks.4.bn2    silu          128    n/a    n/a    n/a      0      0     -0.50 [32]         +0.31 [67]            4.3 [75]           0
+    tower_final_bn  silu          128    n/a    n/a    n/a      0      0     -0.25 [24]         +0.52 [100]          12.8 [13]           1
+    policy.pre_bn   silu          128    n/a    n/a    n/a      0      0     -0.18 [58]         +0.45 [52]           10.6 [52]           1
+    value.bn        silu           24    n/a    n/a    n/a      0      0     -0.44 [2]          +0.05 [1]             1.9 [2]            0
+  parked channels — every activation: pass-through P = E|f'(γz+β)|, z ~ N(0,1); parked when P above its floor < 0.00135 of the range (Φ(-3)), mostly off < 0.02275 (Φ(-2)); equals dead / off for relu/leaky_relu
+    site            act            ch parked    off       min P   median P
+    blocks.0.bn1    silu          128      0      0    0.363350   0.502263
+    blocks.0.bn2    silu          128      0      0    0.333089   0.531060
+    blocks.1.bn1    silu          128      0      0    0.301079   0.487272
+    blocks.1.bn2    silu          128      0      0    0.194491   0.480261
+    blocks.2.bn1    silu          128      0      0    0.152512   0.456421
+    blocks.2.bn2    silu          128      0      0    0.245914   0.476155
+    blocks.3.bn1    silu          128      0      0    0.209248   0.462010
+    blocks.3.bn2    silu          128      0      0    0.353955   0.494811
+    blocks.4.bn1    silu          128      0      0    0.309918   0.508843
+    blocks.4.bn2    silu          128      0      0    0.355818   0.535677
+    tower_final_bn  silu          128      0      0    0.443308   0.579072
+    policy.pre_bn   silu          128      0      0    0.455331   0.524878
+    value.bn        silu           24      0      0    0.374250   0.498255
+  FC hidden-unit velocity — zero: every weight-velocity entry exactly 0; low: nonzero but < 5% of the layer's p90 unit norm
+    value.fc1.weight  silu  units 128  zero 0  low 0  median unit norm 0.02034
+    (no SE blocks)
+  ReZero: none
+  non-finite: 0 values in 0 of 142 tensors (3574574 values examined)
+  largest |value|: blocks.4.bn1.running_var 7.761, tower_final_bn.running_var 5.359, blocks.1.bn2.running_var 3.959, blocks.1.bn1.running_var 3.713, blocks.2.bn1.running_mean 3.609
+positions: 4097 (start 1, corpus 0, Lichess 4096 from 63 games; 4096 with a game result); corpus: no corpus shard was given
+value fp32: ties 0, CE 0.9855 (delta 0), mean |dv| 0, argmax changed 0, shared logit median 0.6971, start W/D/L 0.485/0.071/0.444 -> fine
+value bf16/fp32_from_pre_bn: ties 0, CE 0.9847 (delta -7.981e-04), mean |dv| 0.003512, argmax changed 0.002685, shared logit median 0.6977, start W/D/L 0.485/0.071/0.444 -> fine
+value bf16/mixed_final_projection: ties 0, CE 0.9847 (delta -7.981e-04), mean |dv| 0.003512, argmax changed 0.002685, shared logit median 0.6977, start W/D/L 0.485/0.071/0.444 -> fine
+value fp16/fp32_from_pre_bn: ties 0, CE 0.9854 (delta -8.689e-05), mean |dv| 8.708e-04, argmax changed 4.882e-04, shared logit median 0.6971, start W/D/L 0.486/0.071/0.444 -> fine
+value fp16/mixed_final_projection: ties 0, CE 0.9854 (delta -8.689e-05), mean |dv| 8.708e-04, argmax changed 4.882e-04, shared logit median 0.6971, start W/D/L 0.486/0.071/0.444 -> fine
+policy fp32: KL 0, top-2 ties 0, top-1 changed 0, legal level median 15.01, legal spread median 1.209, all-move mean median 0.2241 -> fine
+policy bf16/fp32_from_pre_bn: KL 3.062e-04, top-2 ties 0, top-1 changed 0.02001, legal level median 15.03, legal spread median 1.209, all-move mean median 0.2262 -> fine
+policy bf16/mixed_final_projection: KL 3.490e-04, top-2 ties 0, top-1 changed 0.02197, legal level median 15.03, legal spread median 1.209, all-move mean median 0.2261 -> fine
+policy fp16/fp32_from_pre_bn: KL 4.709e-06, top-2 ties 0, top-1 changed 0.00122, legal level median 15.01, legal spread median 1.209, all-move mean median 0.2239 -> fine
+policy fp16/mixed_final_projection: KL 5.346e-06, top-2 ties 0, top-1 changed 0.002441, legal level median 15.01, legal spread median 1.209, all-move mean median 0.2239 -> fine
+activation taps: 31
+findings: 0 BAD, 0 degraded
+

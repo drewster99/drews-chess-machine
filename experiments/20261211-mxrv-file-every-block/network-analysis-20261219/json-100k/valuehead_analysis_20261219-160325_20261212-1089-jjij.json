@@ -1,0 +1,745 @@
+{
+  "exportMetadata" : {
+    "analyzedWeights" : {
+      "architecture" : {
+        "block_groups" : [
+          {
+            "activation_function" : "silu",
+            "activation_style" : "pre",
+            "branch_output_init" : "standard",
+            "channels" : 128,
+            "conv1_kernel_size" : 3,
+            "conv2_kernel_size" : 3,
+            "count" : 5,
+            "dropout_multiplier" : 1,
+            "output_norm" : "layer_norm",
+            "rezero_alpha_cap" : 0.4472136,
+            "rezero_alpha_init" : 0.4472136,
+            "se_activation" : "does_not_apply",
+            "se_beta_init" : "glorot",
+            "se_gamma_bias_init" : 0,
+            "se_reduction_ratio" : 4,
+            "se_style" : "none",
+            "skip_merge" : "clean_add",
+            "skip_projection_init" : "he",
+            "use_rezero" : false
+          }
+        ],
+        "compute_data_type" : "bfloat16",
+        "engram" : {
+          "branches" : [
+            {
+              "feature_sets" : [
+                {
+                  "feature_set" : "ray_file",
+                  "hash" : {
+                    "algorithm" : "splitmix64_bit_slice",
+                    "heads" : [
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      },
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      },
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      }
+                    ],
+                    "seed" : "16011027850118655906"
+                  }
+                }
+              ],
+              "gate" : "key_value_dot",
+              "insertion" : {
+                "block_index" : 0,
+                "point" : "after_block"
+              },
+              "key_init" : "standard",
+              "name" : "engram0",
+              "placement" : "after_output_norm",
+              "storage" : "model_compute_dtype",
+              "table_init" : {
+                "std" : 0.5,
+                "style" : "normal"
+              },
+              "value_init" : "zero"
+            },
+            {
+              "feature_sets" : [
+                {
+                  "feature_set" : "ray_file",
+                  "hash" : {
+                    "algorithm" : "splitmix64_bit_slice",
+                    "heads" : [
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      },
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      },
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      }
+                    ],
+                    "seed" : "9083032618751562034"
+                  }
+                }
+              ],
+              "gate" : "key_value_dot",
+              "insertion" : {
+                "block_index" : 1,
+                "point" : "after_block"
+              },
+              "key_init" : "standard",
+              "name" : "engram1",
+              "placement" : "after_output_norm",
+              "storage" : "model_compute_dtype",
+              "table_init" : {
+                "std" : 0.5,
+                "style" : "normal"
+              },
+              "value_init" : "zero"
+            },
+            {
+              "feature_sets" : [
+                {
+                  "feature_set" : "ray_file",
+                  "hash" : {
+                    "algorithm" : "splitmix64_bit_slice",
+                    "heads" : [
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      },
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      },
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      }
+                    ],
+                    "seed" : "12177947910993337655"
+                  }
+                }
+              ],
+              "gate" : "key_value_dot",
+              "insertion" : {
+                "block_index" : 2,
+                "point" : "after_block"
+              },
+              "key_init" : "standard",
+              "name" : "engram2",
+              "placement" : "after_output_norm",
+              "storage" : "model_compute_dtype",
+              "table_init" : {
+                "std" : 0.5,
+                "style" : "normal"
+              },
+              "value_init" : "zero"
+            },
+            {
+              "feature_sets" : [
+                {
+                  "feature_set" : "ray_file",
+                  "hash" : {
+                    "algorithm" : "splitmix64_bit_slice",
+                    "heads" : [
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      },
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      },
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      }
+                    ],
+                    "seed" : "17719330318068999333"
+                  }
+                }
+              ],
+              "gate" : "key_value_dot",
+              "insertion" : {
+                "block_index" : 3,
+                "point" : "after_block"
+              },
+              "key_init" : "standard",
+              "name" : "engram3",
+              "placement" : "after_output_norm",
+              "storage" : "model_compute_dtype",
+              "table_init" : {
+                "std" : 0.5,
+                "style" : "normal"
+              },
+              "value_init" : "zero"
+            },
+            {
+              "feature_sets" : [
+                {
+                  "feature_set" : "ray_file",
+                  "hash" : {
+                    "algorithm" : "splitmix64_bit_slice",
+                    "heads" : [
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      },
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      },
+                      {
+                        "rows" : 4096,
+                        "width" : 8
+                      }
+                    ],
+                    "seed" : "4100589798684149359"
+                  }
+                }
+              ],
+              "gate" : "key_value_dot",
+              "insertion" : {
+                "block_index" : 4,
+                "point" : "after_block"
+              },
+              "key_init" : "standard",
+              "name" : "engram4",
+              "placement" : "after_output_norm",
+              "storage" : "model_compute_dtype",
+              "table_init" : {
+                "std" : 0.5,
+                "style" : "normal"
+              },
+              "value_init" : "zero"
+            }
+          ]
+        },
+        "feature_skip_activation" : "does_not_apply",
+        "feature_skip_fusion" : "concat_direct",
+        "feature_skip_source" : "none",
+        "feature_skip_to_final_block" : false,
+        "feature_skip_to_policy_head" : false,
+        "feature_skip_to_value_head" : false,
+        "format_version" : 15,
+        "input_encoding" : "basic25",
+        "policy_head_activation" : "silu",
+        "policy_head_final_init" : "he",
+        "policy_head_style" : "intermediate_conv",
+        "policy_pre_conv_channels" : 128,
+        "policy_tail_precision" : "fp32_from_pre_bn",
+        "stem_activation" : "does_not_apply",
+        "stem_conv_kernel_size" : 5,
+        "tower_end_activation" : "silu",
+        "value_head_conv_activation" : "silu",
+        "value_head_conv_channels" : 24,
+        "value_head_draw_prior" : 0.75,
+        "value_head_fc1_hidden_activation" : "silu",
+        "value_head_final_init" : "he",
+        "value_head_hidden_units" : 128,
+        "value_head_style" : "wdl_softmax"
+      },
+      "architectureSummary" : "in basic25(25) -> stem 128 (5x5) . 5x[3x3+3x3 @128, no-SE, silu\/pre, clean_add, no-ReZero, out:layer_norm, drop*1] . act silu . policy intermediate_conv(4864) . value WDL(24->FC128) . engram engram0(ray_file after_block 0, hash splitmix64_bit_slice seed 16011027850118655906, heads 3x4096x8, gate key_value_dot, storage model_compute_dtype); engram1(ray_file after_block 1, hash splitmix64_bit_slice seed 9083032618751562034, heads 3x4096x8, gate key_value_dot, storage model_compute_dtype); engram2(ray_file after_block 2, hash splitmix64_bit_slice seed 12177947910993337655, heads 3x4096x8, gate key_value_dot, storage model_compute_dtype); engram3(ray_file after_block 3, hash splitmix64_bit_slice seed 17719330318068999333, heads 3x4096x8, gate key_value_dot, storage model_compute_dtype); engram4(ray_file after_block 4, hash splitmix64_bit_slice seed 4100589798684149359, heads 3x4096x8, gate key_value_dot, storage model_compute_dtype) . bfloat16 policy-tail fp32_from_pre_bn . 2,311,215 params",
+      "initReference" : "the weights' initialization is unresolved: the weights passed through a derive (20261212-1087-eOrI: graft), which may have changed them after their draw (no tensor's start is known exactly); trainables not drawn from the seed exact, drawn ones from a draw of the same distribution (no drift); BN running statistics have no init figures (their start depends on how the model was built)",
+      "modelID" : "20261212-1089-jjij",
+      "parameterCount" : 2311215,
+      "role" : "model_file",
+      "takenAtISO8601" : "2026-12-19T22:03:25.681Z",
+      "trainingStep" : 100000,
+      "trainingStepSource" : "the file's training step (trainer_step)"
+    },
+    "build" : {
+      "buildNumber" : 2917,
+      "buildTimestamp" : "2026-12-13T10:40:41-0600",
+      "gitBranch" : "main",
+      "gitHash" : "2deaf56e",
+      "gitIsDirty" : false
+    },
+    "schemaVersion" : 7,
+    "sourceFile" : {
+      "contentSHA256" : "b98f4aa993fbf20a8e9efd07628c42ca04f19484679b02079f94ebf0c62d0367",
+      "fileSHA256" : "4c5b1ca8f8294f72eb5a516d22606351ae2d44f7b3d2ee3b8ff7e5cf116e31dd",
+      "modelID" : "20261212-1089-jjij",
+      "path" : "\/Users\/andrew\/Library\/Application Support\/DrewsChessMachine\/Models\/20261211-mxrv-file-every-block-step0-latest-step100000.safetensors"
+    }
+  },
+  "fc1Units" : {
+    "initExact" : false,
+    "initPerUnitL2" : [
+      1.4120441268773805,
+      1.3914635625830638,
+      1.422147574079103,
+      1.3893559361320182,
+      1.4646144636740401,
+      1.3992729944655338,
+      1.4445693205663694,
+      1.386060346551238,
+      1.4507593142812898,
+      1.4519221597129357,
+      1.3847602039344753,
+      1.4181763228482627,
+      1.3903712660884944,
+      1.4540715373303637,
+      1.432123507444663,
+      1.3907221462131223,
+      1.4207837899548865,
+      1.384660112437421,
+      1.432509189786218,
+      1.3993269356692004,
+      1.4076471466172864,
+      1.4309065372511847,
+      1.4646774193696321,
+      1.40122332952325,
+      1.434674059875924,
+      1.397725497546491,
+      1.420095072169085,
+      1.4263267035646823,
+      1.4139848215383195,
+      1.4350417098024713,
+      1.427011527979299,
+      1.4069468213893093,
+      1.468011713742794,
+      1.4023589560865095,
+      1.4815367045168484,
+      1.424201574514036,
+      1.3651996551924166,
+      1.4105780735314621,
+      1.3823265794485622,
+      1.3266796642093235,
+      1.43169971520712,
+      1.3727322139657754,
+      1.4166780905231628,
+      1.4319791311772125,
+      1.443445844107032,
+      1.436491564077748,
+      1.436904696940083,
+      1.4222263073520522,
+      1.4017276534576792,
+      1.4368375772798752,
+      1.41782469845758,
+      1.3923118135317316,
+      1.4256994581254636,
+      1.4156652550103157,
+      1.3984345003273517,
+      1.4155363656160265,
+      1.422169772466592,
+      1.3904589482999954,
+      1.4081238685008874,
+      1.4252625697421595,
+      1.4513278931257247,
+      1.4282466506359541,
+      1.4453671095757785,
+      1.4274991849333731,
+      1.3951338993883236,
+      1.4078737610941552,
+      1.4233056346123527,
+      1.4025718590845049,
+      1.4205608024360095,
+      1.376138198151226,
+      1.3986629169772096,
+      1.4446988165789925,
+      1.391292908005579,
+      1.4114282740566757,
+      1.4417002031091561,
+      1.4029104949042321,
+      1.3582395874121687,
+      1.3914613513136214,
+      1.3995957851023257,
+      1.4528685555311058,
+      1.4609908588493188,
+      1.3812830071015452,
+      1.3953540985217685,
+      1.4232585067574888,
+      1.4613714783479574,
+      1.3621947014578517,
+      1.4361775037376738,
+      1.4083533612338002,
+      1.4319465590567013,
+      1.4455910546412745,
+      1.38563898577697,
+      1.411102678237289,
+      1.482007043717619,
+      1.4689511214361473,
+      1.416688969587429,
+      1.4127346361328441,
+      1.3980410479965837,
+      1.4364471235430694,
+      1.4214751506789451,
+      1.3647390616841526,
+      1.4561235758343896,
+      1.3833468352656813,
+      1.4116090150789966,
+      1.4283797680850097,
+      1.417495136282232,
+      1.4254573603298064,
+      1.3985635779277754,
+      1.433544916563048,
+      1.422908430829797,
+      1.4434763688887606,
+      1.394426297161315,
+      1.4158549121067208,
+      1.3901784315325276,
+      1.411881418483783,
+      1.4015506842996488,
+      1.4398769022634264,
+      1.4489501532097229,
+      1.4470573838056746,
+      1.4562769481039237,
+      1.3888302812071565,
+      1.3961846258088622,
+      1.4504538787100503,
+      1.4042767057396415,
+      1.4448468720492846,
+      1.4326211868493375,
+      1.39493556819262,
+      1.4170525456760963,
+      1.4375016643195637
+    ],
+    "perUnitL2" : [
+      1.1121856165654185,
+      1.1384671053793434,
+      1.1013971227302461,
+      1.0870128960915868,
+      1.1018971525349615,
+      1.2371470098227295,
+      1.1569769945697548,
+      1.1257371985897473,
+      1.102977920510421,
+      1.0805976893456675,
+      1.1590410847122807,
+      1.108934146262777,
+      1.1213789639651521,
+      1.1317545248992085,
+      1.1143290748232246,
+      1.105265082586453,
+      1.0934527405401355,
+      1.1383917039620113,
+      1.1488971197963216,
+      1.1107464437077665,
+      1.1353338334228635,
+      1.1034294090150019,
+      1.090578637038143,
+      1.6290372866272491,
+      1.1348143240920447,
+      1.1206175686048097,
+      1.0711322438594602,
+      1.232053607496765,
+      1.1149361033493213,
+      1.1272063279780549,
+      1.1552732893871753,
+      1.0949456082961768,
+      1.1121353271290726,
+      1.1857282533433786,
+      1.1232147330144757,
+      1.1108003443611223,
+      1.126936781261505,
+      1.1471782304412805,
+      1.1508399583688904,
+      1.24067906297999,
+      1.1300011118525521,
+      1.1314186234848589,
+      1.0802402568884495,
+      1.1195127145076706,
+      1.065774729560294,
+      1.12314712129002,
+      1.1255593340358458,
+      1.0995675446375877,
+      1.0900053050665268,
+      1.2989897126683303,
+      1.140492697115393,
+      1.1340397298078806,
+      1.104891516775958,
+      1.0841355936817145,
+      1.1610336394603604,
+      1.0984700375598455,
+      1.1144766521100498,
+      1.1222026607326585,
+      1.3138947016414153,
+      1.1136827120065766,
+      1.1091306657612825,
+      1.067361555959495,
+      1.0981752790691746,
+      1.0746436261000607,
+      1.116663998080819,
+      1.1283599604697152,
+      1.074557345069497,
+      1.1072081648414598,
+      1.076900532219189,
+      1.1208077867875819,
+      1.0980203773656978,
+      1.1022015628999005,
+      1.0885842196740336,
+      1.1709685513290449,
+      1.1107847235827943,
+      1.0769554583708971,
+      1.1342482391549438,
+      1.1673108849397296,
+      1.062797897636301,
+      1.1110558356845526,
+      1.1092957686083629,
+      1.1095609920608036,
+      1.1143182364283,
+      1.126503395308728,
+      1.0959549351069027,
+      1.135716670234825,
+      1.1328328160366288,
+      1.0999211420850143,
+      1.2169671580356967,
+      1.1042469011338703,
+      1.1348614830934474,
+      1.0832027971796157,
+      1.1207373973657577,
+      1.09734800960181,
+      1.1196228458645239,
+      1.078640835641292,
+      1.0839159456823368,
+      1.1441195393943004,
+      1.1055786182587655,
+      1.0743981772144982,
+      1.1081333389660641,
+      1.0798201281768007,
+      1.051273865059036,
+      1.0986755650912974,
+      1.1120494939895131,
+      1.0915378708239971,
+      1.119824539141755,
+      1.1177904627975945,
+      1.264074929605317,
+      1.0941779158964975,
+      1.1153520650847422,
+      1.1106437944786145,
+      1.10213552983151,
+      1.1210033398793346,
+      1.2312246610097353,
+      1.5840229796801022,
+      1.090863116455783,
+      1.1218104366525685,
+      1.0714932953097298,
+      1.0686809903043544,
+      1.084386950858792,
+      1.1327340475230205,
+      1.1136765081565163,
+      1.4473113760340075,
+      1.241153577978297,
+      1.1633980271665407,
+      1.1016142818537644,
+      1.0787992874829113
+    ],
+    "unitCount" : 128
+  },
+  "fc2Bias" : {
+    "biasOnlySoftmax" : [
+      0.14353104298541958,
+      0.7059965468311052,
+      0.1504724101834753
+    ],
+    "current" : [
+      0.049450572580099106,
+      1.6425095796585083,
+      0.09667897969484329
+    ],
+    "initExact" : false
+  },
+  "fc2Weights" : {
+    "columnL2Norms" : [
+      1.1542426810141255,
+      1.7715166669553701,
+      1.2506894780898126
+    ],
+    "initColumnL2Norms" : [
+      1.518911247546385,
+      1.3071490775352064,
+      1.3397705458720588
+    ],
+    "initExact" : false
+  },
+  "headStyle" : "wdl_softmax",
+  "modelLabel" : "file:20261211-mxrv-file-every-block-step0-latest-step100000.safetensors",
+  "producedAtISO8601" : "2026-12-19T22:03:25Z",
+  "weightStats" : [
+    {
+      "elementCount" : 3072,
+      "initExact" : false,
+      "initL2Norm" : 6.894050639469772,
+      "isRunningStatistic" : false,
+      "l1Norm" : 240.83470901539295,
+      "l2Norm" : 5.547451413728569,
+      "l2NormRatioToInit" : 0.8046722752467668,
+      "max" : 0.4000616669654846,
+      "mean" : -0.0011002136648610161,
+      "meanAbs" : 0.07839671517428155,
+      "min" : -0.4393460750579834,
+      "name" : "value_conv_weights",
+      "percentiles" : [
+        -0.1271533966064453,
+        -0.0014880032395012677,
+        0.12277607917785645
+      ],
+      "stdev" : 0.10008215802032822
+    },
+    {
+      "elementCount" : 24,
+      "initExact" : false,
+      "initL2Norm" : 4.898979485566356,
+      "isRunningStatistic" : false,
+      "l1Norm" : 25.130764603614807,
+      "l2Norm" : 5.160979593983365,
+      "l2NormRatioToInit" : 1.0534805481812954,
+      "max" : 1.3945982456207275,
+      "mean" : 1.0471151918172836,
+      "meanAbs" : 1.0471151918172836,
+      "min" : 0.8577591776847839,
+      "name" : "value_bn_gamma",
+      "percentiles" : [
+        0.938007253408432,
+        1.0278330445289612,
+        1.2046709775924682
+      ],
+      "stdev" : 0.11563321521870554
+    },
+    {
+      "elementCount" : 24,
+      "initExact" : false,
+      "initL2Norm" : 0,
+      "isRunningStatistic" : false,
+      "l1Norm" : 1.1721699325717054,
+      "l2Norm" : 0.2986831228751765,
+      "max" : 0.04973529651761055,
+      "mean" : -0.03958442215177153,
+      "meanAbs" : 0.048840413857154395,
+      "min" : -0.1884768009185791,
+      "name" : "value_bn_beta",
+      "percentiles" : [
+        -0.07574311718344688,
+        -0.04316006787121296,
+        0.012822205107659102
+      ],
+      "stdev" : 0.04637050626939316
+    },
+    {
+      "elementCount" : 196608,
+      "initExact" : false,
+      "initL2Norm" : 16.041644433616835,
+      "isRunningStatistic" : false,
+      "l1Norm" : 4524.0775979633245,
+      "l2Norm" : 12.833745032155983,
+      "l2NormRatioToInit" : 0.8000267731443801,
+      "max" : 0.2391975224018097,
+      "mean" : -0.0011729105379758382,
+      "meanAbs" : 0.023010648589901348,
+      "min" : -0.1967085897922516,
+      "name" : "value_fc1_weights",
+      "percentiles" : [
+        -0.03795903287827969,
+        -0.0012254796456545591,
+        0.03566755391657353
+      ],
+      "stdev" : 0.028919842504145362
+    },
+    {
+      "elementCount" : 128,
+      "initExact" : false,
+      "initL2Norm" : 0,
+      "isRunningStatistic" : false,
+      "l1Norm" : 1.21200457377563,
+      "l2Norm" : 0.13785884424401815,
+      "max" : 0.006024432834237814,
+      "mean" : -0.008832354598837355,
+      "meanAbs" : 0.00946878573262211,
+      "min" : -0.04070965573191643,
+      "name" : "value_fc1_bias",
+      "percentiles" : [
+        -0.02129076048731804,
+        -0.007656522560864687,
+        -0.00042241782648488906
+      ],
+      "stdev" : 0.008394435704990101
+    },
+    {
+      "elementCount" : 384,
+      "initExact" : false,
+      "initL2Norm" : 2.4105425124669284,
+      "isRunningStatistic" : false,
+      "l1Norm" : 34.889441062916376,
+      "l2Norm" : 2.456577220154072,
+      "l2NormRatioToInit" : 1.0190972395006765,
+      "max" : 0.6862292289733887,
+      "mean" : 0.0052353666727592936,
+      "meanAbs" : 0.09085791943467807,
+      "min" : -0.3628217577934265,
+      "name" : "value_wdl_fc2_weights",
+      "percentiles" : [
+        -0.12612773030996322,
+        -0.0017037976067513227,
+        0.13468346297740935
+      ],
+      "stdev" : 0.1252523136630096
+    },
+    {
+      "elementCount" : 3,
+      "initExact" : false,
+      "initL2Norm" : 1.7890625,
+      "isRunningStatistic" : false,
+      "l1Norm" : 1.7886391319334507,
+      "l2Norm" : 1.6460953506748341,
+      "l2NormRatioToInit" : 0.9200882309448855,
+      "max" : 1.6425095796585083,
+      "mean" : 0.5962130439778169,
+      "meanAbs" : 0.5962130439778169,
+      "min" : 0.049450572580099106,
+      "name" : "value_wdl_fc2_bias",
+      "percentiles" : [
+        0.058896254003047946,
+        0.09667897969484329,
+        1.3333434596657754
+      ],
+      "stdev" : 0.7400945710032428
+    },
+    {
+      "elementCount" : 24,
+      "initExact" : false,
+      "isRunningStatistic" : true,
+      "l1Norm" : 4.7775438104290515,
+      "l2Norm" : 1.2687888571160733,
+      "max" : 0.6127100586891174,
+      "mean" : -0.055416114579808586,
+      "meanAbs" : 0.1990643254345438,
+      "min" : -0.520673930644989,
+      "name" : "value_bn_running_mean",
+      "percentiles" : [
+        -0.3585085123777389,
+        -0.03893761243671179,
+        0.19355191588401793
+      ],
+      "stdev" : 0.25299229779275334
+    },
+    {
+      "elementCount" : 24,
+      "initExact" : false,
+      "isRunningStatistic" : true,
+      "l1Norm" : 9.796363323926926,
+      "l2Norm" : 2.0884462221267373,
+      "max" : 0.7748443484306335,
+      "mean" : 0.4081818051636219,
+      "meanAbs" : 0.4081818051636219,
+      "min" : 0.2265494018793106,
+      "name" : "value_bn_running_var",
+      "percentiles" : [
+        0.29868070483207704,
+        0.38104550540447235,
+        0.554755812883377
+      ],
+      "stdev" : 0.12296855240200111
+    }
+  ]
+}
