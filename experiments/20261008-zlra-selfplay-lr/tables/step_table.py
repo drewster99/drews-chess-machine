@@ -32,9 +32,9 @@ def dated(log,lines):
             last=t
         out.append(f"{d:%m-%d} {l[:5]}")
     return out
-def replay(logs,glob_,compare=None):
-    # compare: another run's key in the wide-pElo record whose checkpoints saw the same batches (batch hashes match),
-    # so its value at the same trainer step is a row-for-row comparison.
+COLS=["wide pElo","NLL","pLoss","vLoss","pEnt","pD","gNorm","LR","mom","ms/step","rv max/med","buffer avg plies/game"]
+def collect(logs,glob_,key):
+    # One run's rows: {step: (time, {column: value})}, from its logs and its checkpoints' lichess-wide results.
     if isinstance(logs,str): logs=[logs]
     lines=[]; stamps=[]; segstart=[]
     for log in logs:
@@ -42,41 +42,45 @@ def replay(logs,glob_,compare=None):
     rv=rvs(lines)
     # Checkpoint files get thinned (1000-step files deleted, 10k kept), so every value read from a file is
     # recorded in wide_pelo_record.json and the record supplies the steps whose files are gone.
-    rec=json.load(open(RECORD)); runrec=rec.setdefault(which,{})
+    rec=json.load(open(RECORD)); runrec=rec.setdefault(key,{})
     for fn in glob.glob(M+glob_):
         w=wide(fn)
         # The last step<N> in the name: a stem may itself hold one (file-every-block's "…-step0-latest").
         if w: runrec[str(int(re.findall(r"step(\d+)",os.path.basename(fn))[-1]))]=[w[0],w[1]]
     tmp=RECORD+".tmp"; json.dump(rec,open(tmp,"w"),indent=0,sort_keys=True); os.replace(tmp,RECORD)
     pe={int(s):tuple(v) for s,v in runrec.items()}
-    rows={}; seg={}
+    rows={}
     for i,l in enumerate(lines):
         if "[REPLAY] step=" not in l: continue
         ts=kv(l,"trainerStep"); s=int(ts) if ts else int(kv(l,"step"))
-        for k in [k for k in rows if k>s]: del rows[k]; seg.pop(k,None)
-        if s%1000==0 or int(kv(l,"step"))==1:
-            rows[s]=(stamps[i],l); seg[s]=sum(1 for b in segstart if b<=i)-1
-    cmp={int(k):tuple(v) for k,v in rec.get(compare,{}).items()} if compare else {}
-    cname={"mxrv":"R-mxrv"}.get(compare,compare)
-    extra=f" | {cname} pElo | Δ pElo | Δ pElo 10k mean | {cname} NLL | Δ NLL" if compare else ""
-    print("| step | time | wide pElo | NLL | pLoss | vLoss | pEnt | pD | gNorm | LR | mom | ms/step | rv max/med | buffer avg plies/game"+extra+" |")
-    print("|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"+("---:|"*5 if compare else ""))
-    # Δ = this run minus the comparison run; the 10k mean averages Δ over the steps in (s − 10,000, s] where both have a value
-    # (single checkpoints swing about ±30 pElo with the LR cycle).
-    deltas={k:pe[k][0]-cmp[k][0] for k in pe if k in cmp}
-    pg=pp=None
+        for k in [k for k in rows if k>s]: del rows[k]
+        if s%1000==0 or int(kv(l,"step"))==1: rows[s]=(stamps[i],l)
+    out={}; pg=pp=None
     for s in sorted(rows):
         st,l=rows[s]; g,p=int(kv(l,"games")),int(kv(l,"plies"))
         if pg is not None and g<pg: pg=pp=None   # a resumed segment restarts its feed counters
         apg=f"{(p-pp)/(g-pg):.1f}" if pg is not None and g>pg else ""
         pg,pp=g,p
-        e=pe.get(s); 
-        tail=""
-        if compare:
-            c=cmp.get(s); win=[d for k,d in deltas.items() if s-10000<k<=s]
-            tail=(f" | {f(c[0],0) if c else ''} | {f(e[0]-c[0],1) if e and c else ''} | {f(sum(win)/len(win),1) if win and s>=10000 else ''}"
-                  f" | {f(c[1]) if c else ''} | {f(e[1]-c[1],4) if e and c else ''}")
-        print(f"| {s:,} | {st} | {f(e[0],0) if e else ''} | {f(e[1]) if e else ''} | {f(kv(l,'pLoss'))} | {f(kv(l,'vLoss'))} | {f(kv(l,'pEnt'))} | {kv(l,'pD')} | {f(kv(l,'gNorm'))} | {kv(l,'lr')} | {kv(l,'mom')} | {f(kv(l,'ms'),0)} | {near(rv,s)} | {apg}{tail} |")
+        e=pe.get(s)
+        out[s]=(st,dict(zip(COLS,[f(e[0],0) if e else "",f(e[1]) if e else "",f(kv(l,"pLoss")),f(kv(l,"vLoss")),f(kv(l,"pEnt")),
+            kv(l,"pD") or "",f(kv(l,"gNorm")),kv(l,"lr") or "",kv(l,"mom") or "",f(kv(l,"ms"),0),near(rv,s),apg])))
+    return out
+def replay(logs,glob_,compare=None):
+    # compare: (label, logs, checkpoint glob, record key) of a run whose checkpoints saw the same batches (batch
+    # hashes match), so its row at the same trainer step sits beside this run's, metric by metric (owner
+    # 2026-12-18: both models side by side in one table, never difference columns).
+    mine=collect(logs,glob_,which)
+    if not compare:
+        print("| step | time | "+" | ".join(COLS)+" |"); print("|---:|---|"+"---:|"*len(COLS))
+        for s,(st,v) in mine.items(): print(f"| {s:,} | {st} | "+" | ".join(v[c] for c in COLS)+" |")
+        return
+    cname,clogs,cglob,ckey=compare
+    other=collect(clogs,cglob,ckey)
+    print("| step | time | "+" | ".join(f"{c} | {cname} {c}" for c in COLS)+f" | {cname} time |")
+    print("|---:|---|"+"---:|"*(2*len(COLS))+"---|")
+    for s,(st,v) in mine.items():
+        ot,ov=other.get(s,("",{}))
+        print(f"| {s:,} | {st} | "+" | ".join(f"{v[c]} | {ov.get(c,'')}" for c in COLS)+f" | {ot} |")
 def gui(logs,runid):
     if isinstance(logs,str): logs=[logs]
     lines=[]; stamps=[]
@@ -116,12 +120,11 @@ if which=="lsB": replay(["dcm_log_20261122-115904-3.txt","dcm_log_20261122-15392
 if which=="lsC": replay(["dcm_log_20261122-115904.txt","dcm_log_20261122-153923.txt"],"Models/20261122-lsmode-C-*step*.safetensors")
 # Runs from R-mxrv on take their segment logs and checkpoint stem from the dashboard registry (one list, kept up to
 # date there), not a copy here.
-def registry_replay(registry_key,compare=None):
+def registry_run(registry_key):
     reg=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),"../../../documentation/dashboards/registry.json")))["runs"][registry_key]
-    stem=reg["out_model"].removesuffix(".safetensors")
-    replay([seg["log"] for seg in reg["segments"]], f"Models/{stem}-step*.safetensors", compare)
-if which=="mxrv": registry_replay("rmxrv")
-if which=="file_every_block": registry_replay("file_every_block", compare="mxrv")
+    return [seg["log"] for seg in reg["segments"]], f"Models/{reg['out_model'].removesuffix('.safetensors')}-step*.safetensors"
+if which=="mxrv": replay(*registry_run("rmxrv"))
+if which=="file_every_block": replay(*registry_run("file_every_block"), compare=("R-mxrv",*registry_run("rmxrv"),"mxrv"))
 if which=="unlik": replay(["dcm_log_20261122-235822.txt","dcm_log_20261124-181200.txt","dcm_log_20261126-155001.txt","dcm_log_20261127-192648.txt", "dcm_log_20261130-140213.txt"],"Models/20261123-zlra-elitecyc-unlik-latest-step*.safetensors")
 if which=="anneal": replay("dcm_log_20261025-142424.txt","Models/20261025-zlra-elitecyc-anneal-latest-step*.safetensors")
 if which=="elitefresh": replay(["dcm_log_20261012-153151.txt","dcm_log_20261014-201112-2.txt","dcm_log_20261017-145133.txt","dcm_log_20261017-201253-2.txt","dcm_log_20261017-235728-2.txt","dcm_log_20261018-142539.txt","dcm_log_20261018-190000.txt","dcm_log_20261019-230141.txt","dcm_log_20261023-072631.txt","dcm_log_20261024-224808-3.txt","dcm_log_20261028-213703.txt","dcm_log_20261029-230847.txt","dcm_log_20261101-193002.txt"],"Models/20261012-zlra-elitefresh-latest-step*.safetensors")
