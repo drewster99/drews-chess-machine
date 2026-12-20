@@ -134,7 +134,7 @@ def main():
         wide = re.search(r"lichess-wide .*?nll=" + NUM + r" pElo=" + NUM, ck or "")
         target = orders.get(run, {}).get("target_step")
         alarms = recent(lines, r"\[ALARM\]", since)
-        faults = recent(lines, r"\[GPU-ERR\]|\[GPU-SYSLOG\] .*(fault|error)|termination_reason: gpu_fault", since)
+        faults = recent(lines, r"\[GPU-ERR\]|\[GPU-SYSLOG\] (?!monitoring)(?!.*monitoring resumed).*(fault|error)|termination_reason: gpu_fault", since)
         refused = recent(lines, r"\brefused\b|health-stop|training suspended|non-finite: [1-9]", since)
         pwdl = "/".join(f"{field(step_line, k):.3f}" if field(step_line, k) is not None else "–" for k in ("pW", "pD", "pL"))
         fmt = lambda v, f: "–" if v is None else format(v, f)
