@@ -34,6 +34,13 @@
     "relitecyc_fp32fix": {
       "state": "stopped",
       "order": "Owner 2026-11-22: stopped at 456,328 for the smoothing-mode test; hold file set. The 2026-11-19 'always running' order is suspended until the owner lifts the hold."
+    },
+    "poc_a": {
+      "state": "run",
+      "target_step": 430000,
+      "order": "Owner 2026-12-19: run POC-A (graft onto R-mxrv at 420,000, stopped at 420,828) to at least 425,000; resumed exactly 2026-12-19 22:56 to 430,000, one full LR cycle past 420,000.",
+      "launcher": "experiments/20261204-engram-poc/launch-a-seg1.sh",
+      "on_target": "Stops by itself at its step limit; final probes and Engram report section 7, report, push-notify."
     }
   }
 }
