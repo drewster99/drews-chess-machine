@@ -163,13 +163,32 @@ enum AblationSpatialUnits {
     /// The keyword for every spatial unit without a channel (the R6 map).
     static let keyword = "spatial"
 
+    /// The last component naming a site's channel cuts: `<site>.channelcuts`
+    /// (every channel's ranks and files) and `<site>.channelcuts<k>` (the k
+    /// costliest channels' by a channel map, expanded before the grammar
+    /// runs: `AblationChannelCutSelection`).
+    static let channelCutsKeyword = "channelcuts"
+
+    /// The site `item` names every channel's cuts of (`<site>.channelcuts`),
+    /// or nil.
+    static func channelCutsSite(_ item: String) -> String? {
+        guard let dot = item.lastIndex(of: "."), item[item.index(after: dot)...] == channelCutsKeyword else { return nil }
+        let site = String(item[..<dot])
+        return site.isEmpty ? nil : site
+    }
+
     /// Whether a selection item (without its `-`) names spatial units: the
-    /// keyword, or an item whose last component is a rank, file or square
-    /// cut (`rank1`, `rank*`, `filee`, `sqe*`, …). No channel unit's name
-    /// ends that way (their last components are `ch042`, `u007`, `plane03`,
-    /// `e0012`, Engram group names), so the two grammars never overlap.
+    /// keyword, an item whose last component is a rank, file or square
+    /// cut (`rank1`, `rank*`, `filee`, `sqe*`, …), or a site's channel cuts
+    /// (`channelcuts`, `channelcuts16`). No channel unit's name ends that way
+    /// (their last components are `ch042`, `u007`, `plane03`, `e0012`,
+    /// Engram group names; an Engram group of one of these names stays the
+    /// group, `AblationMapCLI.namesSpatialUnits`), so the two grammars never
+    /// overlap.
     static func isSpatialItem(_ item: String) -> Bool {
-        if item == keyword { return true }
+        if item == keyword || channelCutsSite(item) != nil || AblationChannelCutSelection.costliestItem(item) != nil {
+            return true
+        }
         guard let last = item.split(separator: ".", omittingEmptySubsequences: false).last else { return false }
         func rest(after prefix: String, in allowed: String) -> Bool {
             guard last.hasPrefix(prefix) else { return false }
@@ -181,12 +200,17 @@ enum AblationSpatialUnits {
     }
 
     /// The spatial units of `spatial` one item names: the keyword (every
-    /// unit without a channel), an exact name, or a pattern whose `*` matches
-    /// within one name component (`block2.state.rank*`,
+    /// unit without a channel), a site's every channel cut
+    /// (`block2.state.channelcuts`), an exact name, or a pattern whose `*`
+    /// matches within one name component (`block2.state.rank*`,
     /// `block2.state.ch*.file*`); a pattern matches a name with the same
-    /// number of components.
+    /// number of components. A `channelcuts<k>` item names nothing here (it
+    /// is expanded first, `AblationChannelCutSelection.expand`).
     static func units(named item: String, in spatial: [AblationMapCLI.Unit]) -> [AblationMapCLI.Unit] {
         if item == keyword { return spatial.filter { $0.spatial?.channel == nil } }
+        if let site = channelCutsSite(item) {
+            return spatial.filter { $0.site.description == site && $0.spatial?.channel != nil }
+        }
         guard item.contains("*") else { return spatial.filter { $0.name == item } }
         let pattern = item.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
         return spatial.filter { unit in

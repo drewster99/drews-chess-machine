@@ -21,6 +21,7 @@ import os
 ///     [--ablation-set large|wide|200 | --probe-set-file <set.json>]
 ///     [--ablation-reference-corpus <id or folder>] [--ablation-reference-positions <n>]
 ///     [--resume] [--ablation-summaries-only] [--ablation-chunk-positions <n>]
+///     [--ablation-cut-cost-map <channel map> --ablation-cut-cost-method zero|mean]
 /// ```
 ///
 /// Units (`--ablation-units`, comma-separated): the selection grammar of
@@ -137,6 +138,12 @@ enum AblationMapCLI {
         /// chunk, so every intact check compares like with like; recorded in
         /// the manifest, and a resume must use the run's.
         var chunk = AblationMapCLI.chunkPositions
+        /// `<site>.channelcuts<k>` items' cost source: a channel map of the
+        /// same model and set (`AblationChannelCutSelection`), and the
+        /// method its passes are costed by. Both given exactly when such an
+        /// item is.
+        var cutCostMap: String?
+        var cutCostMethod: Method?
     }
 
     /// Whether the run reads the reference sample: for mean ablation's means
@@ -156,7 +163,8 @@ enum AblationMapCLI {
         var setGiven = false
         var index = 0
         let valueFlags: Set<String> = [flag, outFlag, unitsFlag, methodFlag, setFlag, ProbeModelCLI.setFileFlag,
-                                       referenceCorpusFlag, referencePositionsFlag, AblationInterventionRun.chunkFlag]
+                                       referenceCorpusFlag, referencePositionsFlag, AblationInterventionRun.chunkFlag,
+                                       AblationChannelCutSelection.costMapFlag, AblationChannelCutSelection.costMethodFlag]
         while index < rawArgs.count {
             let token = rawArgs[index]
             if token == listUnitsFlag || token == resumeFlag || token == summariesOnlyFlag || token == allowIntactDifferenceFlag
@@ -222,6 +230,12 @@ enum AblationMapCLI {
                         + "got '\(value)'")
                 }
                 options.chunk = n
+            case AblationChannelCutSelection.costMapFlag: options.cutCostMap = value
+            case AblationChannelCutSelection.costMethodFlag:
+                guard let method = Method(rawValue: value) else {
+                    throw UsageError(message: "\(AblationChannelCutSelection.costMethodFlag) is zero or mean, got '\(value)'")
+                }
+                options.cutCostMethod = method
             default:
                 break
             }
@@ -237,7 +251,8 @@ enum AblationMapCLI {
                 // A rebuild summarizes the run's own selection and methods
                 // with the records it holds: nothing here may change them.
                 for refused in [unitsFlag, methodFlag, referenceCorpusFlag, referencePositionsFlag, allowIntactDifferenceFlag,
-                                recordTopMovesFlag, statsFlag, AblationInterventionRun.chunkFlag]
+                                recordTopMovesFlag, statsFlag, AblationInterventionRun.chunkFlag,
+                                AblationChannelCutSelection.costMapFlag, AblationChannelCutSelection.costMethodFlag]
                 where seen.contains(refused) {
                     throw UsageError(message: "\(summariesOnlyFlag) rebuilds the run's recorded selection and methods; "
                         + "it takes no \(refused)")
@@ -245,6 +260,18 @@ enum AblationMapCLI {
                 return options
             }
             guard !options.units.isEmpty else { throw UsageError(message: "\(flag) requires \(unitsFlag)") }
+            // The cost source is given exactly when an item chooses channels
+            // by cost: a source no item reads, or half of one, is a mistake.
+            let costed = !AblationChannelCutSelection.costedSites(options.units).isEmpty
+            let sourceFlags = [options.cutCostMap != nil, options.cutCostMethod != nil]
+            if costed, sourceFlags.contains(false) {
+                throw UsageError(message: "a <site>.\(AblationSpatialUnits.channelCutsKeyword)<k> item needs "
+                    + "\(AblationChannelCutSelection.costMapFlag) <channel map> and \(AblationChannelCutSelection.costMethodFlag) zero|mean")
+            }
+            if !costed, sourceFlags.contains(true) {
+                throw UsageError(message: "\(AblationChannelCutSelection.costMapFlag) / \(AblationChannelCutSelection.costMethodFlag) "
+                    + "apply only with a <site>.\(AblationSpatialUnits.channelCutsKeyword)<k> item")
+            }
             if options.methods.contains(.mean), options.referenceCorpus == nil {
                 throw UsageError(message: "mean ablation requires \(referenceCorpusFlag) (the reference sample's corpus)")
             }
@@ -395,7 +422,10 @@ enum AblationMapCLI {
     /// - R6's spatial units (`AblationSpatialUnits`): `spatial` (every rank,
     ///   file and square unit), an exact name (`block2.state.rank1`), or a
     ///   pattern with `*` inside a component (`block2.state.sq*`,
-    ///   `block2.state.ch*.rank*`). Only these items name spatial units.
+    ///   `block2.state.ch*.rank*`), or a site's every channel cut
+    ///   (`block2.state.channelcuts`; `channelcuts<k>` is expanded before this
+    ///   runs, `AblationChannelCutSelection`). Only these items name spatial
+    ///   units.
     /// Items apply left to right, from the empty set, or, when the first
     /// item is a removal, from every unit of its kind (every channel unit, or
     /// every spatial unit without a channel); duplicates collapse. An empty
@@ -613,11 +643,33 @@ enum AblationMapCLI {
 
         // The selection: this invocation's, widened to the run's on a resume
         // (a narrower one is refused).
+        // `<site>.channelcuts<k>` items choose channels by a channel map's
+        // costs (`AblationChannelCutSelection`); the grammar sees the chosen
+        // channels' plain cut patterns.
+        var costSource: AblationChannelCutSelection.CostSource?
+        if let costMap = options.cutCostMap, let costMethod = options.cutCostMethod {
+            do {
+                let read = try AblationChannelCutSelection.readCosts(
+                    folder: url(costMap), method: costMethod, sites: AblationChannelCutSelection.costedSites(options.units),
+                    model: model, set: setIdentity, all: all, classes: classes)
+                for note in read.notes { say("note: \(AblationChannelCutSelection.costMapFlag): \(note)") }
+                costSource = read.source
+            } catch {
+                fail("error: \(AblationChannelCutSelection.costMapFlag) \(costMap): \(error.localizedDescription)", code: .usage)
+            }
+        }
+        let cutChoices: [AblationChannelCutSelection.Choice]
         let requested: [Unit]
         do {
-            requested = try selectUnits(options.units, from: all)
+            let expansion = try AblationChannelCutSelection.expand(options.units, source: costSource)
+            cutChoices = expansion.choices
+            requested = try selectUnits(expansion.items, from: all)
         } catch {
             fail("error: \(error.localizedDescription)", code: .usage)
+        }
+        for choice in cutChoices {
+            say("\(choice.item): \(choice.chosen.count) costliest channels by \(choice.method.rawValue) in \(choice.sourceFolder): "
+                + choice.chosen.map { "\($0.unit) (\($0.netSolveChange))" }.joined(separator: ", "))
         }
         var units = requested
         var widened = false
@@ -757,6 +809,10 @@ enum AblationMapCLI {
                 manifest["units"] = units.map(\.name)
                 manifest["sites"] = catalog.ablationSites.filter { sites.contains($0.id) }
                     .map { ["id": $0.id.description, "units": $0.unitCount] }
+                if !cutChoices.isEmpty {
+                    manifest[AblationChannelCutSelection.manifestKey] = try AblationChannelCutSelection.manifestValue(
+                        appending: cutChoices, to: manifest[AblationChannelCutSelection.manifestKey])
+                }
             }
             if options.allowIntactDifference { manifest["allow_intact_difference"] = true }
             if stored == nil {
