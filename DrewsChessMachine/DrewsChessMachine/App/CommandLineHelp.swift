@@ -198,7 +198,8 @@ enum CommandLineHelp {
                          [--sharpness-batch-size <n>]
                          [--sharpness-iterations <n>] [--sharpness-tolerance <x>] [--sharpness-epsilon <x>]
                          [--sharpness-seed <n>] [--sharpness-compute fp32|bf16] [--sharpness-groups]
-                         [--sharpness-max-footprint-gb <x>]
+                         [--sharpness-max-footprint-gb <x>] [--sharpness-residual-tolerance <x>]
+                         [--sharpness-top-algebraic] [--sharpness-exclude-engram-tables]
                          [--sharpness-out <file>] [--sharpness-out-overwrite]
                                       Top Hessian eigenvalue (lambda_max) of the training loss at trainer-state
                                       checkpoints (read only): gradients from a trainer built in this process
@@ -210,7 +211,13 @@ enum CommandLineHelp {
                                       (and per parameter group with --sharpness-groups): lambda_max, the
                                       schedule's LR and momentum at the checkpoint's step and the stability
                                       threshold 2(1+momentum)/LR, gradient norms, determinism, epsilon and
-                                      symmetry checks. --sharpness-out must not exist unless
+                                      symmetry checks. Converged needs lambda settled AND the eigen-residual
+                                      within --sharpness-residual-tolerance (default 0.1); iteration_outcome
+                                      says why not (oscillating / creeping / ...), ritz_pair holds the last
+                                      two iterates' Rayleigh-Ritz values. --sharpness-top-algebraic adds a
+                                      shifted iteration for the top algebraic eigenvalue (top_algebraic).
+                                      --sharpness-exclude-engram-tables leaves Engram tables out of every
+                                      scope and of epsilon's ||w||. --sharpness-out must not exist unless
                                       --sharpness-out-overwrite is given. Stops (exit 117) when the process
                                       footprint exceeds --sharpness-max-footprint-gb (default 6). Exits non-zero
                                       if any model failed.
@@ -274,7 +281,7 @@ enum CommandLineHelp {
           [--ablation-method zero|mean|both] [--ablation-set large|wide|200 | --probe-set-file <set.json>]
           [--ablation-reference-corpus <id or folder>] [--ablation-reference-positions <n>] [--resume]
           [--ablation-allow-intact-difference] [--ablation-record-top-moves] [--ablation-stats]
-          [--ablation-chunk-positions <n>]
+          [--ablation-chunk-positions <n>] [--ablation-cut-cost-map <channel map> --ablation-cut-cost-method zero|mean]
       --ablation-map <file> --ablation-out <run folder> --resume --ablation-summaries-only
                                       Network ablation map: remove a unit (an input plane, a channel, a
                                       hidden unit, a whole block branch, SE module, feature skip or Engram
@@ -311,12 +318,27 @@ enum CommandLineHelp {
                                       White sees the mover's board), all channels at once, and on channel
                                       sites <site>.ch<c>.rank<m> / .file<f>; selected by 'spatial' (every
                                       rank, file and square unit), exact names or patterns with * inside a
-                                      component (block2.state.sq*, block2.state.ch*.rank*). At the input
+                                      component (block2.state.sq*, block2.state.ch*.rank*);
+                                      <site>.channelcuts names every channel's ranks and files of a site,
+                                      <site>.channelcuts<k> those of its k costliest channels (most solves
+                                      lost net, ties by lower index) in a finished channel map of the same
+                                      model and set (--ablation-cut-cost-map, costed by
+                                      --ablation-cut-cost-method; the choice is recorded in the manifest's
+                                      channel_cut_selections). At the input
                                       site only per-square planes are cut. A run holds spatial or channel
                                       units, never both (its networks are spatial selects). Summaries
                                       split every pass by side to move. --ablation-chunk-positions
                                       (1-8192, default 8192; production checked at the same chunk; a
                                       resume must use the run's) is for the pilot ladder.
+      --ablation-spatial-diagnostic <spatial map run folder> [--ablation-sites <s1,…>] [--json-out <new file>]
+                                      Why a site's file cuts cost more than its rank cuts: per rank and
+                                      file cut, the net solve change against the sum of its eight square
+                                      units, the mover's / opponent's pieces on the cut, the loss rate when
+                                      the right move touches the cut or avoids it, by pieces on the cut,
+                                      and by side to move; files and ranks pooled. Sites holding all 80
+                                      every-channel cuts (or the named ones), every method. CPU only;
+                                      holds the run's .lock. Exit 215 usage, 216 folder, 217 model or set,
+                                      218 record or site, 219 output.
       --ablation-index <run folder> [--ablation-set large|wide|200 | --probe-set-file <set.json>]
                                       Index an ablation run: puzzles.json and index/solved.bits (every
                                       record's solved column as a packed bitset, keyed by the record's
@@ -332,9 +354,12 @@ enum CommandLineHelp {
                                       folder (selection: A10's selection half). CPU only. Exit 210-214.
       --ablation-choose-pairs <map run folder> --ablation-pairs-out <new pairs.json>
           [--ablation-method zero|mean|both] [--ablation-pairs-seed <n>]
+          [--ablation-cost-tolerance <fraction>] [--ablation-cost-matched-nulls <k>]
                                       Choose A10's pairs from the selection-half similarity: correlated,
                                       anticorrelated and unrelated pairs of the costliest units, random null
-                                      pairs from the same sites and method, cumulative top-8 curves and
+                                      pairs from the same sites and method, k cost-matched nulls per chosen
+                                      pair (default 3; units within the tolerance, default 0.25, of the
+                                      chosen units' single-unit cost), cumulative top-8 curves and
                                       random-8 curves from the same sites. CPU only. Exit 220-221.
       --ablation-pairs <pairs.json> --ablation-out <folder> [--ablation-set large|wide|200 | --probe-set-file
           <set.json>] [--ablation-reference-corpus <id>] [--ablation-reference-positions <n>]
@@ -343,7 +368,7 @@ enum CommandLineHelp {
                                       intact pass, arms A, B and A+B (curves: k = 1..8), records under
                                       pairs/<site set>/. Writes interactions.jsonl (evaluation half: Δ NLL
                                       and Δ frozen-margin interactions, independence per category, chosen
-                                      pairs against their nulls), curves.jsonl and summary.json. Exit
+                                      pairs against both null kinds), curves.jsonl and summary.json. Exit
                                       220-226.
       --ablation-affine <model file> --ablation-affine-settings <settings.json> --ablation-out <folder>
           --ablation-reference-corpus <id> [--ablation-reference-positions <n>]
@@ -379,16 +404,20 @@ enum CommandLineHelp {
                                       1, at most 4 engines; evaluations cached by FEN, move, depth, binary
                                       SHA-256, id name and options. Exit 180-184.
       --average-checkpoints --checkpoint-list <checkpoints.json> --average-steps <s1,...>
-          --calibration-corpus <id> [--calibration-positions 16384] --average-out <new file>
+          (--calibration-corpus <id> [--calibration-positions 16384] | --average-checkpoints-bn average)
+          [--average-checkpoints-bn recalibrate|average] --average-out <new file>
                                       Average the listed checkpoints' weights (Float64 sums), recalibrate
                                       every batch norm's running statistics on the corpus sample (true
                                       mean and variance, layer by layer), and write a model file with its
-                                      own lineage and test-set results. Exit 190-194.
+                                      own lineage and test-set results. --average-checkpoints-bn average
+                                      skips calibration: running means and variances are the arithmetic
+                                      mean of the sources' (calibration flags refused); the derivation
+                                      records batch_norm_statistics. Exit 190-194.
       --engram-geometry --geometry-spec <spec.json> --probe-set-file <set.json> --geometry-out <new file>
                                       Where Engram memory makes genuine new solves (memory on solves, off
                                       and R-mxrv do not) vs restored ones, by board geometry: Mantel-
                                       Haenszel odds ratios over the paired records' steps, BY q. Exit 200-203.
-      --ablation-analysis <run folder> --ablation-product replay|means|stats|propagation --ablation-sites <s1,…>
+      --ablation-analysis <run folder> --ablation-product replay|means|stats|puzzle-stats|propagation --ablation-sites <s1,…>
           [--ablation-set large|wide|200 | --probe-set-file <set.json>] [--ablation-allow-readback-difference <s1,…>]
           [--propagation-puzzles 1024] [--ablation-chunk-positions <n>]
                                       Add a product to an existing run in analysis/<product>/ (any build;
@@ -402,9 +431,11 @@ enum CommandLineHelp {
                                       fraction > 0, max, min, per square; weight norms, BN γ / β) over
                                       the regenerated reference sample through a readback network per site,
                                       each checked against production (exit 158 when one disagrees), written
-                                      to analysis/stats/<site>.b<build>.<sample>.json; a site named in
+                                      to analysis/stats/<site>.sha256-<its own SHA-256>.json; a site named in
                                       --ablation-allow-readback-difference is kept although its network
-                                      differs (recorded as allowed). propagation (R8): after the replay
+                                      differs (recorded as allowed). puzzle-stats: the same statistics over
+                                      the run's own puzzle set (each puzzle encoded as the map encodes it),
+                                      in analysis/puzzle-stats/. propagation (R8): after the replay
                                       check, for every recorded pass of each site, the mean |Δ| and mean
                                       Δ² of every downstream site's units against the same network's
                                       intact activations, on a category-stratified sample of the run's
@@ -442,6 +473,13 @@ enum CommandLineHelp {
                                       another game). Written beside the statistics, or into the map's
                                       analysis/stats/ (same model; the site's replay accepted on this
                                       build).
+      --activation-stats <model> --activation-sample-file <file> --activation-raw-dump <count>
+          --activation-out <new folder>
+                                      Raw dump: the residual-stream sites (stem, every block state, tower)
+                                      of the sample's first <count> positions (1-10000), each read by its
+                                      own readback network checked against production, stored in the
+                                      site's own dtype (<site>.bin, row × channel × square) with a
+                                      manifest.json (model and sample SHA-256, dtypes, shapes, checks).
       --activation-pair-stats <model A> --activation-pair-with <model B> --activation-sample-file <file>
           --activation-sites <a1,…>:<b1,…> --activation-out <new folder>
                                       Paired pass: both models' listed sites over the same sample chunks,
@@ -449,6 +487,15 @@ enum CommandLineHelp {
                                       (cross-model CKA and channel matching). Exit 240 usage, 241 input,
                                       242 output, 243 set, 244 pass, 245 readback disagrees, 246 replay
                                       missing.
+      --activation-check-agreements <statistics folder> --activation-check-out <new file>
+          [--ablation-set large|wide|200 | --probe-set-file <set.json>] [--activation-check-branch-copy]
+                                      Re-measure a statistics folder's readback agreements against
+                                      production at the folder's own chunk (no statistic recomputed) and
+                                      write a report beside the stored ones. --activation-check-branch-copy
+                                      also measures every block<i>.branch with the other reading (the
+                                      tensor itself vs a materialized copy that leaves production's fusion
+                                      alone) and compares the two readings' values. Exit 195 usage, 196
+                                      folder/model/set, 197 output, 198 pass.
       --concept-probes <model> --activation-sample-file <file> --activation-stats-folder <F3 folder>
           --concept-seed <n> --concept-out <new folder>
                                       A3 concept probes: per site, ridge probes of the board labels (square

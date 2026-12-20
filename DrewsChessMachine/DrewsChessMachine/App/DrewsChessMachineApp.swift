@@ -244,6 +244,11 @@ struct DrewsChessMachineApp: App {
         AblationPairsCLI.handleIfRequested(rawArgs: rawArgs)
         AblationAffineCLI.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: the file / rank asymmetry diagnostic over an R6 spatial
+        // map's records (--ablation-spatial-diagnostic). CPU and disk only.
+        // Exits before SwiftUI / Metal GUI init.
+        AblationSpatialDiagnosticCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: network-insight activation statistics
         // (NETWORK_INSIGHT_PLAN phase 5): the fixed sample
         // (--activation-sample), streamed statistics (--activation-stats),
@@ -251,6 +256,9 @@ struct DrewsChessMachineApp: App {
         // two-model pass (--activation-pair-stats). Exit before SwiftUI /
         // Metal GUI init.
         ActivationStatsCLI.handleIfRequested(rawArgs: rawArgs)
+        // Re-check a statistics folder's readback agreements at its chunk
+        // (--activation-check-agreements; insight completion C2/C3).
+        ActivationAgreementCheckCLI.handleIfRequested(rawArgs: rawArgs)
 
         // Pre-flight: network-insight concept probes, logit lens,
         // representation similarity and the negative-advantage audit
