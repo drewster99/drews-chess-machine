@@ -42,6 +42,13 @@
       "launcher": "experiments/20261204-engram-poc/launch-a-seg2.sh",
       "on_target": "Stops by itself at its step limit; final probes and Engram report section 7, report, push-notify.",
       "resume_when": "file_every_block reaches its 1,000,000 step limit"
+    },
+    "iyct": {
+      "state": "run",
+      "target_step": 1000000,
+      "order": "Owner 2026-12-20: train the owner's new GUI model 20261220-2365-IYcT on the elite corpus; started 2026-12-20 00:45 under R-mxrv's seed and file-every-block's parameters (table LR 250x), to 1,000,000.",
+      "launcher": "experiments/20261220-iyct-16x16-7x7-rayfile/launch-step0.sh",
+      "on_target": "Stops by itself at its step limit; write-up, report, push-notify."
     }
   }
 }
