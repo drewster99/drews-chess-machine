@@ -655,18 +655,29 @@ struct AblationPuzzleCard: Sendable, Equatable {
         return .rows(rows)
     }
 
-    /// The saliency run's maps of the puzzle and its summary rows.
+    /// The saliency run's maps of the puzzle and its summary rows: from the
+    /// missed-puzzle run or the solved-puzzle run, whichever measured it
+    /// (their puzzles are disjoint, so at most one does).
     static func saliencyMaps(puzzle: Int, products: AblationCardSources.Part<AblationInsightProducts>)
         -> (maps: [SaliencyMap], field: AblationCardField) {
         guard let products = products.value else { return ([], .notAvailable(products.reason ?? "")) }
-        guard let located = products.saliency.located else {
-            if case .notAvailable(let reason) = products.saliency { return ([], .notAvailable(reason)) }
-            return ([], .notAvailable(""))
+        var reasons: [String] = []
+        var found: (located: AblationInsightProducts.Located<SaliencyProduct>, line: SaliencyProduct.Line)?
+        for lookup in [products.saliency, products.solvedSaliency] {
+            switch lookup {
+            case .found(let located):
+                if let line = located.value.lines[puzzle] {
+                    found = (located, line)
+                } else {
+                    reasons.append("the saliency run (\(located.provenance)) measured \(located.value.manifest.puzzles) "
+                        + "\(located.value.manifest.selection.rawValue) puzzles with a margin, drawn by seed; not this one")
+                }
+            case .notAvailable(let reason):
+                reasons.append(reason)
+            }
+            if found != nil { break }
         }
-        guard let line = located.value.lines[puzzle] else {
-            return ([], .notAvailable("the saliency run (\(located.provenance)) measured \(located.value.manifest.puzzles) "
-                + "\(located.value.manifest.selection.rawValue) puzzles with a margin, drawn by seed; not this one"))
-        }
+        guard let (located, line) = found else { return ([], .notAvailable(reasons.joined(separator: "; "))) }
         let maps = line.trained
         let statuses = Dictionary(grouping: maps.editStatus, by: \.rawValue).mapValues(\.count)
         let rows = [

@@ -155,6 +155,14 @@ enum SaliencyCLI {
         let solutionPolicyIndex: Int
     }
 
+    /// The puzzles A6 may draw for `selection`: production solved them
+    /// (`solved[i] == 1`) or missed them, and they have a margin (a finite
+    /// frozen margin: a legal non-accepted rival exists). In puzzle order.
+    static func candidatePuzzles(solved: [UInt8], frozenMargins: [Float], selection: SaliencyPuzzleSelection) -> [Int] {
+        let wanted: UInt8 = selection == .solved ? 1 : 0
+        return solved.indices.filter { solved[$0] == wanted && frozenMargins[$0].isFinite }
+    }
+
     /// Never returns when the command is on the command line.
     static func handleIfRequested(rawArgs: [String]) {
         guard rawArgs.contains(flag) else { return }
@@ -616,8 +624,7 @@ enum SaliencyCLI {
             }
             productionFrozen = frozen
             productionSolved = production.solved
-            let wantedSolved: UInt8 = options.selection == .solved ? 1 : 0
-            let candidates = probes.indices.filter { production.solved[$0] == wantedSolved && frozen[$0].isFinite }
+            let candidates = candidatePuzzles(solved: production.solved, frozenMargins: frozen, selection: options.selection)
             candidateCount = candidates.count
             var random = DCMRandomStreams(masterSeed: puzzleSeed).generator(.probe(name: puzzleStreamName, trainerStep: 0))
             let drawn = Array(candidates.shuffled(using: &random).prefix(options.puzzles))

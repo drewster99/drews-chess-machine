@@ -85,6 +85,22 @@ final class ActivationAgreementCheckTests: XCTestCase {
         XCTAssertThrowsError(try comparison.add([1, 2], [1]))
         try comparison.add([.nan], [1])
         XCTAssertTrue(comparison.maxAbsoluteDifference.isNaN)
+        // A finite gap after the NaN, in the same chunk or a later one, must
+        // not hide it.
+        try comparison.add([.nan, 0], [1, 0])
+        try comparison.add([5], [1])
+        XCTAssertTrue(comparison.maxAbsoluteDifference.isNaN, "a NaN gap must survive later finite gaps")
+    }
+
+    /// Protects: a manifest whose chunk differs from its agreements' chunk is
+    /// refused, never re-checked at the edited chunk.
+    /// Fails if: the manifest's chunk is used without comparing it with the
+    /// stored agreements'.
+    func testAManifestChunkOtherThanTheAgreementsIsRefused() {
+        let stored = [agreement(differences: 0)]
+        XCTAssertNoThrow(try ActivationAgreementCheck.requireSameChunk(stored, manifestChunk: 512))
+        XCTAssertThrowsError(try ActivationAgreementCheck.requireSameChunk(stored, manifestChunk: -4))
+        XCTAssertThrowsError(try ActivationAgreementCheck.requireSameChunk(stored, manifestChunk: 8_192))
     }
 
     /// Protects: readings pair up and only branch sites have one to switch.

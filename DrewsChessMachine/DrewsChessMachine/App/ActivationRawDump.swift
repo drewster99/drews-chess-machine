@@ -225,13 +225,23 @@ enum ActivationRawDump {
                                       shape: [rows, site.units, ChessNetwork.boardSize, ChessNetwork.boardSize],
                                       bytes: data.count, sha256: AblationRunFolder.hex(SHA256.hash(data: data))), data))
         }
-        _ = try FileSafety.createNewDirectory(at: folder)
-        for (entry, data) in encoded {
-            _ = try FileSafety.writeNewFile(data, at: folder.appendingPathComponent(entry.file))
-        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        _ = try FileSafety.writeNewFile(try encoder.encode(manifest(encoded.map(\.0))),
-                                        at: folder.appendingPathComponent(manifestName))
+        let manifestData = try encoder.encode(manifest(encoded.map(\.0)))
+        // Refuse an occupied destination before staging anything, then build
+        // the whole folder under a hidden temporary sibling and move it into
+        // place in one exclusive rename: a dump interrupted part way (a full
+        // disk, a crash) never occupies the requested path, so a retry is
+        // not refused and a folder at that path is always complete.
+        if let existing = try FileSafety.existingItem(at: folder) {
+            throw FileSafetyError.alreadyExists(path: folder.path, kind: existing.kind)
+        }
+        let staging = FileSafety.temporarySibling(of: folder)
+        _ = try FileSafety.createNewDirectory(at: staging)
+        for (entry, data) in encoded {
+            _ = try FileSafety.writeNewFile(data, at: staging.appendingPathComponent(entry.file))
+        }
+        _ = try FileSafety.writeNewFile(manifestData, at: staging.appendingPathComponent(manifestName))
+        try FileSafety.renameWithoutReplacing(from: staging, to: folder)
     }
 }

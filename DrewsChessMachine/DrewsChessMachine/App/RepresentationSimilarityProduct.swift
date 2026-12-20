@@ -223,9 +223,14 @@ struct RepresentationSimilarityProduct: Sendable {
             throw refuse("a \(report.kind.rawValue) report lists roles \(report.models.map(\.role.rawValue)), not "
                 + "\(roles(of: report.kind).map(\.rawValue))")
         }
-        guard report.sample.positions > 0, report.rows.position == report.sample.positions, report.rows.positionSquare > 0 else {
+        // F3's row builder writes one row per position and one per (position,
+        // square): 64 square rows per position, never fewer or more.
+        let squaresPerPosition = ChessNetwork.boardSize * ChessNetwork.boardSize
+        guard report.sample.positions > 0, report.rows.position == report.sample.positions,
+              report.rows.positionSquare == report.sample.positions * squaresPerPosition else {
             throw refuse("\(report.rows.position) position rows and \(report.rows.positionSquare) (position, square) rows for a "
-                + "sample of \(report.sample.positions) positions (every fold's positions are one row each)")
+                + "sample of \(report.sample.positions) positions (one row per position, \(squaresPerPosition) per position "
+                + "and square)")
         }
         guard report.acceptance.testCorrelation.isFinite, report.acceptance.lowVarianceRelativeFloor.isFinite else {
             throw refuse("a non-finite acceptance threshold")

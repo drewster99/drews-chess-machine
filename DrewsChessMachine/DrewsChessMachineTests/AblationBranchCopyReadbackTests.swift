@@ -42,6 +42,11 @@ final class AblationBranchCopyReadbackTests: XCTestCase {
         }
         let production = try await Fixtures.production(arch, weights: weights, boards: boards)
         XCTAssertEqual(copy.policy, production.policy)
+        XCTAssertEqual(copy.valueProbs, production.probs, "the value head is production's too")
+        // That `.materializedCopy` is honoured, not ignored in favour of the
+        // direct reading (which would also pass the checks above), is pinned
+        // by `testCopyIsRefusedWhereTheBranchIsNotConv2Alone`: only the copy
+        // path refuses a ReZero block.
     }
 
     /// Protects: a block whose branch is not conv2 alone (ReZero here) is

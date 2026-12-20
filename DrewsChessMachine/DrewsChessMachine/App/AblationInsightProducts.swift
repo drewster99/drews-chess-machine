@@ -96,8 +96,12 @@ struct AblationInsightProducts: Sendable {
     let conceptProbes: Lookup<ConceptProbeProduct>
     /// A4, per puzzle of the set.
     let logitLens: Lookup<LogitLensProduct>
-    /// A6, per puzzle (only the puzzles the run chose).
+    /// A6 on missed puzzles, per puzzle (only the puzzles the run chose).
     let saliency: Lookup<SaliencyProduct>
+    /// A6 on solved puzzles (`--saliency-select solved`). Missed and solved
+    /// runs draw from disjoint populations, so each selection is chosen on
+    /// its own: a newer run of one never hides the other's puzzles.
+    let solvedSaliency: Lookup<SaliencyProduct>
     /// A7, per missed puzzle.
     let headAgreement: Lookup<HeadAgreementProduct>
     /// F2: the model's probe record on the set (top moves, margins).
@@ -148,7 +152,12 @@ struct AblationInsightProducts: Sendable {
             root: root, subject: subject,
             conceptProbes: lookup("concept probes (A3)", perPuzzle: false, identify: ConceptProbeProduct.identify),
             logitLens: logitLens,
-            saliency: lookup("saliency (A6)", perPuzzle: true, identify: SaliencyProduct.identify),
+            saliency: lookup("saliency (A6) on missed puzzles", perPuzzle: true) {
+                try SaliencyProduct.identify(folder: $0, subject: $1, selection: .missed)
+            },
+            solvedSaliency: lookup("saliency (A6) on solved puzzles", perPuzzle: true) {
+                try SaliencyProduct.identify(folder: $0, subject: $1, selection: .solved)
+            },
             headAgreement: lookup("head agreement (A7)", perPuzzle: true, identify: HeadAgreementProduct.identify),
             probeRecord: subject.trainerStep == nil
                 ? .notAvailable("the model file's trainer step is unknown, and it names the probe record")
@@ -711,13 +720,17 @@ struct SaliencyProduct: Sendable {
     /// Each chosen puzzle's line, keyed by puzzle index.
     let lines: [Int: Line]
 
-    static func identify(folder: URL, subject: AblationInsightProducts.Subject) throws -> AblationInsightProducts.Candidate? {
+    /// A saliency run of `subject` drawn from `selection`'s puzzles; a run of
+    /// the other selection does not describe this lookup's subject.
+    static func identify(folder: URL, subject: AblationInsightProducts.Subject,
+                         selection: SaliencyPuzzleSelection) throws -> AblationInsightProducts.Candidate? {
         let manifestURL = folder.appendingPathComponent("manifest.json")
         guard FileManager.default.fileExists(atPath: manifestURL.path) else { return nil }
         let object = try AblationInsightProducts.jsonObject(at: manifestURL)
         guard object["occlusion"] != nil else { return nil }
         let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifestURL))
         let matches = manifest.modelFileSHA256 == subject.modelFileSHA256 && manifest.setFingerprintSHA256 == subject.setFingerprintSHA256
+            && manifest.selection == selection
         var refusal: String?
         if matches {
             refusal = try AblationInsightProducts.schemaRefusal(object, current: SaliencyCLI.schema) ?? checksRefusal(folder: folder)

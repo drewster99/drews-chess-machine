@@ -219,6 +219,12 @@ final class AblationRepresentationCardTests: XCTestCase {
             report["models"] = models
         }
         XCTAssertTrue(roles.contains("lists roles"), roles)
+        let squareRows = try refusal { report in
+            var rows = try XCTUnwrap(report["rows"] as? [String: Any])
+            rows["position_square"] = 1
+            report["rows"] = rows
+        }
+        XCTAssertTrue(squareRows.contains("(position, square) rows"), squareRows)
         let schema = try refusal { $0["schema"] = RepresentationSimilarityCLI.schema + 1 }
         XCTAssertTrue(schema.contains("schema \(RepresentationSimilarityCLI.schema + 1)"), schema)
 

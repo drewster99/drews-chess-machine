@@ -102,6 +102,7 @@ enum ActivationAgreementCheckCLI {
             try ActivationAgreementCheck.requireSameSet(stored.manifest.agreements, label: battery.label,
                                                         fingerprintSHA256: battery.testSet.fingerprintSHA256,
                                                         puzzles: battery.testSet.probes.count)
+            try ActivationAgreementCheck.requireSameChunk(stored.manifest.agreements, manifestChunk: stored.manifest.chunkPositions)
         } catch {
             fail("error: \(error.localizedDescription)", code: .inputUnusable)
         }
@@ -255,9 +256,12 @@ enum ActivationAgreementCheck {
         case otherSet(storedSet: String, storedFingerprint: String, storedPuzzles: Int,
                       openedSet: String, openedFingerprint: String, openedPuzzles: Int)
         case lengthMismatch(Int, Int)
+        case otherChunk(manifest: Int, agreement: Int, site: String)
 
         var errorDescription: String? {
             switch self {
+            case let .otherChunk(manifest, agreement, site):
+                return "the statistics' manifest says chunk \(manifest) but \(site)'s agreement was measured at chunk \(agreement)"
             case let .otherSet(storedSet, storedFingerprint, storedPuzzles, openedSet, openedFingerprint, openedPuzzles):
                 return "the statistics' agreements were measured on \(storedSet) (\(storedPuzzles) puzzles, fingerprint "
                     + "\(storedFingerprint)); the set given is \(openedSet) (\(openedPuzzles) puzzles, fingerprint "
@@ -276,6 +280,16 @@ enum ActivationAgreementCheck {
             throw CheckError.otherSet(storedSet: agreement.set, storedFingerprint: agreement.setFingerprintSHA256,
                                       storedPuzzles: agreement.puzzles, openedSet: label,
                                       openedFingerprint: fingerprintSHA256, openedPuzzles: puzzles)
+        }
+    }
+
+    /// Refuses a manifest whose chunk is not the one every stored agreement
+    /// was measured at: the agreements' chunks are validated (1-8,192) on
+    /// read, the manifest's own field is not, and a re-check at another
+    /// chunk would report batch-shape changes as agreement changes.
+    static func requireSameChunk(_ stored: [ActivationStatsRun.Agreement], manifestChunk: Int) throws {
+        for agreement in stored where agreement.chunkPositions != manifestChunk {
+            throw CheckError.otherChunk(manifest: manifestChunk, agreement: agreement.chunkPositions, site: agreement.sites.joined(separator: ","))
         }
     }
 
@@ -314,7 +328,9 @@ enum ActivationAgreementCheck {
                 elements += 1
                 if a.bitPattern != b.bitPattern { differingElements += 1 }
                 let gap = abs(Double(a) - Double(b))
-                if !(gap <= maxAbsoluteDifference) { maxAbsoluteDifference = gap }   // a NaN gap propagates
+                // Once NaN, the maximum stays NaN: every ordered comparison
+                // with NaN is false, so a later finite gap would replace it.
+                if !maxAbsoluteDifference.isNaN, !(gap <= maxAbsoluteDifference) { maxAbsoluteDifference = gap }
             }
         }
 

@@ -144,6 +144,24 @@ final class SharpnessEigenIterationTests: XCTestCase {
         XCTAssertNil(result.ritzPair)
     }
 
+    /// Protects: an exact eigenpair at the first iteration is final: a flat
+    /// operator (J v = 0) and, shifted, J = −1 with shift 1 (shifted product
+    /// zero) both converge instead of normalizing a zero vector.
+    /// Fails if: the iteration needs a second quotient before it may stop.
+    func testAnExactEigenpairAtTheFirstIterationConverges() throws {
+        let flat = try SharpnessEigenIteration.run(
+            start: [[1, 2]], settings: settings(iterations: 10, tolerance: 1e-3, residual: 0.1, shift: 0),
+            apply: { vector in vector.map { $0.map { _ in Float(0) } } }, onIteration: { _, _ in })
+        XCTAssertTrue(flat.converged)
+        XCTAssertEqual(flat.lambda, 0)
+        XCTAssertEqual(flat.sequence.count, 1)
+        let negative = try SharpnessEigenIteration.run(
+            start: [[1]], settings: settings(iterations: 10, tolerance: 1e-3, residual: 0.1, shift: 1),
+            apply: { vector in vector.map { $0.map { -$0 } } }, onIteration: { _, _ in })
+        XCTAssertTrue(negative.converged)
+        XCTAssertEqual(negative.lambda, -1)
+    }
+
     /// Protects: every iteration is reported to `onIteration` in order, and
     /// zero iterations or a non-finite shift are refused.
     /// Fails if: progress skips iterations, or a bad setting runs silently.

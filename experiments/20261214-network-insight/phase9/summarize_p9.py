@@ -53,7 +53,11 @@ def pilot(folder, runs=None):
 def saliency(folder):
     s = json.load(open(os.path.join(folder, "summary.json")))
     m = json.load(open(os.path.join(folder, "manifest.json")))
-    print(f"Puzzles: {s['puzzles']} of {m['missed_puzzles_with_margin']:,} missed puzzles with a margin; "
+    # Manifests before --saliency-select recorded missed puzzles only, under
+    # missed_puzzles_with_margin; later ones name the selection.
+    selection = m.get("puzzle_selection", "missed")
+    candidates = m["candidate_puzzles_with_margin"] if "candidate_puzzles_with_margin" in m else m["missed_puzzles_with_margin"]
+    print(f"Puzzles: {s['puzzles']} of {candidates:,} {selection} puzzles with a margin; "
           f"build {m['build']} ({m['git']}); {m['seconds']:.0f} s.\n")
     print("**Checks**\n")
     sc = s["sanity_check"]

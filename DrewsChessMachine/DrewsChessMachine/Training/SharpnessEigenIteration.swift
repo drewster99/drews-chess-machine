@@ -177,6 +177,14 @@ enum SharpnessEigenIteration {
                 rayleighAgreed = SharpnessVectorMath.hasConverged(previous: before, current: lambda,
                                                                   relativeTolerance: settings.relativeTolerance)
             }
+            // An exact eigenpair (zero residual: a flat direction, J v = 0,
+            // or a start already on an eigenvector) is final at once; going
+            // on would normalize a zero shifted product.
+            if let residual = residuals.last, residual == 0 {
+                rayleighAgreed = true
+                converged = true
+                break
+            }
             if let residual = residuals.last, rayleighAgreed, residual <= settings.residualTolerance {
                 converged = true
                 break
