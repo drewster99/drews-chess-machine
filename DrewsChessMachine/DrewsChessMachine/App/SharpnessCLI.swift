@@ -58,21 +58,36 @@ import Foundation
 ///
 /// **What is computed.** ‖v‖ = 1 over the trainable tensors (the ones the
 /// velocity covers); ε = `--sharpness-epsilon` × ‖w‖ (‖w‖ over the probed
-/// group's tensors). Hv = mean over the K batches of
+/// group's tensors; `--sharpness-exclude-engram-tables` leaves the Engram
+/// tables out of every scope, so of ‖w‖ too — an Engram model's tables are
+/// most of its ‖w‖). Hv = mean over the K batches of
 /// (g_k(w + εv) − g_k(w − εv)) / 2ε, i.e. the Hessian of the mean of the K
 /// batch losses (each batch's BatchNorm uses its own batch statistics, as in
 /// training). Power iteration from a seeded Gaussian start
 /// (`probe.sharpness.direction.<scope>.0`), v ← Hv/‖Hv‖, Rayleigh quotient
 /// λ = vᵀHv each iteration, stopping after `--sharpness-iterations` or when two
-/// consecutive λ agree to `--sharpness-tolerance`. Power iteration finds the
+/// consecutive λ agree to `--sharpness-tolerance` *and* the eigen-residual
+/// ‖Hv − λv‖/‖Hv‖ is within `--sharpness-residual-tolerance`
+/// (`SharpnessEigenIteration`: λ alone settles on a meaningless mixture when
+/// two eigenvalues of opposite sign have about the same magnitude — the old
+/// rule's `converged: true` there was wrong). Power iteration finds the
 /// eigenvalue of largest magnitude; a negative `lambda_max` means negative
-/// curvature dominates. With `--sharpness-groups` it is repeated with v
+/// curvature dominates. Every record says why the iteration ended
+/// (`iteration_outcome`: converged / oscillating / creeping / …), the old
+/// rule's verdict (`rayleigh_agreed`), the residual and ‖Hv‖ sequences, and
+/// the Rayleigh–Ritz pair of the last two iterates (`ritz_pair`, which holds
+/// both eigenvalues of a ± pair). `--sharpness-top-algebraic` adds a second
+/// iteration on H + σI (σ = the largest ‖Hv‖ seen) that converges to the top
+/// algebraic eigenvalue (`top_algebraic`, JSON null without the flag). With `--sharpness-groups` it is repeated with v
 /// restricted to each `SharpnessParameterGroup` (the block of the Hessian on
 /// that group's tensors).
 ///
 /// **Checks in every record.** `epsilon_check`: λ on the final vector at ε
 /// and at 2ε (central differences agree to O(ε²) when ε is in the linear
-/// range). `symmetry_check`: uᵀJv against vᵀJu for the random start u and the
+/// range; `linear` is false when they differ by more than
+/// `linearRangeRelativeDifference`, and then λ is a property of the step,
+/// not of the Hessian — every record of R-mxrv and file-every-block at the
+/// default ε = 1e-3·‖w‖ differs by 0.3–0.8). `symmetry_check`: uᵀJv against vᵀJu for the random start u and the
 /// final v. The value baseline is computed by a forward pass of the current
 /// weights and fed to the loss as a constant (a placeholder, no gradient), so
 /// the finite-difference operator J is the Jacobian of the training update
@@ -112,6 +127,19 @@ enum SharpnessCLI {
     static let batchSizeFlag = "--sharpness-batch-size"
     static let iterationsFlag = "--sharpness-iterations"
     static let toleranceFlag = "--sharpness-tolerance"
+    /// The largest eigen-residual ‖Jv − λv‖/‖Jv‖ that counts as converged
+    /// (`SharpnessEigenIteration`): λ settling alone is not convergence.
+    static let residualToleranceFlag = "--sharpness-residual-tolerance"
+    /// Also run the shifted iteration on J + σI (σ = the plain run's largest
+    /// ‖Jv‖), which converges to the top algebraic eigenvalue; recorded as
+    /// `top_algebraic`. Costs a second iteration's gradient evaluations.
+    static let topAlgebraicFlag = "--sharpness-top-algebraic"
+    /// Leave every Engram table out of every scope (and ε's reference norm).
+    /// An Engram model's tables dominate ‖w‖ (file-every-block 358.7 vs
+    /// R-mxrv's whole network 71.6), so ε = rel·‖w‖ over all tensors is five
+    /// times the step the trunk would get, while the rows a batch never
+    /// touches carry no curvature at all.
+    static let excludeEngramTablesFlag = "--sharpness-exclude-engram-tables"
     static let epsilonFlag = "--sharpness-epsilon"
     static let seedFlag = "--sharpness-seed"
     static let computeFlag = "--sharpness-compute"
@@ -125,6 +153,17 @@ enum SharpnessCLI {
     static let defaultBatchCount = 4
     static let defaultIterationCount = 30
     static let defaultTolerance = 1e-3
+    /// Loose on purpose: at a λ tolerance of 1e-3 the iterate's angle to the
+    /// eigenvector is about √1e-3 ≈ 0.03, and the residual is of that order;
+    /// 0.1 accepts that while refusing a mixture of two eigenvectors (whose
+    /// residual is of order 1).
+    static let defaultResidualTolerance = 0.1
+    /// `epsilon_check.relative_difference` up to which the step is recorded
+    /// as within the linear range (`epsilon_check.linear`). Central
+    /// differences at ε and 2ε agree to O(ε²) when the gradient is smooth
+    /// over the step; a difference of 10% or more means λ depends on ε and is
+    /// not the Hessian's eigenvalue.
+    static let linearRangeRelativeDifference = 0.1
     static let defaultRelativeEpsilon = 1e-3
     /// ~480 elite games (~0.25 GB of basic24 boards): the fewest that hold
     /// R-elitecyc's 4096-position batch under its 10-positions-per-game cap
@@ -137,6 +176,10 @@ enum SharpnessCLI {
     /// ~7 GiB; smaller batches stay flat over 80+ evaluations.
     static let defaultFootprintLimitGiB = 6.0
     static let defaultSeed: UInt64 = 0
+    /// The whole-network scope's `scope` value, and its name when
+    /// `--sharpness-exclude-engram-tables` leaves the tables out.
+    static let allScopeName = "all"
+    static let allExceptEngramTablesScopeName = "all_except_engram_tables"
 
     /// The probe's compute precision.
     enum Compute: String, Equatable {
@@ -170,10 +213,15 @@ enum SharpnessCLI {
         var batchSizeOverride: Int?
         var iterationCount: Int
         var tolerance: Double
+        var residualTolerance: Double
         var relativeEpsilon: Double
         var seed: UInt64
         var compute: Compute
         var perGroup: Bool
+        /// Run the shifted top-algebraic iteration after the plain one.
+        var findsTopAlgebraic: Bool
+        /// Leave the Engram tables out of every scope.
+        var excludesEngramTables: Bool
         /// Stop the run when the process footprint exceeds this.
         var footprintLimitBytes: UInt64
         var outPath: String?
@@ -191,9 +239,9 @@ enum SharpnessCLI {
     /// pair (Xcode's `-NSDocumentRevisionsDebugMode YES`) is skipped.
     static func parseOptions(_ rawArgs: [String]) throws -> Options {
         let valueFlags: Set<String> = [modelFlag, corpusFlag, corpusStartGameFlag, bufferPositionsFlag, batchesFlag, batchSizeFlag,
-                                       iterationsFlag, toleranceFlag, epsilonFlag, seedFlag, computeFlag, footprintLimitFlag,
-                                       outFlag]
-        let booleanFlags: Set<String> = [modeFlag, groupsFlag, replaceOutFlag]
+                                       iterationsFlag, toleranceFlag, residualToleranceFlag, epsilonFlag, seedFlag, computeFlag,
+                                       footprintLimitFlag, outFlag]
+        let booleanFlags: Set<String> = [modeFlag, groupsFlag, replaceOutFlag, topAlgebraicFlag, excludeEngramTablesFlag]
         var values: [String: [String]] = [:]
         var present: Set<String> = []
         var index = 0
@@ -267,6 +315,7 @@ enum SharpnessCLI {
             throw UsageError("\(replaceOutFlag) needs \(outFlag) <file>")
         }
         let tolerance = try positiveReal(toleranceFlag, default: defaultTolerance)
+        let residualTolerance = try positiveReal(residualToleranceFlag, default: defaultResidualTolerance)
         let relativeEpsilon = try positiveReal(epsilonFlag, default: defaultRelativeEpsilon)
         let footprintLimitGiB = try positiveReal(footprintLimitFlag, default: defaultFootprintLimitGiB)
         guard relativeEpsilon < 1 else {
@@ -278,8 +327,10 @@ enum SharpnessCLI {
             batchCount: try positiveInteger(batchesFlag, default: defaultBatchCount),
             batchSizeOverride: try values[batchSizeFlag].map { _ in try positiveInteger(batchSizeFlag, default: 1) },
             iterationCount: try positiveInteger(iterationsFlag, default: defaultIterationCount),
-            tolerance: tolerance, relativeEpsilon: relativeEpsilon, seed: seed, compute: compute,
-            perGroup: present.contains(groupsFlag),
+            tolerance: tolerance, residualTolerance: residualTolerance, relativeEpsilon: relativeEpsilon, seed: seed,
+            compute: compute, perGroup: present.contains(groupsFlag),
+            findsTopAlgebraic: present.contains(topAlgebraicFlag),
+            excludesEngramTables: present.contains(excludeEngramTablesFlag),
             footprintLimitBytes: UInt64(footprintLimitGiB * 1024 * 1024 * 1024),
             outPath: outPath, replaceExistingOut: replaceExistingOut)
     }
@@ -335,7 +386,10 @@ enum SharpnessCLI {
         progress("corpus \(corpus.corpusID): \(games.records.count) game(s) from game \(options.corpusStartGame) "
                  + "(\(games.moveCount) recorded moves) for a \(options.bufferPositions)-position buffer; "
                  + "\(models.count) model(s); compute \(options.compute.rawValue); K=\(options.batchCount) "
-                 + "N=\(options.iterationCount) tol=\(options.tolerance) eps=\(options.relativeEpsilon)·‖w‖ seed=\(options.seed)")
+                 + "N=\(options.iterationCount) tol=\(options.tolerance) residual-tol=\(options.residualTolerance) "
+                 + "eps=\(options.relativeEpsilon)·‖w‖ seed=\(options.seed)"
+                 + (options.findsTopAlgebraic ? " top-algebraic" : "")
+                 + (options.excludesEngramTables ? " engram-tables-excluded" : ""))
 
         func emit(_ line: Data) {
             guard let text = String(data: line, encoding: .utf8) else {
@@ -714,12 +768,19 @@ enum SharpnessCLI {
             sqrtScaleBaseBatchSize: ChessTrainer.sqrtScaleBaseBatchSize)
         let stabilityThreshold = 2 * (1 + Double(fed.momentum)) / Double(fed.learningRate)
 
-        let everyTensor = Set(weights.indices)
-        var scopes: [(name: String, tensors: Set<Int>)] = [("all", everyTensor)]
+        // With the tables excluded, every scope is cut to the non-table
+        // tensors, and the whole-network scope gets its own name so its
+        // records never pass for the "all" scope of a run that included them.
+        let engramTables = SharpnessParameterGroup.engramTableIndices(of: plan)
+        let excluded: Set<Int> = options.excludesEngramTables ? engramTables : []
+        let everyTensor = Set(weights.indices).subtracting(excluded)
+        guard !everyTensor.isEmpty else { throw SharpnessVectorMath.VectorError.emptyGroup }
+        var scopes: [(name: String, tensors: Set<Int>)] = [
+            (options.excludesEngramTables ? allExceptEngramTablesScopeName : allScopeName, everyTensor)]
         if options.perGroup {
             let groups = try SharpnessParameterGroup.tensorIndices(of: plan)
             for group in SharpnessParameterGroup.allCases {
-                guard let tensors = groups[group], !tensors.isEmpty else { continue }
+                guard let tensors = groups[group]?.subtracting(excluded), !tensors.isEmpty else { continue }
                 scopes.append((group.rawValue, tensors))
             }
         }
@@ -756,6 +817,9 @@ enum SharpnessCLI {
             "schedule": ["learning_rate": Double(fed.learningRate), "momentum": Double(fed.momentum),
                          "stability_threshold": stabilityThreshold] as [String: Any],
             "weight_norm_all": SharpnessVectorMath.norm(weights),
+            "engram_table_tensors": engramTables.count,
+            "engram_tables_excluded": options.excludesEngramTables,
+            "residual_tolerance": options.residualTolerance,
             "iterations_max": options.iterationCount,
             "tolerance": options.tolerance,
             "epsilon_relative": options.relativeEpsilon,
@@ -774,13 +838,23 @@ enum SharpnessCLI {
             record["epsilon"] = result.epsilon
             record["group_mean_gradient_norm"] = SharpnessVectorMath.norm(
                 try SharpnessVectorMath.masked(meanGradient, keeping: scope.tensors))
-            record["lambda_max"] = result.lambda
-            record["rayleigh_sequence"] = result.sequence
-            record["iterations"] = result.sequence.count
-            record["converged"] = result.converged
-            record["lambda_over_stability_threshold"] = result.lambda / stabilityThreshold
-            record["epsilon_check"] = ["lambda_epsilon": result.lambda, "lambda_2epsilon": result.lambdaAtDoubleEpsilon,
-                                       "relative_difference": result.epsilonRelativeDifference] as [String: Any]
+            record["lambda_max"] = result.iteration.lambda
+            record.merge(iterationFields(result.iteration)) { _, new in new }
+            record["lambda_over_stability_threshold"] = result.iteration.lambda / stabilityThreshold
+            if let topAlgebraic = result.topAlgebraic {
+                var fields = iterationFields(topAlgebraic.iteration)
+                fields["lambda"] = topAlgebraic.iteration.lambda
+                fields["shift"] = topAlgebraic.shift
+                fields["lambda_over_stability_threshold"] = topAlgebraic.iteration.lambda / stabilityThreshold
+                record["top_algebraic"] = fields
+            } else {
+                record["top_algebraic"] = NSNull()
+            }
+            record["epsilon_check"] = ["lambda_epsilon": result.iteration.lambda,
+                                       "lambda_2epsilon": result.lambdaAtDoubleEpsilon,
+                                       "relative_difference": result.epsilonRelativeDifference,
+                                       "linear": result.epsilonRelativeDifference <= linearRangeRelativeDifference,
+                                       "linear_threshold": linearRangeRelativeDifference] as [String: Any]
             record["symmetry_check"] = ["u_J_v": result.startDotProductOfFinal, "v_J_u": result.finalDotProductOfStart,
                                         "relative_asymmetry": result.relativeAsymmetry] as [String: Any]
             record["gradient_evaluations"] = oracle.evaluationCount - evaluationsBefore
@@ -797,9 +871,9 @@ enum SharpnessCLI {
     struct PowerIterationResult {
         let weightNorm: Double
         let epsilon: Double
-        let lambda: Double
-        let sequence: [Double]
-        let converged: Bool
+        let iteration: SharpnessEigenIteration.Result
+        /// The shifted iteration on J + σI, when `--sharpness-top-algebraic`.
+        let topAlgebraic: (shift: Double, iteration: SharpnessEigenIteration.Result)?
         let lambdaAtDoubleEpsilon: Double
         let epsilonRelativeDifference: Double
         let startDotProductOfFinal: Double
@@ -827,48 +901,72 @@ enum SharpnessCLI {
             }
             return try SharpnessVectorMath.masked(SharpnessVectorMath.narrowed(sum), keeping: tensors)
         }
+        func reportIteration(label: String) -> (Int, Double) -> Void {
+            { iteration, lambda in
+                SharpnessCLI.progress(String(format: "%@ [%@] %@iteration %d: lambda %.6g (footprint %.2f GiB after %d evaluations)",
+                                modelName, scopeName, label, iteration, lambda,
+                                Double(oracle.lastFootprintBytes) / 1_073_741_824, oracle.evaluationCount))
+            }
+        }
 
         var random = streams.generator(.probe(name: "sharpness.direction.\(scopeName)", trainerStep: 0))
         let start = try SharpnessVectorMath.normalized(
             SharpnessVectorMath.gaussianVector(shapedLike: weights, keeping: tensors, using: &random)).unit
-        var vector = start
-        var sequence: [Double] = []
-        var converged = false
-        var lastProduct: [[Float]] = []
-        for iteration in 1...options.iterationCount {
-            let applied = try product(vector, step: epsilon)
-            let lambda = try SharpnessVectorMath.rayleighQuotient(vector: vector, product: applied)
-            guard lambda.isFinite else { throw SharpnessError.nonFiniteEstimate("the Rayleigh quotient at iteration \(iteration)") }
-            sequence.append(lambda)
-            lastProduct = applied
-            progress(String(format: "%@ [%@] iteration %d: lambda %.6g (footprint %.2f GiB after %d evaluations)",
-                            modelName, scopeName, iteration, lambda,
-                            Double(oracle.lastFootprintBytes) / 1_073_741_824, oracle.evaluationCount))
-            if let previous = sequence.dropLast().last,
-               SharpnessVectorMath.hasConverged(previous: previous, current: lambda, relativeTolerance: options.tolerance) {
-                converged = true
-                break
-            }
-            if iteration < options.iterationCount {
-                vector = try SharpnessVectorMath.normalized(applied).unit
-            }
+        let plainSettings = SharpnessEigenIteration.Settings(
+            maximumIterations: options.iterationCount, relativeTolerance: options.tolerance,
+            residualTolerance: options.residualTolerance, shift: 0)
+        let iteration = try SharpnessEigenIteration.run(
+            start: start, settings: plainSettings, apply: { try product($0, step: epsilon) },
+            onIteration: reportIteration(label: ""))
+        // From the same start, so the two runs differ only by the shift.
+        var topAlgebraic: (shift: Double, iteration: SharpnessEigenIteration.Result)?
+        if options.findsTopAlgebraic {
+            let shift = iteration.largestProductNorm
+            let shiftedSettings = SharpnessEigenIteration.Settings(
+                maximumIterations: options.iterationCount, relativeTolerance: options.tolerance,
+                residualTolerance: options.residualTolerance, shift: shift)
+            topAlgebraic = (shift, try SharpnessEigenIteration.run(
+                start: start, settings: shiftedSettings, apply: { try product($0, step: epsilon) },
+                onIteration: reportIteration(label: "top-algebraic ")))
         }
-        guard let lambda = sequence.last else {
-            preconditionFailure("power iteration ran no iteration (iterations ≥ 1 is parsed)")
-        }
-        // `vector` is the direction whose product `lastProduct` is and whose
-        // Rayleigh quotient is `lambda`.
+        // The checks read the plain run's final iterate, the vector whose
+        // Rayleigh quotient is `lambda_max`.
+        let vector = iteration.finalVector
+        let lambda = iteration.lambda
         let atDoubleEpsilon = try SharpnessVectorMath.rayleighQuotient(vector: vector, product: product(vector, step: 2 * epsilon))
         let productOfStart = try product(start, step: epsilon)
-        let startDotProductOfFinal = try SharpnessVectorMath.dot(start, lastProduct)
+        let startDotProductOfFinal = try SharpnessVectorMath.dot(start, iteration.finalProduct)
         let finalDotProductOfStart = try SharpnessVectorMath.dot(vector, productOfStart)
         let asymmetryScale = abs(startDotProductOfFinal) + abs(finalDotProductOfStart)
         return PowerIterationResult(
-            weightNorm: weightNorm, epsilon: epsilon, lambda: lambda, sequence: sequence, converged: converged,
+            weightNorm: weightNorm, epsilon: epsilon, iteration: iteration, topAlgebraic: topAlgebraic,
             lambdaAtDoubleEpsilon: atDoubleEpsilon,
             epsilonRelativeDifference: abs(atDoubleEpsilon - lambda) / max(abs(lambda), Double.leastNormalMagnitude),
             startDotProductOfFinal: startDotProductOfFinal, finalDotProductOfStart: finalDotProductOfStart,
             relativeAsymmetry: asymmetryScale > 0 ? abs(startDotProductOfFinal - finalDotProductOfStart) / asymmetryScale : 0)
+    }
+
+    /// One iteration's record fields: shared by the plain run (top level of
+    /// the record, under the names earlier records used) and the shifted run
+    /// (`top_algebraic`).
+    private static func iterationFields(_ iteration: SharpnessEigenIteration.Result) -> [String: Any] {
+        // JSON null: one iteration only, or the last two iterates parallel.
+        let ritzPair: Any
+        if let pair = iteration.ritzPair {
+            ritzPair = ["lower": pair.lower, "upper": pair.upper] as [String: Any]
+        } else {
+            ritzPair = NSNull()
+        }
+        return [
+            "rayleigh_sequence": iteration.sequence,
+            "iterations": iteration.sequence.count,
+            "converged": iteration.converged,
+            "rayleigh_agreed": iteration.rayleighAgreed,
+            "iteration_outcome": iteration.outcome.rawValue,
+            "eigen_residual_sequence": iteration.residualSequence,
+            "product_norm_sequence": iteration.productNormSequence,
+            "ritz_pair": ritzPair,
+        ]
     }
 
     // MARK: - Gradient oracle

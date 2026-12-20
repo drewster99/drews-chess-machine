@@ -309,6 +309,15 @@ enum SharpnessParameterGroup: String, CaseIterable, Sendable {
         }
     }
 
+    /// The trainable-tensor indices (in `plan`, trainable order) of the Engram
+    /// tables, without classifying any other tensor — `--sharpness-exclude-engram-tables`
+    /// must work on Engram models, whose value and key projections no group
+    /// claims yet (`tensorIndices` refuses them). The rule is `group(of:)`'s own
+    /// first match for a table: its kind.
+    static func engramTableIndices(of plan: [WeightTensorSpec]) -> Set<Int> {
+        Set(plan.indices.filter { plan[$0].kind == .embeddingTable })
+    }
+
     /// The trainable-tensor indices of each group, for a plan in trainable
     /// order (`trainableTensorPlan()`). Every index lands in exactly one
     /// group; a group the architecture lacks maps to an empty set.
