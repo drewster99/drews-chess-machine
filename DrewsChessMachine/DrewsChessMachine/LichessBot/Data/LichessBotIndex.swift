@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 /// The per-game fields Stats needs (plan §10.5, §11), derived from a
 /// `LichessBotGameRecord`.
@@ -114,6 +115,30 @@ enum LichessBotIndex {
         let rows: [LichessBotGameSummary]
         /// Record files that don't decode, left out of `rows` (see `rebuild`).
         let unreadableRecords: [UnreadableRecord]
+    }
+
+    /// An index as read or written at one point in the index queue's order:
+    /// `sequence` grows with each snapshot taken, and every snapshot is
+    /// taken on the controller's one serial file queue right after its read
+    /// or write, so a higher sequence is never an older index. Loads and
+    /// filings reach the main actor by different paths (a load's
+    /// continuation, a filed game's event), so the controller shows a
+    /// snapshot only when its sequence is higher than the one shown.
+    struct Snapshot: Sendable, Equatable {
+        let file: File
+        let sequence: UInt64
+    }
+
+    private static let snapshotSequence = OSAllocatedUnfairLock(initialState: UInt64(0))
+
+    /// `file` stamped with the next sequence. Call it on the index queue,
+    /// right after the read or write that produced `file`.
+    static func snapshot(_ file: File) -> Snapshot {
+        let sequence = snapshotSequence.withLock { counter in
+            counter += 1
+            return counter
+        }
+        return Snapshot(file: file, sequence: sequence)
     }
 
     struct RecordFile {

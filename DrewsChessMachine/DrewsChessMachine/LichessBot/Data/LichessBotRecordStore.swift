@@ -6,10 +6,35 @@ struct LichessBotFinalizedGame: Sendable, Equatable {
     let recordURL: URL
     let pgnURL: URL
     let journalURL: URL
-    /// Why `index.json` wasn't updated, when it wasn't. The game is filed
-    /// either way (its journal has left InProgress/); the next index load sees
-    /// the signature mismatch and rebuilds the cache.
-    let indexUpdateFailure: String?
+    /// What filing did to `index.json`.
+    let indexUpdate: IndexUpdate
+
+    enum IndexUpdate: Sendable, Equatable {
+        /// No record file was written (a fragment filed beside an untouched
+        /// record), so the index has nothing new.
+        case notNeeded
+        /// The index as written with this game's row. The controller shows
+        /// it as is: loading it back would enumerate every record file and
+        /// decode the whole index again (seconds at thousands of games) only
+        /// to get the same value.
+        case updated(LichessBotIndex.Snapshot)
+        /// Why `index.json` wasn't updated. The game is filed either way (its
+        /// journal has left InProgress/); the next index load sees the
+        /// signature mismatch and rebuilds the cache.
+        case failed(String)
+    }
+
+    /// Why `index.json` wasn't updated, when it wasn't.
+    var indexUpdateFailure: String? {
+        guard case .failed(let reason) = indexUpdate else { return nil }
+        return reason
+    }
+
+    /// The index as filing wrote it, when it did.
+    var updatedIndex: LichessBotIndex.Snapshot? {
+        guard case .updated(let snapshot) = indexUpdate else { return nil }
+        return snapshot
+    }
 }
 
 /// Where a game stands with respect to filing, from the files alone.
@@ -173,18 +198,20 @@ final class LichessBotRecordStore: Sendable {
         // filed again from a journal that is gone.
         let record = filing.game.record
         let recordURL = filing.game.recordURL
+        let game = filing.game
+        let indexUpdate: LichessBotFinalizedGame.IndexUpdate
         do {
-            try await indexQueue.run {
+            let updated = try await indexQueue.run {
                 // On the index queue: a generation recorded before generations
                 // kept their training history reads the played file's header.
                 let summary = LichessBotGameSummary(record: record, playedFiles: LichessBotPlayedFileHistories())
-                _ = try LichessBotIndex.upsert(summary, recordURL: recordURL, in: directory)
+                return LichessBotIndex.snapshot(try LichessBotIndex.upsert(summary, recordURL: recordURL, in: directory))
             }
-            return filing.game
+            indexUpdate = .updated(updated)
         } catch {
-            let game = filing.game
-            return LichessBotFinalizedGame(record: game.record, recordURL: game.recordURL, pgnURL: game.pgnURL, journalURL: game.journalURL, indexUpdateFailure: error.localizedDescription)
+            indexUpdate = .failed(error.localizedDescription)
         }
+        return LichessBotFinalizedGame(record: game.record, recordURL: game.recordURL, pgnURL: game.pgnURL, journalURL: game.journalURL, indexUpdate: indexUpdate)
     }
 
     private struct Filing: Sendable {
@@ -224,7 +251,7 @@ final class LichessBotRecordStore: Sendable {
             let existing = try LichessBotIndex.readRecord(at: recordURL)
             let fragmentURL = folder.appendingPathComponent("\(stem)-fragment-\(uniqueJournalSuffix())\(journalSuffix)", isDirectory: false)
             try fm.moveItem(at: journalURL, to: fragmentURL)
-            return Filing(game: LichessBotFinalizedGame(record: existing, recordURL: recordURL, pgnURL: pgnURL, journalURL: fragmentURL, indexUpdateFailure: nil), recordWritten: false)
+            return Filing(game: LichessBotFinalizedGame(record: existing, recordURL: recordURL, pgnURL: pgnURL, journalURL: fragmentURL, indexUpdate: .notNeeded), recordWritten: false)
         }
 
         // A record already filed means the game's journal was filed too, and
@@ -279,7 +306,8 @@ final class LichessBotRecordStore: Sendable {
             filedJournalURL = keptJournalURL
         }
         try fm.moveItem(at: journalURL, to: filedJournalURL)
-        return Filing(game: LichessBotFinalizedGame(record: record, recordURL: recordURL, pgnURL: pgnURL, journalURL: filedJournalURL, indexUpdateFailure: nil), recordWritten: true)
+        // `finalize` replaces the index update once it has updated the index.
+        return Filing(game: LichessBotFinalizedGame(record: record, recordURL: recordURL, pgnURL: pgnURL, journalURL: filedJournalURL, indexUpdate: .notNeeded), recordWritten: true)
     }
 
     /// Every journal already filed for the game with this stem (the kept one,
@@ -303,9 +331,15 @@ final class LichessBotRecordStore: Sendable {
 
     /// The index, rebuilt first if stale.
     func loadIndex() async throws -> LichessBotIndex.File {
+        try await loadIndexSnapshot().file
+    }
+
+    /// The index, rebuilt first if stale, stamped with its place in the
+    /// index queue's order (`LichessBotIndex.Snapshot`).
+    func loadIndexSnapshot() async throws -> LichessBotIndex.Snapshot {
         let directory = self.directory
         return try await indexQueue.run {
-            try LichessBotIndex.load(directory)
+            LichessBotIndex.snapshot(try LichessBotIndex.load(directory))
         }
     }
 

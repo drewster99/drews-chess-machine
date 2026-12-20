@@ -202,6 +202,38 @@ final class LichessBotDataLayerHardeningTests: XCTestCase {
         XCTAssertTrue(index.unreadableRecords.allSatisfy { $0.path.hasSuffix("20200101-000000-broken.json") })
     }
 
+    /// Protects: filing hands back the index it wrote, so the controller
+    /// shows it without loading it again; it must be exactly what a load
+    /// reads.
+    /// Fails if: the returned index is missing the new game, or differs
+    /// from the file on disk.
+    func testFinalizeReturnsTheIndexItWrote() async throws {
+        let store = makeStore()
+        _ = try await fileGame(store, gameID: "g1", createdAt: Self.gameCreatedAt)
+        let filed = try await fileGame(store, gameID: "g2", createdAt: Self.gameCreatedAt + 60_000)
+        let loaded = try await store.loadIndex()
+        XCTAssertEqual(filed.updatedIndex?.file, loaded)
+        XCTAssertEqual(filed.updatedIndex?.file.rows.map(\.gameID), ["g2", "g1"])
+        XCTAssertNil(filed.indexUpdateFailure)
+    }
+
+    /// Protects: index snapshots are numbered in the order the index queue
+    /// produced them, which is how the controller drops one that reaches it
+    /// after a newer one.
+    /// Fails if: a filing's snapshot isn't numbered after a load taken
+    /// before it, or a later load after the filing's.
+    func testIndexSnapshotsAreNumberedInQueueOrder() async throws {
+        let store = makeStore()
+        let before = try await store.loadIndexSnapshot()
+        let filed = try await fileGame(store, gameID: "g1", createdAt: Self.gameCreatedAt)
+        let after = try await store.loadIndexSnapshot()
+        let filedSequence = try XCTUnwrap(filed.updatedIndex?.sequence)
+        XCTAssertGreaterThan(filedSequence, before.sequence)
+        XCTAssertGreaterThan(after.sequence, filedSequence)
+        XCTAssertEqual(before.file.rows.map(\.gameID), [])
+        XCTAssertEqual(after.file.rows.map(\.gameID), ["g1"])
+    }
+
     func testIndexWriteFailureAfterTheJournalMovedDoesNotFailFinalize() async throws {
         try directory.createDirectories()
         // index.json is a folder, so every index write fails.

@@ -1,23 +1,26 @@
+import Foundation
 import SwiftUI
 
-/// When a player's clock (`LichessBotClockView`) must redraw: at the start,
-/// then exactly when its text changes — each second while it shows whole
-/// seconds, each tenth below ten seconds — and never once it reads zero or
-/// while it is stopped.
+/// When a player's clock (`LichessBotClockFaceNSView`) must redraw: at the
+/// start, then exactly when its text changes — each second while it shows
+/// whole seconds, each tenth below ten seconds — and never once it reads
+/// zero or while it is stopped.
 ///
-/// Why not a fixed period: every redraw of the clock runs an update of the
-/// whole Lichess Bot window's view graph and re-lays it out (the clock's
-/// text sits in the window's stacks, and every section stays mounted so its
-/// state survives switching), which costs tens of milliseconds. The clock
-/// used to tick every 0.1 s for the whole of every game, so the bot sat at
-/// ~95% CPU of main-thread layout while a game was in progress, the window
-/// lagged, and a clock at zero kept ticking until the server's next word.
-/// Nine of every ten of those ticks drew the same text.
+/// Why not a fixed period: the clock ticked every 0.1 s for the whole of
+/// every game, and while it was a SwiftUI view each tick updated and re-laid
+/// out the whole Lichess Bot window (every section stays mounted so its
+/// state survives switching), so the bot sat at ~95% CPU of main-thread
+/// layout while a game was in progress, the window lagged, and a clock at
+/// zero kept ticking until the server's next word. Nine of every ten of
+/// those ticks drew the same text. The clock face is now drawn by AppKit,
+/// which redraws only itself, and this schedule keeps it to the redraws
+/// that change what it shows.
 ///
-/// The one definition of the clock's countdown: the view reads the time it
+/// The one definition of the clock's countdown: the face reads the time it
 /// shows through `remaining(at:)`, so a redraw date and the text drawn at it
-/// can't disagree.
-struct LichessBotClockSchedule: TimelineSchedule, Sendable {
+/// can't disagree. It stays a `TimelineSchedule`, whose `entries` the tests
+/// walk.
+struct LichessBotClockSchedule: TimelineSchedule, Sendable, Equatable {
     /// The server's last reading of the clock.
     let milliseconds: Int?
     /// When that reading arrived.

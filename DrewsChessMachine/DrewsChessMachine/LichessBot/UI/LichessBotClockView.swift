@@ -13,35 +13,15 @@ struct LichessBotClockView: View {
     static let horizontalPadding: CGFloat = 8
 
     var body: some View {
-        TimelineView(schedule) { context in
-            // A clock never wraps: its layout gives up space elsewhere.
-            Text(Self.format(remaining(at: context.date)))
-                .font(.system(.title3, design: .monospaced).weight(isRunning ? .semibold : .regular))
-                .foregroundStyle(color(at: context.date))
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, Self.horizontalPadding)
-                .padding(.vertical, 2)
-                .background(
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color.accentColor.opacity(isRunning ? 0.15 : 0))
-                )
-        }
-        .accessibilityLabel(isOurs ? "DCM clock" : "Opponent clock")
-        .accessibilityValue(Self.format(milliseconds))
-    }
-
-    private var schedule: LichessBotClockSchedule {
-        LichessBotClockSchedule(milliseconds: milliseconds, receivedAt: receivedAt, isRunning: isRunning)
-    }
-
-    private func remaining(at date: Date) -> Int? {
-        schedule.remaining(at: date)
-    }
-
-    private func color(at date: Date) -> Color {
-        guard let remaining = remaining(at: date) else { return .secondary }
-        return remaining < 10_000 ? .red : .primary
+        // Drawn and ticked by AppKit (`LichessBotClockFaceNSView`): a SwiftUI
+        // redraw re-lays out the whole bot window. A clock never wraps: its
+        // layout gives up space elsewhere.
+        LichessBotClockFace(schedule: LichessBotClockSchedule(milliseconds: milliseconds, receivedAt: receivedAt, isRunning: isRunning))
+            .fixedSize()
+            .accessibilityElement()
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityLabel(isOurs ? "DCM clock" : "Opponent clock")
+            .accessibilityValue(Self.format(milliseconds))
     }
 
     static func format(_ milliseconds: Int?) -> String {

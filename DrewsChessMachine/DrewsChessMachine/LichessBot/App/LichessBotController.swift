@@ -402,6 +402,8 @@ final class LichessBotController {
     /// (owner report 2026-10-14). A pass that finishes after such a save
     /// lets the next poll decide again at once.
     @ObservationIgnored private var matchmakingDecisionSettingsGeneration = 0
+    /// The sequence of the index snapshot shown (`assignIndex`).
+    @ObservationIgnored private var shownIndexSequence: UInt64 = 0
     /// The last pass outcome written to the protocol log by an automatic
     /// pass, so an unchanged "nobody fits" isn't logged every retry.
     private var lastLoggedAutomaticMatchmakingOutcome: String?
@@ -3827,9 +3829,9 @@ final class LichessBotController {
         }
         await manager.setResumableGames(leftovers)
         do {
-            let file = try await store.loadIndex()
-            index = file
-            let today = file.rows.filter { Calendar.current.isDateInToday($0.createdAt) }
+            assignIndex(try await store.loadIndexSnapshot())
+            // The index shown: this load's, or a newer one that landed first.
+            let today = (index?.rows ?? []).filter { Calendar.current.isDateInToday($0.createdAt) }
             var opponents: [String: String] = [:]
             for row in today {
                 if let opponentID = row.opponentID {
@@ -4113,10 +4115,22 @@ final class LichessBotController {
         let store = runtime?.recordStore
             ?? LichessBotRecordStore(directory: dataDirectory, journalQueue: journalQueue, indexQueue: fileQueue, ourAccountID: accountID)
         do {
-            index = try await store.loadIndex()
+            assignIndex(try await store.loadIndexSnapshot())
         } catch {
             raiseAlarm("Loading the games index failed: \(error.localizedDescription)")
         }
+    }
+
+    /// The one way `index` is set: a snapshot older than the one shown
+    /// (`LichessBotIndex.Snapshot`) is dropped, so a load queued before a
+    /// filing can't land after the filing's index and hide the new game.
+    private func assignIndex(_ snapshot: LichessBotIndex.Snapshot) {
+        guard snapshot.sequence > shownIndexSequence else {
+            SessionLogger.shared.log("[LICHESS-BOT] index snapshot \(snapshot.sequence) (\(snapshot.file.rows.count) rows) is older than the one shown (\(shownIndexSequence)); not shown")
+            return
+        }
+        shownIndexSequence = snapshot.sequence
+        index = snapshot.file
     }
 
     private func pruneFinishedGames() {
@@ -4585,8 +4599,16 @@ final class LichessBotController {
             }
             SessionLogger.shared.log(LichessBotRecordStore.summaryLine(finalized.record))
             protocolLog.record(.game, "finalized (\(finalized.record.reconciliation.outcome.rawValue))", gameID: finalized.record.gameID, fields: ["mismatches": finalized.record.reconciliation.mismatches.joined(separator: "; ")])
+            // The index filing wrote, when it wrote one; otherwise load it
+            // (a failed update is rebuilt by the load).
+            let updatedIndex = finalized.updatedIndex
+            if let updatedIndex {
+                assignIndex(updatedIndex)
+            }
             Task {
-                await refreshIndex()
+                if updatedIndex == nil {
+                    await refreshIndex()
+                }
                 await refreshAccountAfterGame()
             }
         case .waiting(let gameID, let reason, let retryIn):
