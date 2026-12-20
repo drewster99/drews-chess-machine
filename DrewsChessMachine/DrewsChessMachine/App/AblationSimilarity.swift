@@ -645,11 +645,123 @@ extension AblationSimilarity {
         return differences.isEmpty ? nil : differences.joined(separator: "; ")
     }
 
-    /// What differs between the records `header` was computed from and
-    /// `method`'s records in `passesFolder` now: a record whose trailer
-    /// changed or that is gone (a pass re-run since), and a unit recorded
-    /// since that the file lacks (a widened map: its neighbours and
-    /// baselines leave the new unit out). Empty when the file is current.
+    /// What a similarity file's record list is checked against
+    /// (`staleRecords(of:method:passesFolder:against:)`, the one freshness
+    /// rule the browser and the pair chooser share).
+    enum RecordReference: Sendable {
+        /// The record files the writer would read for the run now
+        /// (`writerRecordFiles`, from `AblationRunFolder.recordedPasses` with
+        /// the run's model): the selection, the build's refusal rules and the
+        /// records present, applied exactly as `--ablation-similarity` applies
+        /// them. Needs the model file.
+        case writerRecordFiles([String])
+        /// The run's model file (`modelPath`) is not on this Mac. Only what
+        /// the folder shows without it is checked: every listed record's
+        /// trailer, and no unlisted record of the method on disk.
+        case withoutModel(modelPath: String)
+
+        /// How the check was made, for a reader to show beside the result.
+        var basis: RecordCheckBasis {
+            switch self {
+            case .writerRecordFiles: return .writerRecordFiles
+            case .withoutModel(let modelPath): return .withoutModel(modelPath: modelPath)
+            }
+        }
+    }
+
+    /// How an accepted similarity file's records were checked.
+    enum RecordCheckBasis: Equatable, Sendable {
+        case writerRecordFiles
+        case withoutModel(modelPath: String)
+
+        /// What a reader shows beside the file: nothing for the exact check;
+        /// for the check without the model, what it could not see, so a file
+        /// accepted by the weaker rule is never presented as fully checked.
+        var note: String? {
+            switch self {
+            case .writerRecordFiles:
+                return nil
+            case .withoutModel(let modelPath):
+                return "checked without the model file (\(modelPath) not found): the records it lists are unchanged, "
+                    + "but whether this build still reads every unit it lists was not checked"
+            }
+        }
+    }
+
+    /// The units `--ablation-similarity` reads for `method` among the passes
+    /// the run records (`recorded`, from `AblationRunFolder.recordedPasses`):
+    /// those that run the method (`AblationMapCLI.Unit.methods`, which
+    /// applies this build's refusal rules). The writer and the freshness rule
+    /// both use it, so the two lists cannot drift.
+    static func writerUnits(of recorded: AblationRunFolder.RecordedPasses, runMethods: [AblationMapCLI.Method],
+                            method: AblationMapCLI.Method) -> [AblationMapCLI.Unit] {
+        recorded.units.filter { $0.methods(runMethods).contains(method) }
+    }
+
+    /// The record files the writer reads for `units` (from `writerUnits`), in
+    /// the header's order: each unit's pass record, then each of their sites'
+    /// intact record once (a single-intact run's `intact.bin` once for all).
+    static func writerRecordFiles(units: [AblationMapCLI.Unit], method: AblationMapCLI.Method,
+                                  intactLayout: AblationRunFolder.StoredRun.IntactLayout, passesURL: URL) -> [String] {
+        var files = units.map { AblationRunFolder.recordURL(passesURL, unit: $0.name, method: method).lastPathComponent }
+        var sites: [AblationSiteID] = []
+        for unit in units where !sites.contains(unit.site) { sites.append(unit.site) }
+        for site in sites {
+            let file = AblationRunFolder.intactRecordFile(layout: intactLayout, site: site.description)
+            if !files.contains(file) { files.append(file) }
+        }
+        return files
+    }
+
+    /// What differs between the records `header` was computed from and the
+    /// run now, checked against `reference`; empty when the file is current.
+    ///
+    /// Against the writer's record list (the model is available): a listed
+    /// record the writer would no longer read (a unit this build refuses the
+    /// method for, or one the run no longer selects), a record the writer
+    /// would read that the file does not list (recorded since: a widened
+    /// map), and a listed record whose trailer changed or that is gone (a
+    /// pass re-run since). Records on disk that the writer would not read
+    /// (a leftover pass outside a schema-2 selection) are not consulted: they
+    /// are not part of the file a recompute would write.
+    ///
+    /// Without the model: `staleRecords(of:method:passesFolder:recordFilesLeftOut:)`,
+    /// where an unlisted record of a method some unit may refuse cannot be
+    /// told from one recorded since, so it is refused naming the missing
+    /// model file rather than guessed.
+    static func staleRecords(of header: Header, method: AblationMapCLI.Method, passesFolder: URL,
+                             against reference: RecordReference) throws -> [String] {
+        switch reference {
+        case .withoutModel(let modelPath):
+            return try staleRecords(of: header, method: method, passesFolder: passesFolder) {
+                throw SimilarityError.invalid("an unlisted \(method.rawValue) record can be told from one this build "
+                    + "leaves out only with the run's model file, which is not at \(modelPath)")
+            }
+        case .writerRecordFiles(let expected):
+            var stale: [String] = []
+            let expectedSet = Set(expected)
+            let listed = header.records.map(\.file)
+            let listedSet = Set(listed)
+            for record in header.records where !expectedSet.contains(record.file) {
+                stale.append("\(record.file) (not read by this build's writer)")
+            }
+            for file in expected where !listedSet.contains(file) { stale.append("\(file) (recorded since)") }
+            for record in header.records where expectedSet.contains(record.file) {
+                let url = passesFolder.appendingPathComponent(record.file)
+                guard FileManager.default.fileExists(atPath: url.path) else {
+                    stale.append("\(record.file) (gone)")
+                    continue
+                }
+                if try AblationRunIndex.trailer(ofRecordAt: url) != record.sha256 { stale.append("\(record.file) (changed)") }
+            }
+            return stale
+        }
+    }
+
+    /// The freshness rule without the run's model (`RecordReference.withoutModel`):
+    /// a record whose trailer changed or that is gone (a pass re-run since),
+    /// and an unlisted record of `method` on disk (recorded since, as far as
+    /// the folder alone can tell). Empty when the file passes.
     ///
     /// A record on disk that the writer leaves out (`recordFilesLeftOut`: a
     /// mean record of a unit this build refuses mean ablation for, such as a
@@ -677,13 +789,6 @@ extension AblationSimilarity {
             if try AblationRunIndex.trailer(ofRecordAt: url) != record.sha256 { stale.append("\(record.file) (changed)") }
         }
         return stale
-    }
-
-    /// The record files of `method` the similarity writer never reads among
-    /// `units` (the model's): those of units that do not run the method
-    /// (`AblationMapCLI.Unit.methods`, the writer's filter).
-    static func recordFilesLeftOut(units: [AblationMapCLI.Unit], method: AblationMapCLI.Method) -> Set<String> {
-        Set(units.filter { !$0.methods([method]).contains(method) }.map { "\($0.name).\(method.rawValue).bin" })
     }
 
     static func fileURL(runFolder: URL, method: AblationMapCLI.Method, subset: PuzzleSubset) -> URL {

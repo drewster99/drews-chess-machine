@@ -16,9 +16,17 @@ struct AblationNeighboursHeaderView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 220)
             }
-            Text(similarity.selectionNote ?? AblationNeighboursHeaderView.status(similarity.state))
+            Text(AblationNeighboursHeaderView.caption(similarity))
                 .font(AblationBrowserStyle.caption).foregroundStyle(.secondary)
         }
+    }
+
+    /// The selection's note (else the file's state), followed by how the
+    /// file's records were checked when that was weaker than the writer's own
+    /// list, so a file read without the model is never shown unlabeled.
+    static func caption(_ similarity: AblationSimilarityModel) -> String {
+        [similarity.selectionNote ?? status(similarity.state), similarity.recordCheckNote]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     static func status(_ state: AblationSimilarityModel.State) -> String {

@@ -58,9 +58,15 @@ struct AblationSiteSet: Hashable, Comparable, Sendable, CustomStringConvertible 
 /// `--ablation-choose-pairs` (`pairs.json`).
 struct AblationPairPlan: Codable, Equatable, Sendable {
     /// Schema 2 adds `map_reference_positions_sha256`. Schema 1 plans still
-    /// read; they recorded no reference sample.
-    static let currentSchema = 2
-    static let readableSchemas: Set<Int> = [1, 2]
+    /// read; they recorded no reference sample. Schema 3 adds cost-matched
+    /// null pairs (kind `cost_matched_null`, each naming the chosen pair it
+    /// was matched to in `matched_to`) and their rule and per-pair counts
+    /// (`cost_match`); a schema-3 plan may have none. Schema 1 and 2 plans
+    /// still read, and carry neither.
+    static let currentSchema = 3
+    static let readableSchemas: Set<Int> = [1, 2, 3]
+    /// The first schema that may carry cost-matched nulls.
+    static let costMatchSchema = 3
 
     enum Kind: String, Codable, Sendable {
         /// The selection half's most positively correlated (residualized) pairs among the costliest units.
@@ -71,6 +77,22 @@ struct AblationPairPlan: Codable, Equatable, Sendable {
         case unrelated
         /// A random pair from the same two sites and method as chosen pairs (the null).
         case null
+        /// A random pair from the same two sites and method as one chosen
+        /// pair (`Pair.matchedTo`) whose units' single-unit costs on the
+        /// selection half each lie within the plan's tolerance of that pair's
+        /// units' (`AblationPairChoice.costMatchedNulls`): the null that
+        /// separates "these two units interact" from "units this costly
+        /// interact" (plain nulls are mostly weak units).
+        case costMatchedNull = "cost_matched_null"
+
+        /// Whether the pair was chosen (correlated, anticorrelated or
+        /// unrelated), as opposed to drawn as a null of either kind.
+        var isChosen: Bool {
+            switch self {
+            case .correlated, .anticorrelated, .unrelated: return true
+            case .null, .costMatchedNull: return false
+            }
+        }
     }
 
     struct Pair: Codable, Equatable, Sendable {
@@ -84,12 +106,35 @@ struct AblationPairPlan: Codable, Equatable, Sendable {
         /// may hold an undefined unit).
         let rawR: Float?
         let residualR: Float?
+        /// A cost-matched null's chosen pair (`armName`); nil for every other
+        /// kind (and absent from the file, so pairs of schema 1 and 2 encode
+        /// as they always did).
+        let matchedTo: String?
 
         enum CodingKeys: String, CodingKey {
             case a, b, method, kind
             case siteSet = "site_set"
             case rawR = "raw_r"
             case residualR = "residual_r"
+            case matchedTo = "matched_to"
+        }
+
+        /// A chosen pair or a plain null (no matched pair).
+        init(a: String, b: String, method: String, kind: Kind, siteSet: String, rawR: Float?, residualR: Float?) {
+            self.init(a: a, b: b, method: method, kind: kind, siteSet: siteSet, rawR: rawR, residualR: residualR,
+                      matchedTo: nil)
+        }
+
+        init(a: String, b: String, method: String, kind: Kind, siteSet: String, rawR: Float?, residualR: Float?,
+             matchedTo: String?) {
+            self.a = a
+            self.b = b
+            self.method = method
+            self.kind = kind
+            self.siteSet = siteSet
+            self.rawR = rawR
+            self.residualR = residualR
+            self.matchedTo = matchedTo
         }
 
         /// The pair's arm name (`a+b`, canonical order).
@@ -139,9 +184,55 @@ struct AblationPairPlan: Codable, Equatable, Sendable {
     let mapReferencePositionsSHA256: String?
     let pairs: [Pair]
     let curves: [Curve]
+    /// How the cost-matched nulls were drawn and, per chosen pair, how many
+    /// matched candidates existed and how many were drawn; nil when the plan
+    /// has none (every schema-1 and schema-2 plan).
+    let costMatch: CostMatch?
+
+    /// The cost-matched null rule a plan was drawn under, and its outcome
+    /// per chosen pair (a pair with fewer matched candidates than wanted is
+    /// recorded here with the count, never dropped silently).
+    struct CostMatch: Codable, Equatable, Sendable {
+        struct Entry: Codable, Equatable, Sendable {
+            /// The chosen pair's arm name (`a+b`).
+            let pair: String
+            let method: String
+            /// The chosen units' single-unit costs (lost − gained, selection half).
+            let costA: Int
+            let costB: Int
+            /// Distinct matched null pairs available (`AblationPairChoice.costMatchedNulls`).
+            let candidates: Int
+            let drawn: Int
+
+            enum CodingKeys: String, CodingKey {
+                case pair, method, candidates, drawn
+                case costA = "cost_a"
+                case costB = "cost_b"
+            }
+        }
+
+        let rule: String
+        let relativeTolerance: Double
+        let minimumTolerancePuzzles: Int
+        let nullsPerChosenPair: Int
+        /// Per method, the name of the seeded stream the draws came from
+        /// (`DCMStream.ablationCostMatchedNull`, under the plan's seed).
+        let streams: [String: String]
+        let streamDerivation: String
+        let entries: [Entry]
+
+        enum CodingKeys: String, CodingKey {
+            case rule, streams, entries
+            case relativeTolerance = "relative_tolerance"
+            case minimumTolerancePuzzles = "minimum_tolerance_puzzles"
+            case nullsPerChosenPair = "nulls_per_chosen_pair"
+            case streamDerivation = "stream_derivation"
+        }
+    }
 
     enum CodingKeys: String, CodingKey {
         case schema, split, seed, pairs, curves, puzzles
+        case costMatch = "cost_match"
         case mapRun = "map_run"
         case modelPath = "model_path"
         case modelFileSHA256 = "model_file_sha256"
@@ -154,6 +245,15 @@ struct AblationPairPlan: Codable, Equatable, Sendable {
     init(schema: Int, mapRun: String, modelPath: String, modelFileSHA256: String, setID: String,
          setFingerprintSHA256: String, puzzles: Int, split: String, seed: UInt64, similaritySHA256: [String: String],
          mapReferencePositionsSHA256: String?, pairs: [Pair], curves: [Curve]) {
+        self.init(schema: schema, mapRun: mapRun, modelPath: modelPath, modelFileSHA256: modelFileSHA256, setID: setID,
+                  setFingerprintSHA256: setFingerprintSHA256, puzzles: puzzles, split: split, seed: seed,
+                  similaritySHA256: similaritySHA256, mapReferencePositionsSHA256: mapReferencePositionsSHA256,
+                  pairs: pairs, curves: curves, costMatch: nil)
+    }
+
+    init(schema: Int, mapRun: String, modelPath: String, modelFileSHA256: String, setID: String,
+         setFingerprintSHA256: String, puzzles: Int, split: String, seed: UInt64, similaritySHA256: [String: String],
+         mapReferencePositionsSHA256: String?, pairs: [Pair], curves: [Curve], costMatch: CostMatch?) {
         self.schema = schema
         self.mapRun = mapRun
         self.modelPath = modelPath
@@ -167,6 +267,7 @@ struct AblationPairPlan: Codable, Equatable, Sendable {
         self.mapReferencePositionsSHA256 = mapReferencePositionsSHA256
         self.pairs = pairs
         self.curves = curves
+        self.costMatch = costMatch
     }
 
     /// A schema-2 plan must state the map's reference digest (null when the
@@ -193,6 +294,18 @@ struct AblationPairPlan: Codable, Equatable, Sendable {
         } else {
             mapReferencePositionsSHA256 = try c.decode(String?.self, forKey: .mapReferencePositionsSHA256)
         }
+        // Cost-matched nulls exist from schema 3 on; an older plan carrying
+        // them (or their rule) is refused rather than read as a plain plan.
+        let decodedCostMatch = try c.decodeIfPresent(CostMatch.self, forKey: .costMatch)
+        let hasMatchedPairs = pairs.contains { $0.kind == .costMatchedNull || $0.matchedTo != nil }
+        if schema < Self.costMatchSchema {
+            guard decodedCostMatch == nil, !hasMatchedPairs else {
+                throw AblationError.passFailed("a schema-\(schema) pairs file has no cost-matched nulls, but this one does")
+            }
+        } else if hasMatchedPairs && decodedCostMatch == nil {
+            throw AblationError.passFailed("the pairs file has cost-matched null pairs but no cost_match rule")
+        }
+        costMatch = decodedCostMatch
     }
 
     func encode(to encoder: Encoder) throws {
@@ -210,6 +323,7 @@ struct AblationPairPlan: Codable, Equatable, Sendable {
         try c.encode(pairs, forKey: .pairs)
         try c.encode(curves, forKey: .curves)
         if schema != 1 { try c.encode(mapReferencePositionsSHA256, forKey: .mapReferencePositionsSHA256) }
+        try c.encodeIfPresent(costMatch, forKey: .costMatch)
     }
 
     /// Whether the plan has mean-ablation arms (which need a reference sample).
@@ -272,6 +386,25 @@ struct AblationPairPlan: Codable, Equatable, Sendable {
             }
             out[sites.description] = sites
         }
+        // Each cost-matched null names a chosen pair of its own method and
+        // site set, and each plain or chosen pair names none: the summary
+        // compares a chosen pair with exactly the nulls matched to it.
+        let chosen = Set(pairs.filter(\.kind.isChosen).map { "\($0.method)|\($0.siteSet)|\($0.armName)" })
+        for pair in pairs {
+            switch (pair.kind, pair.matchedTo) {
+            case (.costMatchedNull, let matched?):
+                guard chosen.contains("\(pair.method)|\(pair.siteSet)|\(matched)") else {
+                    throw AblationError.passFailed("cost-matched null \(pair.armName) names \(matched), no chosen \(pair.method) "
+                        + "pair on \(pair.siteSet)")
+                }
+            case (.costMatchedNull, nil):
+                throw AblationError.passFailed("cost-matched null \(pair.armName) names no chosen pair")
+            case (_, let matched?):
+                throw AblationError.passFailed("\(pair.kind.rawValue) pair \(pair.armName) names a matched pair (\(matched))")
+            case (_, nil):
+                break
+            }
+        }
         var curveIDs: Set<String> = []
         let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
         for curve in curves {
@@ -295,7 +428,7 @@ struct AblationPairPlan: Codable, Equatable, Sendable {
         AblationPairPlan(schema: schema, mapRun: mapRun, modelPath: modelPath, modelFileSHA256: modelFileSHA256, setID: setID,
                          setFingerprintSHA256: setFingerprintSHA256, puzzles: puzzles, split: split, seed: seed,
                          similaritySHA256: similaritySHA256, mapReferencePositionsSHA256: mapReferencePositionsSHA256, pairs: pairs.filter { $0.siteSet == siteSet },
-                         curves: curves.filter { $0.siteSet == siteSet })
+                         curves: curves.filter { $0.siteSet == siteSet }, costMatch: costMatch)
     }
 
     func encoded() throws -> Data {
@@ -381,8 +514,7 @@ enum AblationPairChoice {
         take(candidatePairs.sorted { abs($0.2) < abs($1.2) || (abs($0.2) == abs($1.2) && tie($0, $1)) }, kind: .unrelated)
 
         func pair(_ a: Int, _ b: Int, _ kind: AblationPairPlan.Kind) -> AblationPairPlan.Pair {
-            let (first, second) = units[a].site < units[b].site || (units[a].site == units[b].site && units[a].name < units[b].name)
-                ? (a, b) : (b, a)
+            let (first, second) = canonicalOrder(a, b, units: units)
             let r = residual[first * n + second], rr = raw[first * n + second]
             return AblationPairPlan.Pair(
                 a: units[first].name, b: units[second].name, method: method, kind: kind,
@@ -461,6 +593,133 @@ enum AblationPairChoice {
             throw AblationError.passFailed("\(method): \(top.count) pairable units, fewer than a \(curveLength)-unit curve")
         }
         return (pairs, curves)
+    }
+}
+
+extension AblationPairChoice {
+    /// A pair's units in canonical order: site build order, then name. One
+    /// rule for chosen pairs and every null, so a pair has one arm name.
+    static func canonicalOrder(_ a: Int, _ b: Int, units: [UnitInfo]) -> (Int, Int) {
+        units[a].site < units[b].site || (units[a].site == units[b].site && units[a].name < units[b].name) ? (a, b) : (b, a)
+    }
+
+    /// The default relative cost tolerance (`CostTolerance.relative`).
+    static let defaultRelativeCostTolerance = 0.25
+    /// The absolute floor of the tolerance, in puzzles: a band of at least a
+    /// few puzzles for a chosen unit of small cost, where a relative band
+    /// alone would hold only units of exactly its cost.
+    static let minimumCostTolerancePuzzles = 10
+    /// The default number of cost-matched nulls drawn per chosen pair.
+    static let defaultCostMatchedNullsPerChosenPair = 3
+
+    /// When a unit's single-unit cost matches a chosen unit's: within
+    /// `relative` × the chosen unit's |cost|, and never tighter than
+    /// `minimumPuzzles`. The cost is the one the choice ranks by
+    /// (`UnitInfo.cost`: lost − gained on the selection half).
+    struct CostTolerance: Equatable, Sendable {
+        let relative: Double
+        let minimumPuzzles: Int
+
+        /// Whether `candidateCost` lies in the band around `chosenCost`
+        /// (both ends inclusive).
+        func admits(candidateCost: Int, chosenCost: Int) -> Bool {
+            let band = max(relative * Double(abs(chosenCost)), Double(minimumPuzzles))
+            return Double(abs(candidateCost - chosenCost)) <= band
+        }
+
+        /// The rule as recorded in `pairs.json`.
+        var recordedRule: String {
+            "a null pair (x, y) for chosen pair (a, b): x a pairable unit of a's site, y of b's, x ≠ y, neither a nor b; "
+                + "|cost(x) − cost(a)| ≤ max(\(relative) × |cost(a)|, \(minimumPuzzles)) and likewise y against b, where "
+                + "cost = lost − gained on the selection half; never a pair already in the plan; drawn uniformly without "
+                + "replacement from the matching pairs"
+        }
+    }
+
+    /// One method's cost-matched nulls: for each chosen pair of `pairs` (in
+    /// plan order), up to `nullsPerChosenPair` distinct random pairs whose
+    /// units each match the chosen pair's unit of the same site in cost
+    /// (`tolerance`), from the same two sites (so the same instrumented
+    /// network) and method, excluding the chosen pair's own units and every
+    /// pair already in the plan or drawn before. `units`, `residual` and
+    /// `raw` are the method's selection-half similarity file (the same input
+    /// `choose` read). Draws come from the method's own named stream under
+    /// `seed`, never the system generator, so a plan is reproducible and the
+    /// plain nulls and curves are unchanged by these draws.
+    ///
+    /// A chosen pair with fewer matching candidates than wanted gets every
+    /// one there is, and its entry records the count (never a silent short
+    /// draw); a method where no chosen pair has any match is refused, since
+    /// its chosen pairs would have no cost-matched comparison at all.
+    static func costMatchedNulls(method: String, units: [UnitInfo], residual: [Float], raw: [Float],
+                                 pairs: [AblationPairPlan.Pair], tolerance: CostTolerance, nullsPerChosenPair: Int,
+                                 seed: UInt64) throws
+        -> (nulls: [AblationPairPlan.Pair], entries: [AblationPairPlan.CostMatch.Entry]) {
+        guard nullsPerChosenPair > 0 else {
+            throw AblationError.passFailed("\(method): cost-matched nulls per chosen pair must be positive")
+        }
+        let n = units.count
+        guard residual.count == n * n, raw.count == n * n else {
+            throw AblationError.passFailed("\(method): matrices of \(residual.count) and \(raw.count) values for \(n) units")
+        }
+        var indexByName: [String: Int] = [:]
+        for (index, unit) in units.enumerated() {
+            guard indexByName.updateValue(index, forKey: unit.name) == nil else {
+                throw AblationError.passFailed("\(method): unit \(unit.name) appears twice in the similarity file")
+            }
+        }
+        let pairableBySite = Dictionary(grouping: units.indices.filter { pairable(units[$0]) }, by: { units[$0].site })
+        var generator = DCMRandomStreams(masterSeed: seed).generator(.ablationCostMatchedNull(method: method))
+        let methodPairs = pairs.filter { $0.method == method }
+        var taken = Set(methodPairs.map { "\($0.a)|\($0.b)" })
+        var nulls: [AblationPairPlan.Pair] = []
+        var entries: [AblationPairPlan.CostMatch.Entry] = []
+        for chosen in methodPairs where chosen.kind.isChosen {
+            guard let a = indexByName[chosen.a], let b = indexByName[chosen.b] else {
+                throw AblationError.passFailed("\(method): chosen pair \(chosen.armName) names a unit not in the similarity file")
+            }
+            func band(around unit: Int) -> [Int] {
+                (pairableBySite[units[unit].site] ?? []).filter { candidate in
+                    candidate != a && candidate != b
+                        && tolerance.admits(candidateCost: units[candidate].cost, chosenCost: units[unit].cost)
+                }
+            }
+            // Every distinct matching pair, in unit order (deterministic
+            // before the draw); a within-site pair can arise from either
+            // band, so pairs are kept by canonical name.
+            var candidates: [(Int, Int)] = []
+            var seen: Set<String> = []
+            let bandB = band(around: b)
+            for x in band(around: a) {
+                for y in bandB where x != y {
+                    let (first, second) = canonicalOrder(x, y, units: units)
+                    let name = "\(units[first].name)|\(units[second].name)"
+                    guard !taken.contains(name), seen.insert(name).inserted else { continue }
+                    candidates.append((first, second))
+                }
+            }
+            // Uniform draw without replacement: a partial Fisher–Yates shuffle.
+            let drawn = min(nullsPerChosenPair, candidates.count)
+            for i in 0..<drawn {
+                candidates.swapAt(i, i + generator.nextBounded(candidates.count - i))
+                let (first, second) = candidates[i]
+                let r = residual[first * n + second], rr = raw[first * n + second]
+                let null = AblationPairPlan.Pair(
+                    a: units[first].name, b: units[second].name, method: method, kind: .costMatchedNull,
+                    siteSet: AblationSiteSet([units[first].site, units[second].site]).description,
+                    rawR: rr.isFinite ? rr : nil, residualR: r.isFinite ? r : nil, matchedTo: chosen.armName)
+                taken.insert("\(null.a)|\(null.b)")
+                nulls.append(null)
+            }
+            entries.append(.init(pair: chosen.armName, method: method, costA: units[a].cost, costB: units[b].cost,
+                                 candidates: candidates.count, drawn: drawn))
+        }
+        guard !entries.isEmpty else { throw AblationError.passFailed("\(method): no chosen pair to match") }
+        guard !nulls.isEmpty else {
+            throw AblationError.passFailed("\(method): no chosen pair has a cost-matched null within the tolerance "
+                + "(\(tolerance.relative) relative, \(tolerance.minimumPuzzles) puzzles)")
+        }
+        return (nulls, entries)
     }
 }
 

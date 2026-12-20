@@ -50,6 +50,10 @@ final class AblationSimilarityModel {
     private(set) var clusterImage: CGImage?
     private(set) var clusterOrder: [String] = []
     private(set) var clusterSite: String?
+    /// How the loaded file's records were checked when that was weaker than
+    /// the writer's own record list (`AblationSimilarity.RecordCheckBasis.note`),
+    /// shown beside it; nil otherwise.
+    private(set) var recordCheckNote: String?
     private var generation = 0
     let runFolder: URL
 
@@ -74,6 +78,7 @@ final class AblationSimilarityModel {
         clusterImage = nil
         clusterOrder = []
         clusterSite = nil
+        recordCheckNote = nil
         guard let parsed = AblationMapCLI.Method(rawValue: method) else {
             state = .failed("unknown method \(method)")
             return
@@ -82,11 +87,13 @@ final class AblationSimilarityModel {
         // A GCD queue, never the cooperative pool: the read hashes and
         // expands the whole file (hundreds of MB on map 4).
         Self.queue.async { [weak self] in
-            let result = Result { try Self.read(runFolder: folder, method: parsed) }
+            let result = Result { try Self.readChecked(runFolder: folder, method: parsed) }
             Task { @MainActor in
                 guard let self, self.generation == requested else { return }
                 switch result {
-                case .success(let file): self.state = .loaded(file)
+                case .success(let checked):
+                    self.recordCheckNote = checked.basis.note
+                    self.state = .loaded(checked.file)
                 case .failure(let error): self.state = .failed(error.localizedDescription)
                 }
             }
@@ -95,13 +102,22 @@ final class AblationSimilarityModel {
 
     private static let queue = DispatchQueue(label: "AblationSimilarityModel.load", qos: .userInitiated)
 
+    /// The run's `similarity/<method>.bin` (`readChecked`, without how its
+    /// records were checked). Synchronous file work.
+    nonisolated static func read(runFolder: URL, method: AblationMapCLI.Method) throws -> AblationSimilarity.File {
+        try readChecked(runFolder: runFolder, method: method).file
+    }
+
     /// The run's `similarity/<method>.bin`, refused unless it is this run's:
     /// that method on every puzzle of the run's set and model
-    /// (`AblationSimilarity.mismatch`), computed from the records the run
-    /// holds now (`AblationSimilarity.staleRecords`). A file of another
-    /// method, subset or run restored under the name is never shown beside
-    /// this run's profiles. Synchronous file work.
-    nonisolated static func read(runFolder: URL, method: AblationMapCLI.Method) throws -> AblationSimilarity.File {
+    /// (`AblationSimilarity.mismatch`), listing the records the writer would
+    /// read now (`AblationSimilarity.staleRecords` against
+    /// `recordReference`). A file of another method, subset or run restored
+    /// under the name is never shown beside this run's profiles. Returns how
+    /// the records were checked, so a file accepted without the model is
+    /// labeled. Synchronous file work.
+    nonisolated static func readChecked(runFolder: URL, method: AblationMapCLI.Method) throws
+        -> (file: AblationSimilarity.File, basis: AblationSimilarity.RecordCheckBasis) {
         let url = AblationSimilarity.fileURL(runFolder: runFolder, method: method, subset: .all)
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw AblationSimilarity.SimilarityError.invalid("no \(url.lastPathComponent) in this run (run --ablation-similarity on it)")
@@ -128,20 +144,33 @@ final class AblationSimilarityModel {
             throw AblationSimilarity.SimilarityError.invalid("\(url.lastPathComponent) is not this run's \(method.rawValue) "
                 + "similarity on its whole set: \(mismatch)")
         }
-        // The model's units are loaded only when a record the file does not
-        // list exists (to tell a record the writer leaves out from one
-        // recorded since).
+        let reference = try recordReference(runFolder: runFolder, stored: stored, method: method)
         let stale = try AblationSimilarity.staleRecords(
-            of: file.header, method: method, passesFolder: runFolder.appendingPathComponent("passes"),
-            recordFilesLeftOut: {
-                AblationSimilarity.recordFilesLeftOut(units: try OpenedMap.open(runFolder).loadModel().units, method: method)
-            })
+            of: file.header, method: method, passesFolder: runFolder.appendingPathComponent("passes"), against: reference)
         guard stale.isEmpty else {
             throw AblationSimilarity.SimilarityError.invalid("\(url.lastPathComponent) was computed from records that changed since "
                 + "(\(stale.count): \(stale.prefix(3).joined(separator: ", "))\(stale.count > 3 ? ", …" : "")); "
                 + "run --ablation-similarity again")
         }
-        return file
+        return (file, reference.basis)
+    }
+
+    /// What the browser checks a similarity file's records against: the
+    /// writer's own record list when the run's model file is on this Mac (the
+    /// exact rule the pair chooser applies), else the check without the model
+    /// (`AblationSimilarity.RecordReference.withoutModel`, labeled on screen).
+    /// Only a model file that is absent selects the weaker check; one that is
+    /// present but unreadable, or not the run's model, is an error.
+    nonisolated static func recordReference(runFolder: URL, stored: AblationRunFolder.StoredRun,
+                                            method: AblationMapCLI.Method) throws -> AblationSimilarity.RecordReference {
+        guard let modelPath = stored.manifest["model_path"] as? String else {
+            throw AblationRunFolder.FolderError.manifest("the run's manifest names no model_path")
+        }
+        guard try FileSafety.existingItem(at: URL(fileURLWithPath: modelPath)) != nil else {
+            return .withoutModel(modelPath: modelPath)
+        }
+        let opened = try OpenedMap.open(runFolder)
+        return .writerRecordFiles(try opened.writerRecordFiles(model: try opened.loadModel(), method: method))
     }
 
     /// The selected unit's neighbours and same-channel rows; profiles from

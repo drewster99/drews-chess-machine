@@ -7,6 +7,7 @@ import Foundation
 /// ```
 /// DrewsChessMachine --ablation-choose-pairs <map run folder> --ablation-pairs-out <new pairs.json>
 ///     [--ablation-method zero|mean|both] [--ablation-pairs-seed <n>]
+///     [--ablation-cost-tolerance <fraction>] [--ablation-cost-matched-nulls <k>]
 /// DrewsChessMachine --ablation-pairs <pairs.json> --ablation-out <folder>
 ///     [--ablation-set large|wide|200 | --probe-set-file <set.json>]
 ///     [--ablation-reference-corpus <id or folder>] [--ablation-reference-positions <n>] [--resume]
@@ -16,8 +17,13 @@ import Foundation
 /// similarity (`similarity/<method>.selection.bin`, `--ablation-similarity
 /// --ablation-puzzle-subset selection`) and picks, per method, pairs among
 /// the costliest units (correlated, anticorrelated, unrelated), random null
-/// pairs from the same two sites and method, and cumulative top-k curves with
-/// random-k curves from the same sites (`AblationPairChoice`).
+/// pairs from the same two sites and method, cost-matched null pairs (per
+/// chosen pair, `--ablation-cost-matched-nulls` random pairs of the same sites
+/// and method whose units' single-unit costs lie within
+/// `--ablation-cost-tolerance` of the chosen units'; plain nulls are mostly
+/// weak units, so they cannot tell a pair's interaction from its units'
+/// cost), and cumulative top-k curves with random-k curves from the same
+/// sites (`AblationPairChoice`).
 ///
 /// `--ablation-pairs` (GPU) runs them as a new run (`AblationInterventionRun`,
 /// kind `pairs`): one network per site set, each with its own intact pass
@@ -26,8 +32,10 @@ import Foundation
 /// writes `interactions.jsonl` (per pair, on the evaluation half: the mean
 /// interaction on Δ NLL and Δ frozen margin with standard errors, the solve
 /// changes against independence per category, and, for a chosen pair, where
-/// its mean interaction falls among its nulls), `curves.jsonl` (per curve and
-/// k, the evaluation half's solve change and mean Δ NLL) and `summary.json`.
+/// its mean interaction falls among its plain nulls and among the
+/// cost-matched nulls drawn for it), `curves.jsonl` (per curve and k, the
+/// evaluation half's solve change and mean Δ NLL) and `summary.json` (with
+/// the per-method, per-kind aggregate against both null kinds).
 /// A network whose intact pass is outside the 1-in-1,000 rule is skipped and
 /// named (its arms would measure another network).
 ///
@@ -39,6 +47,10 @@ enum AblationPairsCLI {
     static let chooseOutFlag = "--ablation-pairs-out"
     static let seedFlag = "--ablation-pairs-seed"
     static let runFlag = "--ablation-pairs"
+    /// The cost-matched nulls' relative tolerance (`AblationPairChoice.CostTolerance.relative`).
+    static let costToleranceFlag = "--ablation-cost-tolerance"
+    /// Cost-matched nulls drawn per chosen pair.
+    static let costMatchedNullsFlag = "--ablation-cost-matched-nulls"
     static let defaultSeed: UInt64 = 0x4131_3050_4149_5253
 
     private enum ExitCode: Int32 {
@@ -90,9 +102,17 @@ enum AblationPairsCLI {
         let outURL: URL
         let chosenMethods: [AblationMapCLI.Method]
         let seed: UInt64
+        let tolerance: AblationPairChoice.CostTolerance
+        let costMatchedNullsPerChosenPair: Int
         do {
             let arguments = try InsightCLIArguments(rawArgs, command: chooseFlag,
-                                                    valueFlags: [chooseFlag, chooseOutFlag, AblationMapCLI.methodFlag, seedFlag])
+                                                    valueFlags: [chooseFlag, chooseOutFlag, AblationMapCLI.methodFlag, seedFlag,
+                                                                 costToleranceFlag, costMatchedNullsFlag])
+            tolerance = AblationPairChoice.CostTolerance(
+                relative: try relativeCostTolerance(arguments.values[costToleranceFlag]),
+                minimumPuzzles: AblationPairChoice.minimumCostTolerancePuzzles)
+            costMatchedNullsPerChosenPair = try arguments.positiveInt(
+                costMatchedNullsFlag, defaultValue: AblationPairChoice.defaultCostMatchedNullsPerChosenPair)
             mapURL = try arguments.url(chooseFlag)
             outURL = try arguments.url(chooseOutFlag)
             chosenMethods = try methods(arguments.values[AblationMapCLI.methodFlag])
@@ -123,6 +143,8 @@ enum AblationPairsCLI {
             var pairs: [AblationPairPlan.Pair] = []
             var curves: [AblationPairPlan.Curve] = []
             var digests: [String: String] = [:]
+            var costMatchEntries: [AblationPairPlan.CostMatch.Entry] = []
+            var streams: [String: String] = [:]
             let selectionRows = AblationPuzzleHalf.rows(of: .selection, in: opened.puzzles.puzzles)
             for method in chosenMethods {
                 let url = AblationSimilarity.fileURL(runFolder: mapURL, method: method, subset: .selection)
@@ -131,9 +153,9 @@ enum AblationPairsCLI {
                 let file = try AblationSimilarity.read(data: data, path: url.path)
                 // The similarity browser's two rules, not a second copy: the
                 // file describes this map's method on the selection half of
-                // its set and model (`mismatch`), and was computed from the
-                // pass records the map holds now (`staleRecords`: none
-                // re-run, gone or recorded since).
+                // its set and model (`mismatch`), and lists exactly the
+                // records the writer would read now (`staleRecords` against
+                // the writer's record list: the chooser always has the model).
                 let expected = AblationSimilarity.Expectation(
                     method: method.rawValue, subset: .selection, setFingerprintSHA256: opened.puzzles.setFingerprintSHA256,
                     puzzleRows: selectionRows, modelFileSHA256: model.identity.fileSHA256)
@@ -143,7 +165,7 @@ enum AblationPairsCLI {
                 }
                 let stale = try AblationSimilarity.staleRecords(
                     of: file.header, method: method, passesFolder: mapURL.appendingPathComponent("passes"),
-                    recordFilesLeftOut: { AblationSimilarity.recordFilesLeftOut(units: model.units, method: method) })
+                    against: .writerRecordFiles(try opened.writerRecordFiles(model: model, method: method)))
                 guard stale.isEmpty else {
                     throw AblationRunFolder.FolderError.mismatch(
                         "\(url.path) was computed from records that changed since (\(stale.count): "
@@ -163,8 +185,22 @@ enum AblationPairsCLI {
                                                        raw: file.raw, seed: seed &+ UInt64(method == .zero ? 0 : 1))
                 pairs += chosen.pairs
                 curves += chosen.curves
-                say("\(method.rawValue): \(chosen.pairs.filter { $0.kind != .null }.count) chosen pairs, "
+                say("\(method.rawValue): \(chosen.pairs.filter(\.kind.isChosen).count) chosen pairs, "
                     + "\(chosen.pairs.filter { $0.kind == .null }.count) nulls, \(chosen.curves.count) curves")
+                // Cost-matched nulls, from the method's own stream: the plain
+                // nulls and curves above are unchanged by them.
+                let matched = try AblationPairChoice.costMatchedNulls(
+                    method: method.rawValue, units: units, residual: file.residual, raw: file.raw, pairs: chosen.pairs,
+                    tolerance: tolerance, nullsPerChosenPair: costMatchedNullsPerChosenPair, seed: seed)
+                pairs += matched.nulls
+                costMatchEntries += matched.entries
+                streams[method.rawValue] = DCMStream.ablationCostMatchedNull(method: method.rawValue).name
+                let short = matched.entries.filter { $0.drawn < costMatchedNullsPerChosenPair }
+                let shortNames: [String] = short.prefix(5).map { "\($0.pair): \($0.candidates)" }
+                let shortList: String = short.isEmpty
+                    ? "" : " (\(shortNames.joined(separator: ", "))\(short.count > 5 ? ", …" : ""))"
+                say("\(method.rawValue): \(matched.nulls.count) cost-matched nulls; \(short.count) of \(matched.entries.count) "
+                    + "chosen pairs have fewer than \(costMatchedNullsPerChosenPair) matching candidates\(shortList)")
             }
             // The positions the map's mean passes were taken over: a schema-2
             // map records their digest; a schema-1 map (maps 1-4) recorded
@@ -186,7 +222,11 @@ enum AblationPairsCLI {
                 schema: AblationPairPlan.currentSchema, mapRun: mapURL.path, modelPath: modelPath, modelFileSHA256: model.identity.fileSHA256,
                 setID: setID, setFingerprintSHA256: opened.puzzles.setFingerprintSHA256, puzzles: opened.puzzles.puzzles.count,
                 split: AblationPuzzleHalf.rule, seed: seed, similaritySHA256: digests,
-                mapReferencePositionsSHA256: mapReference, pairs: pairs, curves: curves)
+                mapReferencePositionsSHA256: mapReference, pairs: pairs, curves: curves,
+                costMatch: AblationPairPlan.CostMatch(
+                    rule: tolerance.recordedRule, relativeTolerance: tolerance.relative,
+                    minimumTolerancePuzzles: tolerance.minimumPuzzles, nullsPerChosenPair: costMatchedNullsPerChosenPair,
+                    streams: streams, streamDerivation: DCMRandomStreams.derivationVersion, entries: costMatchEntries))
             if plan.needsMeans && mapReference == nil {
                 say("note: the map recorded no reference sample, so the mean arms' sample cannot be checked against it")
             }
@@ -197,6 +237,16 @@ enum AblationPairsCLI {
         }
         SessionLogger.shared.shutdown()
         Darwin.exit(0)
+    }
+
+    /// `--ablation-cost-tolerance`: a finite fraction above 0, or the
+    /// default when the flag is absent.
+    static func relativeCostTolerance(_ raw: String?) throws -> Double {
+        guard let raw else { return AblationPairChoice.defaultRelativeCostTolerance }
+        guard let value = Double(raw), value.isFinite, value > 0 else {
+            throw InsightCLIArguments.UsageError(message: "\(costToleranceFlag) takes a fraction above 0 (e.g. 0.25), not '\(raw)'")
+        }
+        return value
     }
 
     // MARK: - Running
@@ -446,6 +496,17 @@ enum AblationPairResults {
         /// site set and method); nil for a null pair.
         let nllAgainstNulls: AblationInteraction.NullComparison?
         let marginAgainstNulls: AblationInteraction.NullComparison?
+        /// A cost-matched null's chosen pair (`a+b`); nil for every other kind.
+        let matchedTo: String?
+        /// For a chosen pair of a plan with cost-matched nulls, how many of
+        /// the nulls matched to it were measured (0 when none: its entry in
+        /// the plan's `cost_match` records why); nil otherwise, so a plan
+        /// without them is told apart from a pair that had none.
+        let costMatchedNulls: Int?
+        /// For a chosen pair, its mean interaction among the cost-matched
+        /// nulls drawn for it (`Pair.matchedTo`); nil without any.
+        let nllAgainstCostMatchedNulls: AblationInteraction.NullComparison?
+        let marginAgainstCostMatchedNulls: AblationInteraction.NullComparison?
 
         enum CodingKeys: String, CodingKey {
             case a, b, method, kind, nll, margin, independence
@@ -459,6 +520,10 @@ enum AblationPairResults {
             case nllFloorExcluded = "nll_floor_excluded"
             case nllAgainstNulls = "nll_against_nulls"
             case marginAgainstNulls = "margin_against_nulls"
+            case matchedTo = "matched_to"
+            case costMatchedNulls = "cost_matched_nulls"
+            case nllAgainstCostMatchedNulls = "nll_against_cost_matched_nulls"
+            case marginAgainstCostMatchedNulls = "margin_against_cost_matched_nulls"
         }
     }
 
@@ -518,13 +583,32 @@ enum AblationPairResults {
             let pair = entry.pair
             var againstNLL: AblationInteraction.NullComparison?
             var againstMargin: AblationInteraction.NullComparison?
-            if pair.kind != .null {
+            var costMatchedCount: Int?
+            var againstCostMatchedNLL: AblationInteraction.NullComparison?
+            var againstCostMatchedMargin: AblationInteraction.NullComparison?
+            if pair.kind.isChosen {
+                // The plain nulls: every null of the pair's site set and method.
                 let nulls = raw.filter { $0.pair.kind == .null && $0.pair.siteSet == pair.siteSet && $0.pair.method == pair.method }
                 if let mean = entry.nll?.mean {
                     againstNLL = AblationInteraction.compare(mean, toNulls: nulls.compactMap { $0.nll?.mean })
                 }
                 if let mean = entry.margin?.mean {
                     againstMargin = AblationInteraction.compare(mean, toNulls: nulls.compactMap { $0.margin?.mean })
+                }
+                // The cost-matched nulls: only those drawn for this pair, so
+                // the comparison holds the single-unit costs fixed.
+                if plan.costMatch != nil {
+                    let matched = raw.filter {
+                        $0.pair.kind == .costMatchedNull && $0.pair.matchedTo == pair.armName && $0.pair.method == pair.method
+                            && $0.pair.siteSet == pair.siteSet
+                    }
+                    costMatchedCount = matched.count
+                    if let mean = entry.nll?.mean {
+                        againstCostMatchedNLL = AblationInteraction.compare(mean, toNulls: matched.compactMap { $0.nll?.mean })
+                    }
+                    if let mean = entry.margin?.mean {
+                        againstCostMatchedMargin = AblationInteraction.compare(mean, toNulls: matched.compactMap { $0.margin?.mean })
+                    }
                 }
             }
             interactions.append(Interaction(
@@ -533,7 +617,9 @@ enum AblationPairResults {
                 meanDamageA: entry.damage.0, meanDamageB: entry.damage.1, meanDamageAB: entry.damage.2,
                 nll: entry.nll, margin: entry.margin, marginExcluded: entry.excluded, nllFloorExcluded: entry.floorExcluded,
                 independence: entry.independence,
-                nllAgainstNulls: againstNLL, marginAgainstNulls: againstMargin))
+                nllAgainstNulls: againstNLL, marginAgainstNulls: againstMargin, matchedTo: pair.matchedTo,
+                costMatchedNulls: costMatchedCount, nllAgainstCostMatchedNulls: againstCostMatchedNLL,
+                marginAgainstCostMatchedNulls: againstCostMatchedMargin))
         }
         var points: [CurvePoint] = []
         for curve in plan.curves {
@@ -564,6 +650,42 @@ enum AblationPairResults {
         }
     }
 
+    /// Per method and chosen kind, the chosen pairs against each null kind,
+    /// on NLL and on the frozen margin: how many pairs have a comparison, the
+    /// mean of their percentiles (≈ 50 when chosen pairs interact like their
+    /// nulls), and how many lie above every null (percentile 100) or below
+    /// every one (0). The aggregate of what `interactions.jsonl` states per
+    /// pair; null where no pair has a comparison.
+    static func nullComparisonSummary(_ interactions: [Interaction]) -> [[String: Any]] {
+        func aggregate(_ comparisons: [AblationInteraction.NullComparison?]) -> [String: Any] {
+            let present = comparisons.compactMap { $0 }
+            let percentiles = present.map(\.percentile)
+            return [
+                "pairs": present.count,
+                "mean_percentile": AblationMapCLI.json(percentiles.isEmpty ? nil : percentiles.reduce(0, +) / Double(percentiles.count)),
+                "above_every_null": percentiles.filter { $0 == fullPercentile }.count,
+                "below_every_null": percentiles.filter { $0 == 0 }.count,
+            ]
+        }
+        let chosen = interactions.filter { $0.kind.isChosen }
+        let groups = Dictionary(grouping: chosen) { "\($0.method)|\($0.kind.rawValue)" }
+        return groups.keys.sorted().compactMap { key in
+            guard let members = groups[key], let first = members.first else { return nil }
+            return [
+                "method": first.method,
+                "kind": first.kind.rawValue,
+                "chosen_pairs": members.count,
+                "nll_against_nulls": aggregate(members.map(\.nllAgainstNulls)),
+                "margin_against_nulls": aggregate(members.map(\.marginAgainstNulls)),
+                "nll_against_cost_matched_nulls": aggregate(members.map(\.nllAgainstCostMatchedNulls)),
+                "margin_against_cost_matched_nulls": aggregate(members.map(\.marginAgainstCostMatchedNulls)),
+            ]
+        }
+    }
+
+    /// The percentile of a value above every null (`AblationInteraction.compare`).
+    static let fullPercentile = 100.0
+
     static func publish(_ products: Products, run: URL, skipped: [String], evaluationPuzzles: Int,
                         armsPlanned: Int, armsMeasured: Int) throws {
         let encoder = JSONEncoder()
@@ -583,12 +705,14 @@ enum AblationPairResults {
         try AblationInterventionRun.publishProduct(try lines(products.curves), at: run.appendingPathComponent("curves.jsonl")) {
             AblationInterventionRun.isJSONLines($0, of: CurvePoint.self)
         }
-        let chosen = products.interactions.filter { $0.kind != .null }
+        let chosen = products.interactions.filter { $0.kind.isChosen }
         let summary: [String: Any] = [
             "evaluation_puzzles": evaluationPuzzles,
             "pairs": products.interactions.count,
             "chosen_pairs": chosen.count,
-            "null_pairs": products.interactions.count - chosen.count,
+            "null_pairs": products.interactions.filter { $0.kind == .null }.count,
+            "cost_matched_null_pairs": products.interactions.filter { $0.kind == .costMatchedNull }.count,
+            "null_comparisons": nullComparisonSummary(products.interactions),
             "curve_points": products.curves.count,
             "skipped_networks": skipped,
             "arms_planned": armsPlanned,

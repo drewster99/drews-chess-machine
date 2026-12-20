@@ -38,6 +38,10 @@ enum DCMStream: Sendable, Equatable {
     /// `--activation-sample`'s draw (network-insight F3): the order games
     /// are taken in and the ply drawn from each, under the sample's own seed.
     case activationSample
+    /// `--ablation-choose-pairs`' cost-matched null draws for one ablation
+    /// method (network-insight A10), under the plan's seed: its own stream,
+    /// so adding these draws never changes the plain nulls or curves.
+    case ablationCostMatchedNull(method: String)
 
     /// The stream's name: the string its seed is derived from. These
     /// spellings are part of every recorded seed and never change.
@@ -61,6 +65,8 @@ enum DCMStream: Sendable, Equatable {
             return "analyzer.engram.position_sample"
         case .activationSample:
             return "analysis.activation_sample"
+        case let .ablationCostMatchedNull(method):
+            return "analysis.ablation_pairs.cost_matched_null.\(method)"
         }
     }
 }

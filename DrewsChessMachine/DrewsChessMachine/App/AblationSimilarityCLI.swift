@@ -133,7 +133,7 @@ enum AblationSimilarityCLI {
                         subset: AblationSimilarity.PuzzleSubset, puzzleRows: [Int])
         throws -> (AblationSimilarity.Header, AblationSimilarity.Matrices) {
         let recorded = try opened.recordedPasses(model: model)
-        let units = recorded.units.filter { $0.methods(opened.stored.methods).contains(method) }
+        let units = AblationSimilarity.writerUnits(of: recorded, runMethods: opened.stored.methods, method: method)
         guard !units.isEmpty else { throw AblationSimilarity.SimilarityError.invalid("no unit holds a \(method.rawValue) record") }
         let passesURL = opened.folder.appendingPathComponent("passes")
         let rows = opened.puzzles.puzzles.count
@@ -156,19 +156,16 @@ enum AblationSimilarityCLI {
             }
         }
         // Records read, with their trailers (pass records, then each site's
-        // intact record).
-        var records: [AblationSimilarity.Header.Record] = []
-        for unit in units {
-            let url = AblationRunFolder.recordURL(passesURL, unit: unit.name, method: method)
-            records.append(.init(file: url.lastPathComponent, sha256: try AblationRunIndex.trailer(ofRecordAt: url)))
+        // intact record): the list the freshness rule compares a file with
+        // (`AblationSimilarity.writerRecordFiles`).
+        let records = try AblationSimilarity.writerRecordFiles(
+            units: units, method: method, intactLayout: opened.stored.intactLayout, passesURL: passesURL
+        ).map { file in
+            AblationSimilarity.Header.Record(
+                file: file, sha256: try AblationRunIndex.trailer(ofRecordAt: passesURL.appendingPathComponent(file)))
         }
         var sites: [AblationSiteID] = []
         for unit in units where !sites.contains(unit.site) { sites.append(unit.site) }
-        for site in sites {
-            let file = AblationRunFolder.intactRecordFile(layout: opened.stored.intactLayout, site: site.description)
-            if records.contains(where: { $0.file == file }) { continue }
-            records.append(.init(file: file, sha256: try AblationRunIndex.trailer(ofRecordAt: passesURL.appendingPathComponent(file))))
-        }
         let n = units.count
         var baselines: [AblationSimilarity.Header.Baseline] = []
         for space in AblationSimilarity.Space.allCases {
@@ -254,5 +251,15 @@ struct OpenedMap {
     func recordedPasses(model: Model) throws -> AblationRunFolder.RecordedPasses {
         try AblationRunFolder.recordedPasses(of: stored, all: model.units, passesURL: folder.appendingPathComponent("passes"),
                                              rows: puzzles.puzzles.count, classes: model.file.architecture.valueHeadClasses)
+    }
+
+    /// The record files `--ablation-similarity` would read for `method` on
+    /// this run now (`AblationSimilarity.writerRecordFiles`): what a
+    /// similarity file's header must list to be current.
+    func writerRecordFiles(model: Model, method: AblationMapCLI.Method) throws -> [String] {
+        let units = AblationSimilarity.writerUnits(of: try recordedPasses(model: model), runMethods: stored.methods,
+                                                   method: method)
+        return AblationSimilarity.writerRecordFiles(units: units, method: method, intactLayout: stored.intactLayout,
+                                                    passesURL: folder.appendingPathComponent("passes"))
     }
 }
