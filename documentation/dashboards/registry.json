@@ -2999,6 +2999,34 @@
           "segment_id": "7CF5E090-8969-4CEE-B045-09BED9270C54"
         }
       ]
+    },
+    "k15": {
+      "label": "R-k15 — 1 block 15×15 @128 + ray_file Engram before and after — 14.2M",
+      "color": "#7570b3",
+      "n_blocks": 1,
+      "params": 14170159,
+      "arch_summary": "Model 20261220-3737-RC8X: stem 5×5→128, one block of 15×15+15×15 at 128 channels, R-mxrv's heads, basic25, bf16, fp32 policy tail; ray_file Engram branches after the stem and after the block, each 3 heads × 8,192 rows × 128 (6,291,456 table entries); table LR 250×. Build 3215. R-mxrv's seed and parameters on the elite corpus (same batches).",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "1× @128, 15×15+15×15, Engram before and after the block (file ray, 3×8192×128 each)",
+      "arch_heads": "fp32 policy tail",
+      "out_model": "20261220-k15-1x15x15-128-rayfile-step0-latest.safetensors",
+      "frozen_glob": "20261220-k15-1x15x15-128-rayfile-step0-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261220-043159.txt",
+          "label": "fresh run from the minted k15 model",
+          "lineage_run_id": "D7D0543E-19FF-4EC8-A41F-F13C37331082",
+          "segment_id": "FEF07349-FC96-431D-9C23-E99B2D494B1D",
+          "model_id": "20261220-3752-EOFr",
+          "date": "20261220",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
     }
   },
   "excluded_lineage_runs": {
