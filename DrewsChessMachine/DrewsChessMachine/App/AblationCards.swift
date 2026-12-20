@@ -608,8 +608,8 @@ struct AblationPuzzleCard: Sendable, Equatable {
             return ([], .notAvailable(""))
         }
         guard let line = located.value.lines[puzzle] else {
-            return ([], .notAvailable("the saliency run (\(located.provenance)) measured \(located.value.manifest.puzzles) missed puzzles "
-                + "with a margin, drawn by seed; not this one"))
+            return ([], .notAvailable("the saliency run (\(located.provenance)) measured \(located.value.manifest.puzzles) "
+                + "\(located.value.manifest.selection.rawValue) puzzles with a margin, drawn by seed; not this one"))
         }
         let maps = line.trained
         let statuses = Dictionary(grouping: maps.editStatus, by: \.rawValue).mapValues(\.count)

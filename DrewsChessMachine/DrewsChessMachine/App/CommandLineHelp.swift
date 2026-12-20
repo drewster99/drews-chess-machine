@@ -480,9 +480,10 @@ enum CommandLineHelp {
                                       set at the chunk given (intact and self-patch checks). Exit 120
                                       usage, 121 input, 122 output, 123 pass, 124 control failed.
       --saliency <model> --saliency-out <new folder> [--ablation-set large|wide|200 |
-          --probe-set-file <set.json>] [--saliency-puzzles 1000] [--ablation-chunk-positions <n>]
-          [--saliency-pilot]
-                                      A6 board saliency on missed puzzles: per square, the frozen
+          --probe-set-file <set.json>] [--saliency-puzzles 1000] [--saliency-select missed|solved]
+          [--ablation-chunk-positions <n>] [--saliency-pilot]
+                                      A6 board saliency on missed (default) or solved puzzles with a
+                                      rival: per square, the frozen
                                       solution-rival margin lost by a legal piece removal, by zeroing the
                                       square's per-square planes, and gradient × input through an fp32
                                       input-gradient network (whole-board planes apart); the same maps

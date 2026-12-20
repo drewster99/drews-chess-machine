@@ -1,14 +1,17 @@
 import Foundation
 
 /// `--saliency <model> --saliency-out <new folder> [--ablation-set large|wide|200 | --probe-set-file <set.json>]
-/// [--saliency-puzzles <n>] [--ablation-chunk-positions <n>] [--saliency-pilot]`:
+/// [--saliency-puzzles <n>] [--saliency-select missed|solved] [--ablation-chunk-positions <n>] [--saliency-pilot]`:
 /// A6, board saliency for a chosen move, through F5's input-gradient network
 /// (`documentation/plans-active/NETWORK_INSIGHT_PLAN.md` A6 and F5, phase 9;
 /// the pure parts are `Saliency` and `InputGradientNetwork`).
 ///
 /// 1. Production scores the set; `--saliency-puzzles` (default 1,000) of the
-///    missed puzzles with a margin (a rival exists) are drawn (stream
-///    `saliency.puzzles`, seed 11).
+///    missed (default) or solved (`--saliency-select solved`) puzzles with a
+///    margin (a rival exists) are drawn (stream `saliency.puzzles`, seed 11).
+///    Solved puzzles answer the other half of A6's question: what the
+///    network looks at when it finds the move, against what it looked at
+///    when it did not (completion plan C2).
 /// 2. Per puzzle, against its frozen margin (P's legal accepted moves against
 ///    production's rival on P): every square's board edit and plane occlusion
 ///    scored by production, each puzzle's variants in one submission with P
@@ -37,6 +40,12 @@ enum SaliencyCLI {
     static let outFlag = "--saliency-out"
     static let puzzlesFlag = "--saliency-puzzles"
     static let pilotFlag = "--saliency-pilot"
+    static let selectFlag = "--saliency-select"
+    /// `puzzle_selection` was added inside schema 1: a manifest without it
+    /// was written by a build that drew missed puzzles only (the one
+    /// selection those builds had), so readers take its absence as that
+    /// fact (`SaliencyProduct.Manifest`), as a resume reads a pre-feature
+    /// value.
     static let schema = 1
     static let puzzleStreamName = "saliency.puzzles"
     static let puzzleSeed: UInt64 = 11
@@ -68,6 +77,7 @@ enum SaliencyCLI {
         let outURL: URL
         let set: AblationMapCLI.PuzzleSet
         let puzzles: Int
+        let selection: SaliencyPuzzleSelection
         let chunk: Int
         let pilot: Bool
 
@@ -75,7 +85,7 @@ enum SaliencyCLI {
             let arguments = try InsightCLIArguments(
                 rawArgs, command: flag,
                 valueFlags: [flag, outFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag, puzzlesFlag,
-                             AblationInterventionRun.chunkFlag],
+                             selectFlag, AblationInterventionRun.chunkFlag],
                 switchFlags: [pilotFlag])
             let chunk = try arguments.positiveInt(AblationInterventionRun.chunkFlag, defaultValue: AblationMapCLI.chunkPositions)
             guard chunk <= AblationMapCLI.chunkPositions else {
@@ -91,11 +101,22 @@ enum SaliencyCLI {
                 throw InsightCLIArguments.UsageError(message: "\(AblationMapCLI.setFlag) and \(ProbeModelCLI.setFileFlag) are exclusive")
             }
             let pilot = arguments.switches.contains(pilotFlag)
-            if pilot, arguments.values[puzzlesFlag] != nil {
-                throw InsightCLIArguments.UsageError(message: "\(pilotFlag) runs on the whole set: no \(puzzlesFlag)")
+            if pilot, arguments.values[puzzlesFlag] != nil || arguments.values[selectFlag] != nil {
+                throw InsightCLIArguments.UsageError(message: "\(pilotFlag) runs on the whole set: no \(puzzlesFlag) or \(selectFlag)")
+            }
+            let selection: SaliencyPuzzleSelection
+            if let name = arguments.values[selectFlag] {
+                guard let parsed = SaliencyPuzzleSelection(rawValue: name) else {
+                    throw InsightCLIArguments.UsageError(
+                        message: "\(selectFlag) is one of \(SaliencyPuzzleSelection.allCases.map(\.rawValue).joined(separator: ", ")), got \(name)")
+                }
+                selection = parsed
+            } else {
+                selection = .missed
             }
             return Options(modelURL: try arguments.url(flag), outURL: try arguments.url(outFlag), set: set,
-                           puzzles: try arguments.positiveInt(puzzlesFlag, defaultValue: 1_000), chunk: chunk, pilot: pilot)
+                           puzzles: try arguments.positiveInt(puzzlesFlag, defaultValue: 1_000), selection: selection,
+                           chunk: chunk, pilot: pilot)
         }
     }
 
@@ -583,7 +604,7 @@ enum SaliencyCLI {
             fail("error: no \(continuousPlaneLabel) plane", code: .inputUnusable)
         }
         let targets: [Target]
-        let misses: Int
+        let candidateCount: Int
         let productionFrozen: [Float]
         let productionSolved: [UInt8]
         do {
@@ -595,8 +616,9 @@ enum SaliencyCLI {
             }
             productionFrozen = frozen
             productionSolved = production.solved
-            let candidates = probes.indices.filter { production.solved[$0] == 0 && frozen[$0].isFinite }
-            misses = candidates.count
+            let wantedSolved: UInt8 = options.selection == .solved ? 1 : 0
+            let candidates = probes.indices.filter { production.solved[$0] == wantedSolved && frozen[$0].isFinite }
+            candidateCount = candidates.count
             var random = DCMRandomStreams(masterSeed: puzzleSeed).generator(.probe(name: puzzleStreamName, trainerStep: 0))
             let drawn = Array(candidates.shuffled(using: &random).prefix(options.puzzles))
             targets = drawn.compactMap { target(index: $0, probe: probes[$0], rival: rivals[$0], encoding: encoding) }
@@ -606,7 +628,7 @@ enum SaliencyCLI {
         } catch {
             fail("error: production pass: \(error.localizedDescription)", code: .passFailed)
         }
-        say("drew \(targets.count) of \(misses) missed puzzles with a margin")
+        say("drew \(targets.count) of \(candidateCount) \(options.selection.rawValue) puzzles with a margin")
         let trained: [Maps]
         let random: [Maps]
         do {
@@ -648,7 +670,8 @@ enum SaliencyCLI {
                 "schema": schema, "model_path": options.modelURL.path, "model_file_sha256": identity.fileSHA256,
                 "model_id": identity.modelID, "set": battery.label, "set_fingerprint_sha256": battery.testSet.fingerprintSHA256,
                 "build": BuildInfo.buildNumber, "git": BuildInfo.gitHash, "puzzle_stream": puzzleStreamName,
-                "puzzle_seed": String(puzzleSeed), "random_init_seed": String(randomInitSeed), "missed_puzzles_with_margin": misses,
+                "puzzle_seed": String(puzzleSeed), "random_init_seed": String(randomInitSeed),
+                "puzzle_selection": options.selection.rawValue, "candidate_puzzles_with_margin": candidateCount,
                 "puzzles": targets.count, "chunk_positions": options.chunk, "trunk_only": InputGradientNetwork.trunkOnly(arch),
                 "continuous_plane": plane, "finite_difference_step": Double(InputGradientNetwork.finiteDifferenceStep),
                 "target": "frozen margin logsumexp(z_A) − z_r: A = accepted moves legal on P, r = production's rival on P",
@@ -672,4 +695,11 @@ enum SaliencyCLI {
             fail("error: a check failed (results written)", code: .checkFailed)
         }
     }
+}
+
+/// Which of production's puzzles A6 draws from: the ones it missed, or the
+/// ones it solved. Both need a margin (a non-accepted legal rival).
+enum SaliencyPuzzleSelection: String, CaseIterable, Sendable, Decodable {
+    case missed
+    case solved
 }

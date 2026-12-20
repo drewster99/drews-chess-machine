@@ -627,17 +627,19 @@ struct LogitLensProduct: Sendable {
 // MARK: - A6 saliency
 
 /// `--saliency` output: `manifest.json` and one `puzzles.jsonl` line per
-/// puzzle the run chose (missed large-set puzzles with a margin), each with
-/// the trained network's three maps by board square (`GameState.board`
-/// order).
+/// puzzle the run chose (missed or solved large-set puzzles with a margin,
+/// `puzzle_selection`), each with the trained network's three maps by board
+/// square (`GameState.board` order).
 struct SaliencyProduct: Sendable {
     struct Manifest: Decodable, Sendable {
         let build: Int
         let git: String
         let modelFileSHA256: String
         let setFingerprintSHA256: String
-        /// Puzzles the run measured (its sample of the missed ones).
+        /// Puzzles the run measured (its sample of the selected ones).
         let puzzles: Int
+        /// Which of production's puzzles the run drew from.
+        let selection: SaliencyPuzzleSelection
         let trunkOnly: Bool
 
         enum CodingKeys: String, CodingKey {
@@ -645,6 +647,21 @@ struct SaliencyProduct: Sendable {
             case modelFileSHA256 = "model_file_sha256"
             case setFingerprintSHA256 = "set_fingerprint_sha256"
             case trunkOnly = "trunk_only"
+            case selection = "puzzle_selection"
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            build = try container.decode(Int.self, forKey: .build)
+            git = try container.decode(String.self, forKey: .git)
+            modelFileSHA256 = try container.decode(String.self, forKey: .modelFileSHA256)
+            setFingerprintSHA256 = try container.decode(String.self, forKey: .setFingerprintSHA256)
+            puzzles = try container.decode(Int.self, forKey: .puzzles)
+            trunkOnly = try container.decode(Bool.self, forKey: .trunkOnly)
+            // Builds before `--saliency-select` wrote no selection because
+            // they had only one: their runs are missed puzzles by
+            // construction (`SaliencyCLI.schema`'s note), not by assumption.
+            selection = try container.decodeIfPresent(SaliencyPuzzleSelection.self, forKey: .selection) ?? .missed
         }
     }
 
