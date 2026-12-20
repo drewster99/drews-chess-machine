@@ -26,6 +26,7 @@
       const key = document.createElement("span");
       key.className = kind === "bar" ? "key-box" : (s.dash ? "key-line dash" : "key-line");
       key.style.setProperty("--c", `var(${s.color})`);
+      if (s.faint) key.style.opacity = "0.45";
       const name = document.createElement("span");
       name.textContent = s.name;
       li.append(key, name);
@@ -175,7 +176,7 @@
         const s = spec.series[b.series ?? bi];
         const y = gy + bi * (rowH + 2);
         const a = sx(Math.min(0, b.value)), w = Math.abs(sx(b.value) - sx(0));
-        const rect = el("rect", {x: a, y, width: Math.max(w, 1), height: rowH, rx: 3, fill: `var(${s.color})`, class: "bar", tabindex: 0}, svg);
+        const rect = el("rect", {x: a, y, width: Math.max(w, 1), height: rowH, rx: 3, fill: `var(${s.color})`, "fill-opacity": s.faint ? 0.4 : 1, class: "bar", tabindex: 0}, svg);
         if (b.lo != null) {
           el("line", {class: "err", x1: sx(b.lo), x2: sx(b.hi), y1: y + rowH / 2, y2: y + rowH / 2}, svg);
           for (const e of [b.lo, b.hi]) el("line", {class: "err", x1: sx(e), x2: sx(e), y1: y + 4, y2: y + rowH - 4}, svg);

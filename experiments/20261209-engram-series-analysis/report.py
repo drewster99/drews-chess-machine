@@ -231,6 +231,37 @@ def group_bars(cid, kind, runs, order=None, label_width=130):
                        "series": [{"name": f"{NAME[r]} (step {R[r]['final_step']:,})", "color": COLOR[r]} for r in runs], "groups": groups})
 
 c_bins = group_bars("c-bins", "rating_bins", RAYS, A["rating_bins"], 100)
+
+
+def paired_bar(a, b, n, note):
+    v = (a - b) / n * 100
+    se = math.sqrt(max(a + b - (a - b) ** 2 / n, 0)) / n * 100
+    return {"value": round(v, 3), "lo": round(v - 1.96 * se, 3), "hi": round(v + 1.96 * se, 3), "note": note}
+
+
+def shared_step_bars(cid, step, kind, order, label_width=100):
+    """Memory on − off per group at one shared step, each run beside its control (R-mxrv − that run's memory off)."""
+    data = A["shared_breakdown"][str(step)]
+    runs = [r for r in RAYS if r in data]
+    series, groups = [], []
+    for r in runs:
+        series.append({"name": NAME[r], "color": COLOR[r]})
+        series.append({"name": f"{NAME[r]}: R-mxrv − memory off", "color": COLOR[r], "faint": True})
+    for k in order:
+        bars = []
+        for i, r in enumerate(runs):
+            a, b, n = data[r]["on_off"][kind][k]
+            bars.append({"series": 2 * i, **paired_bar(a, b, n, f"{n:,} puzzles: {a} solved only with memory, {b} only without")})
+            if data[r]["mxrv_off"]:
+                a, b, n = data[r]["mxrv_off"][kind][k]
+                bars.append({"series": 2 * i + 1, **paired_bar(a, b, n, f"{n:,} puzzles: {a} solved only by R-mxrv, {b} only by the memory-off network")})
+        groups.append({"label": k, "bars": bars})
+    return chart(cid, {"kind": "bar", "xLabel": f"solve rate at step {step:,}, percentage points", "signed": True,
+                       "digits": 2, "labelWidth": label_width, "series": series, "groups": groups})
+
+
+c_bins_shared = {s: shared_step_bars(f"c-bins-{s}", s, "rating_bins", A["rating_bins"]) for s in (90000, 113000, 515000)
+                 if str(s) in A["shared_breakdown"]}
 c_themes = group_bars("c-themes", "themes", ["rays", "rays-tall"])
 
 def tele_chart(cid, runs, key, ylab, digits=3):
@@ -448,6 +479,12 @@ a {{ color:var(--accent) }}
 <li><b>Memory off</b> at every checkpoint: all tables zeroed, which makes v = 0 and the network exactly the plain network with the trunk this run trained.</li>
 <li><b>Drop one / only one</b> feature set at every 10,000 steps and at each run's last checkpoint: that set's tables zeroed, or every other set's.</li>
 <li>Comparisons are paired: two networks on the same puzzles. ± values are 95% intervals; McNemar z compares puzzles solved by only one of the two. A paired interval covers the puzzle sample, not the training trajectory: two runs that differ only by chance drift apart by several pElo (section 4).</li>
+<li><b>Same build for every comparison.</b> All ray runs, file-every-block and the R-mxrv checkpoints they are paired with were probed with one frozen build (DCM-2896-036c2a81), so a paired difference is the networks', not the builds'. Each probe writes a per-puzzle record (rank of the right move and its NLL); every paired statistic is computed from those records, and each record is checked against its probe's own totals.</li>
+<li><b>pElo</b> is the maximum-likelihood rating E with Σ<sub>i</sub> p<sub>i</sub>(E) = puzzles solved, p<sub>i</sub>(E) = 1 / (1 + 10<sup>(R<sub>i</sub> − E)/400</sup>), R<sub>i</sub> the puzzle's rating; "solved" means the network's top move is the puzzle's move. A pElo difference is always the two probes' own values; its interval linearises at E: dE ≈ (solves<sub>A</sub> − solves<sub>B</sub>) / D, D = Σ p<sub>i</sub>′(E), standard error √(b + c − (b − c)²/n) / D, with b and c the puzzles only A or only B solves.</li>
+<li><b>McNemar z</b> = (b − c) / √(b + c). <b>NLL</b> differences: mean of the per-puzzle difference, standard error sd / √n.</li>
+<li><b>The control.</b> R-mxrv is the same network without memory, from the same step-0 weights, run seed and batches (batch hashes match). Charts of a difference from R-mxrv draw it as the labelled zero line; charts of memory on minus off add, dashed or faint, R-mxrv minus the same memory-off network, which shows how much the trunk under the memory lags a trunk that never had one.</li>
+<li><b>Steps.</b> Trajectory charts use every whole-thousand checkpoint; lines marked "5-checkpoint mean" are centred rolling means, the policy-loss chart a 9-line mean of step lines. Comparisons between runs use the steps they share (90,000 for all five ray runs, 113,000 for the three that trained that far, 515,000 for file-every-block); "last checkpoint" tables use each run's own last checkpoint.</li>
+<li><b>Training telemetry</b> (gate, contribution ratio, losses) comes from each run's session-log step lines ([ENGRAM], [REPLAY]), parsed by <code>telemetry.py</code>.</li>
 </ul>
 
 <h2>1 · No run ends measurably stronger than R-mxrv</h2>
@@ -490,6 +527,7 @@ a {{ color:var(--accent) }}
 <h2>5 · Where the ray memory helps</h2>
 <div class="two">
 <figure><h3>By puzzle rating</h3>{c_bins}<figcaption>Solve rate with memory on minus off at the last checkpoint. The gain sits in puzzles rated below 1,600, the easier tactical and positional patterns.</figcaption></figure>
+{"".join(f"<figure><h3>By puzzle rating at step {s:,}</h3>{c}<figcaption>Every ray run that reached step {s:,}, at that step. Solid: memory on minus memory off. Faint (control): R-mxrv, trained without memory on the same batches, minus the same memory-off network; where the two bars match, the memory only gives back what its trunk failed to learn. Bars: paired 95% intervals.</figcaption></figure>" for s, c in c_bins_shared.items())}
 <figure><h3>By theme</h3>{c_themes}<figcaption>Most themes gain a few tenths of a point; endgame and mate-in-2 gain most consistently in both runs. Single themes are within their intervals.</figcaption></figure>
 </div>
 

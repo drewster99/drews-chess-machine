@@ -55,6 +55,9 @@ def elo_slope(e):
     return total
 
 
+SHARED_STEPS = [90000, 113000, 515000]
+
+
 def load_bin(run, step, variant, build):
     path = os.path.join(POSITIONS, run, f"{step}-{variant}-{build}.bin")
     if not os.path.exists(path):
@@ -213,6 +216,22 @@ def main():
                              for s in mxsteps],
                     "telemetry": {"replay": tele["rmxrv"]["replay"]},
                     "params": mx[mxsteps[-1]]["params"]}
+    # Steps every run that reached them shares (90,000: all five ray runs; 113,000: the three still training; 515,000:
+    # file-every-block), each with its paired control: R-mxrv, trained without memory on the same batches, against
+    # the run's memory-off network on the same puzzles.
+    out["shared_breakdown"] = {}
+    for s in SHARED_STEPS:
+        mx_rec = load_bin("rmxrv", s, "intact", BASELINE_PAIR_BUILD)
+        per_run = {}
+        for run, stem, build, sets, path in RUNS:
+            if run == "rmxrv" or run not in out["runs"]:
+                continue
+            ri, ro = load_bin(run, s, "intact", build), load_bin(run, s, "off", build)
+            if ri and ro:
+                per_run[run] = {"on_off": grouped_paired(ri[0], ro[0]),
+                                "mxrv_off": grouped_paired(mx_rec[0], ro[0]) if mx_rec else None}
+        if per_run:
+            out["shared_breakdown"][str(s)] = per_run
     with open(os.path.join(X, "analysis.json"), "w") as f:
         json.dump(out, f, separators=(",", ":"))
     print("checked", checked, "per-puzzle records against their probes")
