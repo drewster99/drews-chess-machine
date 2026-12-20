@@ -58,7 +58,8 @@ enum NegativeAdvantageAuditCLI {
     static let soundLossCentipawns = 50
     static let schema = 1
 
-    private enum ExitCode: Int32 {
+    /// The command's exit statuses (the type doc lists them).
+    enum ExitCode: Int32 {
         case usage = 104
         case inputUnusable = 105
         case outputUnusable = 106
@@ -234,101 +235,109 @@ enum NegativeAdvantageAuditCLI {
         } catch {
             fail("error: \(error.localizedDescription)", code: .usage)
         }
-        let modelURL = options.modelURL, outURL = options.outURL, seed = options.seed
-        let batches = options.batches
-        let laterURLs = options.laterURLs, corpusArgument = options.corpusArgument
+        let corpusArgument = options.corpusArgument
         guard let corpusDirectory = DrewsChessMachineApp.resolveCorpusDirectory(corpusArgument) else {
             fail("error: no corpus.json at '\(corpusArgument)' or under \(CorpusPaths.corporaDir.path)", code: .inputUnusable)
         }
         do {
-            guard try FileSafety.existingItem(at: outURL) == nil else {
-                fail("error: \(outURL.path) exists; the audit is written to a new folder", code: .outputUnusable)
-            }
+            try run(options, corpusDirectory: corpusDirectory)
+        } catch let failure as Failure {
+            fail("error: \(failure.message)", code: failure.code)
         } catch {
-            fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
+            fail("error: \(error.localizedDescription)", code: .passFailed)
+        }
+        SessionLogger.shared.shutdown()
+        Darwin.exit(0)
+    }
+
+    /// A refusal or failure of the audit, with the exit status it ends the
+    /// command with.
+    struct Failure: Error, LocalizedError {
+        let message: String
+        let code: ExitCode
+
+        var errorDescription: String? { message }
+    }
+
+    /// `body`'s result; any error it throws becomes a `Failure` with `code`,
+    /// its message prefixed by `context` (a `Failure` passes unchanged).
+    private static func step<T>(_ code: ExitCode, _ context: String, _ body: () throws -> T) throws -> T {
+        do {
+            return try body()
+        } catch let failure as Failure {
+            throw failure
+        } catch {
+            throw Failure(message: context + error.localizedDescription, code: code)
+        }
+    }
+
+    /// The audit of `options` on the corpus at `corpusDirectory`, written to
+    /// `options.outURL` (`pushed_down.jsonl`, `report.json`), which must not
+    /// exist. The one path the command runs; throws a `Failure` naming the
+    /// exit status for every refusal. Blocks on the GPU (`runBlocking`):
+    /// call it from a thread outside Swift concurrency.
+    static func run(_ options: Options, corpusDirectory: URL) throws {
+        let modelURL = options.modelURL, outURL = options.outURL, seed = options.seed
+        let batches = options.batches
+        let laterURLs = options.laterURLs
+        let outExists = try step(.outputUnusable, "\(outURL.path): ") { try FileSafety.existingItem(at: outURL) != nil }
+        guard !outExists else {
+            throw Failure(message: "\(outURL.path) exists; the audit is written to a new folder", code: .outputUnusable)
         }
         let started = Date()
 
         // The snapshot, read once, and the trainer it is restored into.
-        let restored: Restored
-        do {
-            restored = try Restored.load(modelURL: modelURL, seed: seed)
-        } catch {
-            fail("error: \(modelURL.path): \(error.localizedDescription)", code: .inputUnusable)
-        }
+        let restored = try step(.inputUnusable, "\(modelURL.path): ") { try Restored.load(modelURL: modelURL, seed: seed) }
         let file = restored.file, identity = restored.identity, fileSHA256Before = restored.identity.fileSHA256
         let replayParams = restored.replayParams
         let trainer = restored.trainer, trainerStep = restored.trainerStep
-        let digestBefore: String
-        do {
-            digestBefore = try trainerDigest(trainer)
-        } catch {
-            fail("error: trainer state: \(error.localizedDescription)", code: .passFailed)
-        }
+        let digestBefore = try step(.passFailed, "trainer state: ") { try trainerDigest(trainer) }
         say("snapshot \(identity.modelID) at trainer step \(trainerStep) restored; filling the buffer")
 
         // The buffer and the batches.
         let batchSize = replayParams.trainingBatchSize
         let streamName = DCMStream.probe(name: "negadv_audit", trainerStep: trainerStep).name
-        let filled: FilledBuffer
-        do {
-            filled = try FilledBuffer.fill(corpusDirectory: corpusDirectory, options: options, restored: restored)
-        } catch {
-            fail("error: \(corpusDirectory.path): \(error.localizedDescription)", code: .inputUnusable)
+        let filled = try step(.inputUnusable, "\(corpusDirectory.path): ") {
+            try FilledBuffer.fill(corpusDirectory: corpusDirectory, options: options, restored: restored)
         }
         let buffer = filled.buffer
         let epsilon = Double(replayParams.trainer.policyLabelSmoothingEpsilon)
         let floatsPerBoard = file.architecture.inputPlanes * 64
         guard buffer.reconstructedStride == floatsPerBoard else {
-            fail("error: the buffer draws \(buffer.reconstructedStride) floats per board, the network reads \(floatsPerBoard)",
-                 code: .passFailed)
+            throw Failure(message: "the buffer draws \(buffer.reconstructedStride) floats per board, the network reads \(floatsPerBoard)",
+                          code: .passFailed)
         }
-        let audited: AuditedBatches
-        do {
-            audited = try auditBatches(batches, buffer: buffer, network: trainer.network, count: batchSize,
-                                       floatsPerBoard: floatsPerBoard, drawPenalty: replayParams.trainer.drawPenalty,
-                                       epsilon: epsilon, started: started)
-        } catch {
-            fail("error: \(error.localizedDescription)", code: .passFailed)
+        let audited = try step(.passFailed, "") {
+            try auditBatches(batches, buffer: buffer, network: trainer.network, count: batchSize,
+                             floatsPerBoard: floatsPerBoard, drawPenalty: replayParams.trainer.drawPenalty,
+                             epsilon: epsilon, started: started)
         }
         let pushed = audited.pushed, batchRows = audited.rows, samples = audited.samples
         let positiveNormTotal = audited.positiveNorm, negativeNormTotal = audited.negativeNorm
 
         // Probe isolation: the snapshot is unchanged, on disk and in the trainer.
-        do {
-            let digestAfter = try trainerDigest(trainer)
-            let fileAfter = try AblationRunFolder.fileSHA256(at: modelURL)
-            guard digestAfter == digestBefore, fileAfter == fileSHA256Before else {
-                fail("error: the snapshot changed during the audit (trainer \(digestBefore) → \(digestAfter), file "
-                     + "\(fileSHA256Before) → \(fileAfter)); nothing was written", code: .snapshotChanged)
-            }
-        } catch {
-            fail("error: re-reading the snapshot: \(error.localizedDescription)", code: .passFailed)
+        let (digestAfter, fileAfter) = try step(.passFailed, "re-reading the snapshot: ") {
+            (try trainerDigest(trainer), try AblationRunFolder.fileSHA256(at: modelURL))
+        }
+        guard digestAfter == digestBefore, fileAfter == fileSHA256Before else {
+            throw Failure(message: "the snapshot changed during the audit (trainer \(digestBefore) → \(digestAfter), file "
+                          + "\(fileSHA256Before) → \(fileAfter)); nothing was written", code: .snapshotChanged)
         }
 
         // Later checkpoints: does one rank the pushed-down move first?
-        let plays: [[Bool]], laterRows: [[String: Any]]
-        do {
-            (plays, laterRows) = try laterPlays(laterURLs, snapshot: file, snapshotStep: trainerStep, pushed: pushed)
-        } catch {
-            fail("error: later checkpoints: \(error.localizedDescription)", code: .inputUnusable)
+        let (plays, laterRows) = try step(.inputUnusable, "later checkpoints: ") {
+            try laterPlays(laterURLs, snapshot: file, snapshotStep: trainerStep, pushed: pushed)
         }
         let playedLater = pushed.indices.map { i in plays.contains { $0[i] } }
 
         // Soundness of the moves a later checkpoint plays (B1's rules).
-        let soundLoss: [Int: Int], engineReport: Any
-        do {
-            (soundLoss, engineReport) = try soundLosses(options: options, pushed: pushed, playedLater: playedLater)
-        } catch {
-            fail("error: Stockfish: \(error.localizedDescription)", code: .engineFailed)
+        let (soundLoss, engineReport) = try step(.engineFailed, "Stockfish: ") {
+            try soundLosses(options: options, pushed: pushed, playedLater: playedLater)
         }
 
         // The report.
-        let rows: Data, groups: [[String: Any]]
-        do {
-            (rows, groups) = try pushedRows(pushed, plays: plays, playedLater: playedLater, soundLoss: soundLoss)
-        } catch {
-            fail("error: encoding the rows: \(error.localizedDescription)", code: .outputUnusable)
+        let (rows, groups) = try step(.outputUnusable, "encoding the rows: ") {
+            try pushedRows(pushed, plays: plays, playedLater: playedLater, soundLoss: soundLoss)
         }
         var report = reportHeader(restored: restored, modelURL: modelURL, digestBefore: digestBefore, options: options,
                                   corpusID: filled.corpusID, corpusDirectory: corpusDirectory, buffer: buffer, feedTally: filled.feedTally,
@@ -344,17 +353,13 @@ enum NegativeAdvantageAuditCLI {
         report["sound_loss_centipawns"] = soundLossCentipawns
         report["groups"] = groups
         report["seconds"] = Date().timeIntervalSince(started)
-        do {
+        try step(.outputUnusable, "\(outURL.path): ") {
             _ = try FileSafety.createNewDirectory(at: outURL)
             _ = try FileSafety.writeNewFile(rows, at: outURL.appendingPathComponent("pushed_down.jsonl"))
             _ = try FileSafety.writeNewFile(try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys, .prettyPrinted]),
                                             at: outURL.appendingPathComponent("report.json"))
-        } catch {
-            fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
         }
         say(String(format: "done in %.0f s: %@", Date().timeIntervalSince(started), outURL.path))
-        SessionLogger.shared.shutdown()
-        Darwin.exit(0)
     }
 
     /// Whether `candidate` continues `snapshot`'s training: a later file of

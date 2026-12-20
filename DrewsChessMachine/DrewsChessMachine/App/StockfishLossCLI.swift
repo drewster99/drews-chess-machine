@@ -278,7 +278,7 @@ enum StockfishLossCLI {
                             return (state.rows, state.part)
                         }
                         if let part {
-                            try StockfishLoss.publishCachePart(part.rows, folder: cacheFolder, run: String(run), part: part.part)
+                            try await publishCachePart(part.rows, folder: cacheFolder, run: String(run), part: part.part)
                             say("\(collected.withLock { $0.done }) of \(queue.count) evaluated")
                         }
                     }
@@ -289,9 +289,37 @@ enum StockfishLossCLI {
             return all
         }
         let rest = collected.withLock { $0 }
-        try StockfishLoss.publishCachePart(rest.rows, folder: cacheFolder, run: String(run), part: rest.part)
+        try await publishCachePart(rest.rows, folder: cacheFolder, run: String(run), part: rest.part)
         for (key, score, best) in found { results[key] = (score, best) }
         return results
+    }
+
+    /// The one queue every cache part is encoded and written on.
+    ///
+    /// `evaluate` runs one task per engine on the cooperative pool, and a
+    /// part is `cachePartRows` JSON rows encoded and written through `FileSafety`
+    /// (a staged write, a full sync and an exclusive rename): long synchronous work
+    /// that would hold a cooperative thread while the other engines' tasks
+    /// wait to hand out their next job. Serial, so two parts reaching the
+    /// disk at once never compete for it; each part still has its own
+    /// name, so their order does not matter.
+    private static let cachePartPublishingQueue = DispatchQueue(label: "StockfishLossCLI.cachePartPublishing",
+                                                                qos: .userInitiated)
+
+    /// Publishes `rows` as a cache part (`StockfishLoss.publishCachePart`,
+    /// the one writer) on `cachePartPublishingQueue`, and returns once the
+    /// part is on disk or its write failed. The caller waits, as it did when
+    /// it wrote the part itself, so a part is published before its engine
+    /// takes another job: a crash loses at most the rows not yet in a part,
+    /// and a failed write still ends the run.
+    private static func publishCachePart(_ rows: [StockfishLoss.CacheRow], folder: URL, run: String, part: Int) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            cachePartPublishingQueue.async {
+                continuation.resume(with: Result {
+                    try StockfishLoss.publishCachePart(rows, folder: folder, run: run, part: part)
+                })
+            }
+        }
     }
 
     /// A child evaluation of `move` from `state`: terminal outcomes are

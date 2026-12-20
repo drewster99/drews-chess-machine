@@ -265,25 +265,21 @@ enum EvalCorpusCLI {
             fail("error: \(error.localizedDescription)", code: .outputUnusable)
         }
 
-        let selection: CorpusEvaluationGameSelection
-        let screening: GameScreening
+        let positions: SelectedPositions
         do {
-            let loaded = try loadSelectedGames(of: corpus, gameCount: options.gameCount, origin: options.origin)
-            selection = loaded.selection
-            screening = screen(loaded.games, firstGameIndex: selection.gameRange.lowerBound)
+            positions = try selectPositions(of: corpus, options: options)
         } catch {
             fail("error: corpus \(corpus.corpusID): \(error.localizedDescription)", code: .corpusUnusable)
         }
+        let selection = positions.selection
+        let screening = positions.screening
         guard screening.positionCount > 0 else {
             fail("error: none of the \(selection.requestedGames) selected game(s) has a replayable position "
                  + "(\(screening.skips.summary))", code: .corpusUnusable)
         }
-        // With --eval-reliability, the one ply each replayable game is scored at.
-        let selectedPlies = options.reliability ? reliabilityPlies(moveCounts: screening.games.map(\.record.moves.count)) : nil
-        let scoredPositions = selectedPlies?.count ?? screening.positionCount
         progress("corpus \(corpus.corpusID): games \(selection.gameRange.lowerBound)..<\(selection.gameRange.upperBound) "
                  + "of \(selection.corpusGames) (\(selection.origin.rawValue)); \(screening.games.count) game(s), "
-                 + "\(scoredPositions) position(s) to score; skipped: \(screening.skips.summary); "
+                 + "\(positions.scoredPositions) position(s) to score; skipped: \(screening.skips.summary); "
                  + "\(models.count) model(s)")
 
         /// Print one encoded line and append it to `--eval-out`; a failed
@@ -305,17 +301,10 @@ enum EvalCorpusCLI {
 
         var failedModels: [String] = []
         for model in models {
-            let started = DispatchTime.now()
             var lines: [Data] = []
             do {
-                let evaluations = try evaluate(modelURL: model, games: screening.games, selectedPlies: selectedPlies,
-                                               totalPositions: scoredPositions, affine: options.affine,
-                                               affineMeansRun: options.affineMeansRun)
-                let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000
-                for evaluation in evaluations {
-                    lines.append(try ProbeModelCLI.encodeLine(record(of: evaluation, modelURL: model, corpus: corpus,
-                                                                     selection: selection, screening: screening,
-                                                                     reliability: options.reliability, elapsedMs: elapsedMs)))
+                for object in try records(ofModel: model, on: positions, corpus: corpus, options: options) {
+                    lines.append(try ProbeModelCLI.encodeLine(object))
                 }
             } catch {
                 failedModels.append(model.path)
@@ -347,6 +336,47 @@ enum EvalCorpusCLI {
         }
         SessionLogger.shared.shutdown()
         Darwin.exit(0)
+    }
+
+    /// The positions one run scores, the same for every model and arm.
+    struct SelectedPositions {
+        let selection: CorpusEvaluationGameSelection
+        let screening: GameScreening
+        /// With `--eval-reliability`, the one ply each replayable game is
+        /// scored at (`reliabilityPlies`); nil scores every ply.
+        let selectedPlies: [Int]?
+        /// Positions each model scores: one per game with
+        /// `--eval-reliability`, else every replayable position.
+        var scoredPositions: Int { selectedPlies?.count ?? screening.positionCount }
+    }
+
+    /// Read and screen the selected games of `corpus` once, and choose the
+    /// plies `--eval-reliability` scores. A selection with no replayable
+    /// position is returned as is (the caller refuses it, naming the skips).
+    static func selectPositions(of corpus: GameCorpusReadOnlyView, options: Options) throws -> SelectedPositions {
+        let loaded = try loadSelectedGames(of: corpus, gameCount: options.gameCount, origin: options.origin)
+        let screening = screen(loaded.games, firstGameIndex: loaded.selection.gameRange.lowerBound)
+        let selectedPlies = options.reliability ? reliabilityPlies(moveCounts: screening.games.map(\.record.moves.count)) : nil
+        return SelectedPositions(selection: loaded.selection, screening: screening, selectedPlies: selectedPlies)
+    }
+
+    /// One model's output records (`"event":"eval"`): the plain network's,
+    /// then one per affine arm, each timed from this call's start. The one
+    /// path from a model file to its lines; `runAndExit` encodes and emits
+    /// them. Blocks on the forward passes (`runBlocking`): call it from a
+    /// thread outside Swift concurrency, as `runAndExit` does from the main
+    /// thread.
+    static func records(ofModel model: URL, on positions: SelectedPositions, corpus: GameCorpusReadOnlyView,
+                        options: Options) throws -> [[String: Any]] {
+        let started = DispatchTime.now()
+        let evaluations = try evaluate(modelURL: model, games: positions.screening.games, selectedPlies: positions.selectedPlies,
+                                       totalPositions: positions.scoredPositions, affine: options.affine,
+                                       affineMeansRun: options.affineMeansRun)
+        let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000
+        return evaluations.map { evaluation in
+            record(of: evaluation, modelURL: model, corpus: corpus, selection: positions.selection,
+                   screening: positions.screening, reliability: options.reliability, elapsedMs: elapsedMs)
+        }
     }
 
     private static func progress(_ message: String) {

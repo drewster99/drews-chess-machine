@@ -41,7 +41,8 @@ enum ConceptProbeCLI {
     static let replayRelativeTolerance = 1e-9
     static let controlStreamName = "concept_probe.control"
 
-    private enum ExitCode: Int32 {
+    /// The command's exit statuses (the type doc lists them).
+    enum ExitCode: Int32 {
         case usage = 145
         case inputUnusable = 146
         case outputUnusable = 147
@@ -82,18 +83,47 @@ enum ConceptProbeCLI {
             fail("error: \(error.localizedDescription)", code: .usage)
         }
         do {
-            guard try FileSafety.existingItem(at: outURL) == nil else {
-                fail("error: \(outURL.path) exists; probes are written to a new folder", code: .outputUnusable)
-            }
+            try run(modelURL: modelURL, sampleURL: sampleURL, statsURL: statsURL, outURL: outURL, seed: seed)
+        } catch let failure as Failure {
+            fail("error: \(failure.message)", code: failure.code)
         } catch {
-            fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
+            fail("error: \(error.localizedDescription)", code: .passFailed)
+        }
+        SessionLogger.shared.shutdown()
+        Darwin.exit(0)
+    }
+
+    /// A refusal or failure of the probes, with the exit status it ends the
+    /// command with.
+    struct Failure: Error, LocalizedError {
+        let message: String
+        let code: ExitCode
+
+        var errorDescription: String? { message }
+    }
+
+    /// The probes of the model at `modelURL` over the sample at `sampleURL`,
+    /// checked against the F3 statistics at `statsURL`, written to `outURL`
+    /// (`manifest.json`, `probes.json`), which must not exist. The one path
+    /// the command runs; throws a `Failure` naming the exit status for every
+    /// refusal, and writes nothing unless every site passed. Blocks on the
+    /// GPU: call it from a thread outside Swift concurrency.
+    static func run(modelURL: URL, sampleURL: URL, statsURL: URL, outURL: URL, seed: UInt64) throws {
+        let outExists: Bool
+        do {
+            outExists = try FileSafety.existingItem(at: outURL) != nil
+        } catch {
+            throw Failure(message: "\(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
+        }
+        guard !outExists else {
+            throw Failure(message: "\(outURL.path) exists; probes are written to a new folder", code: .outputUnusable)
         }
         let started = Date()
         let inputs: Inputs
         do {
             inputs = try Inputs.open(modelURL: modelURL, sampleURL: sampleURL, statsURL: statsURL)
         } catch {
-            fail("error: \(error.localizedDescription)", code: .inputUnusable)
+            throw Failure(message: error.localizedDescription, code: .inputUnusable)
         }
         let networks: ActivationReadbackNetworks
         do {
@@ -101,21 +131,21 @@ enum ConceptProbeCLI {
             // edited manifest cannot drop a site (the input-only control) or
             // all of them.
             networks = try ActivationReadbackNetworks(file: inputs.file, sites: nil, label: "ConceptProbeCLI.readback")
-            let catalog = networks.sites.map { "\($0.id)/\($0.unitCount)/\($0.squaresPerUnit)" }
-            let recorded = inputs.stored.manifest.sites.map { "\($0.site)/\($0.units)/\($0.squares)" }
-            guard catalog == recorded else {
-                fail("error: the statistics' sites (\(recorded.count)) are not the model's catalog (\(catalog.count))",
-                     code: .inputUnusable)
-            }
         } catch {
-            fail("error: readback networks: \(error.localizedDescription)", code: .passFailed)
+            throw Failure(message: "readback networks: \(error.localizedDescription)", code: .passFailed)
+        }
+        let catalog = networks.sites.map { "\($0.id)/\($0.unitCount)/\($0.squaresPerUnit)" }
+        let recorded = inputs.stored.manifest.sites.map { "\($0.site)/\($0.units)/\($0.squares)" }
+        guard catalog == recorded else {
+            throw Failure(message: "the statistics' sites (\(recorded.count)) are not the model's catalog (\(catalog.count))",
+                          code: .inputUnusable)
         }
         say("\(inputs.positions.count) positions; labels and the control task (seed \(seed))")
         let labels: BoardLabels
         do {
             labels = try BoardLabels.make(inputs.positions, seed: seed)
         } catch {
-            fail("error: board labels: \(error.localizedDescription)", code: .inputUnusable)
+            throw Failure(message: "board labels: \(error.localizedDescription)", code: .inputUnusable)
         }
         var siteResults: [[String: Any]] = []
         var replay: [[String: Any]] = []
@@ -128,9 +158,9 @@ enum ConceptProbeCLI {
                 say(String(format: "%@ done (%.0f s; %.0f s total)", site.id.description,
                            Date().timeIntervalSince(siteStarted), Date().timeIntervalSince(started)))
             } catch let error as ReplayMismatch {
-                fail("error: \(site.id): \(error.message); nothing was written", code: .replayFailed)
+                throw Failure(message: "\(site.id): \(error.message); nothing was written", code: .replayFailed)
             } catch {
-                fail("error: \(site.id): \(error.localizedDescription)", code: .passFailed)
+                throw Failure(message: "\(site.id): \(error.localizedDescription)", code: .passFailed)
             }
         }
         let manifest: [String: Any] = [
@@ -156,11 +186,9 @@ enum ConceptProbeCLI {
             _ = try FileSafety.writeNewFile(try JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys, .prettyPrinted]),
                                             at: outURL.appendingPathComponent("manifest.json"))
         } catch {
-            fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
+            throw Failure(message: "\(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
         }
         say(String(format: "done in %.0f s: %@", Date().timeIntervalSince(started), outURL.path))
-        SessionLogger.shared.shutdown()
-        Darwin.exit(0)
     }
 
     /// The model, sample and statistics, checked against one another.
