@@ -123,3 +123,6 @@ Pipeline changes (all still run by `hourly.sh`):
 - `charts.js`: bar charts take `rowHeight`; a bar keeps its series' slot when another series has no bar in that group.
 - `documentation/dashboards/registry.json`: POC-A segment 1 (session log `dcm_log_20261219-225421.txt`), values from
   `replay.py derive-registry`.
+- `probe_all.py` also runs `--analyze-engram` (DCM-3204-2a118779) once on every new whole-thousand POC-A checkpoint →
+  `analyze-engram/ae-poc-a-step<N>.txt` / `.json`; a failing analyzer run is logged and does not fail the probe pass.
+  `hourly.sh` now commits `analyze-engram/` too (from its next restart; the running loop keeps its old list).
