@@ -133,8 +133,10 @@ def sci(v):
     m, e = f"{v:.0e}".split("e"); return f"{m}·10<sup>{int(e)}</sup>"
 
 # ---------- charts ----------
+# R-mxrv runs to 1,000,000; draw it as far as the furthest ray run, so every ray run has its baseline beside it.
+RAYS_LAST_STEP = max(r["step"] for run in RAYS for r in rows(run, True))
 c_abs = chart("c-abs", {"yLabel": "large-set puzzle pElo", "height": 300, "series":
-    [{"name": "R-mxrv (no memory)", "color": "--fg", "points": [[r["step"], round(r["pelo"], 1)] for r in A["rmxrv"]["rows"] if r["step"] <= 91000], "width": 2.4}] +
+    [{"name": "R-mxrv (no memory)", "color": "--fg", "points": [[r["step"], round(r["pelo"], 1)] for r in A["rmxrv"]["rows"] if r["step"] <= RAYS_LAST_STEP], "width": 2.4}] +
     [{"name": NAME[r], "color": COLOR[r], "points": pts(r, safe(lambda x: x["intact_pelo"]))} for r in RAYS]})
 
 def delta_chart(cid, runs, f, ylab, signed=True, digits=1, smooth=True, xmax=None):
@@ -439,7 +441,7 @@ a {{ color:var(--accent) }}
 
 <h2>1 · No run ends measurably stronger than R-mxrv</h2>
 <div class="two">
-<figure><h3>Ray runs against R-mxrv</h3>{c_abs}<figcaption>Large-set pElo at every 1,000-step checkpoint. The four curves sit on top of each other.</figcaption></figure>
+<figure><h3>Ray runs against R-mxrv</h3>{c_abs}<figcaption>Large-set pElo at every 1,000-step checkpoint. R-mxrv is drawn first, so a ray run covers it wherever the two agree; Rays, Rays-tall, Early rays-tall and Rays-file stopped early, and file-every-block is the only ray run past them.</figcaption></figure>
 <figure><h3>Difference from R-mxrv, ray runs</h3>{c_net}<figcaption>Each run's pElo minus R-mxrv's at the same step, centered 5-checkpoint mean.</figcaption></figure>
 </div>
 <figure><h3>Difference from R-mxrv, POC runs</h3>{c_net_poc}<figcaption>Same measure for the patch-memory proof-of-concept runs. POC-B and POC-C (standard-init W_V, memory loud from step 1) run below R-mxrv; POC-D and POC-E are left out (their memory was nearly silent and they stay within ±6 pElo of R-mxrv).</figcaption></figure>
