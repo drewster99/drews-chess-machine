@@ -2994,7 +2994,9 @@
           "games_base": 0,
           "elapsed_base_sec": 0.0,
           "wall_base_sec": 0.0,
-          "device": "M5 Max"
+          "device": "M5 Max",
+          "model_id": "20261220-3029-Gzrh",
+          "segment_id": "7CF5E090-8969-4CEE-B045-09BED9270C54"
         }
       ]
     }
