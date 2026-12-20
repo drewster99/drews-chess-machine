@@ -177,12 +177,26 @@ def rel_chart(cid, runs):
     for r in runs:
         p, b = band_series(r, "intact_vs_off")
         series.append({"name": NAME[r], "color": COLOR[r], "points": p, "band": b, "markers": len(p) < 12})
-        # Control: R-mxrv (no memory, same batches) minus this run's memory-off network at the same step. Where the
-        # solid line sits on its dashed control, the memory only gives back what the trunk under it did not learn.
-        c = [[x["step"], round(x["mxrv_pelo"] - x["off_pelo"], 2)] for x in drawn_rows(r)
-             if x.get("mxrv_pelo") is not None and x.get("off_pelo") is not None]
-        series.append({"name": f"{NAME[r]}: R-mxrv − memory off", "color": COLOR[r], "points": c, "dash": True, "markers": len(c) < 12})
     return chart(cid, {"yLabel": "pElo, memory on minus memory off", "zero": True, "signed": True, "series": series, "height": 280})
+
+def trio_chart(cid, run):
+    """One run's absolute large-set pElo with memory on and off, beside the baseline R-mxrv at the same steps
+    (5-checkpoint centred means), so the baseline is drawn as itself rather than inside a difference."""
+    rs = [x for x in drawn_rows(run) if x.get("mxrv_pelo") is not None]
+    line = lambda key: rolling([[x["step"], round(x[key], 1)] for x in rs if x.get(key) is not None])
+    return chart(cid, {"yLabel": "large-set pElo (5-checkpoint mean)", "height": 220, "digits": 1, "series": [
+        {"name": "R-mxrv (baseline)", "color": "--fg", "points": line("mxrv_pelo"), "width": 2.4},
+        {"name": f"{NAME[run]}, memory on", "color": COLOR[run], "points": line("intact_pelo")},
+        {"name": f"{NAME[run]}, memory off", "color": COLOR[run], "points": line("off_pelo"), "dash": True}]})
+
+
+def trio_grid(runs):
+    cells = "".join(f"<figure><h3>{NAME[r]}</h3>{trio_chart('c-trio-' + r, r)}</figure>" for r in runs)
+    return f'<div class="grid2">{cells}</div>'
+
+
+trio_rays = trio_grid(RAYS)
+trio_pocs = trio_grid(["poc-b", "poc-c", "poc-d", "poc-e", "poc-f", "poc-g", "poc-h"])
 
 c_rel = rel_chart("c-rel", RAYS)
 c_rel_poc = rel_chart("c-rel-poc", ["poc-b", "poc-c", "poc-f", "poc-g", "poc-h"])
@@ -222,7 +236,7 @@ SET_LABEL = {"rank": "rank", "file": "file", "diagonal": "diagonal", "antidiagon
 
 def set_bars(cid, runs, names, mode, xlab, step=None):
     """Per feature set (or branch): drop = intact minus that set zeroed; only = that set alone minus memory off. Two
-    reference rows per run: all memory (intact minus off) and the control, R-mxrv minus the same memory-off network."""
+    reference rows per run: all memory (intact minus off) and the run against the baseline, memory on minus R-mxrv."""
     picked = [(r, set_row(r, step)) for r in runs]
     picked = [(r, row) for r, row in picked if row]
     groups = []
@@ -235,8 +249,8 @@ def set_bars(cid, runs, names, mode, xlab, step=None):
                 bars.append(pelo_bar(i, pr))
         groups.append({"label": SET_LABEL[d], "bars": bars})
     groups.append({"label": "all memory (on − off)", "bars": [pelo_bar(i, row["intact_vs_off"]) for i, (_, row) in enumerate(picked)]})
-    groups.append({"label": "control: R-mxrv − off", "bars": [pelo_bar(i, neg(row["off_vs_mxrv"])) for i, (_, row) in enumerate(picked)
-                                                              if row.get("off_vs_mxrv")]})
+    groups.append({"label": "memory on − R-mxrv (baseline)", "bars": [pelo_bar(i, row["intact_vs_mxrv"]) for i, (_, row) in enumerate(picked)
+                                                                      if row.get("intact_vs_mxrv")]})
     return chart(cid, {"kind": "bar", "xLabel": xlab, "signed": True, "labelWidth": 170,
                        "series": [{"name": f"{NAME[r]} (step {row['step']:,})", "color": COLOR[r]} for r, row in picked], "groups": groups})
 
@@ -260,9 +274,9 @@ def sets_over_time(cid, run, names):
         series.append({"name": f"drop {SET_LABEL[d]}", "color": SET_COLOR[d], "points": p, "markers": len(p) < 30})
     p = [[x["step"], round(x["intact_pelo"] - x["off_pelo"], 2)] for x in drawn_rows(run) if x.get("off_pelo") is not None]
     series.append({"name": "all memory off", "color": "--muted", "points": p})
-    c = [[x["step"], round(x["mxrv_pelo"] - x["off_pelo"], 2)] for x in drawn_rows(run)
-         if x.get("off_pelo") is not None and x.get("mxrv_pelo") is not None]
-    series.append({"name": "control: R-mxrv − memory off", "color": "--fg", "points": c, "dash": True})
+    c = [[x["step"], round(x["intact_pelo"] - x["mxrv_pelo"], 2)] for x in drawn_rows(run)
+         if x.get("intact_pelo") is not None and x.get("mxrv_pelo") is not None]
+    series.append({"name": "memory on − R-mxrv (baseline)", "color": "--fg", "points": c, "dash": True})
     return chart(cid, {"yLabel": "pElo lost", "zero": True, "signed": True, "series": series, "height": 250})
 
 
@@ -298,20 +312,20 @@ THEME_LABEL = {k: n for k, n, _ in THEMES}
 
 
 def breakdown_bars(cid, entries, kind, order, xlab, labels=None, label_width=100):
-    """Memory on − off per group, each run beside its control (R-mxrv − that run's memory off, faint).
-    entries: [(run, series name, {"on_off": groups, "mxrv_off": groups or None})]."""
+    """Memory on − off per group, each run beside its network against the baseline (memory on − R-mxrv, faint).
+    entries: [(run, series name, {"on_off": groups, "on_mxrv": groups or None})]."""
     series, groups = [], []
     for r, name, _ in entries:
         series.append({"name": name, "color": COLOR[r]})
-        series.append({"name": f"{name}: R-mxrv − memory off", "color": COLOR[r], "faint": True})
+        series.append({"name": f"{name}: memory on − R-mxrv", "color": COLOR[r], "faint": True})
     for k in order:
         bars = []
         for i, (r, _, d) in enumerate(entries):
             a, b, n = d["on_off"][kind][k]
             bars.append({"series": 2 * i, **paired_bar(a, b, n, f"{n:,} puzzles: {a} solved only with memory, {b} only without")})
-            if d.get("mxrv_off"):
-                a, b, n = d["mxrv_off"][kind][k]
-                bars.append({"series": 2 * i + 1, **paired_bar(a, b, n, f"{n:,} puzzles: {a} solved only by R-mxrv, {b} only by the memory-off network")})
+            if d.get("on_mxrv"):
+                a, b, n = d["on_mxrv"][kind][k]
+                bars.append({"series": 2 * i + 1, **paired_bar(a, b, n, f"{n:,} puzzles: {a} solved only with memory, {b} only by R-mxrv")})
         groups.append({"label": (labels or {}).get(k, k), "bars": bars})
     spec = {"kind": "bar", "xLabel": xlab, "signed": True, "digits": 2, "labelWidth": label_width, "series": series, "groups": groups}
     if len(series) > 6:
@@ -546,23 +560,22 @@ def gate_range(runs):
 
 
 def ci_cells(entries, kind, order):
-    """Over every run × group cell drawn: how many on − off intervals lie above zero, and how many overlap the
-    control's interval (memory gives back about what the trunk lost)."""
+    """Over every run × group cell drawn: how many on − off intervals lie above zero, and how many memory on −
+    R-mxrv intervals do (a net gain over the baseline)."""
     above = overlap = n = 0
     for _, _, d in entries:
         for k in order:
             on = paired_bar(*d["on_off"][kind][k], "")
             n += 1
             above += on["lo"] > 0
-            if d.get("mxrv_off"):
-                c = paired_bar(*d["mxrv_off"][kind][k], "")
-                overlap += on["lo"] <= c["hi"] and c["lo"] <= on["hi"]
+            if d.get("on_mxrv"):
+                overlap += paired_bar(*d["on_mxrv"][kind][k], "")["lo"] > 0
     return above, overlap, n
 
 
 def cells_text(entries, kind, order):
     above, overlap, n = ci_cells(entries, kind, order)
-    return f"{above} of {n} run × group cells have an on − off interval above zero; in {overlap} of {n} it overlaps the control's interval"
+    return f"{above} of {n} run × group cells have an on − off interval above zero; {overlap} of {n} have a memory on − R-mxrv interval above zero"
 
 
 feb_set_row = set_row("file-every-block")
@@ -627,7 +640,7 @@ def poc_a_section():
         trs += (f"<tr><td class=n>{r['step']:,}</td><td class=n>{u1(r['intact_pelo'])}</td><td class=n>{u1(r['off_pelo'])}</td>"
                 f"<td class=n>{u1(mx_same)}</td><td class=n>{cell(v)}</td><td class=n>{cell(vm)}</td><td class=n>{cell(om and neg(om))}</td>"
                 f"<td class=n>{f1(v['d_nll'] if v else None, 4)}</td></tr>")
-    table = f"""<div class="tablebox"><table><thead><tr><th>Step</th><th>pElo, memory on</th><th>pElo, memory off</th><th>R-mxrv (control)</th><th>On − off</th><th>On − R-mxrv</th><th>R-mxrv − off (control)</th><th>NLL gain on − off</th></tr></thead>
+    table = f"""<div class="tablebox"><table><thead><tr><th>Step</th><th>pElo, memory on</th><th>pElo, memory off</th><th>R-mxrv (baseline)</th><th>On − off</th><th>On − R-mxrv</th><th>R-mxrv − off</th><th>NLL gain on − off</th></tr></thead>
 <tbody>{trs}</tbody></table></div>
 <p class="muted">All columns probed with DCM-2833 on the {A['n_puzzles']:,}-puzzle set. Differences are paired, ± 95% interval, McNemar z in brackets; "–" where R-mxrv has no checkpoint at that step (420,828). NLL gain positive: memory on is better.</p>"""
     # Trajectory: POC-A on and off beside R-mxrv (same build), and the paired differences with the control.
@@ -746,6 +759,7 @@ figcaption {{ font-size:0.88rem; line-height:1.5; max-width:80ch }}
 .legend {{ list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px 16px; font-size:0.86rem }}
 .legend li {{ display:flex; align-items:center; gap:6px }}
 .key-line {{ width:18px; height:0; border-top:2.5px solid var(--c); display:inline-block }}
+.grid2 {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:16px }}
 .key-line.dash {{ border-top-style:dashed }}
 .key-box {{ width:12px; height:12px; border-radius:3px; background:var(--c); display:inline-block }}
 .grid {{ stroke:var(--rule); stroke-width:1 }}
@@ -827,7 +841,7 @@ a {{ color:var(--accent) }}
 <li><b>Same build for every comparison.</b> All ray runs, file-every-block and the R-mxrv checkpoints they are paired with were probed with one frozen build (DCM-2896-036c2a81), so a paired difference is the networks', not the builds'. Each probe writes a per-puzzle record (rank of the right move and its NLL); every paired statistic is computed from those records, and each record is checked against its probe's own totals.</li>
 <li><b>pElo</b> is the maximum-likelihood rating E with Σ<sub>i</sub> p<sub>i</sub>(E) = puzzles solved, p<sub>i</sub>(E) = 1 / (1 + 10<sup>(R<sub>i</sub> − E)/400</sup>), R<sub>i</sub> the puzzle's rating; "solved" means the network's top move is the puzzle's move. A pElo difference is always the two probes' own values; its interval linearises at E: dE ≈ (solves<sub>A</sub> − solves<sub>B</sub>) / D, D = Σ p<sub>i</sub>′(E), standard error √(b + c − (b − c)²/n) / D, with b and c the puzzles only A or only B solves.</li>
 <li><b>McNemar z</b> = (b − c) / √(b + c). <b>NLL</b> differences: mean of the per-puzzle difference, standard error sd / √n.</li>
-<li><b>The control.</b> R-mxrv is the same network without memory, from the same step-0 weights, run seed and batches (batch hashes match). Charts of a difference from R-mxrv draw it as the labelled zero line; charts of memory on minus off add, dashed or faint, R-mxrv minus the same memory-off network, which shows how much the trunk under the memory lags a trunk that never had one.</li>
+<li><b>The control.</b> R-mxrv is the same network without memory, from the same step-0 weights, run seed and batches (batch hashes match). Charts of a difference from R-mxrv draw it as the labelled zero line; charts and bars of memory on minus off add, dashed or faint, memory on minus R-mxrv: the run against the baseline itself. Per-run charts draw R-mxrv's own pElo beside memory on and memory off.</li>
 <li><b>Steps.</b> Trajectory charts use every whole-thousand checkpoint and each run's last checkpoint; lines marked "5-checkpoint mean" are centred rolling means, the policy-loss chart a 9-line mean of step lines. Comparisons between runs use the steps they share (90,000 for all five ray runs, 113,000 for the three that trained that far, 515,000 for file-every-block); "last checkpoint" tables use each run's own last checkpoint.</li>
 <li><b>Training telemetry</b> (gate, contribution ratio, W_V norm, gradient share, row norms and usage, losses) comes from each run's session-log step lines ([ENGRAM], [REPLAY]) every 1,000 steps, parsed by <code>telemetry.py</code>.</li>
 <li><b>Themes and ratings.</b> Each puzzle carries the one theme it was sampled under (13 themes) and its Lichess rating; group bars are paired solve-rate differences, (b − c) / n with standard error √(b + c − (b − c)²/n) / n. Theme descriptions are Lichess's own (<code>lila/translation/source/puzzleTheme.xml</code>). Breakdowns are drawn at the shared steps and at each run's latest whole-thousand checkpoint that has both its own intact and memory-off records and an R-mxrv record from the same build.</li>
@@ -851,19 +865,24 @@ a {{ color:var(--accent) }}
 <h2>2 · The ray memories are used</h2>
 <p>Inside its own network the ray memory matters at every checkpoint from the first few thousand steps on: memory off loses {mag(rr['rel_all'])} pElo on average across all of Rays' checkpoints, {mag(rt['rel_all'])} for Rays-tall and {mag(er['rel_all'])} for Early rays-tall, and memory on beats memory off at {rr['pos_rel'] + rt['pos_rel'] + er['pos_rel']} of their {rr['n'] + rt['n'] + er['n']} checkpoints. The patch memories of the POC runs are not useful: POC-B and POC-C do better with their memory switched off at every checkpoint, POC-G and POC-H are slightly better off without it (memory on wins at {stats['poc-g']['pos_rel']} of {stats['poc-g']['n']} and {stats['poc-h']['pos_rel']} of {stats['poc-h']['n']} checkpoints, by {mag(stats['poc-g']['rel_all'])} and {mag(stats['poc-h']['rel_all'])} pElo on average), and POC-F sits on zero.</p>
 <div class="two">
-<figure><h3>Memory on minus memory off, ray runs</h3>{c_rel}<figcaption>Same network, tables zeroed. Shaded: paired 95% interval over the {A['n_puzzles']:,} puzzles. Dashed (control): R-mxrv, trained without memory on the same batches, minus that run's memory-off network; where a solid line meets its dashed line, the memory only gives back what the trunk under it failed to learn.</figcaption></figure>
-<figure><h3>Memory on minus memory off, POC runs</h3>{c_rel_poc}<figcaption>Dashed: the R-mxrv control as above. POC-B and POC-C: memory loud from step 1 hurts. POC-C's 100× table learning rate barely trained its tables (2.2% of rows moved more than 1% by step 13,000; gate mean 0.49 throughout), so its memory stayed fixed random noise added after block 1; switched off, it is better at every checkpoint, but only by about 3 pElo after step 6,000, against a gap of about 19 to R-mxrv: most of the loss is a weaker trunk. POC-G and H: a small, steady cost. POC-F: nothing. POC-D and E (W_V std 0.02) are drawn below.</figcaption></figure>
+<figure><h3>Memory on minus memory off, ray runs</h3>{c_rel}<figcaption>Same network, tables zeroed. Shaded: paired 95% interval over the {A['n_puzzles']:,} puzzles. This measures the memory inside its own network; the baseline comparison is in the per-run charts below.</figcaption></figure>
+<h3>Memory on, memory off and the baseline, per ray run</h3>
+<p class="muted">Absolute large-set pElo at the same steps: R-mxrv (white, the baseline: same network without memory, same step-0 weights, seed and batches), the run with its memory (solid) and the same network with its tables zeroed (dashed). On above R-mxrv is a net gain; on above off with both below R-mxrv means the memory only makes up for a weaker trunk.</p>
+{trio_rays}
+<figure><h3>Memory on minus memory off, POC runs</h3>{c_rel_poc}<figcaption>POC-B and POC-C: memory loud from step 1 hurts. POC-C's 100× table learning rate barely trained its tables (2.2% of rows moved more than 1% by step 13,000; gate mean 0.49 throughout), so its memory stayed fixed random noise added after block 1; switched off, it is better at every checkpoint, but only by about 3 pElo after step 6,000, against a gap of about 19 to R-mxrv: most of the loss is a weaker trunk. POC-G and H: a small, steady cost. POC-F: nothing. POC-D and E (W_V std 0.02) are drawn below.</figcaption></figure>
 </div>
-<figure><h3>Memory on minus memory off, POC-D and POC-E</h3>{c_rel_poc_quiet}<figcaption>Near-silent W_V (std 0.02): the memory is worth nothing measurable either way; dashed: the R-mxrv control.</figcaption></figure>
+<figure><h3>Memory on minus memory off, POC-D and POC-E</h3>{c_rel_poc_quiet}<figcaption>Near-silent W_V (std 0.02): the memory is worth nothing measurable either way.</figcaption></figure>
+<h3>Memory on, memory off and the baseline, per POC run</h3>
+{trio_pocs}
 
 <h2>3 · Almost all of it is the file rays</h2>
 <p>Zeroing one direction's tables costs only what that direction carried. In Rays and Rays-tall the file tables carry nearly the whole memory: dropping files alone costs about what switching everything off costs, and keeping files alone recovers about all of it. Rank rays are worth nothing, diagonals a point or two. Early rays-tall, inserted after block 2, spreads a smaller benefit across file, diagonal and rank.</p>
 <div class="two">
-<figure><h3>Drop one direction, step 90,000</h3>{c_drop}<figcaption>Intact minus intact-without-that-direction, for the three four-direction runs at the step all three reached. "All memory" is memory on minus off; "control" is R-mxrv minus the same memory-off network (both probed with DCM-2896). Error bars: paired 95% interval; hover a bar for NLL and McNemar z.</figcaption></figure>
+<figure><h3>Drop one direction, step 90,000</h3>{c_drop}<figcaption>Intact minus intact-without-that-direction, for the three four-direction runs at the step all three reached. "All memory" is memory on minus off; "memory on − R-mxrv" is the run against the baseline (both probed with DCM-2896). Error bars: paired 95% interval; hover a bar for NLL and McNemar z.</figcaption></figure>
 <figure><h3>Keep only one direction, step 90,000</h3>{c_only}<figcaption>Only-that-direction minus memory off, same checkpoints; "all memory" and the control as on the left.</figcaption></figure>
 </div>
 <h3>Every set ablation over training</h3>
-<p class="muted">pElo lost when one set's tables are zeroed, at every multiple of 10,000 steps and at each run's last checkpoint; gray: all memory off (on − off, every checkpoint); black dashed: the control, R-mxrv minus the same memory-off network (R-mxrv's own probes).</p>
+<p class="muted">pElo lost when one set's tables are zeroed, at every multiple of 10,000 steps and at each run's last checkpoint; gray: all memory off (on − off, every checkpoint); black dashed: memory on minus R-mxrv, the run against the baseline.</p>
 <div class="two">
 {"".join(f"<figure><h3>{NAME[r]}</h3>{c}</figure>" for r, c in c_sets_time.items() if r in RAYS4)}
 </div>
@@ -891,7 +910,7 @@ a {{ color:var(--accent) }}
 <p class="callout">A trajectory difference can look decisive on a paired puzzle test. At step {hpair['step']:,} POC-H beats R-mxrv by {f1(hpair['intact_vs_mxrv']['d_pelo'])} pElo with McNemar z {hpair['intact_vs_mxrv']['mcnemar_z']:+.1f}, yet its memory is worth {f1(hpair['intact_vs_off']['d_pelo'])} and its memory-off trunk beats R-mxrv by {f1(hpair['off_vs_mxrv']['d_pelo'])}: the lead belongs to where its training happened to wander, not to Engram. The on − off ablation is the clean test of what a memory does; the comparison with R-mxrv measures that plus drift.</p>
 
 <h2>5 · Where the ray memory helps</h2>
-<p>Each chart below shows, per puzzle group, the solve rate with memory on minus memory off (solid) beside the control (faint): R-mxrv, trained without memory on the same batches, minus the same memory-off network, on the same puzzles. Where the two bars match, the memory gives back what its trunk failed to learn and no more. Bars: paired 95% intervals; hover for the counts. Runs are compared at the steps they share (90,000: all five ray runs; 113,000: the three that trained that far; 515,000: File every block), then each at its latest checkpoint that has an R-mxrv pair.</p>
+<p>Each chart below shows, per puzzle group, the solve rate with memory on minus memory off (solid) beside the same network against the baseline (faint): memory on minus R-mxrv, trained without memory on the same batches, on the same puzzles. A solid bar above zero means the memory is used in that group; a faint bar above zero means the run beats the baseline there. Bars: paired 95% intervals; hover for the counts. Runs are compared at the steps they share (90,000: all five ray runs; 113,000: the three that trained that far; 515,000: File every block), then each at its latest checkpoint that has an R-mxrv pair.</p>
 <h3>By puzzle rating</h3>
 <div class="two">
 {"".join(f"<figure><h3>By puzzle rating at step {s:,}</h3>{c}<figcaption>{cells_text(shared_entries(s), 'rating_bins', A['rating_bins'])}.</figcaption></figure>" for s, c in c_bins_shared.items())}

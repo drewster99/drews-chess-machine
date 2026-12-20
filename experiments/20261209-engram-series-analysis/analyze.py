@@ -276,7 +276,8 @@ def main():
             ri_l, ro_l = load_bin(run, s, "intact", build), load_bin(run, s, "off", build)
             rm_l = load_bin("rmxrv", s, "intact", pair_build(run))
             if ri_l and ro_l and rm_l:
-                latest = {"step": s, "on_off": grouped_paired(ri_l[0], ro_l[0]), "mxrv_off": grouped_paired(rm_l[0], ro_l[0])}
+                latest = {"step": s, "on_off": grouped_paired(ri_l[0], ro_l[0]), "mxrv_off": grouped_paired(rm_l[0], ro_l[0]),
+                          "on_mxrv": grouped_paired(ri_l[0], rm_l[0])}
                 break
         out["runs"][run] = {"stem": stem, "build": build, "sets": [n for n, _ in sets] if sets else None,
                             "rows": rows, "final_step": final, "final_breakdown": fb, "latest_breakdown": latest,
@@ -301,7 +302,8 @@ def main():
             ri, ro = load_bin(run, s, "intact", build), load_bin(run, s, "off", build)
             if ri and ro:
                 per_run[run] = {"on_off": grouped_paired(ri[0], ro[0]),
-                                "mxrv_off": grouped_paired(mx_rec[0], ro[0]) if mx_rec else None}
+                                "mxrv_off": grouped_paired(mx_rec[0], ro[0]) if mx_rec else None,
+                                "on_mxrv": grouped_paired(ri[0], mx_rec[0]) if mx_rec else None}
         if per_run:
             out["shared_breakdown"][str(s)] = per_run
     # R-mxrv's probes under each pair build (pElo, NLL per step), for charts that draw the control beside a run probed
