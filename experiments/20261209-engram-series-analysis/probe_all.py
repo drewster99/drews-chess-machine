@@ -76,6 +76,31 @@ POC_A_PAIR_BUILD = "DCM-2833-4af774d5"
 PAIR_BUILD_FOR_RUN = {"poc-a": POC_A_PAIR_BUILD}
 
 lock = threading.Lock()
+# POC-A's tables at every new checkpoint, for section 7: --analyze-engram (row drift from the rebuilt initial rows, row
+# sharing) with a frozen build that has it. One run per checkpoint, written once, never replaced.
+ANALYZER_BUILD = "DCM-3204-2a118779"
+ANALYZER_RUNS = {"poc-a": "20261204-engram-poc-a-latest"}
+
+
+def analyze_engram_new():
+    failures = 0
+    for run, stem in ANALYZER_RUNS.items():
+        for s, path in checkpoints(stem).items():
+            out = os.path.join(X, "analyze-engram", f"ae-{run}-step{s}.txt")
+            if s % 1000 or os.path.exists(out):
+                continue
+            js = os.path.join(X, "analyze-engram", f"ae-{run}-step{s}.json")
+            # --json-out writes only a new file: a JSON left by an earlier attempt whose text output failed is kept.
+            with open(out + ".tmp", "w") as f:
+                p = subprocess.run([bin_of(ANALYZER_BUILD), "--analyze-engram", path] + ([] if os.path.exists(js) else ["--json-out", js]),
+                                   stdout=f, stderr=subprocess.PIPE, text=True, env={**os.environ, "LLVM_PROFILE_FILE": "/dev/null"})
+            if p.returncode == 0:
+                os.replace(out + ".tmp", out)
+                print(f"analyze-engram {run} {s}", flush=True)
+            else:
+                failures += 1
+                print(f"analyze-engram {run} {s} FAILED exit {p.returncode}: {p.stderr[-300:]}", flush=True)
+    return failures
 
 
 def checkpoints(stem):
@@ -218,6 +243,8 @@ def main():
         by[(j[0], j[2].split("-")[0])] = by.get((j[0], j[2].split("-")[0]), 0) + 1
     print(f"{len(js)} probes:", json.dumps({f"{k[0]}/{k[1]}": v for k, v in sorted(by.items())}), flush=True)
     if a.dry_run:
+        print("analyzer pending:", [f"{r} {s}" for r, st in ANALYZER_RUNS.items() for s in checkpoints(st)
+                                     if s % 1000 == 0 and not os.path.exists(os.path.join(X, "analyze-engram", f"ae-{r}-step{s}.txt"))])
         return
     failures = 0
     with cf.ThreadPoolExecutor(a.workers) as ex:
@@ -228,7 +255,10 @@ def main():
             except Exception as e:
                 failures += 1
                 print(f"[{i}/{len(js)}] FAILED {e}", flush=True)
-    print(f"done, {failures} failures", flush=True)
+    # Analyzer failures are logged loudly but do not fail the probe pass: section 7's table drift is secondary to the
+    # probes, and a failing analyzer must not stop the hourly pipeline from refreshing everything else.
+    analyzer_failures = analyze_engram_new()
+    print(f"done, {failures} failures, {analyzer_failures} analyzer failures", flush=True)
     sys.exit(1 if failures else 0)
 
 
