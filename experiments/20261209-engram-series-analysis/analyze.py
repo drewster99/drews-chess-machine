@@ -211,7 +211,7 @@ def main():
     mxsteps = sorted(mx)
     out["rmxrv"] = {"rows": [{"step": s, "pelo": mx[s]["pElo"], "nll": mx[s]["nll"], "top1": mx[s]["argmaxCorrect"]}
                              for s in mxsteps],
-                    "telemetry": {"replay": {k: v for k, v in tele["rmxrv"]["replay"].items() if int(k) <= 100000}},
+                    "telemetry": {"replay": tele["rmxrv"]["replay"]},
                     "params": mx[mxsteps[-1]]["params"]}
     with open(os.path.join(X, "analysis.json"), "w") as f:
         json.dump(out, f, separators=(",", ":"))

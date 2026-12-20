@@ -133,17 +133,22 @@ def sci(v):
     m, e = f"{v:.0e}".split("e"); return f"{m}·10<sup>{int(e)}</sup>"
 
 # ---------- charts ----------
-# R-mxrv runs to 1,000,000; draw it as far as the furthest ray run, so every ray run has its baseline beside it.
-RAYS_LAST_STEP = max(r["step"] for run in RAYS for r in rows(run, True))
 c_abs = chart("c-abs", {"yLabel": "large-set puzzle pElo", "height": 300, "series":
-    [{"name": "R-mxrv (no memory)", "color": "--fg", "points": [[r["step"], round(r["pelo"], 1)] for r in A["rmxrv"]["rows"] if r["step"] <= RAYS_LAST_STEP], "width": 2.4}] +
+    [{"name": "R-mxrv (no memory)", "color": "--fg", "points": [[r["step"], round(r["pelo"], 1)] for r in A["rmxrv"]["rows"]], "width": 2.4}] +
     [{"name": NAME[r], "color": COLOR[r], "points": pts(r, safe(lambda x: x["intact_pelo"]))} for r in RAYS]})
+
+def mxrv_reference(series):
+    """R-mxrv drawn as the zero line of a chart of differences from it, across every step the runs cover."""
+    steps = sorted({pt[0] for s in series for pt in s["points"]})
+    return {"name": "R-mxrv (control)", "color": "--fg", "points": [[steps[0], 0], [steps[-1], 0]] if steps else [], "width": 2.4}
+
 
 def delta_chart(cid, runs, f, ylab, signed=True, digits=1, smooth=True, xmax=None):
     series = []
     for r in runs:
         p = pts(r, safe(f))
         series.append({"name": NAME[r], "color": COLOR[r], "points": rolling(p) if smooth else p, "markers": len(p) < 12})
+    series.insert(0, mxrv_reference(series))
     spec = {"yLabel": ylab, "zero": True, "signed": signed, "digits": digits, "series": series, "height": 280}
     if xmax: spec["xMax"] = xmax
     return chart(cid, spec)
@@ -165,6 +170,11 @@ def rel_chart(cid, runs):
     for r in runs:
         p, b = band_series(r, "intact_vs_off")
         series.append({"name": NAME[r], "color": COLOR[r], "points": p, "band": b, "markers": len(p) < 12})
+        # Control: R-mxrv (no memory, same batches) minus this run's memory-off network at the same step. Where the
+        # solid line sits on its dashed control, the memory only gives back what the trunk under it did not learn.
+        c = [[x["step"], round(x["mxrv_pelo"] - x["off_pelo"], 2)] for x in rows(r)
+             if x.get("mxrv_pelo") is not None and x.get("off_pelo") is not None]
+        series.append({"name": f"{NAME[r]}: R-mxrv − memory off", "color": COLOR[r], "points": c, "dash": True, "markers": len(c) < 12})
     return chart(cid, {"yLabel": "pElo, memory on minus memory off", "zero": True, "signed": True, "series": series, "height": 280})
 
 c_rel = rel_chart("c-rel", RAYS)
@@ -241,6 +251,7 @@ def loss_chart(cid, runs, key, ylab):
         rp = R[r]["telemetry"]["replay"]
         p = [[int(k), round(v[key] - mx[k][key], 5)] for k, v in sorted(rp.items(), key=lambda kv: int(kv[0])) if k in mx]
         series.append({"name": NAME[r], "color": COLOR[r], "points": rolling(p, 9)})
+    series.insert(0, mxrv_reference(series))
     return chart(cid, {"yLabel": ylab, "zero": True, "signed": True, "digits": 4, "series": series, "height": 260})
 
 c_ploss = loss_chart("c-ploss", RAYS + ["poc-h"], "pLoss", "policy loss minus R-mxrv's (9-line mean)")
@@ -447,15 +458,15 @@ a {{ color:var(--accent) }}
 <figure><h3>Difference from R-mxrv, POC runs</h3>{c_net_poc}<figcaption>Same measure for the patch-memory proof-of-concept runs. POC-B and POC-C (standard-init W_V, memory loud from step 1) run below R-mxrv; POC-D and POC-E are left out (their memory was nearly silent and they stay within ±6 pElo of R-mxrv).</figcaption></figure>
 
 <div class="tablebox"><table>
-<thead><tr><th>Run</th><th>Last step</th><th>pElo</th><th>R-mxrv</th><th>vs R-mxrv, last 10k</th><th>NLL gain vs R-mxrv, last 10k</th><th>On − off (last ckpt)</th><th>z</th><th>NLL gain on − off</th><th>On − off, last 10k</th><th>Off − R-mxrv, last 10k</th><th>Ckpts on &gt; off</th></tr></thead>
+<thead><tr><th>Run</th><th>Last step</th><th>pElo</th><th>R-mxrv</th><th>vs R-mxrv, last 10k</th><th>NLL gain vs R-mxrv, last 10k</th><th>On − off (last ckpt)</th><th>McNemar z</th><th>NLL gain on − off</th><th>On − off, last 10k</th><th>Off − R-mxrv, last 10k</th><th>Ckpts on &gt; off</th></tr></thead>
 <tbody>{results_table()}</tbody></table></div>
-<p class="muted">pElo columns are large-set pElo. "Last 10k" values average every checkpoint in each run's last 10,000 steps. NLL gains are positive when the first-named network is better. Last step is each run's last whole-thousand checkpoint.</p>
+<p class="muted">pElo columns are large-set pElo. "Last 10k" values average every checkpoint in each run's last 10,000 steps. NLL gains are positive when the first-named network is better. McNemar z: the paired test of memory on against memory off at the last checkpoint, (puzzles only on solves − puzzles only off solves) / √(their sum); |z| above 2 is a difference beyond chance. Last step is each run's last whole-thousand checkpoint.</p>
 
 <h2>2 · The ray memories are used</h2>
 <p>Inside its own network the ray memory matters at every checkpoint from the first few thousand steps on: memory off loses {mag(rr['rel_all'])} pElo on average across all of Rays' checkpoints, {mag(rt['rel_all'])} for Rays-tall and {mag(er['rel_all'])} for Early rays-tall, and memory on beats memory off at {rr['pos_rel'] + rt['pos_rel'] + er['pos_rel']} of their {rr['n'] + rt['n'] + er['n']} checkpoints. The patch memories of the POC runs are not useful: POC-B and POC-C do better with their memory switched off at every checkpoint, POC-G and POC-H are slightly better off without it (memory on wins at {stats['poc-g']['pos_rel']} of {stats['poc-g']['n']} and {stats['poc-h']['pos_rel']} of {stats['poc-h']['n']} checkpoints, by {mag(stats['poc-g']['rel_all'])} and {mag(stats['poc-h']['rel_all'])} pElo on average), and POC-F sits on zero.</p>
 <div class="two">
-<figure><h3>Memory on minus memory off, ray runs</h3>{c_rel}<figcaption>Same network, tables zeroed. Shaded: paired 95% interval over the {A['n_puzzles']:,} puzzles.</figcaption></figure>
-<figure><h3>Memory on minus memory off, POC runs</h3>{c_rel_poc}<figcaption>POC-B and POC-C: memory loud from step 1 hurts. POC-G and H: a small, steady cost. POC-F: nothing. POC-D and E (W_V std 0.02, not drawn) stay within ±2.3 throughout.</figcaption></figure>
+<figure><h3>Memory on minus memory off, ray runs</h3>{c_rel}<figcaption>Same network, tables zeroed. Shaded: paired 95% interval over the {A['n_puzzles']:,} puzzles. Dashed (control): R-mxrv, trained without memory on the same batches, minus that run's memory-off network; where a solid line meets its dashed line, the memory only gives back what the trunk under it failed to learn.</figcaption></figure>
+<figure><h3>Memory on minus memory off, POC runs</h3>{c_rel_poc}<figcaption>Dashed: the R-mxrv control as above. POC-B and POC-C: memory loud from step 1 hurts. POC-C's 100× table learning rate barely trained its tables (2.2% of rows moved more than 1% by step 13,000; gate mean 0.49 throughout), so its memory stayed fixed random noise added after block 1; switched off, it is better at every checkpoint, but only by about 3 pElo after step 6,000, against a gap of about 19 to R-mxrv: most of the loss is a weaker trunk. POC-G and H: a small, steady cost. POC-F: nothing. POC-D and E (W_V std 0.02, not drawn) stay within ±2.3 throughout.</figcaption></figure>
 </div>
 
 <h2>3 · Almost all of it is the file rays</h2>
