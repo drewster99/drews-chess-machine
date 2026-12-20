@@ -51,11 +51,19 @@
       "on_target": "Stops by itself at its step limit; write-up, report, push-notify."
     },
     "iyct3": {
+      "state": "stopped",
+      "target_step": 1000000,
+      "order": "Owner 2026-12-20: build the IYcT net with 3x3 block convolutions (same init seed) and train it from 0 on the elite corpus; started 2026-12-20 02:35 under R-mxrv's seed and R-iyct's parameters (table LR 250x). Owner 2026-12-20 04:3x: stopped at trainer step 2,553 (abort save) for R-k15; queued to continue later (exact resume, launch-seg1.sh).",
+      "launcher": "experiments/20261220-iyct3-16x16-3x3-rayfile/launch-seg1.sh",
+      "on_target": "Stops by itself at its step limit; write-up, report, push-notify.",
+      "resume_when": "queued: continue when the owner says, or when R-k15 stops"
+    },
+    "k15": {
       "state": "run",
       "target_step": 1000000,
-      "order": "Owner 2026-12-20: build the IYcT net with 3x3 block convolutions (same init seed) and train it from 0 on the elite corpus; started 2026-12-20 02:35 under R-mxrv's seed and R-iyct's parameters (table LR 250x).",
-      "launcher": "experiments/20261220-iyct3-16x16-3x3-rayfile/launch-step0.sh",
-      "on_target": "Stops by itself at its step limit; write-up, report, push-notify."
+      "order": "Owner 2026-12-20: build 1 block 15x15 @128 with ray_file Engram before and after it (3 x 8192 x 128) and train it from 0 on the elite corpus with the series' settings; started 2026-12-20 04:3x.",
+      "launcher": "experiments/20261220-k15-1x15x15-128-rayfile/launch-step0.sh",
+      "on_target": "Stops by itself at its step limit; then start queued R-iyct3 (launch-seg1.sh); write-up, report, push-notify."
     }
   }
 }
