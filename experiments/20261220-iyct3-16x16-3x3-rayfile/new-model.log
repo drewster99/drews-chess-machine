@@ -1,0 +1,5 @@
+[ARCH] size guidance (--new-model architecture): parameters=492575 dense_parameters=242719 table_parameters=249856 physical_memory=64GB recommended_max=15000000 batch4096_max=20000000 batch512_max=56568542 verdict=within_recommended | Within the recommended size for this Mac (up to 15.0M parameters with 64 GB of memory). Engram tables (0.2M parameters) count only toward the memory limit; the sizes above are for the 0.2M other parameters.
+[NEW-MODEL] minting architecture (492575 params) id=20261220-2973-CbeU name="IYcT with 3x3 block convolutions" preset=none init_seed=8044403532354936018 (entered) init_scheme=dcm-init-1
+[NEW-MODEL] built architecture in 2448.4 ms
+[NEW-MODEL] wrote 20261220-iyct3-16x16-3x3-rayfile-init.safetensors — reuse via: --start-model /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261220-iyct3-16x16-3x3-rayfile-init.safetensors
+/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261220-iyct3-16x16-3x3-rayfile-init.safetensors
