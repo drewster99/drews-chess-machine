@@ -13,7 +13,7 @@ struct LichessBotClockView: View {
     static let horizontalPadding: CGFloat = 8
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: isRunning ? 0.1 : 3600)) { context in
+        TimelineView(schedule) { context in
             // A clock never wraps: its layout gives up space elsewhere.
             Text(Self.format(remaining(at: context.date)))
                 .font(.system(.title3, design: .monospaced).weight(isRunning ? .semibold : .regular))
@@ -31,10 +31,12 @@ struct LichessBotClockView: View {
         .accessibilityValue(Self.format(milliseconds))
     }
 
+    private var schedule: LichessBotClockSchedule {
+        LichessBotClockSchedule(milliseconds: milliseconds, receivedAt: receivedAt, isRunning: isRunning)
+    }
+
     private func remaining(at date: Date) -> Int? {
-        guard let milliseconds else { return nil }
-        guard isRunning, let receivedAt else { return milliseconds }
-        return max(0, milliseconds - Int(date.timeIntervalSince(receivedAt) * 1000))
+        schedule.remaining(at: date)
     }
 
     private func color(at date: Date) -> Color {
