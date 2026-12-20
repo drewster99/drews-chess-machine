@@ -2966,6 +2966,34 @@
           "games_base": 0,
           "elapsed_base_sec": 0.0,
           "wall_base_sec": 0.0,
+          "device": "M5 Max",
+          "model_id": "20261220-2381-ZWVx",
+          "segment_id": "049F5969-E342-4BC9-B39D-E5EBED51A68E"
+        }
+      ]
+    },
+    "iyct3": {
+      "label": "R-iyct3 — IYcT net with 3×3 block convs + ray_file Engram — 0.49M",
+      "color": "#d95f02",
+      "n_blocks": 16,
+      "params": 492575,
+      "arch_summary": "The owner's IYcT net with 3×3 block convolutions (model 20261220-2973-CbeU, same init seed 8044403532354936018 and Engram hash seed): 16 blocks × 16 channels, 3×3, stem 5×5, basic25, bf16, fp32 policy tail; one ray_file Engram branch after the last block, 5 heads (256×64, 1,024×32, 4,096×16, 16,384×8, 16×256); table LR 250×. Build 3215. R-mxrv's seed and parameters on the elite corpus (same batches).",
+      "arch_stem": "basic25 → stem →16",
+      "arch_blocks": "16× @16, 3×3+3×3 + 1 Engram branch after block 16 (file ray, 5 heads)",
+      "arch_heads": "fp32 policy tail",
+      "out_model": "20261220-iyct3-16x16-3x3-rayfile-step0-latest.safetensors",
+      "frozen_glob": "20261220-iyct3-16x16-3x3-rayfile-step0-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261220-023106.txt",
+          "label": "fresh run from the 3×3 variant of the owner's GUI model",
+          "lineage_run_id": "E48990F6-CB91-467E-99CC-95F57572918A",
+          "date": "20261220",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
           "device": "M5 Max"
         }
       ]

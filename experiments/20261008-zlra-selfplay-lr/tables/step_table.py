@@ -136,6 +136,7 @@ def registry_run(registry_key):
 if which=="mxrv": replay(*registry_run("rmxrv"))
 if which=="file_every_block": replay(*registry_run("file_every_block"), compare=("R-mxrv",*registry_run("rmxrv"),"mxrv"))
 if which=="iyct": replay(*registry_run("iyct"), compare=("R-mxrv",*registry_run("rmxrv"),"mxrv"))
+if which=="iyct3": replay(*registry_run("iyct3"), compare=("R-mxrv",*registry_run("rmxrv"),"mxrv"))
 if which=="unlik": replay(["dcm_log_20261122-235822.txt","dcm_log_20261124-181200.txt","dcm_log_20261126-155001.txt","dcm_log_20261127-192648.txt", "dcm_log_20261130-140213.txt"],"Models/20261123-zlra-elitecyc-unlik-latest-step*.safetensors")
 if which=="anneal": replay("dcm_log_20261025-142424.txt","Models/20261025-zlra-elitecyc-anneal-latest-step*.safetensors")
 if which=="elitefresh": replay(["dcm_log_20261012-153151.txt","dcm_log_20261014-201112-2.txt","dcm_log_20261017-145133.txt","dcm_log_20261017-201253-2.txt","dcm_log_20261017-235728-2.txt","dcm_log_20261018-142539.txt","dcm_log_20261018-190000.txt","dcm_log_20261019-230141.txt","dcm_log_20261023-072631.txt","dcm_log_20261024-224808-3.txt","dcm_log_20261028-213703.txt","dcm_log_20261029-230847.txt","dcm_log_20261101-193002.txt"],"Models/20261012-zlra-elitefresh-latest-step*.safetensors")
