@@ -38,6 +38,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .strip canvas { width: 100%; image-rendering: pixelated; cursor: crosshair; display: block; }
 #tip { position: fixed; pointer-events: none; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px;
   padding: 6px 9px; font-size: .78rem; font-family: var(--mono); box-shadow: 0 4px 16px rgb(0 0 0 / .12); z-index: 5; max-width: 320px; }
+#tip.pinned { pointer-events: auto; padding-right: 26px; }
+#tip button { display: none; position: absolute; top: 3px; right: 4px; border: 0; background: none; color: var(--muted);
+  font: inherit; font-size: .9rem; cursor: pointer; padding: 0 4px; }
+#tip.pinned button { display: block; }
 .tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
 .tablewrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; min-width: 0; }
 table { border-collapse: collapse; width: 100%; font-size: .82rem; }
@@ -55,7 +59,8 @@ a { color: var(--accent); } a:focus-visible { outline: 2px solid var(--accent); 
   </div>
   <p class="note">Each strip is one ablation site. Columns are its units (channels or hidden units), rows are the puzzle categories.
   Color is the change in solve rate when that unit is removed: orange where the network loses puzzles, blue where it gains, grey where nothing moves.
-  Zero replaces the unit with 0; mean replaces it with its average over 16,384 training positions, so a unit that only carries a constant offset costs little under mean.</p>
+  Value-head sites (value.conv, value.fc1) cannot change a puzzle, which the policy head's top move scores; their strip shows the mean absolute change of the value output v = p<sub>win</sub> − p<sub>loss</sub> over the same positions instead (darker = larger).
+  <span id="method-note"></span></p>
   <div class="controls">
     <div class="seg" role="group" aria-label="Ablation method"><button id="m-zero" aria-pressed="true">Zero</button><button id="m-mean" aria-pressed="false">Mean</button></div>
     <div class="legend"><span>-20 pts</span><canvas id="legend" width="160" height="10"></canvas><span>+20 pts</span></div>
@@ -68,7 +73,7 @@ a { color: var(--accent); } a:focus-visible { outline: 2px solid var(--accent); 
     <div class="tablewrap"><h2>Constant-offset units</h2><p class="note" style="margin:0 0 6px">Zero costs 100 or more; mean costs under a quarter of that.</p><table id="offsets"></table></div>
   </div>
 </main>
-<div id="tip" hidden></div>
+<div id="tip" hidden role="tooltip"><span id="tip-text"></span><button id="tip-close" type="button" aria-label="Close">×</button></div>
 <script>
 const LIMIT = 0.20;
 function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
@@ -83,65 +88,126 @@ function color(delta) {
 }
 const fmt = (v, d = 0) => (v > 0 ? "+" : "") + v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
 const fmtP = p => p === 0 ? "<1e-300" : p < 0.001 ? p.toExponential(1) : p.toFixed(3);
-let data, method = "zero";
-const tip = document.getElementById("tip");
+let data, method;
+const tip = document.getElementById("tip"), tipText = document.getElementById("tip-text");
+// The tip follows the browser's overlay rules (AblationOverlayState): hovering
+// a cell previews it; clicking a cell pins it, and a pinned tip closes on
+// Escape, a click outside it, its close button, or a click on another cell.
+// An unpinned preview also hides on leaving the canvas and on scrolling, so it
+// never sticks.
+let pinnedCell = null;
+function showTip(html, x, y) {
+  tipText.innerHTML = html;
+  tip.hidden = false;
+  tip.style.left = Math.min(x + 14, innerWidth - 330) + "px"; tip.style.top = (y + 14) + "px";
+}
+function closeTip() { pinnedCell = null; tip.classList.remove("pinned"); tip.hidden = true; }
+document.getElementById("tip-close").addEventListener("click", closeTip);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeTip(); });
+document.addEventListener("click", e => {
+  if (!tip.hidden && !tip.contains(e.target) && !(e.target instanceof HTMLCanvasElement && e.target.dataset.cells)) closeTip();
+});
+addEventListener("scroll", () => { if (pinnedCell === null) tip.hidden = true; }, { passive: true });
 
 function drawLegend() {
   const c = document.getElementById("legend"), g = c.getContext("2d");
   for (let x = 0; x < 160; x++) { g.fillStyle = color((x / 159 * 2 - 1) * LIMIT); g.fillRect(x, 0, 1, 10); }
 }
 
+// A value-head site cannot change a puzzle (the policy head's top move scores it), so its strip shows the one thing
+// its units do change: the value output v = p_win − p_loss over the same positions, as mean |Δv| per unit.
+function renderValueSite(root, box, site, passes) {
+  const top = passes.reduce((a, b) => (a.valueAbs > b.valueAbs ? a : b));
+  const max = top.valueAbs || 1;
+  box.innerHTML = `<header><b>${site.id}</b><span>${passes.length} units · puzzles unchanged by construction (policy head scores them) · shown: value change · largest ${top.unit.slice(site.id.length + 1)} mean |Δv| ${top.valueAbs.toFixed(4)}</span></header>`;
+  const strip = document.createElement("div"); strip.className = "strip";
+  const labels = document.createElement("div"); labels.className = "labels";
+  labels.innerHTML = "<div>mean |Δv|</div>";
+  const canvas = document.createElement("canvas");
+  canvas.width = site.columns; canvas.height = 1; canvas.style.height = "24px";
+  const g = canvas.getContext("2d");
+  for (const p of passes) { g.fillStyle = mix(css("--neutral").slice(1), css("--cost").slice(1), Math.sqrt(p.valueAbs / max)); g.fillRect(p.col, 0, 1, 1); }
+  canvas.addEventListener("mousemove", e => {
+    const rect = canvas.getBoundingClientRect();
+    const i = Math.floor((e.clientX - rect.left) / rect.width * site.columns);
+    const p = passes.find(q => q.col === i);
+    if (!p) { tip.hidden = true; return; }
+    showTip(`${p.unit} · ${method}<br>value v: mean |Δv| ${p.valueAbs.toFixed(4)}, mean Δv ${fmt(p.value, 4)}, Wilcoxon p ${fmtP(p.valueP)}<br>puzzles: ${fmt(p.dSolved)} (cannot change)`, e.clientX, e.clientY);
+  });
+  canvas.addEventListener("mouseleave", () => { if (pinnedCell === null) tip.hidden = true; });
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", `${site.id}: mean change in the value output per unit, ${method} ablation`);
+  strip.append(labels, canvas); box.append(strip); root.append(box);
+}
+
 function render() {
   const root = document.getElementById("sites");
+  closeTip();
   root.innerHTML = "";
   const rows = data.categories.length;
   for (const site of data.sites) {
-    const passes = data.passes.filter(p => p.site === site.id && p.method === method && p.index !== null);
+    const passes = data.passes.filter(p => p.site === site.id && p.method === method && p.col !== null);
     if (!passes.length) continue;
     const box = document.createElement("section"); box.className = "site";
+    if (site.id.startsWith("value.")) { renderValueSite(root, box, site, passes); continue; }
     const worst = passes.reduce((a, b) => (a.dSolved < b.dSolved ? a : b));
     const costly = passes.filter(p => p.dSolved <= -20).length;
-    box.innerHTML = `<header><b>${site.id}</b><span>${passes.length} units · ${costly} cost 20+ puzzles · worst ${worst.unit.split(".").pop()} ${fmt(worst.dSolved)}</span></header>`;
+    box.innerHTML = `<header><b>${site.id}</b><span>intact ${site.intactSolved.toLocaleString()} solved · ${passes.length} units · ${costly} cost 20+ puzzles · worst ${worst.unit.slice(site.id.length + 1)} ${fmt(worst.dSolved)}</span></header>`;
     const strip = document.createElement("div"); strip.className = "strip";
     const labels = document.createElement("div"); labels.className = "labels";
     labels.innerHTML = data.categoryLabels.map(l => `<div>${l}</div>`).join("");
     const canvas = document.createElement("canvas");
-    canvas.width = site.units; canvas.height = rows;
+    canvas.width = site.columns; canvas.height = rows;
     canvas.style.height = `${rows * 12}px`;
     const g = canvas.getContext("2d");
-    for (const p of passes) for (let r = 0; r < rows; r++) { g.fillStyle = color(p.cat[r]); g.fillRect(p.index, r, 1, 1); }
-    canvas.addEventListener("mousemove", e => {
+    for (const p of passes) for (let r = 0; r < rows; r++) { g.fillStyle = color(p.cat[r]); g.fillRect(p.col, r, 1, 1); }
+    canvas.dataset.cells = "1";
+    const cellAt = e => {
       const rect = canvas.getBoundingClientRect();
-      const i = Math.floor((e.clientX - rect.left) / rect.width * site.units), r = Math.floor((e.clientY - rect.top) / rect.height * rows);
-      const p = passes.find(q => q.index === i);
-      if (!p || r < 0 || r >= rows) { tip.hidden = true; return; }
+      const i = Math.floor((e.clientX - rect.left) / rect.width * site.columns), r = Math.floor((e.clientY - rect.top) / rect.height * rows);
+      const p = passes.find(q => q.col === i);
+      if (!p || r < 0 || r >= rows) return null;
       const v = p.cat[r];
-      tip.innerHTML = `${p.unit} · ${method}<br>${data.categoryLabels[r]}: ${v === null ? "no puzzles" : fmt(v * 100, 1) + " pts"}${p.flag[r] ? " (flagged)" : ""}<br>overall ${fmt(p.dSolved)} puzzles (lost ${p.lost}, gained ${p.gained}), p ${fmtP(p.p)}`;
-      tip.hidden = false;
-      tip.style.left = Math.min(e.clientX + 14, innerWidth - 330) + "px"; tip.style.top = (e.clientY + 14) + "px";
+      return { key: `${site.id}|${p.unit}|${r}`,
+               html: `${p.unit} · ${method}<br>${data.categoryLabels[r]}: ${p.n[r] === 0 ? "no puzzles" : v === null ? `${p.n[r]} puzzles (under 30: count only)` : fmt(v * 100, 1) + " pts"}${p.flag[r] ? " (flagged)" : ""}<br>overall ${fmt(p.dSolved)} puzzles (lost ${p.lost}, gained ${p.gained}), p ${fmtP(p.p)}` };
+    };
+    canvas.addEventListener("mousemove", e => {
+      if (pinnedCell !== null) return;
+      const cell = cellAt(e);
+      if (!cell) { tip.hidden = true; return; }
+      showTip(cell.html, e.clientX, e.clientY);
     });
-    canvas.addEventListener("mouseleave", () => { tip.hidden = true; });
+    canvas.addEventListener("click", e => {
+      const cell = cellAt(e);
+      if (!cell) { closeTip(); return; }
+      // Selecting another cell closes the pinned tip; the next click pins.
+      if (pinnedCell !== null && pinnedCell !== cell.key) { closeTip(); return; }
+      pinnedCell = cell.key;
+      tip.classList.add("pinned");
+      showTip(cell.html, e.clientX, e.clientY);
+    });
+    canvas.addEventListener("mouseleave", () => { if (pinnedCell === null) tip.hidden = true; });
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", `${site.id}: change in solve rate per unit and category, ${method} ablation`);
     strip.append(labels, canvas); box.append(strip); root.append(box);
   }
-  const pelo = p => p.dPElo === null || !p.ci ? "n/a" : `${fmt(p.dPElo)} (${fmt(p.ci.low)} to ${fmt(p.ci.high)})`;
+  const pelo = p => p.dPElo === null ? "n/a" : p.ci ? `${fmt(p.dPElo)} (${fmt(p.ci.low)} to ${fmt(p.ci.high)})` : `${fmt(p.dPElo)} (interval n/a)`;
   const cls = v => v < 0 ? "neg" : v > 0 ? "pos" : "";
   document.getElementById("whole").innerHTML = "<tr><th>Unit</th><th>Δ solved</th><th>Δ pElo (95%)</th></tr>" +
-    data.passes.filter(p => p.index === null && p.method === method).map(p =>
+    data.passes.filter(p => p.index === null && !p.spatial && p.method === method).map(p =>
       `<tr><td>${p.unit}</td><td class="${cls(p.dSolved)}">${fmt(p.dSolved)}</td><td>${pelo(p)}</td></tr>`).join("");
   document.getElementById("costly").innerHTML = "<tr><th>Unit</th><th>Δ solved</th><th>Δ pElo (95%)</th><th>p</th></tr>" +
-    data.passes.filter(p => p.index !== null && p.method === method).sort((a, b) => a.dSolved - b.dSolved).slice(0, 25).map(p =>
+    data.passes.filter(p => (p.index !== null || p.spatial) && p.method === method).sort((a, b) => a.dSolved - b.dSolved).slice(0, 25).map(p =>
       `<tr><td>${p.unit}</td><td class="${cls(p.dSolved)}">${fmt(p.dSolved)}</td><td>${pelo(p)}</td><td>${fmtP(p.p)}</td></tr>`).join("");
   const ex = data.exemplars || {};
-  const rowsEx = data.passes.filter(p => p.index !== null && p.method === method).sort((a, b) => a.dSolved - b.dSolved).slice(0, 25)
+  const rowsEx = data.passes.filter(p => (p.index !== null || p.spatial) && p.method === method).sort((a, b) => a.dSolved - b.dSolved).slice(0, 25)
     .flatMap(p => (ex[p.unit + "." + method] || []).map((x, i) =>
       `<tr><td>${i === 0 ? p.unit : ""}</td><td>${x.id ? `<a href="https://lichess.org/training/${x.id}" target="_blank" rel="noopener">${x.id}</a>` : "?"}</td><td>${x.rating ?? ""}</td><td>${x.move}</td><td>${x.ranks[0]} → ${x.ranks[1]}</td><td style="text-align:left">${x.intact.join(", ")}</td><td style="text-align:left">${x.ablated.join(", ")}</td></tr>`));
   document.getElementById("exemplars").innerHTML = rowsEx.length
     ? "<tr><th>Unit</th><th>Puzzle</th><th>Rating</th><th>Right move</th><th>Rank</th><th style='text-align:left'>Intact top 3</th><th style='text-align:left'>Ablated top 3</th></tr>" + rowsEx.join("")
     : "<tr><td>This run recorded no exemplars.</td></tr>";
   const by = {};
-  for (const p of data.passes) if (p.index !== null) (by[p.unit] ??= {})[p.method] = p;
+  for (const p of data.passes) if (p.index !== null || p.spatial) (by[p.unit] ??= {})[p.method] = p;
   const offsets = Object.entries(by).filter(([, m]) => m.zero && m.mean && m.zero.dSolved <= -100 && Math.abs(m.mean.dSolved) < 0.25 * Math.abs(m.zero.dSolved))
     .sort((a, b) => a[1].zero.dSolved - b[1].zero.dSolved);
   document.getElementById("offsets").innerHTML = "<tr><th>Unit</th><th>Zero</th><th>Mean</th></tr>" +
@@ -156,12 +222,23 @@ function setMethod(m) {
 
 fetch("data.json").then(r => r.json()).then(d => {
   data = d;
+  const counts = [...new Set(Object.values(d.intactBySite))].sort((a, b) => a - b);
+  const intact = counts.length === 1 ? counts[0].toLocaleString()
+    : `${counts[0].toLocaleString()} to ${counts[counts.length - 1].toLocaleString()} (per site)`;
+  const skipped = Object.entries(d.intactVsProduction.skipped || {});
   document.getElementById("facts").innerHTML =
     `<span>Model <b>${d.model}</b></span><span>Set <b>${d.set.id}</b> · <b>${d.set.puzzles.toLocaleString()}</b> puzzles</span>` +
-    `<span>Intact <b>${d.intactSolved.toLocaleString()}</b> solved</span><span>Passes <b>${d.passes.length.toLocaleString()}</b></span>` +
-    `<span>Intact vs production <b>${d.intactVsProduction.solve_differences}</b> puzzles differ</span>`;
-  if (!d.methods.includes("mean")) document.getElementById("m-mean").disabled = true;
-  drawLegend(); render();
+    `<span>Intact <b>${intact}</b> solved</span><span>Passes <b>${d.passes.length.toLocaleString()}</b></span>` +
+    `<span>Intact vs production <b>${d.intactVsProduction.solve_differences}</b> puzzles differ${d.intactVsProduction.worst_site ? ` (worst site ${d.intactVsProduction.worst_site})` : ""}</span>` +
+    (skipped.length ? `<span>Skipped <b>${skipped.map(([s, n]) => `${s} (${n})`).join(", ")}</b></span>` : "");
+  const note = ["Each unit is compared with its own site's intact pass."];
+  if (d.methods.includes("zero")) note.push("Zero replaces the unit with 0.");
+  // A mean run always has its reference sample (build_data refuses one without).
+  if (d.methods.includes("mean")) note.push(`Mean replaces it with its average over ${d.reference.positions.toLocaleString()} positions${d.reference.corpus ? ` of corpus ${d.reference.corpus}` : ""}, so a unit that only carries a constant offset costs little under mean.`);
+  document.getElementById("method-note").textContent = note.join(" ");
+  for (const id of ["zero", "mean"]) document.getElementById("m-" + id).disabled = !d.methods.includes(id);
+  setMethod(d.defaultMethod);
+  drawLegend();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawLegend(); render(); });
   new MutationObserver(() => { drawLegend(); render(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 });

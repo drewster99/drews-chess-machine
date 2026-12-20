@@ -62,6 +62,9 @@ def build_data(run):
             "dSolved": u["deltaSolved"], "lost": u["lost"], "gained": u["gained"], "p": u["mcnemarP"],
             "dPElo": u.get("deltaPElo"), "ci": u.get("deltaPEloInterval"),
             "dNLL": u["meanDeltaNLL"], "value": u["value"]["meanDelta"],
+            # The value output's change over the puzzle positions: the only thing a value-head unit can move, since
+            # a puzzle is scored by the policy head's top move.
+            "valueAbs": u["value"]["meanAbsoluteDelta"], "valueP": u["value"]["wilcoxonP"],
             # ST4: a cell under 30 puzzles (the summary's `small`) shows its count only, never a colour.
             "cat": [round(cells[k]["deltaSolveRate"], 5) if k in cells and not cells[k]["small"] else None
                     for k in categories],
@@ -280,6 +283,7 @@ a { color: var(--accent); } a:focus-visible { outline: 2px solid var(--accent); 
   </div>
   <p class="note">Each strip is one ablation site. Columns are its units (channels or hidden units), rows are the puzzle categories.
   Color is the change in solve rate when that unit is removed: orange where the network loses puzzles, blue where it gains, grey where nothing moves.
+  Value-head sites (value.conv, value.fc1) cannot change a puzzle, which the policy head's top move scores; their strip shows the mean absolute change of the value output v = p<sub>win</sub> − p<sub>loss</sub> over the same positions instead (darker = larger).
   <span id="method-note"></span></p>
   <div class="controls">
     <div class="seg" role="group" aria-label="Ablation method"><button id="m-zero" aria-pressed="true">Zero</button><button id="m-mean" aria-pressed="false">Mean</button></div>
@@ -334,6 +338,32 @@ function drawLegend() {
   for (let x = 0; x < 160; x++) { g.fillStyle = color((x / 159 * 2 - 1) * LIMIT); g.fillRect(x, 0, 1, 10); }
 }
 
+// A value-head site cannot change a puzzle (the policy head's top move scores it), so its strip shows the one thing
+// its units do change: the value output v = p_win − p_loss over the same positions, as mean |Δv| per unit.
+function renderValueSite(root, box, site, passes) {
+  const top = passes.reduce((a, b) => (a.valueAbs > b.valueAbs ? a : b));
+  const max = top.valueAbs || 1;
+  box.innerHTML = `<header><b>${site.id}</b><span>${passes.length} units · puzzles unchanged by construction (policy head scores them) · shown: value change · largest ${top.unit.slice(site.id.length + 1)} mean |Δv| ${top.valueAbs.toFixed(4)}</span></header>`;
+  const strip = document.createElement("div"); strip.className = "strip";
+  const labels = document.createElement("div"); labels.className = "labels";
+  labels.innerHTML = "<div>mean |Δv|</div>";
+  const canvas = document.createElement("canvas");
+  canvas.width = site.columns; canvas.height = 1; canvas.style.height = "24px";
+  const g = canvas.getContext("2d");
+  for (const p of passes) { g.fillStyle = mix(css("--neutral").slice(1), css("--cost").slice(1), Math.sqrt(p.valueAbs / max)); g.fillRect(p.col, 0, 1, 1); }
+  canvas.addEventListener("mousemove", e => {
+    const rect = canvas.getBoundingClientRect();
+    const i = Math.floor((e.clientX - rect.left) / rect.width * site.columns);
+    const p = passes.find(q => q.col === i);
+    if (!p) { tip.hidden = true; return; }
+    showTip(`${p.unit} · ${method}<br>value v: mean |Δv| ${p.valueAbs.toFixed(4)}, mean Δv ${fmt(p.value, 4)}, Wilcoxon p ${fmtP(p.valueP)}<br>puzzles: ${fmt(p.dSolved)} (cannot change)`, e.clientX, e.clientY);
+  });
+  canvas.addEventListener("mouseleave", () => { if (pinnedCell === null) tip.hidden = true; });
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", `${site.id}: mean change in the value output per unit, ${method} ablation`);
+  strip.append(labels, canvas); box.append(strip); root.append(box);
+}
+
 function render() {
   const root = document.getElementById("sites");
   closeTip();
@@ -343,6 +373,7 @@ function render() {
     const passes = data.passes.filter(p => p.site === site.id && p.method === method && p.col !== null);
     if (!passes.length) continue;
     const box = document.createElement("section"); box.className = "site";
+    if (site.id.startsWith("value.")) { renderValueSite(root, box, site, passes); continue; }
     const worst = passes.reduce((a, b) => (a.dSolved < b.dSolved ? a : b));
     const costly = passes.filter(p => p.dSolved <= -20).length;
     box.innerHTML = `<header><b>${site.id}</b><span>intact ${site.intactSolved.toLocaleString()} solved · ${passes.length} units · ${costly} cost 20+ puzzles · worst ${worst.unit.slice(site.id.length + 1)} ${fmt(worst.dSolved)}</span></header>`;
