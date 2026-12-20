@@ -13,8 +13,8 @@ E = html.escape
 
 # Fixed color per run (categorical slots in fixed order; color follows the run everywhere on the page).
 COLOR = {"rays": "--s1", "rays-tall": "--s2", "early-rays-tall": "--s3", "poc-c": "--s4", "poc-h": "--s5",
-         "poc-f": "--s6", "poc-g": "--s7", "poc-b": "--s8", "poc-d": "--sn", "poc-e": "--sn2", "rays-file": "--s4", "file-every-block": "--s7", "rmxrv": "--fg"}
-NAME = {"rays": "Rays", "rays-tall": "Rays-tall", "early-rays-tall": "Early rays-tall", "rays-file": "Rays-file", "file-every-block": "File every block", "poc-b": "POC-B",
+         "poc-f": "--s6", "poc-g": "--s7", "poc-b": "--s8", "poc-d": "--sn", "poc-e": "--sn2", "poc-a": "--s2", "rays-file": "--s4", "file-every-block": "--s7", "rmxrv": "--fg"}
+NAME = {"poc-a": "POC-A", "rays": "Rays", "rays-tall": "Rays-tall", "early-rays-tall": "Early rays-tall", "rays-file": "Rays-file", "file-every-block": "File every block", "poc-b": "POC-B",
         "poc-c": "POC-C", "poc-d": "POC-D", "poc-e": "POC-E", "poc-f": "POC-F", "poc-g": "POC-G", "poc-h": "POC-H"}
 # A run appears once analyze.py has probes for it (a new run has none until its first checkpoint).
 RAYS = [r for r in ["rays", "rays-tall", "early-rays-tall", "rays-file", "file-every-block"] if r in R]
@@ -33,7 +33,7 @@ def rolling(points, k=5):
         if y is None:
             out.append([x, None]); continue
         w = [p[1] for p in points[max(0, i - k // 2): i + k // 2 + 1] if p[1] is not None]
-        out.append([x, round(sum(w) / len(w), 3)])
+        out.append([x, round(sum(w) / len(w), 4)])
     return out
 
 
@@ -41,8 +41,15 @@ def rows(run, whole_thousands=True):
     return [r for r in R[run]["rows"] if not whole_thousands or r["step"] % 1000 == 0]
 
 
-def pts(run, f, whole=True):
-    return [[r["step"], f(r)] for r in rows(run, whole)]
+def drawn_rows(run):
+    """Every whole-thousand checkpoint plus the run's last checkpoint, so a drawn series always reaches the last one."""
+    rs = rows(run)
+    last = R[run]["rows"][-1]
+    return rs + [last] if not rs or rs[-1]["step"] != last["step"] else rs
+
+
+def pts(run, f):
+    return [[r["step"], f(r)] for r in drawn_rows(run)]
 
 
 def safe(f):
@@ -154,11 +161,11 @@ def delta_chart(cid, runs, f, ylab, signed=True, digits=1, smooth=True, xmax=Non
     return chart(cid, spec)
 
 c_net = delta_chart("c-net", RAYS, lambda r: r["intact_pelo"] - r["mxrv_pelo"], "pElo minus R-mxrv's (5-checkpoint mean)")
-c_net_poc = delta_chart("c-net-poc", ["poc-b", "poc-c", "poc-f", "poc-g", "poc-h"], lambda r: r["intact_pelo"] - r["mxrv_pelo"], "pElo minus R-mxrv's (5-checkpoint mean)")
+c_net_poc = delta_chart("c-net-poc", POCS, lambda r: r["intact_pelo"] - r["mxrv_pelo"], "pElo minus R-mxrv's (5-checkpoint mean)")
 
 def band_series(run, key):
     p, b = [], []
-    for r in rows(run):
+    for r in drawn_rows(run):
         v = r.get(key)
         if v:
             p.append([r["step"], round(v["d_pelo"], 2)])
@@ -172,7 +179,7 @@ def rel_chart(cid, runs):
         series.append({"name": NAME[r], "color": COLOR[r], "points": p, "band": b, "markers": len(p) < 12})
         # Control: R-mxrv (no memory, same batches) minus this run's memory-off network at the same step. Where the
         # solid line sits on its dashed control, the memory only gives back what the trunk under it did not learn.
-        c = [[x["step"], round(x["mxrv_pelo"] - x["off_pelo"], 2)] for x in rows(r)
+        c = [[x["step"], round(x["mxrv_pelo"] - x["off_pelo"], 2)] for x in drawn_rows(r)
              if x.get("mxrv_pelo") is not None and x.get("off_pelo") is not None]
         series.append({"name": f"{NAME[r]}: R-mxrv − memory off", "color": COLOR[r], "points": c, "dash": True, "markers": len(c) < 12})
     return chart(cid, {"yLabel": "pElo, memory on minus memory off", "zero": True, "signed": True, "series": series, "height": 280})
@@ -183,54 +190,85 @@ c_rel_poc_quiet = rel_chart("c-rel-quiet", ["poc-d", "poc-e"])
 c_trunk = delta_chart("c-trunk", RAYS, lambda r: r["off_pelo"] - r["mxrv_pelo"], "memory-off pElo minus R-mxrv's (5-checkpoint mean)")
 c_trunk_null = delta_chart("c-trunk-null", ["poc-d", "poc-e", "poc-f", "poc-h"], lambda r: r["off_pelo"] - r["mxrv_pelo"], "memory-off pElo minus R-mxrv's (raw)", smooth=False)
 
-def dir_bars(cid, runs, names, mode, xlab):
+c_trunk_poc = delta_chart("c-trunk-poc", POCS, lambda r: r["off_pelo"] - r["mxrv_pelo"], "memory-off pElo minus R-mxrv's (5-checkpoint mean)")
+
+
+def neg(pr):
+    """B minus A from a paired comparison of A with B (same interval, signs flipped)."""
+    return {"d_pelo": -pr["d_pelo"], "d_pelo_se": pr["d_pelo_se"], "d_nll": -pr["d_nll"], "mcnemar_z": -pr["mcnemar_z"]}
+
+
+def pelo_bar(series, pr):
+    return {"series": series, "value": round(pr["d_pelo"], 2), "lo": round(pr["d_pelo"] - 1.96 * pr["d_pelo_se"], 2),
+            "hi": round(pr["d_pelo"] + 1.96 * pr["d_pelo_se"], 2),
+            "note": f"NLL gain {f1(pr['d_nll'], 4)} (positive: the first-named network is better), McNemar z {f1(pr['mcnemar_z'])}"}
+
+
+def set_row(run, step=None):
+    """The row a feature-set bar chart shows: the given step, else the run's last row with set ablations and the R-mxrv
+    control (R-mxrv probed with the run's build at that step), else its last row with set ablations."""
+    cands = [r for r in R[run]["rows"] if r.get("sets") and r.get("intact_vs_off")]
+    if step is not None:
+        cands = [r for r in cands if r["step"] == step]
+    else:
+        cands = [r for r in cands if r.get("off_vs_mxrv")] or cands
+    return cands[-1] if cands else None
+
+
+SET_LABEL = {"rank": "rank", "file": "file", "diagonal": "diagonal", "antidiagonal": "antidiagonal",
+             "square": "patch + square", "pawn": "patch + pawn window", "knight": "patch + knight squares",
+             **{f"b{i}": f"branch after block {i + 1}" for i in range(5)}}
+
+
+def set_bars(cid, runs, names, mode, xlab, step=None):
+    """Per feature set (or branch): drop = intact minus that set zeroed; only = that set alone minus memory off. Two
+    reference rows per run: all memory (intact minus off) and the control, R-mxrv minus the same memory-off network."""
+    picked = [(r, set_row(r, step)) for r in runs]
+    picked = [(r, row) for r, row in picked if row]
     groups = []
     for d in names:
         bars = []
-        for i, run in enumerate(runs):
-            row = [r for r in R[run]["rows"] if r.get("sets", {}).get(d)][-1]
-            s = row["sets"][d]
-            pr = s["intact_vs_drop"] if mode == "drop" else s["only_vs_off"]
-            bars.append({"series": i, "value": round(pr["d_pelo"], 2), "lo": round(pr["d_pelo"] - 1.96 * pr["d_pelo_se"], 2),
-                         "hi": round(pr["d_pelo"] + 1.96 * pr["d_pelo_se"], 2),
-                         "note": f"step {row['step']:,}; NLL {f1(-pr['d_nll'], 4)}, McNemar z {pr['mcnemar_z']:.1f}"})
-        groups.append({"label": d, "bars": bars})
-    return chart(cid, {"kind": "bar", "xLabel": xlab, "signed": True, "labelWidth": 110,
-                       "series": [{"name": f"{NAME[r]} (step {R[r]['final_step']:,})", "color": COLOR[r]} for r in runs], "groups": groups})
+        for i, (run, row) in enumerate(picked):
+            sv = row["sets"].get(d)
+            pr = sv and (sv["intact_vs_drop"] if mode == "drop" else sv["only_vs_off"])
+            if pr:
+                bars.append(pelo_bar(i, pr))
+        groups.append({"label": SET_LABEL[d], "bars": bars})
+    groups.append({"label": "all memory (on − off)", "bars": [pelo_bar(i, row["intact_vs_off"]) for i, (_, row) in enumerate(picked)]})
+    groups.append({"label": "control: R-mxrv − off", "bars": [pelo_bar(i, neg(row["off_vs_mxrv"])) for i, (_, row) in enumerate(picked)
+                                                              if row.get("off_vs_mxrv")]})
+    return chart(cid, {"kind": "bar", "xLabel": xlab, "signed": True, "labelWidth": 170,
+                       "series": [{"name": f"{NAME[r]} (step {row['step']:,})", "color": COLOR[r]} for r, row in picked], "groups": groups})
 
-c_drop = dir_bars("c-drop", RAYS4, DIRS, "drop", "pElo lost when that direction's tables are zeroed (all others intact)")
-c_only = dir_bars("c-only", RAYS4, DIRS, "only", "pElo gained over memory-off with only that direction's tables")
-c_sets3 = dir_bars("c-sets3", ["poc-g", "poc-h"], SETS3, "drop", "pElo lost when that feature set's tables are zeroed")
 
-def file_over_time(cid):
+c_drop = set_bars("c-drop", RAYS4, DIRS, "drop", "pElo lost when that direction's tables are zeroed (all others intact)", 90000)
+c_only = set_bars("c-only", RAYS4, DIRS, "only", "pElo over memory off with only that direction's tables", 90000)
+FEB_BRANCHES = [f"b{i}" for i in range(5)]
+c_feb_drop = set_bars("c-feb-drop", ["file-every-block"], FEB_BRANCHES, "drop", "pElo lost when that branch's tables are zeroed (others intact)")
+c_feb_only = set_bars("c-feb-only", ["file-every-block"], FEB_BRANCHES, "only", "pElo over memory off with only that branch's tables")
+c_sets3 = set_bars("c-sets3", ["poc-g", "poc-h"], SETS3, "drop", "pElo lost when that feature set's tables are zeroed")
+SET_COLOR = {"rank": "--s8", "file": "--s1", "diagonal": "--s3", "antidiagonal": "--s4", "square": "--s1", "pawn": "--s3",
+             "knight": "--s4", **{f"b{i}": c for i, c in enumerate(["--s1", "--s2", "--s3", "--s4", "--s5"])}}
+
+
+def sets_over_time(cid, run, names):
+    """pElo lost by zeroing each set at every checkpoint it was ablated, beside all memory off and the control."""
+    srows = [x for x in R[run]["rows"] if x.get("sets") and x.get("intact_pelo") is not None]
     series = []
-    for r in ["rays", "rays-tall"]:
-        for d, dash in (("file", False), ("diagonal", True)):
-            p = [[x["step"], round(x["intact_pelo"] - x["sets"][d]["drop_pelo"], 2)] for x in R[r]["rows"] if x.get("sets") and x["step"] % 1000 == 0]
-            series.append({"name": f"{NAME[r]}: drop {d}", "color": COLOR[r], "points": p, "dash": dash, "markers": True})
-    p = [[x["step"], round(x["intact_pelo"] - x["off_pelo"], 2)] for x in R["rays"]["rows"] if x.get("sets") and x["step"] % 1000 == 0]
-    series.append({"name": "Rays: all memory off", "color": "--muted", "points": p, "markers": True, "faint": True})
-    return chart(cid, {"yLabel": "pElo lost", "zero": True, "signed": True, "series": series, "height": 260})
+    for d in names:
+        p = [[x["step"], round(x["intact_pelo"] - x["sets"][d]["drop_pelo"], 2)] for x in srows if d in x["sets"]]
+        series.append({"name": f"drop {SET_LABEL[d]}", "color": SET_COLOR[d], "points": p, "markers": len(p) < 30})
+    p = [[x["step"], round(x["intact_pelo"] - x["off_pelo"], 2)] for x in drawn_rows(run) if x.get("off_pelo") is not None]
+    series.append({"name": "all memory off", "color": "--muted", "points": p})
+    c = [[x["step"], round(x["mxrv_pelo"] - x["off_pelo"], 2)] for x in drawn_rows(run)
+         if x.get("off_pelo") is not None and x.get("mxrv_pelo") is not None]
+    series.append({"name": "control: R-mxrv − memory off", "color": "--fg", "points": c, "dash": True})
+    return chart(cid, {"yLabel": "pElo lost", "zero": True, "signed": True, "series": series, "height": 250})
 
-c_file_time = file_over_time("c-file-time")
 
-def group_bars(cid, kind, runs, order=None, label_width=130):
-    groups = []
-    keys = order or sorted(R[runs[0]]["final_breakdown"]["intact_vs_off_groups"][kind])
-    for k in keys:
-        bars = []
-        for i, run in enumerate(runs):
-            a, b, n = R[run]["final_breakdown"]["intact_vs_off_groups"][kind][k]
-            v = (a - b) / n * 100
-            se = math.sqrt(max(a + b - (a - b) ** 2 / n, 0)) / n * 100
-            bars.append({"series": i, "value": round(v, 3), "lo": round(v - 1.96 * se, 3), "hi": round(v + 1.96 * se, 3),
-                         "note": f"{n:,} puzzles: {a} solved only with memory, {b} only without"})
-        groups.append({"label": k, "bars": bars})
-    return chart(cid, {"kind": "bar", "xLabel": "solve rate, memory on minus off (percentage points)", "signed": True,
-                       "digits": 2, "labelWidth": label_width,
-                       "series": [{"name": f"{NAME[r]} (step {R[r]['final_step']:,})", "color": COLOR[r]} for r in runs], "groups": groups})
-
-c_bins = group_bars("c-bins", "rating_bins", RAYS, A["rating_bins"], 100)
+c_sets_time = {r: sets_over_time(f"c-sets-time-{r}", r, n) for r, n in
+               [("rays", DIRS), ("rays-tall", DIRS), ("early-rays-tall", DIRS), ("file-every-block", FEB_BRANCHES),
+                ("poc-g", SETS3), ("poc-h", SETS3)] if r in R}
 
 
 def paired_bar(a, b, n, note):
@@ -239,53 +277,135 @@ def paired_bar(a, b, n, note):
     return {"value": round(v, 3), "lo": round(v - 1.96 * se, 3), "hi": round(v + 1.96 * se, 3), "note": note}
 
 
-def shared_step_bars(cid, step, kind, order, label_width=100):
-    """Memory on − off per group at one shared step, each run beside its control (R-mxrv − that run's memory off)."""
-    data = A["shared_breakdown"][str(step)]
-    runs = [r for r in RAYS if r in data]
+# Lichess's own theme descriptions (lila translation/source/puzzleTheme.xml), keyed by the set's theme names.
+THEMES = [
+    ("mateIn1", "mate in 1", "Deliver checkmate in one move."),
+    ("mateIn2", "mate in 2", "Deliver checkmate in two moves."),
+    ("hangingPiece", "hanging piece", "A tactic involving an opponent piece being undefended or insufficiently defended and free to capture."),
+    ("fork", "fork", "A move where a piece attacks two or more opposing pieces simultaneously."),
+    ("pin", "pin", "A tactic involving pins, where a piece is unable to move without revealing an attack on a higher value piece."),
+    ("skewer", "skewer", "A high value piece is attacked, moves out of the way, and allows a lower value piece behind it to be captured or attacked: the inverse of a pin."),
+    ("discoveredAttack", "discovered attack", "Moving a piece (such as a knight) that previously blocked an attack by a long range piece (such as a rook) out of the way of that piece."),
+    ("deflection", "deflection", "A move that distracts an opposing piece from another duty that it performs, such as guarding a key square; sometimes also called overloading."),
+    ("sacrifice", "sacrifice", "Giving up material in the short term, to gain an advantage again after a forced sequence of moves."),
+    ("promotion", "promotion", "Promote one of your pawns to a queen, rook or minor piece."),
+    ("endgame", "endgame", "A tactic during the last phase of the game."),
+    ("middlegame", "middlegame", "A tactic during the second phase of the game."),
+    ("opening", "opening", "A tactic during the first phase of the game."),
+]
+THEME_KEYS = [k for k, _, _ in THEMES]
+THEME_LABEL = {k: n for k, n, _ in THEMES}
+
+
+def breakdown_bars(cid, entries, kind, order, xlab, labels=None, label_width=100):
+    """Memory on − off per group, each run beside its control (R-mxrv − that run's memory off, faint).
+    entries: [(run, series name, {"on_off": groups, "mxrv_off": groups or None})]."""
     series, groups = [], []
-    for r in runs:
-        series.append({"name": NAME[r], "color": COLOR[r]})
-        series.append({"name": f"{NAME[r]}: R-mxrv − memory off", "color": COLOR[r], "faint": True})
+    for r, name, _ in entries:
+        series.append({"name": name, "color": COLOR[r]})
+        series.append({"name": f"{name}: R-mxrv − memory off", "color": COLOR[r], "faint": True})
     for k in order:
         bars = []
-        for i, r in enumerate(runs):
-            a, b, n = data[r]["on_off"][kind][k]
+        for i, (r, _, d) in enumerate(entries):
+            a, b, n = d["on_off"][kind][k]
             bars.append({"series": 2 * i, **paired_bar(a, b, n, f"{n:,} puzzles: {a} solved only with memory, {b} only without")})
-            if data[r]["mxrv_off"]:
-                a, b, n = data[r]["mxrv_off"][kind][k]
+            if d.get("mxrv_off"):
+                a, b, n = d["mxrv_off"][kind][k]
                 bars.append({"series": 2 * i + 1, **paired_bar(a, b, n, f"{n:,} puzzles: {a} solved only by R-mxrv, {b} only by the memory-off network")})
-        groups.append({"label": k, "bars": bars})
-    return chart(cid, {"kind": "bar", "xLabel": f"solve rate at step {step:,}, percentage points", "signed": True,
-                       "digits": 2, "labelWidth": label_width, "series": series, "groups": groups})
+        groups.append({"label": (labels or {}).get(k, k), "bars": bars})
+    spec = {"kind": "bar", "xLabel": xlab, "signed": True, "digits": 2, "labelWidth": label_width, "series": series, "groups": groups}
+    if len(series) > 6:
+        spec["rowHeight"] = 12
+    return chart(cid, spec)
 
 
-c_bins_shared = {s: shared_step_bars(f"c-bins-{s}", s, "rating_bins", A["rating_bins"]) for s in (90000, 113000, 515000)
-                 if str(s) in A["shared_breakdown"]}
-c_themes = group_bars("c-themes", "themes", ["rays", "rays-tall"])
+def shared_entries(step):
+    data = A["shared_breakdown"][str(step)]
+    return [(r, NAME[r], data[r]) for r in RAYS if r in data]
 
-def tele_chart(cid, runs, key, ylab, digits=3):
-    series = []
-    for r in runs:
-        e = R[r]["telemetry"]["engram"]
-        p = [[int(k), round(v[key], 5)] for k, v in sorted(e.items(), key=lambda kv: int(kv[0])) if v.get(key) is not None]
-        series.append({"name": NAME[r], "color": COLOR[r], "points": p})
+
+def latest_entries():
+    return [(r, f"{NAME[r]} (step {R[r]['latest_breakdown']['step']:,})", R[r]["latest_breakdown"])
+            for r in RAYS if R[r].get("latest_breakdown")]
+
+
+SHARED = [s for s in (90000, 113000, 515000) if str(s) in A["shared_breakdown"]]
+for s in SHARED:
+    assert set(THEME_KEYS) == set(next(iter(A["shared_breakdown"][str(s)].values()))["on_off"]["themes"]), "theme list"
+c_bins_shared = {s: breakdown_bars(f"c-bins-{s}", shared_entries(s), "rating_bins", A["rating_bins"],
+                                   f"solve rate at step {s:,}, percentage points") for s in SHARED}
+c_bins_latest = breakdown_bars("c-bins-latest", latest_entries(), "rating_bins", A["rating_bins"],
+                               "solve rate at each run's latest controlled checkpoint, percentage points")
+c_themes_shared = {s: breakdown_bars(f"c-themes-{s}", shared_entries(s), "themes", THEME_KEYS,
+                                     f"solve rate at step {s:,}, percentage points", THEME_LABEL, 130) for s in SHARED}
+c_themes_latest = breakdown_bars("c-themes-latest", latest_entries(), "themes", THEME_KEYS,
+                                 "solve rate at each run's latest controlled checkpoint, percentage points", THEME_LABEL, 130)
+
+
+def tele_points(run, key, transform=None, branch=None):
+    """One [ENGRAM] field per 1,000-step line; branch names a branch of a multi-branch run (default engram0)."""
+    t = TEL[run]
+    src = {k: v[branch] for k, v in t["branches"].items() if branch in v} if branch else t["engram"]
+    out = []
+    for k in sorted(src, key=int):
+        v = src[k].get(key)
+        if v is not None:
+            v = transform(v) if transform else v
+            if v is not None:
+                out.append([int(k), round(v, 5)])
+    return out
+
+
+def tele_chart(cid, runs, key, ylab, digits=3, transform=None, control_zero=False, zero=True):
+    series = [{"name": NAME[r], "color": COLOR[r], "points": tele_points(r, key, transform)} for r in runs]
+    if control_zero:   # R-mxrv has no memory: its contribution is exactly 0 at every step
+        steps = sorted({p[0] for s in series for p in s["points"]})
+        series.insert(0, {"name": "R-mxrv (control, no memory: 0)", "color": "--fg", "width": 2.4,
+                          "points": [[steps[0], 0], [steps[-1], 0]] if steps else []})
+    return chart(cid, {"yLabel": ylab, "digits": digits, "series": series, "height": 260, "zero": zero})
+
+
+CONTRIB_QUIET = ["early-rays-tall", "rays-file", "rays-tall", "rays", "file-every-block", "poc-h", "poc-g", "poc-f"]
+c_contrib = tele_chart("c-contrib", CONTRIB_QUIET, "contrib", "memory contribution ratio |α·v| / |h|", control_zero=True)
+c_contrib_loud = tele_chart("c-contrib-loud", ["poc-b", "poc-c", "poc-d", "poc-e"], "contrib", "memory contribution ratio |α·v| / |h|", control_zero=True)
+
+
+def feb_branch_chart(cid, key, ylab, digits=3, transform=None, control_zero=False):
+    series = [{"name": SET_LABEL[f"b{i}"], "color": SET_COLOR[f"b{i}"],
+               "points": tele_points("file-every-block", key, transform, f"engram{i}")} for i in range(5)]
+    if control_zero:
+        steps = sorted({p[0] for s in series for p in s["points"]})
+        series.insert(0, {"name": "R-mxrv (control, no memory: 0)", "color": "--fg", "width": 2.4,
+                          "points": [[steps[0], 0], [steps[-1], 0]] if steps else []})
     return chart(cid, {"yLabel": ylab, "digits": digits, "series": series, "height": 260, "zero": True})
 
-c_contrib = tele_chart("c-contrib", ["early-rays-tall", "rays-file", "rays-tall", "rays", "poc-h", "poc-f"], "contrib", "memory contribution ratio |α·v| / |h|")
-c_contrib_loud = tele_chart("c-contrib-loud", ["poc-b", "poc-c", "poc-d", "poc-e"], "contrib", "memory contribution ratio |α·v| / |h|")
+
+c_feb_contrib = feb_branch_chart("c-feb-contrib", "contrib", "contribution ratio |α·v| / |h|", control_zero=True)
+c_feb_gate = feb_branch_chart("c-feb-gate", "gate_mean", "gate mean α")
+c_gate_rays = tele_chart("c-gate-rays", RAYS, "gate_mean", "gate mean α (branch engram0)")
+c_gate_poc = tele_chart("c-gate-poc", POCS, "gate_mean", "gate mean α")
+c_vnorm_rays = tele_chart("c-vnorm-rays", RAYS, "value_norm", "‖W_V‖ (branch engram0)")
+c_vnorm_poc = tele_chart("c-vnorm-poc", POCS, "value_norm", "‖W_V‖")
+log10 = lambda v: math.log10(v) if v > 0 else None
+c_gshare = tele_chart("c-gshare", RAYS + POCS, "grad_share", "log₁₀ tables' share of the squared gradient", 2, log10, zero=False)
+
 
 def loss_chart(cid, runs, key, ylab):
     mx = A["rmxrv"]["telemetry"]["replay"]
     series = []
     for r in runs:
         rp = R[r]["telemetry"]["replay"]
-        p = [[int(k), round(v[key] - mx[k][key], 5)] for k, v in sorted(rp.items(), key=lambda kv: int(kv[0])) if k in mx]
+        p = [[int(k), round(v[key] - mx[k][key], 5)] for k, v in sorted(rp.items(), key=lambda kv: int(kv[0]))
+             if k in mx and v.get(key) is not None and mx[k].get(key) is not None]
         series.append({"name": NAME[r], "color": COLOR[r], "points": rolling(p, 9)})
     series.insert(0, mxrv_reference(series))
     return chart(cid, {"yLabel": ylab, "zero": True, "signed": True, "digits": 4, "series": series, "height": 260})
 
-c_ploss = loss_chart("c-ploss", RAYS + ["poc-h"], "pLoss", "policy loss minus R-mxrv's (9-line mean)")
+
+c_ploss = loss_chart("c-ploss", RAYS, "pLoss", "policy loss minus R-mxrv's (9-line mean)")
+c_ploss_poc = loss_chart("c-ploss-poc", POCS, "pLoss", "policy loss minus R-mxrv's (9-line mean)")
+c_vloss = loss_chart("c-vloss", RAYS, "vLoss", "value loss minus R-mxrv's (9-line mean)")
+c_vloss_poc = loss_chart("c-vloss-poc", POCS, "vLoss", "value loss minus R-mxrv's (9-line mean)")
 
 # ---------- tables ----------
 CFG = {
@@ -306,14 +426,16 @@ CFG = {
 cfg_rows = ["Inserted", "Feature sets", "Tables (sets × heads × rows × width)", "W_V init", "Table learning rate", "Table update", "W_V weight decay", "Frozen build"]
 
 def config_table():
-    head = "".join(f"<th>{E(NAME[r])}</th>" for r in ALL)
+    """One column per run, then the control: R-mxrv, the same network with no branch."""
+    head = "".join(f"<th>{E(NAME[r])}</th>" for r in ALL) + "<th>R-mxrv (control)</th>"
+    mx_cfg = ["no branch"] + ["–"] * (len(cfg_rows) - 2) + ["DCM-2701 (trained), probed with DCM-2896 for pairs"]
     body = ""
     for i, label in enumerate(cfg_rows):
-        body += f"<tr><th>{E(label)}</th>" + "".join(f"<td>{E(CFG[r][i])}</td>" for r in ALL) + "</tr>"
-    body += "<tr><th>Parameters</th>" + "".join(f"<td class=n>{R[r]['params']:,}</td>" for r in ALL) + "</tr>"
-    body += "<tr><th>Table elements</th>" + "".join(f"<td class=n>{R[r]['params'] - A['rmxrv']['params']:,}</td>" for r in ALL) + "</tr>"
-    body += "<tr><th>Trainer steps</th>" + "".join(f"<td class=n>{R[r]['final_step']:,}</td>" for r in ALL) + "</tr>"
-    body += "<tr><th>Checkpoints probed</th>" + "".join(f"<td class=n>{len(R[r]['rows'])}</td>" for r in ALL) + "</tr>"
+        body += f"<tr><th>{E(label)}</th>" + "".join(f"<td>{E(CFG[r][i])}</td>" for r in ALL) + f"<td>{E(mx_cfg[i])}</td></tr>"
+    body += "<tr><th>Parameters</th>" + "".join(f"<td class=n>{R[r]['params']:,}</td>" for r in ALL) + f"<td class=n>{A['rmxrv']['params']:,}</td></tr>"
+    body += "<tr><th>Parameters over R-mxrv</th>" + "".join(f"<td class=n>{R[r]['params'] - A['rmxrv']['params']:,}</td>" for r in ALL) + "<td class=n>0</td></tr>"
+    body += "<tr><th>Trainer steps</th>" + "".join(f"<td class=n>{R[r]['final_step']:,}</td>" for r in ALL) + f"<td class=n>{A['rmxrv']['rows'][-1]['step']:,}</td></tr>"
+    body += "<tr><th>Checkpoints probed</th>" + "".join(f"<td class=n>{len(R[r]['rows'])}</td>" for r in ALL) + f"<td class=n>{len(A['rmxrv']['rows'])}</td></tr>"
     return f'<div class="tablebox"><table class="cfg"><thead><tr><th></th>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
 def results_table():
@@ -332,21 +454,244 @@ def results_table():
                 f"<td class=n>{s['pos_rel']}/{s['n']}</td></tr>")
     return out
 
+# ---------- section 6 tables ----------
+# Table learning-rate multiplier per run and the trainer step it changed at (the configuration table's row, as data).
+LR_SCHEDULE = {"poc-a": [(0, 1)], "poc-b": [(0, 1)], **{f"poc-{a}": [(0, 100)] for a in "cdefgh"},
+               "rays": [(0, 1)], "rays-tall": [(0, 1)], "early-rays-tall": [(0, 1), (90624, 250)],
+               "rays-file": [(0, 1), (59663, 250)], "file-every-block": [(0, 250)]}
+
+
+def lr_at(run, step):
+    return [m for s, m in LR_SCHEDULE[run] if step >= s][-1]
+
+
+def rng(xs, fmt):
+    xs = [x for x in xs if x is not None]
+    if not xs:
+        return "–"
+    lo, hi = min(xs), max(xs)
+    return fmt(lo) if fmt(lo) == fmt(hi) else f"{fmt(lo)} – {fmt(hi)}"
+
+
+def all_branch_lines(run):
+    """Every [ENGRAM] line of every branch: [(step, line)]."""
+    t = TEL[run]
+    if t.get("branches"):
+        return [(int(k), v) for k, b in t["branches"].items() for v in b.values()]
+    return [(int(k), v) for k, v in t["engram"].items()]
+
+
+def telemetry_table():
+    out = ""
+    for r in ALL:
+        lines = all_branch_lines(r)
+        last = max(s for s, _ in lines)
+        last_lines = [v for s, v in lines if s == last]
+        used = [h["used_since_start"] for v in last_lines for h in v["heads"]]
+        out += (f"<tr><th><span class=sw style='--c:var({COLOR[r]})'></span>{E(NAME[r])}</th><td>{E(CFG[r][2])}</td><td>{E(CFG[r][4])}</td>"
+                f"<td class=n>{last:,}</td><td class=n>{drift50[r]:.4f}</td><td class=n>{drift99[r]:.4f}</td>"
+                f"<td class=n>{rng([v.get('grad_share') for _, v in lines], lambda x: f'{x:.0e}')}</td>"
+                f"<td class=n>{rng([v.get('gate_mean') for _, v in lines], lambda x: f'{x:.2f}')}</td>"
+                f"<td class=n>{rng([v.get('contrib') for v in last_lines], lambda x: f'{x:.4f}')}</td>"
+                f"<td class=n>{rng(used, lambda x: f'{100 * x:.1f}%')}</td></tr>")
+    return out
+
+
+def analyzer_table():
+    out = ""
+    for r in ALL + ["poc-a"]:
+        for snap in A.get("engram_analyzer", {}).get(r, []):
+            multi = len(snap["branches"]) > 1
+            for bname, b in snap["branches"].items():
+                hs = b["heads"]
+                if not hs:
+                    continue
+                shape = rng([h["rows"] for h in hs], lambda x: f"{x:,}") + " × " + rng([h["width"] for h in hs], str)
+                label = NAME.get(r, r) + (f" · {SET_LABEL['b' + str(b['after_block'])]}" if multi else "")
+                out += (f"<tr><th><span class=sw style='--c:var({COLOR.get(r, '--fg')})'></span>{E(label)}</th>"
+                        f"<td class=n>{snap['step']:,}</td><td class=n>{lr_at(r, snap['step'])}×</td>"
+                        f"<td class=n>{len(hs)} × {shape}</td>"
+                        f"<td class=n>{rng([h['never_moved'] for h in hs], lambda x: f'{x:.2f}%')}</td>"
+                        f"<td class=n>{rng([h['moved_1pct'] for h in hs], lambda x: f'{x:.2f}%')}</td>"
+                        f"<td class=n>{rng([h['drift_p50'] for h in hs], lambda x: f'{x:.2g}')}</td>"
+                        f"<td class=n>{rng([h['patterns'] for h in hs], lambda x: f'{x:,}')}</td>"
+                        f"<td class=n>{rng([h['lookups_colliding'] for h in hs], lambda x: f'{x:.1f}%')}</td>"
+                        f"<td class=n>{b['wv_effective_rank']:.1f} of {b['wv_inputs']}</td></tr>")
+    return out
+
+
+def ae_last(run):
+    snaps = A.get("engram_analyzer", {}).get(run) or []
+    return snaps[-1] if snaps else None
+
+
+def ae_heads(run, snap=None):
+    snap = snap or ae_last(run)
+    return [h for b in snap["branches"].values() for h in b["heads"]] if snap else []
+
+
+def ae_range(run, key, fmt, snap=None):
+    return rng([h[key] for h in ae_heads(run, snap)], fmt)
+
+
+pct1 = lambda x: f"{x:.1f}%"
+pct2 = lambda x: f"{x:.2f}%"
+gate_lines = [v for r in ALL for _, v in all_branch_lines(r) if v.get("gate_mean") is not None]
+gate_closed_max = max(v["gate_closed"] for v in gate_lines)
+gate_open_max = max(v["gate_open"] for v in gate_lines)
+
+
+def gate_range(runs):
+    return rng([v["gate_mean"] for r in runs for _, v in all_branch_lines(r) if v.get("gate_mean") is not None], lambda x: f"{x:.2f}")
+
+
+def ci_cells(entries, kind, order):
+    """Over every run × group cell drawn: how many on − off intervals lie above zero, and how many overlap the
+    control's interval (memory gives back about what the trunk lost)."""
+    above = overlap = n = 0
+    for _, _, d in entries:
+        for k in order:
+            on = paired_bar(*d["on_off"][kind][k], "")
+            n += 1
+            above += on["lo"] > 0
+            if d.get("mxrv_off"):
+                c = paired_bar(*d["mxrv_off"][kind][k], "")
+                overlap += on["lo"] <= c["hi"] and c["lo"] <= on["hi"]
+    return above, overlap, n
+
+
+def cells_text(entries, kind, order):
+    above, overlap, n = ci_cells(entries, kind, order)
+    return f"{above} of {n} run × group cells have an on − off interval above zero; in {overlap} of {n} it overlaps the control's interval"
+
+
+feb_set_row = set_row("file-every-block")
+feb_drop_text = ", ".join(f"after block {int(b[1]) + 1}: {f1(feb_set_row['sets'][b]['intact_vs_drop']['d_pelo'])}"
+                          for b in FEB_BRANCHES if b in feb_set_row["sets"])
+feb_only_text = ", ".join(f"after block {int(b[1]) + 1}: {f1(feb_set_row['sets'][b]['only_vs_off']['d_pelo'])}"
+                          for b in FEB_BRANCHES if b in feb_set_row["sets"])
+
+
+AE_FIRST = {r: v[0] for r, v in A.get("engram_analyzer", {}).items()}
+AE_POSITIONS = {x.get("positions") for v in A.get("engram_analyzer", {}).values() for x in v}
+assert len(AE_POSITIONS) == 1 and None not in AE_POSITIONS, f"analyzer samples differ: {AE_POSITIONS}"
+AE_POSITIONS = AE_POSITIONS.pop()
+BIN_COUNT = {k: v[2] for k, v in next(iter(A["shared_breakdown"]["90000"].values()))["on_off"]["rating_bins"].items()}
+THEME_COUNT = {k: v[2] for k, v in next(iter(A["shared_breakdown"]["90000"].values()))["on_off"]["themes"].items()}
+assert sum(THEME_COUNT.values()) == A["n_puzzles"]
+_feb_last = max(int(k) for k in TEL["file-every-block"]["branches"])
+FEB_CONTRIB_LAST = ", ".join(f"after block {i + 1} {TEL['file-every-block']['branches'][str(_feb_last)][f'engram{i}']['contrib']:.4f}"
+                             for i in range(5)) + f" (step {_feb_last:,})"
+
+
+def loss_extent(runs, key):
+    """The largest |9-line mean| of loss minus R-mxrv's per run, as text."""
+    mx = A["rmxrv"]["telemetry"]["replay"]
+    parts = []
+    for r in runs:
+        rp = R[r]["telemetry"]["replay"]
+        p = [[int(k), v[key] - mx[k][key]] for k, v in sorted(rp.items(), key=lambda kv: int(kv[0]))
+             if k in mx and v.get(key) is not None and mx[k].get(key) is not None]
+        sm = [y for _, y in rolling(p, 9) if y is not None]
+        if sm:
+            worst = max(sm, key=abs)
+            parts.append(f"{NAME[r]} {f1(worst, 4)}")
+    return "; ".join(parts)
+
+
 # ---------- POC-A: the graft at 420,000 (not a controlled step-0 run, so outside ALL) ----------
+POC_A_BUILD = "DCM-2833-4af774d5"
+
+
 def poc_a_section():
+    head = "<h2>7 · POC-A: a graft onto R-mxrv at 420,000</h2>"
+    intro = """<p>POC-A came before the controlled runs. It grafted a patch memory (3×3 patch + square keys, 3 × 2²⁰ × 4 tables, table init normal std 0.5, W_V zero, table learning rate 1×) after block 1 onto R-mxrv's trainer state at step 420,000 and continued R-mxrv's own run from there (an inexact resume: the graft). With W_V = 0 it computed exactly R-mxrv's function at 420,000. Its steps are R-mxrv's clock and its batches are R-mxrv's (same corpus position and run seed), so at equal steps it compares with R-mxrv directly.</p>
+<ul class="tight"><li><b>Segment 0</b> (2026-12-04) trained 828 steps, to 420,828, and saved one checkpoint.</li>
+<li><b>Segment 1</b> (2026-12-19) is an exact resume of that checkpoint, with POC-A's own build (DCM-2833-4af774d5) and parameters, to 430,000 (one full learning-rate cycle past 420,000), saving a checkpoint every 1,000 steps. The page fills in hourly as checkpoints land.</li>
+<li><b>Paired with the same build.</b> Every POC-A checkpoint and R-mxrv's checkpoints at 420,000–430,000 are probed with DCM-2833, so a paired difference is the networks'.</li></ul>"""
     if "poc-a" not in R:
-        return "<h2>7 · POC-A: a graft onto R-mxrv at 420,000</h2><p class=muted>Not probed yet.</p>"
-    row = R["poc-a"]["rows"][-1]
-    mx = {r["step"]: r["pelo"] for r in A["rmxrv"]["rows"]}
-    v = row.get("intact_vs_off")
-    start = int(min(R["poc-a"]["telemetry"]["replay"], key=int)) if R["poc-a"]["telemetry"]["replay"] else 420000
-    before, after = (row["step"] // 1000) * 1000, (row["step"] // 1000 + 1) * 1000
-    pair = (f"{f1(v['d_pelo'])} <span class=ci>{pm(v['d_pelo_se'])}</span> pElo, McNemar z {f1(v['mcnemar_z'])}" if v else "–")
-    return f"""<h2>7 · POC-A: a graft onto R-mxrv at 420,000</h2>
-<p>POC-A came before the controlled runs. It grafted a patch memory (3×3 patch + square keys, 3 × 2²⁰ × 4 tables, table init normal std 0.5, W_V zero, table LR 1×) after block 1 onto R-mxrv's trainer state at step 420,000 and continued R-mxrv's own run from there (an inexact resume: the graft). It trained {row['step'] - 420000:,} steps, to {row['step']:,}, and saved one checkpoint. Because it branches off R-mxrv mid-run, its steps are R-mxrv's clock, so it appears in no chart above.</p>
-<div class="tablebox"><table><thead><tr><th>Step</th><th>pElo, memory on</th><th>pElo, memory off</th><th>On − off (paired)</th><th>R-mxrv at {before:,}</th><th>R-mxrv at {after:,}</th></tr></thead>
-<tbody><tr><td class=n>{row['step']:,}</td><td class=n>{u1(row['intact_pelo'])}</td><td class=n>{u1(row['off_pelo'])}</td><td class=n>{pair}</td><td class=n>{u1(mx.get(before))}</td><td class=n>{u1(mx.get(after))}</td></tr></tbody></table></div>
-<p class="muted">R-mxrv has no checkpoint at {row['step']:,}; its neighbours are shown. POC-A was probed with its own build (DCM-2833), R-mxrv with DCM-2701, so the R-mxrv columns are not a paired comparison.</p>"""
+        return head + intro + "<p class=muted>Not probed yet.</p>"
+    prow = R["poc-a"]["rows"]
+    ha, hm = TEL["poc-a"]["batch_hash"], TEL["rmxrv"]["batch_hash"]
+    hk = sorted(ha, key=int)
+    same = sum(ha[k] == hm.get(k) for k in hk)
+    intro += (f"<p>Batches: {same} of POC-A's {len(hk)} batch hashes (every 100 steps, {int(hk[0]):,}–{int(hk[-1]):,}) equal R-mxrv's at the same step.</p>"
+              if hk else "<p class=muted>No POC-A batch hashes logged yet.</p>")
+    mxp = A.get("rmxrv_pair", {}).get(POC_A_BUILD, {})
+    mx_steps = sorted(int(s) for s in mxp if 420000 <= int(s) <= 430000)
+    trs = ""
+    for r in prow:
+        v, vm, om = r.get("intact_vs_off"), r.get("intact_vs_mxrv"), r.get("off_vs_mxrv")
+        cell = lambda pr: f"{f1(pr['d_pelo'])} <span class=ci>{pm(pr['d_pelo_se'])}</span> <span class=ci>(z {f1(pr['mcnemar_z'])})</span>" if pr else "–"
+        mx_same = mxp.get(str(r["step"]), {}).get("pelo")
+        trs += (f"<tr><td class=n>{r['step']:,}</td><td class=n>{u1(r['intact_pelo'])}</td><td class=n>{u1(r['off_pelo'])}</td>"
+                f"<td class=n>{u1(mx_same)}</td><td class=n>{cell(v)}</td><td class=n>{cell(vm)}</td><td class=n>{cell(om and neg(om))}</td>"
+                f"<td class=n>{f1(v['d_nll'] if v else None, 4)}</td></tr>")
+    table = f"""<div class="tablebox"><table><thead><tr><th>Step</th><th>pElo, memory on</th><th>pElo, memory off</th><th>R-mxrv (control)</th><th>On − off</th><th>On − R-mxrv</th><th>R-mxrv − off (control)</th><th>NLL gain on − off</th></tr></thead>
+<tbody>{trs}</tbody></table></div>
+<p class="muted">All columns probed with DCM-2833 on the {A['n_puzzles']:,}-puzzle set. Differences are paired, ± 95% interval, McNemar z in brackets; "–" where R-mxrv has no checkpoint at that step (420,828). NLL gain positive: memory on is better.</p>"""
+    # Trajectory: POC-A on and off beside R-mxrv (same build), and the paired differences with the control.
+    on = [[r["step"], round(r["intact_pelo"], 1)] for r in prow if r.get("intact_pelo") is not None]
+    off = [[r["step"], round(r["off_pelo"], 1)] for r in prow if r.get("off_pelo") is not None]
+    mx = [[s, round(mxp[str(s)]["pelo"], 1)] for s in mx_steps]
+    c_traj = chart("c-poca-traj", {"yLabel": "large-set puzzle pElo", "height": 280, "series": [
+        {"name": "R-mxrv (control, DCM-2833)", "color": "--fg", "points": mx, "width": 2.4, "markers": True},
+        {"name": "POC-A, memory on", "color": "--s2", "points": on, "markers": True},
+        {"name": "POC-A, memory off", "color": "--s2", "points": off, "markers": True, "dash": True}]})
+    d_on, d_off, band = [], [], []
+    for r in prow:
+        if r.get("intact_vs_mxrv"):
+            x = r["intact_vs_mxrv"]
+            d_on.append([r["step"], round(x["d_pelo"], 2)])
+            band.append([r["step"], round(x["d_pelo"] - 1.96 * x["d_pelo_se"], 2), round(x["d_pelo"] + 1.96 * x["d_pelo_se"], 2)])
+        if r.get("off_vs_mxrv"):
+            d_off.append([r["step"], round(r["off_vs_mxrv"]["d_pelo"], 2)])
+    rel_p, rel_b = band_series("poc-a", "intact_vs_off")
+    steps = [p[0] for p in d_on + rel_p] or [420000, 430000]
+    c_diff = chart("c-poca-diff", {"yLabel": "pElo difference (paired)", "zero": True, "signed": True, "height": 280, "series": [
+        {"name": "R-mxrv (control)", "color": "--fg", "points": [[min(steps), 0], [max(steps), 0]], "width": 2.4},
+        {"name": "POC-A on − R-mxrv", "color": "--s2", "points": d_on, "band": band, "markers": True},
+        {"name": "POC-A off − R-mxrv", "color": "--s2", "points": d_off, "markers": True, "dash": True},
+        {"name": "POC-A on − off", "color": "--s7", "points": rel_p, "band": rel_b, "markers": True}]})
+    paired = [r for r in prow if r.get("intact_vs_mxrv")]
+    if paired:
+        on_mx = [r["intact_vs_mxrv"]["d_pelo"] for r in paired]
+        on_off = [r["intact_vs_off"]["d_pelo"] for r in paired if r.get("intact_vs_off")]
+        reading = (f"<p>Over the {len(paired)} paired checkpoint{'s' if len(paired) > 1 else ''} so far ({paired[0]['step']:,}–{paired[-1]['step']:,}): "
+                   f"POC-A minus R-mxrv averages {f1(mean(on_mx))} pElo (range {f1(min(on_mx))} to {f1(max(on_mx))}); its memory is worth "
+                   f"{f1(mean(on_off))} on average (range {f1(min(on_off))} to {f1(max(on_off))}). A single run over 10,000 steps: section 4's "
+                   f"trajectory drift (±{drift2:.0f} pElo between runs whose memory does nothing) applies to the comparison with R-mxrv, not to on − off.</p>")
+    else:
+        reading = "<p class=muted>No POC-A checkpoint at a step where R-mxrv has one has been probed yet; the paired comparison appears with the first (step 421,000).</p>"
+    tele = ""
+    if R["poc-a"]["telemetry"]["replay"]:
+        tele = f"""<div class="two"><figure><h3>POC-A: training policy loss against R-mxrv</h3>{loss_chart("c-poca-ploss", ["poc-a"], "pLoss", "policy loss minus R-mxrv's (9-line mean)")}<figcaption>Same batch, same step; R-mxrv is the zero line.</figcaption></figure>
+<figure><h3>POC-A: contribution of the memory</h3>{tele_chart("c-poca-contrib", ["poc-a"], "contrib", "|α·v| / |h|", 4, control_zero=True)}<figcaption>From POC-A's [ENGRAM] step lines; R-mxrv has no memory (0).</figcaption></figure></div>"""
+    ae = ""
+    if ae_last("poc-a"):
+        ae = (f"<p>Tables (<code>--analyze-engram</code>, step {ae_last('poc-a')['step']:,}): {ae_range('poc-a', 'never_moved', pct2)} of rows still bit-identical to their initial values, {ae_range('poc-a', 'moved_1pct', pct2)} moved more than 1% "
+              f"in norm; median row drift {ae_range('poc-a', 'drift_p50', lambda x: f'{x:.2g}')}; {ae_range('poc-a', 'lookups_colliding', pct1)} of the sample's lookups land in shared rows.</p>")
+    return (head + intro + table + reading +
+            f"""<div class="two"><figure><h3>POC-A and R-mxrv, step by step</h3>{c_traj}<figcaption>Large-set pElo, every POC-A checkpoint (memory on solid, off dashed) and R-mxrv's checkpoints over the same steps, all probed with DCM-2833.</figcaption></figure>
+<figure><h3>POC-A against the control</h3>{c_diff}<figcaption>Paired differences. Orange: POC-A on (solid, shaded 95% interval) and off (dashed) minus R-mxrv at the same step. Purple: memory on minus off, shaded 95% interval.</figcaption></figure></div>""" + tele + ae)
+
+
+# Headline wording follows the numbers: the best net lead against the trajectory drift of inert runs.
+_b = stats[best_net]["d_mx_late"]
+lead_vs_drift = "inside" if _b < 0.9 * drift2 else ("at the edge of" if _b <= 1.1 * drift2 else "beyond")
+best_rows = [r for r in rows(best_net) if r["mxrv_pelo"] is not None]
+best_windows = [mean([r["intact_pelo"] - r["mxrv_pelo"] for r in best_rows if lo < r["step"] <= lo + 50000])
+                for lo in range(0, best_rows[-1]["step"], 50000)] if best_rows else []
+best_windows = [w for w in best_windows if w is not None]
+best_paired = [r["intact_vs_mxrv"] for r in rows(best_net) if r.get("intact_vs_mxrv")]
+best_ahead = sum(1 for x in best_paired if x["mcnemar_z"] > 2)
+best_behind = sum(1 for x in best_paired if x["mcnemar_z"] < -2)
+moved_max_small = max((h["moved_1pct"] for r in ALL if r != "file-every-block" for h in ae_heads(r)), default=None)
+moved_max_small_run = max((r for r in ALL if r != "file-every-block" and ae_heads(r)), key=lambda r: max(h["moved_1pct"] for h in ae_heads(r)))
+contrib_first = {r: TEL[r]["engram"][str(min(int(k) for k in TEL[r]["engram"]))]["contrib"] for r in ("poc-b", "poc-c")}
+
+HASHES_ALL = sum(len(TEL[r]["batch_hash"]) for r in ALL)
+HASHES_SAME = sum(TEL[r]["batch_hash"][k] == TEL["rmxrv"]["batch_hash"].get(k) for r in ALL for k in TEL[r]["batch_hash"])
 
 # ---------- page ----------
 rr, rt, er = (stats[r] for r in RAYS4)
@@ -442,7 +787,7 @@ a {{ color:var(--accent) }}
 <main>
 <div class="eyebrow">DCM · Engram memory · {len(ALL)} controlled runs · {A['n_puzzles']:,}-puzzle probe at every checkpoint</div>
 <h1>Engram Series Report</h1>
-<p class="lede">{NUM[len(ALL)]} runs added an Engram memory branch to R-mxrv's network and trained it on exactly R-mxrv's batches. The directional-ray memories are genuinely used: switching them off costs {mag(min(ray_rel))} to {mag(max(ray_rel))} pElo over each run's last 10,000 steps, almost all of it from the <b>file</b> rays. But none of the {NUM[len(ALL)].lower()} networks ends measurably stronger than R-mxrv at the same step: the largest lead over a run's last 10,000 steps is {f1(stats[best_net]['d_mx_late'])} pElo ({NAME[best_net]}), well inside the ±{drift2:.0f} pElo that runs whose memory does nothing drift from R-mxrv (section 4). The trunk trained beside a useful memory comes out weaker by about as much as the memory adds.</p>
+<p class="lede">{NUM[len(ALL)]} runs added an Engram memory branch to R-mxrv's network and trained it on exactly R-mxrv's batches. The directional-ray memories are genuinely used: switching them off costs {mag(min(ray_rel))} to {mag(max(ray_rel))} pElo over each run's last 10,000 steps, almost all of it from the file rays. But the trunk trained beside a useful memory comes out weaker by nearly as much as the memory adds, so the net gain over R-mxrv at the same step is small. The largest is {NAME[best_net]}'s: {f1(stats[best_net]['d_mx_all'])} pElo averaged over all its checkpoints and {f1(stats[best_net]['d_mx_late'])} over its last 10,000 steps, {lead_vs_drift} the ±{drift2:.0f} pElo that runs whose memory does nothing drift from R-mxrv (section 4). With one seed per configuration, that lead is not established.</p>
 
 <div class="tiles">
   <div class="tile"><span class="v">{f1(rr['rel_late'])}</span><span class="k">pElo the Rays memory is worth to its own network (on − off, mean of the last 10k steps; {rr['pos_rel']} of {rr['n']} checkpoints positive)</span></div>
@@ -470,7 +815,7 @@ a {{ color:var(--accent) }}
 <figcaption>Ray runs: 4 directions × 3 hash heads, each a table of 32,768 rows × 16 (Rays) or 65,536 × 8 (Rays-tall, Early rays-tall); W_V starts at exactly zero. POC runs read 3×3-patch keys from 2²⁰-row tables after block 1 (POC-H after block 5). Configuration per run in the table below.</figcaption></figure>
 
 <h3>One controlled comparison</h3>
-<p>Every run starts from R-mxrv's own step-0 model (<code>20261201-3-MxRV</code>, 5 residual blocks × 3×3 × 128 channels, bf16, ~1.79M parameters), adds one Engram branch, and trains under R-mxrv's run seed, parameters, learning-rate cycle (0.02 ↔ 0.002, 10,000-step period) and elite Lichess corpus (<code>20260704-215145-op24Gp</code>). Every one of the {len(ALL)} runs logged a batch hash every 100 steps, and every hash matches R-mxrv's at the same step: the networks saw identical batches in identical order. The only difference between a run and R-mxrv is the branch, so at equal steps the curves compare directly.</p>
+<p>Every run starts from R-mxrv's own step-0 model (<code>20261201-3-MxRV</code>, 5 residual blocks × 3×3 × 128 channels, bf16, ~1.79M parameters), adds one Engram branch, and trains under R-mxrv's run seed, parameters, learning-rate cycle (0.02 ↔ 0.002, 10,000-step period) and elite Lichess corpus (<code>20260704-215145-op24Gp</code>). Every one of the {len(ALL)} runs logged a batch hash every 100 steps, and every hash matches R-mxrv's at the same step ({HASHES_SAME:,} of {HASHES_ALL:,} compared): the networks saw identical batches in identical order. The only difference between a run and R-mxrv is the branch, so at equal steps the curves compare directly.</p>
 {config_table()}
 
 <h3>How each checkpoint was measured</h3>
@@ -483,16 +828,20 @@ a {{ color:var(--accent) }}
 <li><b>pElo</b> is the maximum-likelihood rating E with Σ<sub>i</sub> p<sub>i</sub>(E) = puzzles solved, p<sub>i</sub>(E) = 1 / (1 + 10<sup>(R<sub>i</sub> − E)/400</sup>), R<sub>i</sub> the puzzle's rating; "solved" means the network's top move is the puzzle's move. A pElo difference is always the two probes' own values; its interval linearises at E: dE ≈ (solves<sub>A</sub> − solves<sub>B</sub>) / D, D = Σ p<sub>i</sub>′(E), standard error √(b + c − (b − c)²/n) / D, with b and c the puzzles only A or only B solves.</li>
 <li><b>McNemar z</b> = (b − c) / √(b + c). <b>NLL</b> differences: mean of the per-puzzle difference, standard error sd / √n.</li>
 <li><b>The control.</b> R-mxrv is the same network without memory, from the same step-0 weights, run seed and batches (batch hashes match). Charts of a difference from R-mxrv draw it as the labelled zero line; charts of memory on minus off add, dashed or faint, R-mxrv minus the same memory-off network, which shows how much the trunk under the memory lags a trunk that never had one.</li>
-<li><b>Steps.</b> Trajectory charts use every whole-thousand checkpoint; lines marked "5-checkpoint mean" are centred rolling means, the policy-loss chart a 9-line mean of step lines. Comparisons between runs use the steps they share (90,000 for all five ray runs, 113,000 for the three that trained that far, 515,000 for file-every-block); "last checkpoint" tables use each run's own last checkpoint.</li>
-<li><b>Training telemetry</b> (gate, contribution ratio, losses) comes from each run's session-log step lines ([ENGRAM], [REPLAY]), parsed by <code>telemetry.py</code>.</li>
+<li><b>Steps.</b> Trajectory charts use every whole-thousand checkpoint and each run's last checkpoint; lines marked "5-checkpoint mean" are centred rolling means, the policy-loss chart a 9-line mean of step lines. Comparisons between runs use the steps they share (90,000 for all five ray runs, 113,000 for the three that trained that far, 515,000 for file-every-block); "last checkpoint" tables use each run's own last checkpoint.</li>
+<li><b>Training telemetry</b> (gate, contribution ratio, W_V norm, gradient share, row norms and usage, losses) comes from each run's session-log step lines ([ENGRAM], [REPLAY]) every 1,000 steps, parsed by <code>telemetry.py</code>.</li>
+<li><b>Themes and ratings.</b> Each puzzle carries the one theme it was sampled under (13 themes) and its Lichess rating; group bars are paired solve-rate differences, (b − c) / n with standard error √(b + c − (b − c)²/n) / n. Theme descriptions are Lichess's own (<code>lila/translation/source/puzzleTheme.xml</code>). Breakdowns are drawn at the shared steps and at each run's latest whole-thousand checkpoint that has both its own intact and memory-off records and an R-mxrv record from the same build.</li>
+<li><b>POC-A</b> was probed with its own build, DCM-2833-4af774d5, and R-mxrv's checkpoints at 420,000–430,000 were probed again with that build (<code>POC_A_PAIR_BUILD</code> in <code>probe_all.py</code>), so its pairs with R-mxrv are same-build too.</li>
+<li><b>Table drift and sharing</b> come from <code>--analyze-engram</code> (each output's JSON form records its build where one was written: 2896 for Early rays-tall at 89,000 and Rays-file at 58,000, 2917 for File every block; POC-A's with DCM-3204), which rebuilds the initial rows from each model's init seed.</li>
 </ul>
 
-<h2>1 · No run ends measurably stronger than R-mxrv</h2>
+<h2>1 · Against R-mxrv: no clear gain</h2>
+<p>{NAME[best_net]}, the run furthest ahead, averages {f1(stats[best_net]['d_mx_all'])} ± {stats[best_net]['d_mx_sd']:.1f} (SD over checkpoints) pElo against R-mxrv; its 50,000-step window means range from {f1(min(best_windows))} to {f1(max(best_windows))} ({sum(1 for w in best_windows if w > 0)} of {len(best_windows)} positive). Of its {len(best_paired)} checkpoints paired with R-mxrv under one build, it is ahead beyond chance (McNemar z &gt; 2) at {best_ahead} and behind (z &lt; −2) at {best_behind}: single checkpoints swing far both ways, so only long averages say anything, and those sit within the drift range of section 4.</p>
 <div class="two">
 <figure><h3>Ray runs against R-mxrv</h3>{c_abs}<figcaption>Large-set pElo at every 1,000-step checkpoint. R-mxrv is drawn first, so a ray run covers it wherever the two agree; Rays, Rays-tall, Early rays-tall and Rays-file stopped early, and file-every-block is the only ray run past them.</figcaption></figure>
 <figure><h3>Difference from R-mxrv, ray runs</h3>{c_net}<figcaption>Each run's pElo minus R-mxrv's at the same step, centered 5-checkpoint mean.</figcaption></figure>
 </div>
-<figure><h3>Difference from R-mxrv, POC runs</h3>{c_net_poc}<figcaption>Same measure for the patch-memory proof-of-concept runs. POC-B and POC-C (standard-init W_V, memory loud from step 1) run below R-mxrv; POC-D and POC-E are left out (their memory was nearly silent and they stay within ±6 pElo of R-mxrv).</figcaption></figure>
+<figure><h3>Difference from R-mxrv, POC runs</h3>{c_net_poc}<figcaption>Same measure for all seven patch-memory proof-of-concept runs. POC-B and POC-C (standard-init W_V, memory loud from step 1) run below R-mxrv; POC-D and POC-E (memory nearly silent) stay close to it.</figcaption></figure>
 
 <div class="tablebox"><table>
 <thead><tr><th>Run</th><th>Last step</th><th>pElo</th><th>R-mxrv</th><th>vs R-mxrv, last 10k</th><th>NLL gain vs R-mxrv, last 10k</th><th>On − off (last ckpt)</th><th>McNemar z</th><th>NLL gain on − off</th><th>On − off, last 10k</th><th>Off − R-mxrv, last 10k</th><th>Ckpts on &gt; off</th></tr></thead>
@@ -503,52 +852,145 @@ a {{ color:var(--accent) }}
 <p>Inside its own network the ray memory matters at every checkpoint from the first few thousand steps on: memory off loses {mag(rr['rel_all'])} pElo on average across all of Rays' checkpoints, {mag(rt['rel_all'])} for Rays-tall and {mag(er['rel_all'])} for Early rays-tall, and memory on beats memory off at {rr['pos_rel'] + rt['pos_rel'] + er['pos_rel']} of their {rr['n'] + rt['n'] + er['n']} checkpoints. The patch memories of the POC runs are not useful: POC-B and POC-C do better with their memory switched off at every checkpoint, POC-G and POC-H are slightly better off without it (memory on wins at {stats['poc-g']['pos_rel']} of {stats['poc-g']['n']} and {stats['poc-h']['pos_rel']} of {stats['poc-h']['n']} checkpoints, by {mag(stats['poc-g']['rel_all'])} and {mag(stats['poc-h']['rel_all'])} pElo on average), and POC-F sits on zero.</p>
 <div class="two">
 <figure><h3>Memory on minus memory off, ray runs</h3>{c_rel}<figcaption>Same network, tables zeroed. Shaded: paired 95% interval over the {A['n_puzzles']:,} puzzles. Dashed (control): R-mxrv, trained without memory on the same batches, minus that run's memory-off network; where a solid line meets its dashed line, the memory only gives back what the trunk under it failed to learn.</figcaption></figure>
-<figure><h3>Memory on minus memory off, POC runs</h3>{c_rel_poc}<figcaption>Dashed: the R-mxrv control as above. POC-B and POC-C: memory loud from step 1 hurts. POC-C's 100× table learning rate barely trained its tables (2.2% of rows moved more than 1% by step 13,000; gate mean 0.49 throughout), so its memory stayed fixed random noise added after block 1; switched off, it is better at every checkpoint, but only by about 3 pElo after step 6,000, against a gap of about 19 to R-mxrv: most of the loss is a weaker trunk. POC-G and H: a small, steady cost. POC-F: nothing. POC-D and E (W_V std 0.02, not drawn) stay within ±2.3 throughout.</figcaption></figure>
+<figure><h3>Memory on minus memory off, POC runs</h3>{c_rel_poc}<figcaption>Dashed: the R-mxrv control as above. POC-B and POC-C: memory loud from step 1 hurts. POC-C's 100× table learning rate barely trained its tables (2.2% of rows moved more than 1% by step 13,000; gate mean 0.49 throughout), so its memory stayed fixed random noise added after block 1; switched off, it is better at every checkpoint, but only by about 3 pElo after step 6,000, against a gap of about 19 to R-mxrv: most of the loss is a weaker trunk. POC-G and H: a small, steady cost. POC-F: nothing. POC-D and E (W_V std 0.02) are drawn below.</figcaption></figure>
 </div>
+<figure><h3>Memory on minus memory off, POC-D and POC-E</h3>{c_rel_poc_quiet}<figcaption>Near-silent W_V (std 0.02): the memory is worth nothing measurable either way; dashed: the R-mxrv control.</figcaption></figure>
 
 <h2>3 · Almost all of it is the file rays</h2>
 <p>Zeroing one direction's tables costs only what that direction carried. In Rays and Rays-tall the file tables carry nearly the whole memory: dropping files alone costs about what switching everything off costs, and keeping files alone recovers about all of it. Rank rays are worth nothing, diagonals a point or two. Early rays-tall, inserted after block 2, spreads a smaller benefit across file, diagonal and rank.</p>
 <div class="two">
-<figure><h3>Drop one direction</h3>{c_drop}<figcaption>Intact minus intact-without-that-direction, at each run's last checkpoint. Error bars: paired 95% interval. Hover a bar for NLL and McNemar z.</figcaption></figure>
-<figure><h3>Keep only one direction</h3>{c_only}<figcaption>Only-that-direction minus memory off, same checkpoints.</figcaption></figure>
+<figure><h3>Drop one direction, step 90,000</h3>{c_drop}<figcaption>Intact minus intact-without-that-direction, for the three four-direction runs at the step all three reached. "All memory" is memory on minus off; "control" is R-mxrv minus the same memory-off network (both probed with DCM-2896). Error bars: paired 95% interval; hover a bar for NLL and McNemar z.</figcaption></figure>
+<figure><h3>Keep only one direction, step 90,000</h3>{c_only}<figcaption>Only-that-direction minus memory off, same checkpoints; "all memory" and the control as on the left.</figcaption></figure>
 </div>
-<figure><h3>The file share holds from 10,000 steps on</h3>{c_file_time}<figcaption>pElo lost when the file (solid) or diagonal (dashed) tables are zeroed, every 10,000 steps; gray: Rays with all memory off. The file rays are the memory's value from the first measurement on.</figcaption></figure>
-<p>File rays encode what sits on a square's file in order: pawn chains, doubled and passed pawns, open files for rooks. These are long-range, slowly changing patterns that a stack of five 3×3 convolutions sees only partly. Rank rays duplicate much of what the convolutions already see along the back ranks; diagonals overlap with bishop and queen features the trunk builds anyway.</p>
-<figure><h3>Feature sets of POC-G and POC-H</h3>{c_sets3}<figcaption>Patch+square, patch+pawn window and patch+knight squares: no set carries anything measurable at the last checkpoint.</figcaption></figure>
+<h3>Every set ablation over training</h3>
+<p class="muted">pElo lost when one set's tables are zeroed, at every multiple of 10,000 steps and at each run's last checkpoint; gray: all memory off (on − off, every checkpoint); black dashed: the control, R-mxrv minus the same memory-off network (R-mxrv's own probes).</p>
+<div class="two">
+{"".join(f"<figure><h3>{NAME[r]}</h3>{c}</figure>" for r, c in c_sets_time.items() if r in RAYS4)}
+</div>
+<p>File rays encode what sits on a square's file in order: pawn chains, doubled and passed pawns, open files for rooks. These are long-range, slowly changing patterns that a stack of five 3×3 convolutions sees only partly. Rank rays duplicate much of what the convolutions already see along the back ranks; diagonals overlap with bishop and queen features the trunk builds anyway. (This reading is an interpretation; the probes show which keys carry the effect, not why.)</p>
+<h3>File every block: which branch carries it</h3>
+<p>File every block puts one file-ray branch after each of the five blocks. At step {feb_set_row['step']:,}, zeroing one branch costs {feb_drop_text} pElo; keeping only one branch gains, over memory off, {feb_only_text}.</p>
+<div class="two">
+<figure><h3>File every block: drop one branch</h3>{c_feb_drop}<figcaption>Intact minus that branch zeroed, at the run's latest checkpoint with set ablations and an R-mxrv pair; "all memory" and the control as above.</figcaption></figure>
+<figure><h3>File every block: keep only one branch</h3>{c_feb_only}<figcaption>That branch alone minus memory off, same checkpoint.</figcaption></figure>
+</div>
+<figure><h3>File every block: each branch over training</h3>{c_sets_time['file-every-block']}</figure>
+<h3>POC-G and POC-H feature sets</h3>
+<div class="two">
+<figure><h3>Drop one feature set</h3>{c_sets3}<figcaption>Patch+square, patch+pawn window and patch+knight squares, at each run's latest checkpoint with set ablations and an R-mxrv pair (POC-G's last checkpoint, 44,432, has no R-mxrv checkpoint at that step).</figcaption></figure>
+{"".join(f"<figure><h3>{NAME[r]} over training</h3>{c_sets_time[r]}</figure>" for r in ("poc-g", "poc-h") if r in c_sets_time)}
+</div>
 
 <h2>4 · The trunk pays for it</h2>
-<p>A memory that is worth {mag(min(ray_rel))} to {mag(max(ray_rel))} pElo and a network that ends level with R-mxrv mean the trunk under the memory is weaker. Switched off, the ray networks run {mag(max(ray_trunk))} to {mag(min(ray_trunk))} pElo below R-mxrv over their last 10,000 steps. Training on identical batches, the trunk learned less of what the memory supplies: the memory substitutes for trunk features instead of adding to them.</p>
+<p>A memory that is worth {mag(min(ray_rel))} to {mag(max(ray_rel))} pElo and a network that ends close to R-mxrv mean the trunk under the memory is weaker. Switched off, the ray networks run {mag(max(ray_trunk))} to {mag(min(ray_trunk))} pElo below R-mxrv over their last 10,000 steps. Training on identical batches, the trunk learned less of what the memory supplies: the memory substitutes for trunk features instead of adding to them.</p>
 <div class="two">
 <figure><h3>Memory-off network minus R-mxrv, ray runs</h3>{c_trunk}<figcaption>The ray trunks sit below R-mxrv almost from the start; the gap is the same size as the memory's worth in section 2.</figcaption></figure>
 <figure><h3>How far an unchanged run drifts</h3>{c_trunk_null}<figcaption>Memory-off minus R-mxrv for runs whose memory does nothing. POC-D and E (near-silent W_V) stay within ±{max(noise_sd['poc-d'], noise_sd['poc-e']) * 2:.0f}; POC-F and H, whose memory was louder early on, wander ±{max(noise_sd['poc-f'], noise_sd['poc-h']) * 2:.0f} (2 SD) with no net direction. This is the trajectory noise that a paired puzzle interval does not cover.</figcaption></figure>
 </div>
+<figure><h3>Memory-off network minus R-mxrv, all POC runs</h3>{c_trunk_poc}<figcaption>Centred 5-checkpoint mean, every POC run to its last checkpoint that has an R-mxrv checkpoint at the same step.</figcaption></figure>
 <p class="callout">A trajectory difference can look decisive on a paired puzzle test. At step {hpair['step']:,} POC-H beats R-mxrv by {f1(hpair['intact_vs_mxrv']['d_pelo'])} pElo with McNemar z {hpair['intact_vs_mxrv']['mcnemar_z']:+.1f}, yet its memory is worth {f1(hpair['intact_vs_off']['d_pelo'])} and its memory-off trunk beats R-mxrv by {f1(hpair['off_vs_mxrv']['d_pelo'])}: the lead belongs to where its training happened to wander, not to Engram. The on − off ablation is the clean test of what a memory does; the comparison with R-mxrv measures that plus drift.</p>
 
 <h2>5 · Where the ray memory helps</h2>
+<p>Each chart below shows, per puzzle group, the solve rate with memory on minus memory off (solid) beside the control (faint): R-mxrv, trained without memory on the same batches, minus the same memory-off network, on the same puzzles. Where the two bars match, the memory gives back what its trunk failed to learn and no more. Bars: paired 95% intervals; hover for the counts. Runs are compared at the steps they share (90,000: all five ray runs; 113,000: the three that trained that far; 515,000: File every block), then each at its latest checkpoint that has an R-mxrv pair.</p>
+<h3>By puzzle rating</h3>
 <div class="two">
-<figure><h3>By puzzle rating</h3>{c_bins}<figcaption>Solve rate with memory on minus off at the last checkpoint. The gain sits in puzzles rated below 1,600, the easier tactical and positional patterns.</figcaption></figure>
-{"".join(f"<figure><h3>By puzzle rating at step {s:,}</h3>{c}<figcaption>Every ray run that reached step {s:,}, at that step. Solid: memory on minus memory off. Faint (control): R-mxrv, trained without memory on the same batches, minus the same memory-off network; where the two bars match, the memory only gives back what its trunk failed to learn. Bars: paired 95% intervals.</figcaption></figure>" for s, c in c_bins_shared.items())}
-<figure><h3>By theme</h3>{c_themes}<figcaption>Most themes gain a few tenths of a point; endgame and mate-in-2 gain most consistently in both runs. Single themes are within their intervals.</figcaption></figure>
+{"".join(f"<figure><h3>By puzzle rating at step {s:,}</h3>{c}<figcaption>{cells_text(shared_entries(s), 'rating_bins', A['rating_bins'])}.</figcaption></figure>" for s, c in c_bins_shared.items())}
+<figure><h3>By puzzle rating, latest checkpoints</h3>{c_bins_latest}<figcaption>Each ray run at its latest checkpoint with an R-mxrv pair (step in the legend). {cells_text(latest_entries(), 'rating_bins', A['rating_bins'])}.</figcaption></figure>
 </div>
+<h3>By theme</h3>
+<p>The large set files each puzzle under one of 13 Lichess themes (it was sampled per theme and rating tier; a puzzle's other Lichess tags are not used here). Lichess's descriptions:</p>
+<div class="tablebox"><table class="defs"><thead><tr><th>Theme</th><th>Puzzles</th><th>Lichess description</th></tr></thead><tbody>
+{"".join(f"<tr><th>{E(n)}</th><td class=n>{THEME_COUNT[k]:,}</td><td>{E(d)}</td></tr>" for k, n, d in THEMES)}
+</tbody></table></div>
+{"".join(f"<figure><h3>By theme at step {s:,}</h3>{c}<figcaption>{cells_text(shared_entries(s), 'themes', THEME_KEYS)}.</figcaption></figure>" for s, c in c_themes_shared.items())}
+<figure><h3>By theme, latest checkpoints</h3>{c_themes_latest}<figcaption>Each ray run at its latest checkpoint with an R-mxrv pair (step in the legend). {cells_text(latest_entries(), 'themes', THEME_KEYS)}.</figcaption></figure>
 
 <h2>6 · What the branch does while training</h2>
-<p>The tables barely move. Across all {NUM[len(ALL)].lower()} runs the tables' share of the squared gradient stays between {sci(min(grad_shares))} and {sci(max(grad_shares))}; at step 70,000 of Rays the median row had drifted 3·10⁻⁵ from its initial value. In {len(fixed_runs)} of the {NUM[len(ALL)].lower()} runs the table row norms (median and p99 per head, every branch) at the last step are within 0.001 of their values at step 1,000. The exceptions are runs whose table learning rate was raised 250×: {moving_text}. Only File every block, at 250× from step 0 with 4,096-row tables, moves visibly, and there the largest rows grow (p99 up by as much as {feb_rel99:.1f}%) while the medians stay put. In effect each table is still a fixed random code per key, and the branch learns W_V and W_K to read it. The memory's worth comes from the keys: identical ray patterns share a code, so W_V can learn a linear readout of them.</p>
+<ul class="tight">
+<li><b>Tables</b> barely move (6.1, 6.2): each stays close to a fixed random code per key, and the branch learns W_V and W_K to read it. Only File every block's small tables, at a 250× table learning rate from step 0, change visibly.</li>
+<li><b>Loudness</b> (6.3): ray memories grow from zero to a few percent of the trunk's size; loud patch memories start at about a third of it and fall slowly (POC-B {contrib_first['poc-b']:.2f} → {tele_last['poc-b']['contrib']:.2f}, POC-C {contrib_first['poc-c']:.2f} → {tele_last['poc-c']['contrib']:.2f}).</li>
+<li><b>Gate</b> (6.4): mean α stays between {gate_range(ALL)} in every logged line; at most {100 * gate_closed_max:.1f}% of squares are below 0.05 and {100 * gate_open_max:.1f}% above 0.95 in any line.</li>
+<li><b>Fit</b> (6.7): on identical batches, training losses stay close to R-mxrv's.</li>
+</ul>
+<p class="muted">R-mxrv has no branch, so it has no gate, W_V or table telemetry; its contribution is exactly 0 and is drawn as the control line where contribution is plotted. Losses are compared with R-mxrv's on the same batch at the same step.</p>
+
+<h3>6.1 Table rows in the training logs</h3>
+<ul class="tight">
+<li>Tables' share of the squared gradient: between {sci(min(grad_shares))} and {sci(max(grad_shares))} in every logged line of every run.</li>
+<li>Row norms (median and p99 per head, every branch) at the last step line are within 0.001 of their step-1,000 values in {len(fixed_runs)} of the {NUM[len(ALL)].lower()} runs.</li>
+<li>Larger than that only where the table learning rate was raised 250×: {moving_text}.</li>
+<li>Only File every block moves visibly: its largest rows grow (p99 up by as much as {feb_rel99:.1f}%) while the medians stay put.</li>
+</ul>
+<div class="tablebox"><table><thead><tr><th>Run</th><th>Tables</th><th>Table LR</th><th>Last line</th><th>Δ median row norm</th><th>Δ p99 row norm</th><th>Gradient share (all lines)</th><th>Gate mean (all lines)</th><th>Contribution (last line)</th><th>Rows used since start</th></tr></thead>
+<tbody>{telemetry_table()}</tbody></table></div>
+<p class="muted">From the <code>[ENGRAM]</code> step lines, every 1,000 steps. Δ row norm: largest change, over heads and branches, between step 1,000 and the last line (absolute). Rows used since start: share of each head's rows looked up at least once since the segment's start, range over heads at the last line. Ranges are min – max.</p>
+
+<h3>6.2 Row drift and row sharing at checkpoints</h3>
+<p><code>--analyze-engram</code> rebuilds every table's initial rows from the model's init seed and compares them with the trained rows; it also hashes the keys of a sample of {AE_POSITIONS:,} test-set positions to see how many distinct patterns land in the same row.</p>
+<ul class="tight">
+<li><b>1× table learning rate:</b> Rays and Rays-tall at 90,000 had {ae_range('rays', 'moved_1pct', pct2)} and {ae_range('rays-tall', 'moved_1pct', pct2)} of rows moved more than 1% in norm. Early rays-tall at 89,000 and Rays-file at 58,000, before their switch to 250×: {ae_range('early-rays-tall', 'moved_1pct', pct2, AE_FIRST['early-rays-tall'])} and {ae_range('rays-file', 'moved_1pct', pct2, AE_FIRST['rays-file'])}.</li>
+<li><b>100×</b> (POC-C to H, 2²⁰-row tables): POC-C {ae_range('poc-c', 'moved_1pct', pct2)} by step 13,000; POC-F {ae_range('poc-f', 'moved_1pct', pct2)}, POC-G {ae_range('poc-g', 'moved_1pct', pct2)}, POC-H {ae_range('poc-h', 'moved_1pct', pct2)} at their last analyzed checkpoints.</li>
+<li><b>250×</b> after a 1× start: Early rays-tall at {ae_last('early-rays-tall')['step']:,} {ae_range('early-rays-tall', 'moved_1pct', pct2)}; Rays-file at {ae_last('rays-file')['step']:,} {ae_range('rays-file', 'moved_1pct', pct2)}.</li>
+<li><b>250× from step 0, 4,096-row tables</b> (File every block at {ae_last('file-every-block')['step']:,}): {ae_range('file-every-block', 'moved_1pct', pct2)} of rows moved more than 1%, with {ae_range('file-every-block', 'lookups_colliding', pct1)} of the sample's lookups in rows that several patterns share.</li>
+<li><b>Sharing follows rows per pattern:</b> lookups in shared rows are {ae_range('poc-c', 'lookups_colliding', pct1)} for the 2²⁰-row patch tables (POC-B to F), {ae_range('rays', 'lookups_colliding', pct1)} for Rays (2¹⁵), {ae_range('rays-tall', 'lookups_colliding', pct1)} for Rays-tall (2¹⁶), {ae_range('rays-file', 'lookups_colliding', pct1)} for Rays-file (2¹⁷) and {ae_range('file-every-block', 'lookups_colliding', pct1)} for File every block (2¹²). These are counts in a sample of {AE_POSITIONS:,} positions; over the full corpus more distinct patterns meet in each row.</li>
+</ul>
+<div class="tablebox"><table><thead><tr><th>Run</th><th>Step</th><th>Table LR</th><th>Tables × rows × width</th><th>Rows unchanged</th><th>Rows moved &gt;1%</th><th>Median row drift</th><th>Patterns in sample</th><th>Lookups in shared rows</th><th>W_V effective rank</th></tr></thead>
+<tbody>{analyzer_table()}</tbody></table></div>
+<p class="muted">Ranges are over a branch's heads. "Unchanged": rows bit-identical to their initial values. "Moved &gt;1%": rows whose norm changed by more than 1% of the initial norm. Row drift: ‖row − initial row‖ (absolute; rows start with norms of about 0.9 (POC), 1.4 (width 8) and 2.0 (width 16)). Patterns: distinct keys per head in the sample. W_V effective rank: entropy effective rank of the value projection, of its input width. Sources: <code>analyze-engram/*.txt</code> and <code>20261211-mxrv-file-every-block/network-analysis-20261219/engram-500k.txt</code>.</p>
+
+<h3>6.3 How loud the memory is</h3>
 <div class="two">
-<figure><h3>Contribution of the memory to the trunk</h3>{c_contrib}<figcaption>|α·v| / |h| from the <code>[ENGRAM]</code> step lines. The ray memories grow from zero to about {tele_last['rays']['contrib']:.3f} (Rays) and {tele_last['rays-tall']['contrib']:.3f} (Rays-tall); POC-H and POC-F start louder and decay.</figcaption></figure>
+<figure><h3>Contribution of the memory to the trunk</h3>{c_contrib}<figcaption>|α·v| / |h| from the <code>[ENGRAM]</code> step lines (File every block: its branch after block 1). The ray memories grow from zero to about {tele_last['rays']['contrib']:.3f} (Rays) and {tele_last['rays-tall']['contrib']:.3f} (Rays-tall); POC-H and POC-F start louder and decay.</figcaption></figure>
 <figure><h3>Loud and quiet starts, POC-B to E</h3>{c_contrib_loud}<figcaption>Standard-init W_V (B, C) starts at a third of the trunk's size and the network learns to work around it; W_V std 0.02 (D, E) starts near zero and decays further under weight decay.</figcaption></figure>
 </div>
-<figure><h3>Training policy loss on identical batches</h3>{c_ploss}<figcaption>Policy loss minus R-mxrv's on the same batch at the same step (centered 9-line mean of the 1,000-step lines). The ray runs stay within ±0.006 of R-mxrv throughout; POC-H runs up to 0.017 worse (9-line mean) over its first few thousand steps, while its loud early memory settles. On the training data the memory neither helps nor hurts the fit measurably.</figcaption></figure>
-<p>The gate sits at α ≈ 0.5 ± 0.2 in every run and never closes or saturates (at most 0.5% of squares below 0.05 or above 0.95 in any logged line).</p>
+<figure><h3>File every block: contribution per branch</h3>{c_feb_contrib}<figcaption>Each of the five branches' |α·v| / |h|. Last line: {FEB_CONTRIB_LAST}.</figcaption></figure>
+
+<h3>6.4 The gate</h3>
+<ul class="tight">
+<li>Gate mean α over every logged line: ray runs {gate_range(RAYS)}, POC runs {gate_range(POCS)}.</li>
+<li>At most {100 * gate_closed_max:.2f}% of squares below 0.05 and {100 * gate_open_max:.2f}% above 0.95 in any logged line of any run or branch.</li>
+</ul>
+<div class="two">
+<figure><h3>Gate mean, ray runs</h3>{c_gate_rays}</figure>
+<figure><h3>Gate mean, POC runs</h3>{c_gate_poc}</figure>
+</div>
+<figure><h3>File every block: gate mean per branch</h3>{c_feb_gate}</figure>
+
+<h3>6.5 The value projection W_V</h3>
+<div class="two">
+<figure><h3>‖W_V‖, ray runs</h3>{c_vnorm_rays}<figcaption>Starts at exactly zero in every ray run.</figcaption></figure>
+<figure><h3>‖W_V‖, POC runs</h3>{c_vnorm_poc}<figcaption>Starting norms follow the W_V init in the configuration table.</figcaption></figure>
+</div>
+
+<h3>6.6 Table gradient share</h3>
+<figure><h3>Tables' share of the squared gradient</h3>{c_gshare}<figcaption>log₁₀ of the tables' share of the squared gradient norm at the sampled step of each step line (branch engram0).</figcaption></figure>
+
+<h3>6.7 Training losses on identical batches</h3>
+<div class="two">
+<figure><h3>Policy loss, ray runs</h3>{c_ploss}<figcaption>Policy loss minus R-mxrv's on the same batch at the same step (centered 9-line mean of the 1,000-step lines). Largest 9-line mean: {loss_extent(RAYS, 'pLoss')}.</figcaption></figure>
+<figure><h3>Policy loss, POC runs</h3>{c_ploss_poc}<figcaption>Largest 9-line mean: {loss_extent(POCS, 'pLoss')}.</figcaption></figure>
+<figure><h3>Value loss, ray runs</h3>{c_vloss}<figcaption>Largest 9-line mean: {loss_extent(RAYS, 'vLoss')}.</figcaption></figure>
+<figure><h3>Value loss, POC runs</h3>{c_vloss_poc}<figcaption>Largest 9-line mean: {loss_extent(POCS, 'vLoss')}.</figcaption></figure>
+</div>
+<p>Reading: the memory's worth comes from its keys. Identical ray patterns share a row, so W_V can learn a linear readout of a nearly fixed random code; the codes themselves hardly train except in File every block's small, heavily shared tables.</p>
 
 {poc_a_section()}
 
 <h2>Conclusions</h2>
 <ol class="steps">
-<li><b>Ray memory is real but redundant at this size.</b> The trained networks rely on it for {mag(min(ray_rel))} to {mag(max(ray_rel))} pElo, and the same training without it reaches the same strength. Across all checkpoints Rays is {f1(rr['d_mx_all'])} ± {rr['d_mx_sd']:.1f} (SD) pElo from R-mxrv, Rays-tall {f1(rt['d_mx_all'])} ± {rt['d_mx_sd']:.1f}, Early rays-tall {f1(er['d_mx_all'])} ± {er['d_mx_sd']:.1f}.</li>
+<li><b>Ray memory is real but redundant at these sizes.</b> The trained networks rely on it for {mag(min(ray_rel))} to {mag(max(ray_rel))} pElo, and the same training without it reaches nearly the same strength. Across all checkpoints Rays is {f1(rr['d_mx_all'])} ± {rr['d_mx_sd']:.1f} (SD) pElo from R-mxrv, Rays-tall {f1(rt['d_mx_all'])} ± {rt['d_mx_sd']:.1f}, Early rays-tall {f1(er['d_mx_all'])} ± {er['d_mx_sd']:.1f}, Rays-file {f1(stats['rays-file']['d_mx_all'])} ± {stats['rays-file']['d_mx_sd']:.1f}, File every block {f1(stats['file-every-block']['d_mx_all'])} ± {stats['file-every-block']['d_mx_sd']:.1f}.</li>
 <li><b>File rays are the useful key.</b> Rank rays contribute nothing measurable; diagonals a little. A follow-up that wants the memory to add strength should start from file rays alone and spend the freed table budget on them.</li>
-<li><b>Table height does not matter at these sizes.</b> Rays (2¹⁵ × 16) and Rays-tall (2¹⁶ × 8) give the same result: {f1(rr['rel_late'])} against {f1(rt['rel_late'])} pElo of reliance, {f1(rr['d_mx_late'])} against {f1(rt['d_mx_late'])} net.</li>
+<li><b>Table size did not change the outcome at the sizes tried.</b> Every table size used, with reliance (memory on − off) and net (on − R-mxrv), both means over each run's last 10,000 steps:
+<ul class="tight">
+<li><b>Height at equal elements:</b> Rays (4 sets × 3 × 2¹⁵ × 16, after block 5) and Rays-tall (4 sets × 3 × 2¹⁶ × 8, after block 5): reliance {f1(rr['rel_late'])} against {f1(rt['rel_late'])}, net {f1(rr['d_mx_late'])} against {f1(rt['d_mx_late'])}. This is the only pair that varies table shape alone.</li>
+<li><b>Early rays-tall</b> (4 × 3 × 2¹⁶ × 8 after block 2, 250× table learning rate from 90,624): reliance {f1(er['rel_late'])}, net {f1(er['d_mx_late'])}. The earlier insertion changes which directions carry the memory (section 3), not the net.</li>
+<li><b>Rays-file</b> (one set, 3 × 2¹⁷ × 16 after block 2, 250× from 59,663): reliance {f1(stats['rays-file']['rel_late'])}, net {f1(stats['rays-file']['d_mx_late'])}; its tables share least ({ae_range('rays-file', 'lookups_colliding', pct1)} of sample lookups in shared rows).</li>
+<li><b>File every block</b> (5 branches × 3 × 2¹² × 8, 250× from step 0): the smallest tables and the only ones that train visibly ({ae_range('file-every-block', 'moved_1pct', pct2)} of rows moved more than 1% by {ae_last('file-every-block')['step']:,}, with {ae_range('file-every-block', 'lookups_colliding', pct1)} of lookups in rows several patterns share). Reliance {f1(stats['file-every-block']['rel_late'])}, net {f1(stats['file-every-block']['d_mx_late'])}.</li>
+<li><b>POC runs</b> (3 × 2²⁰ × 4 per feature set, patch keys): few shared rows ({ae_range('poc-c', 'lookups_colliding', pct1)} of lookups for one set) and almost no row movement even at 100× (POC-C {ae_range('poc-c', 'moved_1pct', pct2)} of rows moved more than 1% by step 13,000). Reliance between {f1(min(stats[r]['rel_late'] for r in POCS))} and {f1(max(stats[r]['rel_late'] for r in POCS))}: the patch keys, not the table size, are what failed (the ray runs with smaller tables are used).</li>
+<li><b>Not known:</b> table size changes together with feature set, insertion point, table learning rate and run length in every comparison but Rays against Rays-tall, and each configuration has one seed. Whether much larger tables for file rays, or tables that train in earnest at the 1× rate, would add strength is untested.</li>
+</ul></li>
 <li><b>Patch memories did nothing useful.</b> Loud starts (POC-B, C) hurt; quiet starts (D, E) decay to nothing; std 0.1 with no W_V decay (F) is not used, and three joint feature sets (G, H) cost a point or two.</li>
-<li><b>The tables barely learn.</b> Every result above comes from nearly fixed random codes read by learned projections. A table learning-rate multiplier of 100 (POC-C to H) did not make rows move measurably; 250× moves only File every block's small tables, by a few percent at the largest rows, and that run is still level with R-mxrv ({f1(stats['file-every-block']['d_mx_late'])} pElo over its last 10,000 steps). Whether tables that train in earnest could add strength is untested.</li>
+<li><b>Tables train only when small and fast.</b> In every run but File every block the tables stay nearly fixed random codes read by learned projections (at most {moved_max_small:.2f}% of a head's rows moved more than 1% in norm, {NAME[moved_max_small_run]}), including at a 100× table learning rate (POC-C to H) and after a switch to 250× (Early rays-tall, Rays-file). File every block, at 250× from step 0 with 4,096-row tables, is the one run whose tables train ({ae_range('file-every-block', 'moved_1pct', pct2)} of rows moved by {ae_last('file-every-block')['step']:,}), and it has the largest net lead over R-mxrv ({f1(stats['file-every-block']['d_mx_late'])} pElo over its last 10,000 steps, {f1(stats['file-every-block']['d_mx_all'])} over all checkpoints). It also differs in having five insertion points, file rays only and the longest run, so what drives its lead is not separated, and one seed does not establish it.</li>
 </ol>
 
 <h2>Limits</h2>
@@ -557,7 +999,9 @@ a {{ color:var(--accent) }}
 <li>Strength is measured on puzzles (top-1 move). No games were played.</li>
 <li>Runs end at {min(stats[r]['steps'] for r in ALL) // 1000}k–{max(stats[r]['steps'] for r in ALL) // 1000}k steps; R-mxrv has trained to {A['rmxrv']['rows'][-1]['step'] // 1000}k. A memory could matter more or less later.</li>
 <li>Step times in the logs (Engram runs 0.9–1.9 s per step against R-mxrv's ~0.55 s) were measured while several runs shared the GPU and are not a cost measurement.</li>
-<li>File every block was still training at the time of this report; its numbers end at step {R['file-every-block']['final_step']:,}.</li>
+<li>File every block was still training at the time of this report; its numbers end at step {R['file-every-block']['final_step']:,}. POC-A's resumed segment runs to 430,000; its section ends at its latest probed checkpoint ({R['poc-a']['final_step']:,}).</li>
+<li>Theme and rating breakdowns use one theme per puzzle (the theme the set was sampled under); themes hold {min(THEME_COUNT.values()):,}–{max(THEME_COUNT.values()):,} puzzles and rating groups {min(BIN_COUNT.values()):,}–{max(BIN_COUNT.values()):,}, so a group's interval is several times wider than the whole set's.</li>
+<li>Row-sharing figures count distinct patterns in a {AE_POSITIONS:,}-position sample; over the full corpus more patterns share each row.</li>
 </ul>
 
 <h2>Reproduce</h2>

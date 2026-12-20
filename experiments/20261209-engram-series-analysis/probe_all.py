@@ -43,7 +43,8 @@ RUNS = [
       for a, b in [("b", "DCM-2826-4a5af699"), ("c", "DCM-2826-4a5af699"), ("d", "DCM-2848-93af3327"),
                    ("e", "DCM-2848-93af3327"), ("f", "DCM-2861-c700f54f"), ("g", "DCM-2870-82f210cb"),
                    ("h", "DCM-2870-82f210cb")]],
-    # POC-A: a graft of R-mxrv's trainer state at 420,000 (a fork of R-mxrv's lineage), one checkpoint at 420,828.
+    # POC-A: a graft of R-mxrv's trainer state at 420,000 (a fork of R-mxrv's lineage): one checkpoint at 420,828, then
+    # an exact resume (2026-12-19) to 430,000 with a checkpoint every 1,000 steps.
     ("poc-a", "20261204-engram-poc-a-latest", "DCM-2833-4af774d5", None,
      os.path.join(EXP, "20261204-engram-poc", "large_probe-a.jsonl")),
     ("rays", "20261207-mxrv-rays-step0-all-latest", "DCM-2896-036c2a81", RAY_SETS,
@@ -66,6 +67,13 @@ RUNS = [
 # difference is the network's, not the build's).
 BASELINE_PAIR_STEPS = list(range(10000, 100000, 10000))
 BASELINE_PAIR_BUILD = "DCM-2896-036c2a81"
+# POC-A grafted onto R-mxrv's trainer state at 420,000 and was probed with its own build (DCM-2833). R-mxrv's checkpoints
+# over the steps POC-A trains (420,000 to 430,000) are probed with that same build, so POC-A's paired comparisons with
+# R-mxrv are the networks' difference, not the builds'.
+POC_A_PAIR_STEPS = list(range(420000, 431000, 1000))
+POC_A_PAIR_BUILD = "DCM-2833-4af774d5"
+# The build each Engram run's R-mxrv pairs come from (one entry per run probed with a build other than the ray runs').
+PAIR_BUILD_FOR_RUN = {"poc-a": POC_A_PAIR_BUILD}
 
 lock = threading.Lock()
 
@@ -109,10 +117,14 @@ def jobs():
                 if s not in have:   # the baseline's own record continues with its own build
                     out.append((run, s, "intact", build, path, None, legacy))
             # Plus each Engram run's last whole-thousand step, where its final checkpoint is compared.
-            finals = {max((s for s in checkpoints(r[1]) if s % 1000 == 0), default=None) for r in RUNS if r[3] not in ("baseline", "plain")}
+            finals = {max((s for s in checkpoints(r[1]) if s % 1000 == 0), default=None) for r in RUNS
+                      if r[3] not in ("baseline", "plain") and r[0] not in PAIR_BUILD_FOR_RUN}
             for s in sorted(set(BASELINE_PAIR_STEPS) | (finals - {None})):
                 if s in ck:
                     out.append((run, s, "intact", BASELINE_PAIR_BUILD, ck[s], None, None))
+            for s in POC_A_PAIR_STEPS:
+                if s in ck:
+                    out.append((run, s, "intact", POC_A_PAIR_BUILD, ck[s], None, None))
             continue
         if sets == "plain":
             for s, path in ck.items():

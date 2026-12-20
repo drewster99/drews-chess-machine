@@ -2512,6 +2512,19 @@
           "elapsed_base_sec": 250003.4879140854,
           "wall_base_sec": 278632.38693904877,
           "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261219-225421.txt",
+          "label": "exact resume of the 420,828 checkpoint, to 430,000",
+          "lineage_run_id": "5D17A5D6-0557-4563-904B-F9E4FBF8CE11",
+          "segment_id": "62657BAD-D89F-4BFF-B0B1-07EF58DC10E3",
+          "model_id": "20261220-1749-6mY6",
+          "date": "20261219",
+          "cumstep_base": 420828,
+          "games_base": 41370732,
+          "elapsed_base_sec": 253292.53663265705,
+          "wall_base_sec": 282087.0662790537,
+          "device": "M5 Max"
         }
       ]
     },

@@ -143,7 +143,7 @@
 
   function barChart(host, spec) {
     // spec.groups: [{label, bars: [{series index, value, lo, hi}]}]; one row per group, bars side by side vertically.
-    const rowH = 18, gap = 10, nS = spec.series.length;
+    const rowH = spec.rowHeight || 18, gap = 10, nS = spec.series.length;
     const W = 760, L = spec.labelWidth || 170, R = 70, T = 8;
     const groupH = nS * rowH + (nS - 1) * 2;
     const H = T + spec.groups.length * (groupH + gap) + 30;
@@ -174,7 +174,7 @@
       g.bars.forEach((b, bi) => {
         if (b.value == null) return;
         const s = spec.series[b.series ?? bi];
-        const y = gy + bi * (rowH + 2);
+        const y = gy + (b.series ?? bi) * (rowH + 2);   // a bar keeps its series' slot when another series has none here
         const a = sx(Math.min(0, b.value)), w = Math.abs(sx(b.value) - sx(0));
         const rect = el("rect", {x: a, y, width: Math.max(w, 1), height: rowH, rx: 3, fill: `var(${s.color})`, "fill-opacity": s.faint ? 0.4 : 1, class: "bar", tabindex: 0}, svg);
         if (b.lo != null) {

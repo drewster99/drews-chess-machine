@@ -26,7 +26,12 @@ RATINGS = [p["rating"] for p in PUZZLES]
 THEMES = [p["theme"] for p in PUZZLES]
 RATING_BINS = [(0, 1200), (1200, 1600), (1600, 2000), (2000, 2400), (2400, 4000)]
 sys.path.insert(0, X)
-from probe_all import RUNS, RAY_SETS, POC3_SETS, BASELINE_PAIR_BUILD   # one definition of the runs
+from probe_all import RUNS, RAY_SETS, POC3_SETS, BASELINE_PAIR_BUILD, PAIR_BUILD_FOR_RUN   # one definition of the runs
+
+
+def pair_build(run):
+    """The build R-mxrv's per-puzzle records are paired with this run's under (the build the run was probed with)."""
+    return PAIR_BUILD_FOR_RUN.get(run, BASELINE_PAIR_BUILD)
 
 LEGACY_BUILDS = {r[0]: r[2] for r in RUNS}
 
@@ -122,6 +127,64 @@ def wide_pelo(path):
         return None, f"unreadable: {e}"
 
 
+# `--analyze-engram` outputs (text form) per run, oldest first. Each "== <model>" block is one checkpoint; every table
+# row gives the head's rows x width, the share of rows that moved more than 1% from their rebuilt initial value, the
+# median and largest drift, and, over the analyzer's position sample, how many distinct patterns were looked up and the
+# share of lookups landing in rows that several patterns share.
+AE = os.path.join(X, "analyze-engram")
+ANALYZER_FILES = {
+    "poc-a": sorted(os.path.join(AE, f) for f in os.listdir(AE) if re.fullmatch(r"ae-poc-a-step\d+\.txt", f)),
+    **{f"poc-{a}": [os.path.join(AE, f"ae-poc-{a}.txt")] for a in "bcdefgh"},
+    "rays": [os.path.join(AE, "ae-rays.txt")],
+    "rays-tall": [os.path.join(AE, "ae-rays-tall.txt")],
+    "early-rays-tall": [os.path.join(AE, f) for f in ("ae-early.txt", "ae-early-95k.txt", "ae-early-latest.txt")],
+    "rays-file": [os.path.join(AE, f) for f in ("ae-file.txt", "ae-file-64k.txt", "ae-file-latest.txt")],
+    "file-every-block": [os.path.join(EXP, "20261211-mxrv-file-every-block", "network-analysis-20261219", "engram-500k.txt")],
+}
+AE_HEAD = re.compile(r"^\s+(\d+)\s+(\d+) x (\d+)\s+([\d.]+) / ([\d.]+) / ([\d.]+) / ([\d.]+) / ([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s+"
+                     r"([\d.e+-]+) / ([\d.e+-]+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([\d.]+)%\s*$")
+
+
+def engram_analyzer():
+    out = {}
+    for run, files in ANALYZER_FILES.items():
+        snaps = {}
+        for path in files:
+            if not os.path.exists(path):
+                continue
+            cur = branch = None
+            for line in open(path, errors="replace"):
+                m = re.match(r"^== .*-step(\d+)\.safetensors", line)
+                if m:
+                    cur = {"step": int(m.group(1)), "file": os.path.relpath(path, EXP), "branches": {}}
+                    snaps[cur["step"]] = cur
+                    continue
+                if cur is None:
+                    continue
+                m = re.search(r"positions: (\d+) test-set positions", line)
+                if m:
+                    cur["positions"] = int(m.group(1))
+                    continue
+                m = re.match(r"^\s+branch (\w+)\s+after_block:(\d+)", line)
+                if m:
+                    branch = cur["branches"].setdefault(m.group(1), {"after_block": int(m.group(2)), "heads": []})
+                    continue
+                m = AE_HEAD.match(line)
+                if m and branch is not None:
+                    g = m.groups()
+                    branch["heads"].append({"rows": int(g[1]), "width": int(g[2]), "never_moved": float(g[8]), "moved_1pct": float(g[9]),
+                                            "drift_p50": float(g[10]), "drift_max": float(g[11]), "sample_rows": int(g[12]),
+                                            "patterns": int(g[13]), "colliding_rows": int(g[14]),
+                                            "lookups_colliding": float(g[15])})
+                    continue
+                m = re.match(r"^\s+value projection (\d+)x(\d+): sigma max ([\d.]+), effective rank ([\d.]+)", line)
+                if m and branch is not None:
+                    branch["wv_effective_rank"], branch["wv_inputs"] = float(m.group(4)), int(m.group(2))
+        if snaps:
+            out[run] = [snaps[k] for k in sorted(snaps)]
+    return out
+
+
 def main():
     summaries = {}
     for f in os.listdir(os.path.join(X, "summaries")):
@@ -169,8 +232,8 @@ def main():
             ro = load_bin(run, s, "off", build)
             if ri and ro and intact and off:
                 row["intact_vs_off"] = paired(ri, ro, intact["pElo"], off["pElo"])
-            rm = load_bin("rmxrv", s, "intact", BASELINE_PAIR_BUILD)
-            pm = summaries.get(("rmxrv", s, "intact", BASELINE_PAIR_BUILD))
+            rm = load_bin("rmxrv", s, "intact", pair_build(run))
+            pm = summaries.get(("rmxrv", s, "intact", pair_build(run)))
             if ri and rm and pm:
                 row["intact_vs_mxrv"] = paired(ri, rm, intact["pElo"], pm["pElo"])
                 row["off_vs_mxrv"] = paired(ro, rm, off["pElo"], pm["pElo"]) if ro else None
@@ -202,12 +265,21 @@ def main():
         if ri_f and ro_f:
             fb["intact_vs_off_groups"] = grouped_paired(ri_f[0], ro_f[0])
         pair_step = max((s for s in range(0, final + 1, 1000)
-                         if load_bin("rmxrv", s, "intact", BASELINE_PAIR_BUILD)), default=None)
+                         if load_bin("rmxrv", s, "intact", pair_build(run))), default=None)
         if pair_step:
-            fb["mxrv"] = breakdown(load_bin("rmxrv", pair_step, "intact", BASELINE_PAIR_BUILD)[0])
+            fb["mxrv"] = breakdown(load_bin("rmxrv", pair_step, "intact", pair_build(run))[0])
             fb["mxrv_step"] = pair_step
+        # The latest step with this run's intact and off records and R-mxrv's same-build record: the run's most recent
+        # theme and rating breakdown that can carry the control (R-mxrv against the same memory-off network).
+        latest = None
+        for s in reversed([x for x in steps if x % 1000 == 0]):
+            ri_l, ro_l = load_bin(run, s, "intact", build), load_bin(run, s, "off", build)
+            rm_l = load_bin("rmxrv", s, "intact", pair_build(run))
+            if ri_l and ro_l and rm_l:
+                latest = {"step": s, "on_off": grouped_paired(ri_l[0], ro_l[0]), "mxrv_off": grouped_paired(rm_l[0], ro_l[0])}
+                break
         out["runs"][run] = {"stem": stem, "build": build, "sets": [n for n, _ in sets] if sets else None,
-                            "rows": rows, "final_step": final, "final_breakdown": fb,
+                            "rows": rows, "final_step": final, "final_breakdown": fb, "latest_breakdown": latest,
                             "telemetry": {"replay": tele[run]["replay"], "engram": tele[run]["engram"]},
                             "params": (summaries.get((run, final, "intact", build)) or {}).get("params")}
         print(run, len(rows), "rows; final", final)
@@ -221,17 +293,24 @@ def main():
     # the run's memory-off network on the same puzzles.
     out["shared_breakdown"] = {}
     for s in SHARED_STEPS:
-        mx_rec = load_bin("rmxrv", s, "intact", BASELINE_PAIR_BUILD)
         per_run = {}
         for run, stem, build, sets, path in RUNS:
             if run == "rmxrv" or run not in out["runs"]:
                 continue
+            mx_rec = load_bin("rmxrv", s, "intact", pair_build(run))
             ri, ro = load_bin(run, s, "intact", build), load_bin(run, s, "off", build)
             if ri and ro:
                 per_run[run] = {"on_off": grouped_paired(ri[0], ro[0]),
                                 "mxrv_off": grouped_paired(mx_rec[0], ro[0]) if mx_rec else None}
         if per_run:
             out["shared_breakdown"][str(s)] = per_run
+    # R-mxrv's probes under each pair build (pElo, NLL per step), for charts that draw the control beside a run probed
+    # with that build (POC-A: DCM-2833 over 420,000-430,000).
+    out["rmxrv_pair"] = {}
+    for (r, s, v, b), p in summaries.items():
+        if r == "rmxrv" and v == "intact":
+            out["rmxrv_pair"].setdefault(b, {})[str(s)] = {"pelo": p["pElo"], "nll": p["nll"]}
+    out["engram_analyzer"] = engram_analyzer()
     with open(os.path.join(X, "analysis.json"), "w") as f:
         json.dump(out, f, separators=(",", ":"))
     print("checked", checked, "per-puzzle records against their probes")

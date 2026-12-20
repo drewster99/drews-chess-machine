@@ -101,3 +101,25 @@ Same method as the 2026-12-10 table (R-mxrv = its own probes at the same steps).
 Table drift (`analyze-engram/ae-file-latest.txt` at 113k, `ae-early-latest.txt` at 144k): median row drift 0.0015 (Rays-file) / 0.0019–0.0021 (Early), ~13× the early-250× reading, ≈0.1% of row norm; 1.3% (Rays-file) / 2.2–3.5% (Early) of rows moved >1%.
 
 Reading: 250× steadily raised how much each model relies on its memory (on−off 2.2 → 9.5 and 3.1 → 7.9; flat or falling at 1×), but the trunk without memory fell behind R-mxrv by about as much, so the net gain over R-mxrv is small: Rays-file −0.5 → +2.4 pElo and NLL −1.0 → +5.1; Early rays-tall flat within noise (−2.2 … +3.5).
+
+## Update (2026-12-19): report revision (controls everywhere, every series to its end, POC-A paired)
+
+Pipeline changes (all still run by `hourly.sh`):
+
+- `probe_all.py`: `POC_A_PAIR_BUILD` (DCM-2833-4af774d5) and `POC_A_PAIR_STEPS` (420,000–430,000): R-mxrv's checkpoints over
+  POC-A's resumed segment are probed with POC-A's own build, so POC-A's paired comparisons with R-mxrv are same-build.
+  `PAIR_BUILD_FOR_RUN` names the pair build of every run not paired under DCM-2896; such runs are left out of the
+  "each Engram run's final step" R-mxrv probes under DCM-2896.
+- `analyze.py`: pairs each run with R-mxrv's records from that run's pair build; adds `latest_breakdown` per run (theme and
+  rating groups, memory on − off and the control R-mxrv − memory off, at the latest whole-thousand checkpoint with all
+  three records), `rmxrv_pair` (R-mxrv pElo/NLL per pair build and step), and `engram_analyzer` (every
+  `--analyze-engram` text output parsed: rows unchanged, rows moved >1% in norm, median drift, patterns, lookups in shared
+  rows, W_V effective rank; POC-A's from `analyze-engram/ae-poc-a-step<N>.txt`).
+- `report.py`: every drawn series runs to the run's last checkpoint; the R-mxrv control beside every result (zero line,
+  dashed R-mxrv − memory off, or faint control bars); theme charts at the shared steps (90,000 / 113,000 / 515,000) and
+  latest checkpoints with Lichess's theme descriptions; set and branch ablations at 90,000 and over training (incl.
+  File every block's five branches); section 6 split into 6.1–6.7 with every telemetry series (contribution, gate, W_V
+  norm, gradient share, policy and value loss) and the analyzer table; section 7 POC-A against R-mxrv, paired.
+- `charts.js`: bar charts take `rowHeight`; a bar keeps its series' slot when another series has no bar in that group.
+- `documentation/dashboards/registry.json`: POC-A segment 1 (session log `dcm_log_20261219-225421.txt`), values from
+  `replay.py derive-registry`.
