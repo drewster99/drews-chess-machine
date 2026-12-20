@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The unit card (A11) of a pass: built from the browser's own unit models
 /// (statistics, feature cards, similarity, propagation — the detail view's)
-/// and the card sources, every field a value or "not available: <reason>".
+/// and the card sources, every field a value or "not available: <reason>";
+/// then its site's fields (lens at its block, representation similarity).
 struct AblationUnitCardView: View {
     let model: AblationBrowserModel
     let run: AblationRun
@@ -12,9 +13,9 @@ struct AblationUnitCardView: View {
         let card = Self.card(model: model, run: run, passID: passID)
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                AblationCardExportButtonsView(content: AblationCardExportContent(title: card.title, sections: card.sections),
-                                              fileStem: "\(passID)-unit-card")
+                AblationCardExportButtonsView(content: card.exportContent, fileStem: "\(passID)-unit-card")
                 AblationCardSectionsView(title: card.title, sections: card.sections)
+                AblationCardSectionsView(title: card.siteTitle, sections: card.siteSections)
             }
             .padding(14)
         }

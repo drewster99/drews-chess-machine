@@ -122,6 +122,10 @@ struct AblationInsightProducts: Sendable {
     /// (`activationStatistics`) only when no lens product of the subject
     /// recorded any.
     let tunedLensStatistics: Lookup<StatisticsSource>
+    /// A8: every representation-similarity report naming the model, one per
+    /// pairing of models (`RepresentationSimilarityReports`; the reports read
+    /// F3's held-out sample, not the puzzle set, so only the model must match).
+    let representationSimilarity: RepresentationSimilarityReports
 
     /// `~/Library/Application Support/DrewsChessMachine/Insight`.
     static var defaultRoot: URL {
@@ -151,7 +155,8 @@ struct AblationInsightProducts: Sendable {
                 : lookup("probe record (F2)", perPuzzle: true, identify: ProbeRecordProduct.identify),
             history: lookup("checkpoint history (A1)", perPuzzle: true, identify: HistoryProduct.identify),
             activationStatistics: statistics,
-            tunedLensStatistics: tunedLensSource(lens: logitLens, discovered: statistics))
+            tunedLensStatistics: tunedLensSource(lens: logitLens, discovered: statistics),
+            representationSimilarity: RepresentationSimilarityReports.discover(root: root, subject: subject))
     }
 
     /// The tuned lens's statistics: the folder the chosen lens product

@@ -255,6 +255,19 @@ struct AblationUnitCard: Sendable, Equatable {
 
     let title: String
     let sections: [AblationCardSection]
+    /// The heading of `siteSections`.
+    let siteTitle: String
+    /// What the unit's site is as a representation, beside what the unit
+    /// does: the lens at its block (A4) and its similarity to other sites and
+    /// checkpoints (A8). A group of its own because these describe the site
+    /// (and the channel's partner in another model), not the unit's removal
+    /// or its readout weights.
+    let siteSections: [AblationCardSection]
+
+    /// Every field, for the card's exports (S2).
+    var exportContent: AblationCardExportContent {
+        AblationCardExportContent(title: title, sections: sections + siteSections)
+    }
 
     /// Neighbours shown on the card (the detail lists `neighbourCount`).
     static let neighbourCount = 5
@@ -270,12 +283,18 @@ struct AblationUnitCard: Sendable, Equatable {
                      sources: AblationCardSources?) -> AblationUnitCard {
         let probes: AblationCardField
         let history: AblationCardField
+        let lens: AblationCardField
+        let representation: AblationCardField
         if let sources {
             probes = probesField(pass: pass, products: sources.products)
             history = historyField(pass: pass, lineage: sources.lineage)
+            lens = lensAtBlockField(site: pass.site, products: sources.products)
+            representation = representationSimilarityField(site: pass.site, channel: pass.index, products: sources.products)
         } else {
             probes = .loading
             history = .loading
+            lens = .loading
+            representation = .loading
         }
         return AblationUnitCard(title: "\(pass.unit) · unit card", sections: [
             AblationCardSection(title: "Ablation", producer: "units.jsonl (--ablation-map)", field: ablationField(run: run, pass: pass)),
@@ -288,13 +307,18 @@ struct AblationUnitCard: Sendable, Equatable {
                                 field: propagationField(propagation, pass: pass)),
             AblationCardSection(title: "Concept probes (A3)", producer: "Insight/concept-probes", field: probes),
             AblationCardSection(title: "Cost at other checkpoints", producer: "maps of the same lineage", field: history),
+        ], siteTitle: "\(pass.site) as a representation", siteSections: [
+            AblationCardSection(title: "Lens at its block (A4)", producer: "Insight logit lens", field: lens),
+            AblationCardSection(title: "Representation similarity (A8)",
+                                producer: "Insight/\(RepresentationSimilarityReports.folderName)", field: representation),
         ])
     }
 
     /// The card of a pass the run does not hold.
     static func missing(passID: String) -> AblationUnitCard {
         AblationUnitCard(title: "\(passID) · unit card", sections: [AblationCardSection(
-            title: "Ablation", producer: "units.jsonl", field: .notAvailable("the run has no pass \(passID)"))])
+            title: "Ablation", producer: "units.jsonl", field: .notAvailable("the run has no pass \(passID)"))],
+            siteTitle: "", siteSections: [])
     }
 
     /// The card of `pass` while the browser's unit models still describe
@@ -439,23 +463,55 @@ struct AblationUnitCard: Sendable, Equatable {
         let probes = site.probes.sorted {
             ($0.selectivity ?? -.infinity, $1.label) > ($1.selectivity ?? -.infinity, $0.label)
         }
-        var rows = [AblationStatRow(label: "Source", value: located.provenance)]
+        var rows = [AblationStatRow(label: "Source", value: located.provenance + "; " + probeReadingNote)]
         if located.value.manifest.readbackDifferenceAllowed.contains(pass.site) {
             rows.append(AblationStatRow(label: "Readback", value: "\(pass.site)'s F3 readback network differed from production beyond "
                 + "the tolerance (allowed by name): the probes read the site as computed, while that network's outputs moved"))
         }
+        let inputSite = AblationSiteID.inputPlanes.description
+        let inputProbes = pass.site == inputSite ? nil : located.value.site(inputSite)
         rows += probes.prefix(probeCount).map { probe in
             let magnitude = abs(probe.weights[unit])
             let rank = probe.weights.filter { abs($0) > magnitude }.count + 1
             let metric = probe.binary ? "AUROC" : "R²"
-            let score = probe.score.map { String(format: "%.3f", $0) } ?? "undefined"
             let control = (probe.binary ? probe.control.auroc : probe.control.r2).map { String(format: "%.3f", $0) } ?? "undefined"
             let selectivity = probe.selectivity.map { String(format: "%+.3f", $0) + (probe.controlIsLabel ? ", 0 by construction" : "") }
                 ?? "undefined (a metric of the label or its control is undefined on the test fold)"
-            return AblationStatRow(label: probe.label, value: "test \(metric) \(score) (control \(control), selectivity "
-                + "\(selectivity)); weight of \(pass.unit) \(String(format: "%+.4g", probe.weights[unit])), rank \(rank) of \(site.units) by |w|")
+            let scores = probeScores(probe.test, binary: probe.binary)
+            let inputOnly = inputOnlyScore(label: probe.label, site: pass.site, inputProbes: inputProbes)
+            let weight = String(format: "%+.4g", probe.weights[unit])
+            return AblationStatRow(label: probe.label, value: "test \(scores) (control \(metric) \(control), selectivity "
+                + "\(selectivity); \(inputOnly)); weight of \(pass.unit) \(weight), rank \(rank) of \(site.units) by |w|")
         }
         return .rows(rows)
+    }
+
+    /// How the probe rows read: the controls the plan reports beside every
+    /// probe (A3) and the one the card cannot place.
+    static let probeReadingNote = "test-fold metrics of a ridge readout; control = the same probe on the control task "
+        + "(labels shuffled within their groups), selectivity = score − control; input-only = the same label probed "
+        + "from the input planes (a site that merely matches it adds nothing). The random-network control is the "
+        + "untrained twin's own --concept-probes run, a product of another model file that no file records as this "
+        + "model's twin, so the card does not show it"
+
+    /// A probe's test-fold metrics: AUROC and average precision with the
+    /// label's prevalence (binary), R² and mean absolute error (continuous);
+    /// an undefined metric says so.
+    static func probeScores(_ metrics: ConceptProbe.Metrics, binary: Bool) -> String {
+        func format(_ value: Double?) -> String { value.map { String(format: "%.3f", $0) } ?? "undefined" }
+        guard binary else { return "R² \(format(metrics.r2)), MAE \(String(format: "%.3f", metrics.meanAbsoluteError))" }
+        return "AUROC \(format(metrics.auroc)), AP \(format(metrics.averagePrecision)) at prevalence \(format(metrics.prevalence))"
+    }
+
+    /// The input-only probe's headline score for `label` (the plan's
+    /// input-only control), or why there is none.
+    static func inputOnlyScore(label: String, site: String, inputProbes: ConceptProbeProduct.Site?) -> String {
+        guard site != AblationSiteID.inputPlanes.description else { return "this site is the input-only probe" }
+        guard let inputProbes else { return "input-only: the probes hold no input site" }
+        guard let probe = inputProbes.probes.first(where: { $0.label == label }) else {
+            return "input-only: the input site has no \(label) probe"
+        }
+        return "input-only \(probe.binary ? "AUROC" : "R²") " + (probe.score.map { String(format: "%.3f", $0) } ?? "undefined")
     }
 
     /// The same unit's pass of the same method in the lineage's maps at other

@@ -151,11 +151,9 @@ enum RepresentationSimilarityCLI {
             let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(matching))
             guard var object = encoded as? [String: Any] else { continue }
             let accepted = matching.matches.filter(\.accepted)
-            let diagonal = matching.diagonalTestCorrelation.compactMap { $0 }.sorted()
             object["accepted_matches"] = accepted.count
-            let middle = diagonal.count / 2
-            object["median_diagonal_test_r"] = diagonal.isEmpty ? NSNull()
-                : (diagonal.count % 2 == 1 ? diagonal[middle] : (diagonal[middle - 1] + diagonal[middle]) / 2) as Any
+            object["median_diagonal_test_r"] = RepresentationSimilarity.median(matching.diagonalTestCorrelation.compactMap { $0 })
+                .map { $0 as Any } ?? NSNull()
             matchings.append(object)
         }
         report["matching"] = matchings

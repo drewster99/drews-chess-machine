@@ -165,6 +165,17 @@ enum RepresentationSimilarity {
             identityMatches: matches.filter { $0.accepted && $0.a == $0.b }.count)
     }
 
+    /// The median a report gives a site's defined diagonal test r: the middle
+    /// value, or the mean of the two middle values; nil when none is defined.
+    /// One definition for the writer (`RepresentationSimilarityCLI`) and the
+    /// card's reader (`RepresentationSimilarityProduct`), which checks it.
+    static func median(_ values: [Double]) -> Double? {
+        guard !values.isEmpty else { return nil }
+        let sorted = values.sorted()
+        let middle = sorted.count / 2
+        return sorted.count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+    }
+
     /// For each row of `scores` (`rows × columns`), its column in the
     /// assignment maximizing the summed score, or nil when there are more
     /// rows than columns and the row is left out.
