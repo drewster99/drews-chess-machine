@@ -45,7 +45,10 @@
     const pts = spec.series.flatMap(s => s.points.filter(p => p[1] != null));
     const bandPts = spec.series.flatMap(s => (s.band || []).flatMap(b => [b[1], b[2]]));
     let xs = pts.map(p => p[0]);
-    const x0 = spec.xMin ?? Math.min(...xs), x1 = spec.xMax ?? Math.max(...xs);
+    let x0 = spec.xMin ?? Math.min(...xs), x1 = spec.xMax ?? Math.max(...xs);
+    // A chart whose points all sit at one step (a run with one checkpoint so far) gets a range around that step,
+    // so the axis has width and its tick loop advances.
+    if (x1 === x0) { x0 -= 1000; x1 += 1000; }
     let ys = pts.map(p => p[1]).concat(bandPts);
     if (spec.zero) ys.push(0);
     let y0 = spec.yMin ?? Math.min(...ys), y1 = spec.yMax ?? Math.max(...ys);
@@ -82,7 +85,7 @@
       }
       el("path", {d, fill: "none", stroke: `var(${s.color})`, "stroke-width": s.width || 2, "stroke-linejoin": "round",
                   "stroke-dasharray": s.dash ? "5 4" : "none", opacity: s.faint ? 0.55 : 1}, svg);
-      if (s.markers) for (const p of s.points) if (p[1] != null)
+      if (s.markers || (s.points.length < 12 && !s.width)) for (const p of s.points) if (p[1] != null)
         el("circle", {cx: sx(p[0]), cy: sy(p[1]), r: 4, fill: `var(${s.color})`, stroke: "var(--surface)", "stroke-width": 2}, svg);
       if (s.label) {
         const last = s.points.filter(p => p[1] != null).pop();
