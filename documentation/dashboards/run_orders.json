@@ -9,9 +9,9 @@
       "on_target": "Stops by itself at its step limit; write up the run (README + E-NNNN), report, push-notify."
     },
     "file_every_block": {
-      "state": "run",
+      "state": "stopped",
       "target_step": 1000000,
-      "order": "Owner 2026-12-11: target trainer step 1,000,000 (after Rays-file and Early rays-tall were stopped).",
+      "order": "Owner 2026-12-11: target trainer step 1,000,000 (after Rays-file and Early rays-tall were stopped). Owner 2026-12-20 04:11: stopped (SIGINT, abort save at trainer step 528,771 in 20261211-mxrv-file-every-block-step0-latest.safetensors) so R-iyct3 can run alone; restart only when asked (exact resume from that save).",
       "launcher": "experiments/20261211-mxrv-file-every-block/launch-step0.sh",
       "on_target": "Stops by itself at its step limit; final Engram report, write-up, push-notify. Then resume POC-A with experiments/20261204-engram-poc/launch-a-seg2.sh (owner 2026-12-19)."
     },
