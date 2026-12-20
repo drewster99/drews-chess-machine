@@ -10,6 +10,7 @@ export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin"
 # The app binary that describes and probes model files: the same frozen build the hourly refresh is pinned to (owner
 # 2026-12-20), so the tick never depends on whatever Xcode last left in DerivedData (cleaned away 2026-12-20).
 export DCM_BINARY="$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-3215-c2df6864.app/Contents/MacOS/DrewsChessMachine"
+export DCM_BIN="$DCM_BINARY"   # the probe tools read DCM_BIN, the describe tools DCM_BINARY
 
 # The dashboards folder is this script's own folder, so the tick works from any
 # checkout of the repository. Until it is known there is no log to write to, so a
