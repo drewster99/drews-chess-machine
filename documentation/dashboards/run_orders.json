@@ -13,7 +13,7 @@
       "target_step": 1000000,
       "order": "Owner 2026-12-11: target trainer step 1,000,000 (after Rays-file and Early rays-tall were stopped).",
       "launcher": "experiments/20261211-mxrv-file-every-block/launch-step0.sh",
-      "on_target": "Stops by itself at its step limit; final Engram report, write-up, push-notify."
+      "on_target": "Stops by itself at its step limit; final Engram report, write-up, push-notify. Then resume POC-A with experiments/20261204-engram-poc/launch-a-seg2.sh (owner 2026-12-19)."
     },
     "poc_h": {
       "state": "stopped",
@@ -36,11 +36,12 @@
       "order": "Owner 2026-11-22: stopped at 456,328 for the smoothing-mode test; hold file set. The 2026-11-19 'always running' order is suspended until the owner lifts the hold."
     },
     "poc_a": {
-      "state": "run",
+      "state": "stopped",
       "target_step": 430000,
-      "order": "Owner 2026-12-19: run POC-A (graft onto R-mxrv at 420,000, stopped at 420,828) to at least 425,000; resumed exactly 2026-12-19 22:56 to 430,000, one full LR cycle past 420,000.",
-      "launcher": "experiments/20261204-engram-poc/launch-a-seg1.sh",
-      "on_target": "Stops by itself at its step limit; final probes and Engram report section 7, report, push-notify."
+      "order": "Owner 2026-12-19: run POC-A (graft onto R-mxrv at 420,000, stopped at 420,828) to at least 425,000; resumed exactly 2026-12-19 22:56 to 430,000, one full LR cycle past 420,000. Owner 2026-12-19 23:53: stopped (SIGINT, abort save at trainer step 421,775 in 20261204-engram-poc-a-latest.safetensors); continue it after file-every-block reaches 1,000,000.",
+      "launcher": "experiments/20261204-engram-poc/launch-a-seg2.sh",
+      "on_target": "Stops by itself at its step limit; final probes and Engram report section 7, report, push-notify.",
+      "resume_when": "file_every_block reaches its 1,000,000 step limit"
     }
   }
 }
