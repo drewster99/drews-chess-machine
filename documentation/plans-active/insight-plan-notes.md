@@ -1673,3 +1673,146 @@ Second Codex pass (commit `e61badd8`):
 | 1 | The pair chooser checked freshness without the map's `.lock`: a resume could record a pass between the check and `pairs.json` | valid | the chooser holds `lockExistingRun` from the checks to publication (a map being written is refused as in use) |
 | 2 | A mean file that lists a unit this build now refuses mean ablation for passes both readers while its records' trailers match | valid, deferred | needs a build whose refusal rules changed after the file was computed. Catching it means asking the model's units on every mean read; the browser deliberately shows recorded results without the model file. Owner's call: compare the header against the writer's full record list (`recordedPasses`, model required) or keep the cheap rule |
 | 3 | A leftover pass of an eligible unit outside a schema-2 manifest's selection is reported "recorded since", so a recompute is refused again | valid, deferred | same fix as 2 (the writer's record list, which applies the selection); a loud false refusal, not a silent acceptance, and no current map is known to hold such a pass |
+
+
+## Completion — C1
+
+Full insight pipeline on file-every-block 500,000 (`20261211-mxrv-file-every-block-step0-latest-step500000.safetensors`),
+data from `FrozenBuilds/DCM-3204-2a118779.app` (matches HEAD's Swift code; no build in C1). Runners:
+`experiments/20261214-network-insight/completion/` (`run_gpu.sh` = phase 9's runner + `disk_guard.sh`; `run_c1.sh` = the
+phase 4-9 commands with file-every-block's paths). Trainer beside the runs: file-every-block (pid 70508, DCM-2898).
+
+### Decisions
+
+1. **Untrained twin = `20261211-mxrv-file-every-block-step0-graft.safetensors`**: the graft of R-mxrv's untrained start
+   model (`20261201-3-MxRV`, R-mxrv's twin) with freshly initialized Engram branches (`graft.log`), the run's step-0 file.
+2. **Disk guard**: `df -k /` every 30 s; below 8 GB free SIGSTOP to the analysis command, above 12 GB SIGCONT; paused
+   60 min with no recovery → SIGKILL while stopped (maps resume with `--resume`) and `disk-low-active` refuses further
+   launches. Nothing is deleted.
+
+
+## Completion — C2
+
+Leftover code of phases 1-11 (`INSIGHT_COMPLETION_PLAN.md` C2) and the code parts of C3. Frozen build
+`DCM-3215-c2df6864` (commit `ccdcdfcd`). Every GPU data command and GPU test class this work needs is queued, exact,
+in `experiments/20261214-network-insight/completion/gpu_queue.md` (C1's GPU work had the GPU; none was run here).
+
+### Items
+
+| # | Item | Resolution | Commit |
+|---|---|---|---|
+| 1 | Cost-matched A10 null (phase 4 decision 18) | `cost_matched_null` pairs: each unit within max(25 % of its chosen unit's cost, 10 puzzles) of it, same site set and method, stream `analysis.ablation_pairs.cost_matched_null.<method>`, k = 3 per chosen pair; `pairs.json` schema 3 (`cost_match` block; schemas 1-2 read); interactions and `summary.json` compare each chosen pair against both null kinds | `d4f60ba2` |
+| 2 | Tuned lenses before 772k | no code needed: `--logit-lens --activation-stats-folder` takes any checkpoint's F3 statistics; F3 at 100k-700k then the tuned lens queued | queue §3 |
+| 3 | A6 on solved puzzles, A6 / A7 at other checkpoints | `--saliency-select missed\|solved` (manifest `puzzle_selection`; absent = missed, the one selection earlier builds had); card lookups per selection. A6 / A7 already take any model: queued at 100k, 400k, 1M and solved at 782k / file-every-block 500k | `c92876a3`, `c2df6864`, queue §4 |
+| 4 | `--ablation-index` of maps 5-6, map 6's report | already done in phase 7 (decision 0: both indexed by DCM-3057, `phase7/report-map6/`); nothing blocks | — |
+| 5 | Evaluator-level `--eval-reliability` fixture test | `EvalCorpusCLI.selectPositions` / `records` (one non-exiting path `runAndExit` calls); `EvalCorpusReliabilityFixtureTests` (GPU, queued) | `0c5be7a0` |
+| 6 | End-to-end tests of `--concept-probes` / `--negadv-audit` | `ConceptProbeCLI.run`, `NegativeAdvantageAuditCLI.run` (thrown `Failure` with the old message and exit code); F3's pass split (`accumulateStatistics`, `writeStatistics`) so the test makes a real statistics folder; `ConceptProbeCommandTests` (GPU), `NegativeAdvantageAuditCommandTests` (3 refusals CPU, passed; full audit GPU) | `0c5be7a0` |
+| 7 | `StockfishLossCLI.evaluate` publishing inside the task group | each part published on a serial queue behind a continuation; the engine's task still waits for its part (same crash safety); no test (only the thread changes) | `0c5be7a0` |
+| 8 | Browser views of probe, lens, similarity outputs | `RepresentationSimilarityProduct` (one validating reader, `Insight/representation-similarity/`, newest build per pairing); unit card site group: raw / tuned lens at the block's input and output states, CKA and channel partner; probe rows add AP / prevalence or MAE and the input-only control | `6cddbbe8` |
+| 9 | Mean-file freshness (closing review 2 and 3) | decided: one rule `staleRecords(against:)`; with the model, the file's record list must equal the writer's own (`recordedPasses` → `writerRecordFiles`); the chooser always has the model; the browser without the model file keeps the folder-only rule, labelled "checked without the model file", and refuses an unlisted record of a refusable method (only the model can tell left-out from recorded-since) | `d4f60ba2` |
+| 10 | F3's second pass, raw dump, R7 on the puzzle set | the second pass is phase 7's concept-probe pass (per-site Gram over F3's rows, checked against F3's at 1e-9; exact AUROC / AP instead of histograms); raw dump `--activation-stats --activation-raw-dump <n>` (residual sites in their own dtype, bit-exact or refused, staged then renamed); F0b product `puzzle-stats` (R7 over the map's set, same accumulator) | `b1a7120d` |
+| 11 | R7 σ numerically stable | centred sums per chunk (two-pass) joined by Chan's update; F3 folder schema 2 adds `centred_sum_squares`, R7 site file schema 2; schema 1 reads as recorded | `b1a7120d` |
+| 12 | B2 with averaged running statistics | `--average-checkpoints-bn recalibrate\|average` (default recalibrate); average = arithmetic mean of means and of variances (SWA's rule without a BN update), recorded in the derivation | `7dc14fae` |
+| 13 | Channel × rank / file units | units already existed; added `<site>.channelcuts<k>` (k costliest channels of a finished channel map, `--ablation-cut-cost-map`, `--ablation-cut-cost-method zero\|mean`, no default) and `<site>.channelcuts` (every channel), recorded as `channel_cut_selections` | `4e4a960b` |
+| 14 | Phase 5's readback agreements at the readback chunk | `--activation-check-agreements <stats folder>`: production at the folder's chunk, the writers' own agreements, report per site (stored vs rechecked); queued for DCM-3045's 782,000 folder | `b1a7120d` |
+| 15 | R7 children by content digest | new children `<site>[.quiet].sha256-<hex>.json`, bytes checked against the name on every read (`AblationRunFolder.readStatsChild`); phase-5 names read with their build and digest-prefix checks | `b1a7120d` |
+| 16a | C3: block0.state file / rank asymmetry | `--ablation-spatial-diagnostic <spatial map>` (CPU over the records): per cut net change vs its squares' sum, pieces on the cut, loss rate when the right move touches / avoids the cut, side-to-move split; queued on map 6 (§2b) | `4e4a960b` |
+| 16b | C3: `block<i>.branch` from a materialized copy | `AblationBranchReadback.materializedCopy`: a readback network builds a duplicate conv2 (same input, same weights variable) so the production branch keeps the merge as its only consumer; refused where the branch is not conv2 alone (post-activation, SE, ReZero); measured both ways by `--activation-check-branch-copy` (§2a) | `b1a7120d` |
+| 16c | C3: sharpness never converging on file-every-block | method limit, plus one real bug: every stored record, R-mxrv's included, fails its own `epsilon_check` (λ(2ε)/λ(ε) ≈ 0.5 on R-mxrv, 0.2-0.4 on file-every-block), so the finite-difference operator is not linear over the step; the Engram tables make ‖w‖ 5× larger (358.7 vs 71.6) and with it ε. Bug: "converged" (two agreeing quotients) could name a value that is no eigenvalue; now it also needs the eigen-residual ≤ 0.1. New: `iteration_outcome`, residual / product-norm sequences, Ritz pair, `--sharpness-top-algebraic`, `--sharpness-exclude-engram-tables`; ε sweep queued (§2d) | `7dc14fae` |
+
+Help and dispatch: `8442fd7d`. Codex fixes: `c2df6864`. Frozen build: `ccdcdfcd`.
+
+### Decisions
+
+1. **Six sub-agents wrote the items in parallel; the coordinator built, tested and committed.** One `xcodebuild` at a
+   time into `dd-completion` (a cold build-for-testing took 3 min 20 s here, not the hour CLAUDE.md quotes). Commits
+   group items by the files they share (plain `git add <file>`, no hunk staging); intermediate commits were not built
+   one by one, the final tree was.
+2. **Saliency selection stays schema 1.** `puzzle_selection` absent reads as missed: every manifest without it was
+   written by a build that had only that selection (the pre-feature-value rule). A schema bump would have broken
+   `AblationCardTests`' fixtures (which use `SaliencyCLI.schema` without the key). Missed and solved runs are separate
+   lookups (`saliency`, `solvedSaliency`): their puzzles are disjoint, so one newest-build choice would hide the other.
+3. **Cost-matched nulls (item 1).** Compared only with the nulls drawn for that chosen pair (a pooled set would mix
+   costs again); exclusion is the pair's own units plus pairs already in the plan (excluding all 64 costliest units
+   would leave the top units no peers); a relative band with a floor (map 4's costs are heavy-tailed: a rank band
+   would accept units 2-4× cheaper); a short draw is recorded, never refused per pair (block0.state's 22,561-puzzle unit
+   has no peer within 25 %); refused only when no chosen pair of a method has any match. Drawn after `choose`, on its
+   own stream, so the chosen pairs, plain nulls and curves stay byte-identical to the original choice.
+4. **Freshness without the model (item 9)** is accepted but labelled, not refused: every listed record's trailer is
+   still checked, so the numbers shown are true for those records; only "would this build still read every unit
+   listed" goes unchecked, and the label says so. Only an absent model path selects it; a dangling link, an unreadable
+   or wrong model is an error.
+5. **A8 reports live in `Insight/representation-similarity/`** (the command writes wherever `--similarity-out` points):
+   parsing all ~970 JSON files under Insight per card open is too slow. Identified by the model SHA-256s inside, never
+   by name. The untrained-twin control is not shown (no file records which model is a model's twin).
+6. **Lens and A8 are a second card group (`siteSections`)**: they describe the site, not the unit's removal, and
+   `AblationCardTests` pins eight unit sections (an existing test, not changed).
+7. **R7 children told apart by name grammar, not product schema**: a merged product holds map 4's phase-5 children
+   beside new ones. R7 on the puzzle set is its own product (`puzzle-stats`) because `stats` drops files of another
+   sample. Raw dump is a mode of `--activation-stats` (first N sample positions, cap 10,000), never rounded.
+8. **σ (item 11):** two passes per chunk plus Chan's join; Σx² is kept in files but no σ is computed from it. The F3
+   folder's schema-1 moments need no σ function (no app reader takes σ from them).
+9. **Branch copy (16b) is a duplicate conv2, not state − skip**: R-mxrv's state follows `output_norm: layer_norm`,
+   which cannot be inverted. MPSGraph is not assumed to keep the copy apart: the agreement is measured (§2a). Not wired
+   into `--activation-stats` / R7 / quiet matches (their replays would need the same reading); the both-ways
+   measurement goes through the check command.
+10. **Sharpness (16c):** ε stays 1e-3 so records compare; each record now says whether ε was linear. Top algebraic
+    eigenvalue by shifted power iteration (σ = largest ‖Jv‖), opt-in (doubles cost); Lanczos needs a linear, symmetric,
+    noise-free operator. Tables excluded by a flag, not by default.
+11. **B2 average mode (item 12)** writes the Float64-mean weights directly (no network built), so a bf16 model's
+    trainables are not rounded in the file as recalibrate's export rounds them; inference loads round them the same.
+12. **Channel cuts (13):** selection by cost, not every channel: a whole site is 4,096 passes, ~12 h at map 6's
+    10-12 s per large-set spatial pass (the plan's 4 h assumed 3.5 s). Cost = net solve change against the site's
+    intact pass; the cost method has no default (zero and mean rank state channels differently); the source map must be
+    a complete channel map of the same model file and set.
+13. **The spatial diagnostic (16a) is a Swift CLI mode**: the record format has one reader (`AblationPassRecord`).
+14. **Regression tests shown failing on the old behaviour** by temporarily restoring the old rule in place (edit,
+    build, run, restore; file hashes checked equal afterwards): σ (old formula: pooled σ 0, per square 100 % off),
+    sharpness (old stop: converged at iteration 4 with 0.876), both freshness findings, and the Codex-fix tests (NaN
+    maximum, manifest chunk, exact eigenpair, 64 square rows, saliency lookups by selection). The new tests call new
+    API, so the old sources themselves could not be compiled against them.
+15. **A new test was corrected before commit**: `AblationRepresentationCardTests.testTheWrittenMedianIsTheSharedMedian`
+    compared a `JSONSerialization`-printed Double for exact equality; it now uses the reader's own 1e-12 tolerance.
+16. **The 8 phase-7 similarity reports were copied** (not moved) into `Insight/representation-similarity/`.
+
+### Independent review (Codex, `codex exec -s read-only`, commits `c92876a3`…`8442fd7d`; every finding checked)
+
+| # | Finding | Verdict | Resolution |
+|---|---|---|---|
+| 1 | `readStatsChild` refuses `<site>.json` / `<site>.quiet.json`, names the pre-`9bcaf60e` writer used | not a break | no such product was ever written (every earlier pilot stopped at its readback check, phase 5 second review); no file of that name exists under `Ablation/` |
+| 2 | The A8 reader refuses schema-1 paired reports of the `84ca1bab` writer (`channels`, no `unmatched_b`) | not a break | no such report exists: all 8 real reports (DCM-3065 / 3076 / 3079) carry `channels_a/b` and `unmatched_a/b` and read |
+| 3 | The agreement re-check uses the manifest's chunk unvalidated | valid | refused unless it equals every stored agreement's chunk (`requireSameChunk`); test, shown failing first |
+| 4 | One saliency lookup: a newer solved run hides a missed run's puzzles | valid | per-selection lookups (decision 2); test, shown failing first |
+| 5 | Missed runs no longer write `missed_puzzles_with_margin`; phase 9's summarizer reads it | valid | the summarizer reads either form |
+| 6 | An exact zero product (flat direction; J = −1 shifted by 1) fails on the second iteration | valid | an exact eigenpair at any iteration converges at once; test, shown failing first |
+| 7 | A NaN gap can be replaced by a later finite one in the maximum | valid | once NaN, the maximum stays NaN; test, shown failing first |
+| 8 | The raw dump creates its final folder first; a failure leaves a partial folder that blocks a retry | valid | staged under a hidden temporary sibling, moved in by one exclusive rename; an occupied destination refused first |
+| 9 | Stockfish cache load and per-checkpoint result writes are synchronous in the async path | declined | sequential phases with no other task running (the engines idle during the load; results are written after `evaluate` returns); the task-group write, which ran beside the engines' tasks, was the item |
+| 10 | Any positive `position_square` count accepted | valid | exactly 64 per position; edit case added to the refusal test, shown failing first |
+| 11 | Saliency tests do not exercise the candidate filter | valid | filter extracted (`SaliencyCLI.candidatePuzzles`) and tested |
+| 12 | The branch-copy test would pass if `.materializedCopy` were ignored | partly | the ReZero refusal test already fails if the copy path is ignored (only that path refuses); the positive test now also checks the value head |
+| 13 | No test reads back the average mode's running statistics from the written file | declined | the branch assigns the tested `CheckpointAverage.average` output; a file-level test needs the model test-set evaluation (GPU); the k1 average reproducing its source's predictions is queued (§6) |
+
+### Tests run here (CPU classes; all passed)
+
+New: `SaliencySelectionTests` (5), `AblationChannelCutSelectionTests` (7; MPSGraph placeholders, no submission),
+`AblationSpatialDiagnosticTests` (4), `AblationCostMatchedNullTests` (7), `AblationSimilarityFreshnessTests` (3),
+`AblationRepresentationCardTests` (8), `ActivationStatisticsCentredSumsTests` (4), `StatisticsProductChildTests` (6),
+`ActivationRawDumpTests` (3), `SharpnessEigenIterationTests` (7), `CheckpointAverageStatisticsModeTests` (3),
+`ActivationAgreementCheckTests` (7), `NegativeAdvantageAuditCommandTests` (3 refusal methods).
+Existing: `AblationRunFolderTests`, `AblationRunTests`, `AblationSummaryTests`, `AblationUnitSelectionTests` (7 of 8
+methods; the network one queued), `AblationPairTests`, `AblationSimilarityTests`, `AblationRunIndexTests`,
+`AblationPuzzleFilterTests`, `AblationSummaryCountTests`, `AblationPassRecordSchema2Tests`, `AblationSiteGlossaryTests`,
+`AblationOverlayStateTests`, `AblationCompareExportTests`, `ConceptProbeTests`, `RepresentationSimilarityTests`,
+`QuietMatchTests`, `ActivationSampleFoldTests`, `StockfishLossTests`, `SharpnessVectorMathTests`.
+GPU classes queued (`gpu_queue.md` §1). Full suite: not run (owner's).
+
+### Left for the owner
+
+- Everything in `gpu_queue.md` (tests §1, C3 measurements §2, tuned lenses §3, A6 / A7 §4, raw dump and puzzle-set R7
+  §5, B2 averaged §6, cost-matched pair run §7, channel cuts §8), and the C3 answers they give.
+- `phase4/summarize.py` must skip `cost_matched_null` before reading a schema-3 pair run.
+- The branch copy in `--activation-stats` / R7 / quiet matches, if the measurement (§2a) favours it.
+- `--sharpness-groups` still refuses Engram models (value and key projections belong to no group).
+- Puzzle-set R7 shows in the unit statistics rows only (not the 3D tab or cards).
+- On-screen checks of the new card group (C4).
