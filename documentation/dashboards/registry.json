@@ -2943,6 +2943,32 @@
           "device": "M5 Max"
         }
       ]
+    },
+    "iyct": {
+      "label": "R-iyct — owner's 16×16 7×7 net + ray_file Engram — 0.82M",
+      "color": "#1b9e77",
+      "n_blocks": 16,
+      "params": 820255,
+      "arch_summary": "Owner's GUI model 20261220-2365-IYcT: 16 blocks × 16 channels, 7×7 kernels, basic25, bf16, fp32 policy tail; one ray_file Engram branch after the last block, 5 heads (256×64, 1,024×32, 4,096×16, 16,384×8, 16×256); table LR 250×. Build 3215. R-mxrv's seed and parameters on the elite corpus (same batches).",
+      "arch_stem": "basic25 → stem →16",
+      "arch_blocks": "16× @16, 7×7+7×7 + 1 Engram branch after block 16 (file ray, 5 heads)",
+      "arch_heads": "fp32 policy tail",
+      "out_model": "20261220-iyct-16x16-7x7-rayfile-step0-latest.safetensors",
+      "frozen_glob": "20261220-iyct-16x16-7x7-rayfile-step0-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261220-004214.txt",
+          "label": "fresh run from the owner's GUI model",
+          "lineage_run_id": "5D8B1884-F2EB-4C0B-AAC5-90289FF40D8B",
+          "date": "20261220",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
     }
   },
   "excluded_lineage_runs": {
