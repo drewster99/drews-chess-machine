@@ -357,6 +357,35 @@ struct AblationUnitGroup: Sendable, Equatable {
     let members: Range<Int>
 }
 
+/// How a readback network reads `block<i>.branch` (insight phase 5 decision 3,
+/// completion C3 16b). The branch is conv2's output (pre-activation blocks
+/// without SE or ReZero), which production never materializes: it is fused
+/// into the merge.
+///
+/// - `direct`: the readback reads the branch tensor itself. That gives the
+///   tensor a second consumer, which stops the fusion and changes how the
+///   merge is computed, so the network's outputs move (309-591 of 90,378
+///   large-set puzzles on R-mxrv) — the readback allowance.
+/// - `materializedCopy`: the readback reads a second convolution of the same
+///   input with the same weights, built beside the production one; the
+///   production branch keeps the merge as its only consumer, so the fusion is
+///   untouched. The copy's values are conv2's output computed on its own —
+///   what `direct` reads too. Only pre-activation blocks without SE or ReZero
+///   (R-mxrv's and file-every-block's) have a branch that is one convolution;
+///   any other block's copy is refused (it would need a second BN, SE or α
+///   reading the same variables).
+///
+/// Recomputing the branch from the block's input and output states
+/// (branch = state − skip) is not offered: the state is after the output norm
+/// (LayerNorm on R-mxrv and file-every-block), which cannot be inverted.
+/// Whether MPSGraph merges the copy with the production convolution (undoing
+/// the point) is not assumed: the copy network's agreement with production
+/// is measured like any readback network's.
+enum AblationBranchReadback: String, CaseIterable, Codable, Sendable {
+    case direct
+    case materializedCopy = "materialized_copy"
+}
+
 /// One site a readback network reads (`AblationSiteRecorder` in readback
 /// mode; `documentation/plans-active/NETWORK_INSIGHT_PLAN.md`, F3): the site
 /// tensor exactly as the forward pass computes it, with no select, gain or
@@ -447,6 +476,8 @@ struct AblationPropagationTap: @unchecked Sendable {
 ///
 /// Not thread-safe: used only on the building thread, inside `ChessNetwork.init`.
 final class AblationSiteRecorder {
+    /// How a readback network reads `block<i>.branch` (`AblationBranchReadback`).
+    let branchReadback: AblationBranchReadback
     private(set) var sites: [AblationSite] = []
     /// The sites read back, in build order (readback mode only).
     private(set) var readbacks: [AblationReadbackSite] = []
@@ -472,7 +503,8 @@ final class AblationSiteRecorder {
     private(set) var refusals: [String] = []
 
     init(only: Set<String>? = nil, intervention: AblationIntervention = .channelSelect, readsBackOnly: Bool = false,
-         propagationTaps: Set<String> = []) {
+         propagationTaps: Set<String> = [], branchReadback: AblationBranchReadback = .direct) {
+        self.branchReadback = branchReadback
         self.only = only
         self.intervention = intervention
         self.readsBackOnly = readsBackOnly
@@ -520,6 +552,32 @@ final class AblationSiteRecorder {
 
     /// Whether site `id` is built.
     func builds(_ id: AblationSiteID) -> Bool { only?.contains(id.description) ?? true }
+
+    /// Whether block `block`'s branch site is read from a materialized copy
+    /// (`AblationBranchReadback.materializedCopy`): a readback network that
+    /// builds that site. The caller then leaves the production branch alone
+    /// and hands the copy to `recordBranchCopy`, or names why it cannot build
+    /// one (`refuseBranchCopy`).
+    func readsBranchFromCopy(block: Int) -> Bool {
+        readsBackOnly && branchReadback == .materializedCopy && builds(.blockBranch(block: block))
+    }
+
+    /// Records `copy` (`[batch, units, 8, 8]`, the branch recomputed from the
+    /// same input and weights) as block `block`'s branch readback.
+    func recordBranchCopy(_ copy: MPSGraphTensor, block: Int, units: Int) {
+        let id = AblationSiteID.blockBranch(block: block)
+        precondition(readsBranchFromCopy(block: block), "a branch copy recorded where none is read")
+        precondition(!readbacks.contains { $0.id == id }, "readback site \(id) recorded twice")
+        readbacks.append(AblationReadbackSite(id: id, layout: .channels, unitCount: units, unitGroups: [],
+                                              dataType: copy.dataType, tensor: copy))
+    }
+
+    /// Block `block`'s branch cannot be copied (`reason`): the site is left
+    /// unread and `ChessNetwork.init` throws naming it, as for any refusal.
+    func refuseBranchCopy(block: Int, reason: String) {
+        refusals.append("\(AblationSiteID.blockBranch(block: block)): \(AblationBranchReadback.materializedCopy.rawValue) "
+                        + "readback refused (\(reason))")
+    }
 
     /// In readback mode: records `x` as site `id`'s readback (when the site
     /// is built) and returns true, so the caller leaves `x` untouched.

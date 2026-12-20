@@ -7,7 +7,7 @@ import Foundation
 ///
 /// ```
 /// DrewsChessMachine --ablation-index <run folder> [--ablation-set large|wide|200 | --probe-set-file <set.json>]
-/// DrewsChessMachine --ablation-analysis <run folder> --ablation-product replay|means|stats|propagation --ablation-sites <s1,s2,…>
+/// DrewsChessMachine --ablation-analysis <run folder> --ablation-product replay|means|stats|puzzle-stats|propagation --ablation-sites <s1,s2,…>
 ///     [--ablation-set large|wide|200 | --probe-set-file <set.json>] [--ablation-allow-readback-difference <s1,…>]
 ///     [--propagation-puzzles <n>] [--ablation-chunk-positions <n>]
 /// ```
@@ -22,7 +22,9 @@ import Foundation
 /// (R7) takes each site's statistics per unit over the regenerated reference
 /// sample through a readback network per site (after the replay check
 /// passes, and only when every one agrees with production) and writes
-/// `analysis/stats/<site>.json`; `propagation` (R8, `PropagationCLI`) measures
+/// `analysis/stats/<site>.sha256-<digest>.json`; `puzzle-stats` does the
+/// same over the run's own puzzle set (each puzzle encoded as the map
+/// encodes it) into `analysis/puzzle-stats/`; `propagation` (R8, `PropagationCLI`) measures
 /// how each recorded pass of the named sites changes every downstream site on
 /// a stratified sample of the run's puzzles (`--propagation-puzzles`, default
 /// 1,024; `--ablation-chunk-positions`, default 1,024), after the replay
@@ -100,10 +102,10 @@ enum AblationIndexCLI {
             command = .index
         } else {
             guard let productName = values[productFlag] else {
-                throw AblationMapCLI.UsageError(message: "\(analysisFlag) requires \(productFlag) replay|means|stats|propagation")
+                throw AblationMapCLI.UsageError(message: "\(analysisFlag) requires \(productFlag) replay|means|stats|puzzle-stats|propagation")
             }
             guard let product = AblationRunFolder.AnalysisProductName(rawValue: productName) else {
-                throw AblationMapCLI.UsageError(message: "\(productFlag) is replay, means, stats or propagation, got '\(productName)'")
+                throw AblationMapCLI.UsageError(message: "\(productFlag) is replay, means, stats, puzzle-stats or propagation, got '\(productName)'")
             }
             guard let sitesText = values[sitesFlag] else {
                 throw AblationMapCLI.UsageError(message: "\(analysisFlag) requires \(sitesFlag) <s1,s2,…>")
@@ -147,8 +149,9 @@ enum AblationIndexCLI {
     static func allowedReadbackDifference(_ text: String?, product: AblationRunFolder.AnalysisProductName,
                                           sites: [String]) throws -> Set<String> {
         guard let text else { return [] }
-        guard product == .stats || product == .propagation else {
-            throw AblationMapCLI.UsageError(message: "\(allowReadbackDifferenceFlag) applies to \(productFlag) stats or propagation only")
+        guard product == .stats || product == .puzzleStats || product == .propagation else {
+            throw AblationMapCLI.UsageError(message: "\(allowReadbackDifferenceFlag) applies to \(productFlag) stats, puzzle-stats "
+                + "or propagation only")
         }
         let allowed = Set(text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
         guard !allowed.contains(""), allowed.isSubset(of: Set(sites)) else {
@@ -398,6 +401,9 @@ enum AblationIndexCLI {
         if product == .stats, refused.isEmpty {
             statistics(opened, model: model, sites: sites, allowReadbackDifference: allowReadbackDifference)
         }
+        if product == .puzzleStats, refused.isEmpty {
+            puzzleSetStatistics(opened, model: model, sites: sites, allowReadbackDifference: allowReadbackDifference)
+        }
         if product == .propagation, refused.isEmpty {
             propagation(opened, model: model, sites: sites, allowDifference: allowReadbackDifference, options: options)
         }
@@ -612,53 +618,11 @@ enum AblationIndexCLI {
         }
         let encoding = model.file.architecture.inputEncoding
         let (recipe, sample, digest) = referenceSample(opened, encoding: encoding)
-        let chunk = ActivationStatsRun.defaultChunkPositions
-        let files: [AblationSiteStatistics]
+        let sampleRef = AblationSiteStatistics.Sample(corpusID: recipe.corpusID, positions: sample.count, positionsSHA256: digest)
+        let files = siteStatisticsFiles(opened, model: model, sites: sites, allowReadbackDifference: allowReadbackDifference,
+                                        positions: sample.positions.map { ($0.state, $0.history) }, sample: sampleRef)
         do {
-            let networks = try ActivationReadbackNetworks(file: model.file, sites: sites.map(\.description),
-                                                          label: "AblationIndexCLI.readback")
-            let agreements = try networks.agreements(battery: opened.battery, chunk: chunk,
-                                                     allowingDifferenceAt: allowReadbackDifference) { agreement in
-                say("stats readback network \(agreement.sites.joined(separator: ",")): \(agreement.solveDifferences) of "
-                    + "\(agreement.puzzles) puzzles change solved against production, max |ΔNLL| "
-                    + String(format: "%.3g", agreement.maxNLLDifference)
-                    + (agreement.differenceAllowed ? " (outside tolerance; allowed by name)" : ""))
-            }
-            let refused = agreements.filter { !$0.accepted }.flatMap(\.sites)
-            guard refused.isEmpty else {
-                fail("error: the readback networks of \(refused.joined(separator: ", ")) differ from production on more "
-                     + "than one puzzle in a thousand; no statistics were written", code: .readbackDisagrees)
-            }
-            let start = Date()
-            files = try AblationSiteStatistics.make(
-                networks: networks, modelFileSHA256: model.identity.fileSHA256,
-                positions: sample.positions.map { ($0.state, $0.history) },
-                sample: AblationSiteStatistics.Sample(corpusID: recipe.corpusID, positions: sample.count,
-                                                      positionsSHA256: digest),
-                agreements: agreements, chunk: chunk)
-            say(String(format: "statistics of %d sites over %d positions in %.1f s", files.count, sample.count,
-                       Date().timeIntervalSince(start)))
-        } catch {
-            fail("error: statistics: \(error.localizedDescription)", code: .passFailed)
-        }
-        do {
-            try AblationRunFolder.publishAnalysisFolder(opened.folder, product: .stats)
-            let folder = AblationRunFolder.analysisFolderURL(opened.folder, product: .stats)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys]
-            var written: [AblationRunFolder.StatsPayload.SiteFile] = []
-            // Names unique to this build and the file's bytes: the manifest, written
-            // last, names exactly the files of one generation, and an
-            // earlier generation's files stay as they were until it does.
-            for file in files {
-                let data = try encoder.encode(file)
-                let name = AblationSiteStatistics.productFileName(site: file.site, build: BuildInfo.buildNumber,
-                                                                  contents: data)
-                try AblationRunFolder.publishImmutableChild(data, at: folder.appendingPathComponent(name))
-                written.append(.init(site: file.site, file: name, build: BuildInfo.buildNumber))
-            }
-            let sampleRef = AblationSiteStatistics.Sample(corpusID: recipe.corpusID, positions: sample.count,
-                                                          positionsSHA256: digest)
+            let written = try publishStatisticsChildren(files, opened: opened, product: .stats)
             // A product made from another file of the same schema-1 identity
             // (same model ID and data-region hash) is not extended.
             let kept = previous.flatMap { $0.modelFileSHA256 == model.identity.fileSHA256 ? $0.payload : nil }
@@ -676,10 +640,115 @@ enum AblationIndexCLI {
                 makeProduct(.stats, schema: AblationRunFolder.StatsPayload.schema, opened: opened, model: model,
                             sites: payload.allSites, payload: payload),
                 name: .stats, runFolder: opened.folder, previousIdentity: previousIdentity)
-            say("wrote \(written.count) statistics files to \(folder.path)")
+            say("wrote \(written.count) statistics files to \(AblationRunFolder.analysisFolderURL(opened.folder, product: .stats).path)")
         } catch {
             fail("error: recording the statistics: \(error.localizedDescription)", code: .folderUnusable)
         }
+    }
+
+    /// R7's statistics per unit of `sites` over the run's own puzzle set
+    /// (`AblationSiteStatistics.puzzleSetRows`: each puzzle encoded as the
+    /// map encodes it), through the same readback networks, agreement check
+    /// and moments as the reference sample's; published as the
+    /// `puzzle-stats` product.
+    @MainActor
+    private static func puzzleSetStatistics(_ opened: OpenedRun, model: LoadedModel, sites: [AblationSiteID],
+                                            allowReadbackDifference: Set<String>) {
+        let manifestURL = AblationRunFolder.analysisManifestURL(opened.folder, product: .puzzleStats)
+        let previousIdentity: FileSafety.FileIdentity?
+        let previous: AblationRunFolder.AnalysisProduct<AblationRunFolder.PuzzleStatsPayload>?
+        do {
+            previousIdentity = try FileSafety.existingItem(at: manifestURL)?.identity
+            previous = try AblationRunFolder.analysisProduct(
+                named: .puzzleStats, schema: AblationRunFolder.PuzzleStatsPayload.schema,
+                payload: AblationRunFolder.PuzzleStatsPayload.self, runFolder: opened.folder, run: opened.stored)
+        } catch {
+            fail("error: the existing puzzle-stats product: \(error.localizedDescription)", code: .folderUnusable)
+        }
+        let rows = AblationSiteStatistics.puzzleSetRows(probes: opened.battery.testSet.probes,
+                                                        setFingerprintSHA256: opened.setIdentity.fingerprintSHA256,
+                                                        encoding: model.file.architecture.inputEncoding)
+        let files = siteStatisticsFiles(opened, model: model, sites: sites, allowReadbackDifference: allowReadbackDifference,
+                                        positions: rows.positions, sample: rows.sample)
+        do {
+            let written = try publishStatisticsChildren(files, opened: opened, product: .puzzleStats)
+            let kept = previous.flatMap { $0.modelFileSHA256 == model.identity.fileSHA256 ? $0.payload : nil }
+            let payload = kept?.merging(sites: written, sample: rows.sample)
+                ?? AblationRunFolder.PuzzleStatsPayload(sample: rows.sample, sites: written)
+            let dropped = AblationRunFolder.droppedSites(previous: previous?.payload.sites.map(\.site) ?? [],
+                                                         next: payload.sites.map(\.site))
+            if !dropped.isEmpty {
+                say("note: the puzzle-stats product no longer lists \(dropped.joined(separator: ", ")): taken over other "
+                    + "rows or another model file than this generation's")
+            }
+            try AblationRunFolder.publishAnalysisProduct(
+                makeProduct(.puzzleStats, schema: AblationRunFolder.PuzzleStatsPayload.schema, opened: opened, model: model,
+                            sites: payload.sites.map(\.site), payload: payload),
+                name: .puzzleStats, runFolder: opened.folder, previousIdentity: previousIdentity)
+            say("wrote \(written.count) puzzle-set statistics files to "
+                + AblationRunFolder.analysisFolderURL(opened.folder, product: .puzzleStats).path)
+        } catch {
+            fail("error: recording the puzzle-set statistics: \(error.localizedDescription)", code: .folderUnusable)
+        }
+    }
+
+    /// Each site's R7 statistics file over `positions` (described by
+    /// `sample`): one readback network per site, each checked against
+    /// production on the run's set first (exits when one disagrees beyond
+    /// what `allowReadbackDifference` allows).
+    @MainActor
+    private static func siteStatisticsFiles(_ opened: OpenedRun, model: LoadedModel, sites: [AblationSiteID],
+                                            allowReadbackDifference: Set<String>,
+                                            positions: [(state: GameState, history: [GameState])],
+                                            sample: AblationSiteStatistics.Sample) -> [AblationSiteStatistics] {
+        let chunk = ActivationStatsRun.defaultChunkPositions
+        do {
+            let networks = try ActivationReadbackNetworks(file: model.file, sites: sites.map(\.description),
+                                                          label: "AblationIndexCLI.readback")
+            let agreements = try networks.agreements(battery: opened.battery, chunk: chunk,
+                                                     allowingDifferenceAt: allowReadbackDifference) { agreement in
+                say("stats readback network \(agreement.sites.joined(separator: ",")): \(agreement.solveDifferences) of "
+                    + "\(agreement.puzzles) puzzles change solved against production, max |ΔNLL| "
+                    + String(format: "%.3g", agreement.maxNLLDifference)
+                    + (agreement.differenceAllowed ? " (outside tolerance; allowed by name)" : ""))
+            }
+            let refused = agreements.filter { !$0.accepted }.flatMap(\.sites)
+            guard refused.isEmpty else {
+                fail("error: the readback networks of \(refused.joined(separator: ", ")) differ from production on more "
+                     + "than one puzzle in a thousand; no statistics were written", code: .readbackDisagrees)
+            }
+            let start = Date()
+            let files = try AblationSiteStatistics.make(
+                networks: networks, modelFileSHA256: model.identity.fileSHA256, positions: positions, sample: sample,
+                agreements: agreements, chunk: chunk)
+            say(String(format: "statistics of %d sites over %@ in %.1f s", files.count, sample.rowsDescription,
+                       Date().timeIntervalSince(start)))
+            return files
+        } catch {
+            fail("error: statistics: \(error.localizedDescription)", code: .passFailed)
+        }
+    }
+
+    /// Publishes each file as an immutable child of `product`'s folder, named
+    /// by its own bytes' SHA-256 (`StatsChildName`): the manifest, written
+    /// last, names exactly the files of one generation, an earlier
+    /// generation's files stay as they were until it does, and every reader
+    /// checks a file's bytes against its name.
+    private static func publishStatisticsChildren(_ files: [AblationSiteStatistics], opened: OpenedRun,
+                                                  product: AblationRunFolder.AnalysisProductName) throws
+        -> [AblationRunFolder.StatsPayload.SiteFile] {
+        try AblationRunFolder.publishAnalysisFolder(opened.folder, product: product)
+        let folder = AblationRunFolder.analysisFolderURL(opened.folder, product: product)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        var written: [AblationRunFolder.StatsPayload.SiteFile] = []
+        for file in files {
+            let data = try encoder.encode(file)
+            let name = AblationRunFolder.StatsChildName.fileName(site: file.site, kind: .statistics, contents: data)
+            try AblationRunFolder.publishImmutableChild(data, at: folder.appendingPathComponent(name))
+            written.append(.init(site: file.site, file: name, build: BuildInfo.buildNumber))
+        }
+        return written
     }
 
     /// R8 (`PropagationCLI`) for `sites`, on the run's own model and set.

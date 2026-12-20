@@ -1,8 +1,10 @@
 import Foundation
 import Observation
 
-/// The selected unit's R7 statistics and A5 feature card, read from the
-/// run's statistics files (`AblationRunFolder.siteStatistics` and
+/// The selected unit's R7 statistics (over the reference sample and, when the
+/// run has the `puzzle-stats` product, over its puzzle set) and A5 feature
+/// card, read from the run's statistics files
+/// (`AblationRunFolder.siteStatistics`, `puzzleSetSiteStatistics` and
 /// `quietMatches`, the one readers): a site's files are read once, off the
 /// main actor, and published only for the request still current. Every
 /// displayed string and board is prepared here when the selection or the
@@ -33,6 +35,8 @@ final class AblationUnitStatisticsModel {
     }
 
     private(set) var statistics: SiteFile<AblationSiteStatistics> = .absent("Select a unit")
+    /// The same statistics over the run's puzzle set (`puzzle-stats`).
+    private(set) var puzzleSetStatistics: SiteFile<AblationSiteStatistics> = .absent("Select a unit")
     private(set) var quiet: SiteFile<ActivationQuietMatches.File> = .absent("Select a unit")
     /// The statistics rows of the selected unit.
     private(set) var rows: [AblationStatRow] = []
@@ -76,10 +80,12 @@ final class AblationUnitStatisticsModel {
         let requested = generation
         guard let site else {
             statistics = .absent("Select a unit")
+            puzzleSetStatistics = .absent("Select a unit")
             quiet = .absent("Select a unit")
             return
         }
         statistics = .loading
+        puzzleSetStatistics = .loading
         quiet = .loading
         let folder = runFolder
         Self.queue.async { [weak self] in
@@ -87,6 +93,7 @@ final class AblationUnitStatisticsModel {
             Task { @MainActor in
                 guard let self, self.generation == requested else { return }
                 self.statistics = loaded.statistics
+                self.puzzleSetStatistics = loaded.puzzleSetStatistics
                 self.quiet = loaded.quiet
                 self.present()
             }
@@ -96,7 +103,7 @@ final class AblationUnitStatisticsModel {
     private static let queue = DispatchQueue(label: "AblationUnitStatisticsModel.load", qos: .userInitiated)
 
     private func present() {
-        rows = Self.rows(statistics, unit: unitIndex)
+        rows = Self.rows(statistics, unit: unitIndex) + Self.puzzleSetRows(puzzleSetStatistics, unit: unitIndex)
         if case .loaded(let file) = quiet, let unitIndex {
             cards = Self.cards(in: file, unit: unitIndex)
         } else {
@@ -181,20 +188,41 @@ final class AblationUnitStatisticsModel {
             AblationStatRow(label: "Spatial std", value: file.squares > 1 ? number(s.spatialStandardDeviation) : "— (no squares)"),
             AblationStatRow(label: "Weights in / out", value: "\(number(w?.incomingL2)) / \(number(w?.outgoingL2))"),
             AblationStatRow(label: "Norm γ / β, β/|γ|", value: "\(number(w?.normGamma)) / \(number(w?.normBeta)), \(number(w?.betaOverAbsGamma))"),
-            AblationStatRow(label: "Sample", value: "\(file.sample.positions) positions of \(file.sample.corpusID); readback "
+            AblationStatRow(label: "Sample", value: "\(file.sample.rowsDescription); readback "
                 + "\(file.readback.solveDifferences) of \(file.readback.puzzles) puzzles off production"
                 + (file.readback.differenceAllowed ? " (outside tolerance, allowed by name)" : "")
                 + (file.weights.note.map { "; weights: \($0)" } ?? "")),
         ]
     }
 
+    /// The selected unit's puzzle-set statistics rows: none while reading or
+    /// when the run has no `puzzle-stats` product (it is optional), the
+    /// failure when the file is refused, else mean / std, min / max and the
+    /// rows, each label marked as the puzzle set's.
+    nonisolated static func puzzleSetRows(_ statistics: SiteFile<AblationSiteStatistics>, unit: Int?) -> [AblationStatRow] {
+        switch statistics {
+        case .loading, .absent: return []
+        case .failed(let text): return [AblationStatRow(label: "Puzzle set", value: text)]
+        case .loaded(let file):
+            guard let unit, file.summaries.indices.contains(unit) else { return [] }
+            let s = file.summaries[unit]
+            func number(_ value: Double) -> String { String(format: "%+.4f", value) }
+            return [
+                AblationStatRow(label: "Puzzle set mean / std", value: "\(number(s.mean)) / \(number(s.exactStandardDeviation))"),
+                AblationStatRow(label: "Puzzle set min / max", value: "\(number(s.minimum)) / \(number(s.maximum))"),
+                AblationStatRow(label: "Puzzle set rows", value: file.sample.rowsDescription),
+            ]
+        }
+    }
+
     nonisolated private static func read(folder: URL, site: String)
-        -> (statistics: SiteFile<AblationSiteStatistics>, quiet: SiteFile<ActivationQuietMatches.File>) {
+        -> (statistics: SiteFile<AblationSiteStatistics>, puzzleSetStatistics: SiteFile<AblationSiteStatistics>,
+            quiet: SiteFile<ActivationQuietMatches.File>) {
         let run: AblationRunFolder.StoredRun
         do {
             run = try AblationRunFolder.readStoredRun(folder)
         } catch {
-            return (.failed(error.localizedDescription), .failed(error.localizedDescription))
+            return (.failed(error.localizedDescription), .failed(error.localizedDescription), .failed(error.localizedDescription))
         }
         let statistics: SiteFile<AblationSiteStatistics>
         do {
@@ -203,6 +231,13 @@ final class AblationUnitStatisticsModel {
         } catch {
             statistics = .failed(error.localizedDescription)
         }
+        let puzzleSetStatistics: SiteFile<AblationSiteStatistics>
+        do {
+            puzzleSetStatistics = try AblationRunFolder.puzzleSetSiteStatistics(runFolder: folder, run: run, site: site)
+                .map { .loaded($0) } ?? .absent("No puzzle-set statistics for \(site) (--ablation-product puzzle-stats)")
+        } catch {
+            puzzleSetStatistics = .failed(error.localizedDescription)
+        }
         let quiet: SiteFile<ActivationQuietMatches.File>
         do {
             quiet = try AblationRunFolder.quietMatches(runFolder: folder, run: run, site: site).map { .loaded($0) }
@@ -210,6 +245,6 @@ final class AblationUnitStatisticsModel {
         } catch {
             quiet = .failed(error.localizedDescription)
         }
-        return (statistics, quiet)
+        return (statistics, puzzleSetStatistics, quiet)
     }
 }

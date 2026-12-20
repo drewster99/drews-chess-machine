@@ -15,6 +15,20 @@ import Foundation
 /// Accumulation runs through vDSP over whole positions: the app's builds are
 /// unoptimized, and an element loop over 191,680 values a position would cost
 /// minutes per checkpoint.
+///
+/// **Standard deviation from centred sums.** σ is computed from each
+/// element's centred sum of squares M2 = Σ(x − mean)², never from
+/// E[x²] − E[x]². The raw-sums formula subtracts two numbers of size mean²
+/// and keeps only their difference: a unit whose values sit near 1e4 and
+/// vary by one Float32 step (≈ 1e-3) has a variance about 1e-14 of mean², far
+/// under Float64's rounding of Σx² over thousands of positions, so every
+/// digit of σ is lost (it reads 0, or noise). M2 is built per chunk by two
+/// passes over the chunk (its own mean first, then the squared deviations
+/// from it), and chunks are joined with Chan, Golub and LeVeque's update
+/// M2 = M2_a + M2_b + δ²·n_a·n_b / (n_a + n_b), δ the difference of the two
+/// means; the same update merges two accumulators and pools a unit's squares.
+/// Σx² is still kept (the statistics file's `sum_squares` block), but no σ is
+/// computed from it.
 struct ActivationStatistics: Sendable, Equatable {
     enum StatisticsError: Error, LocalizedError, Equatable {
         case shape(String)
@@ -35,6 +49,9 @@ struct ActivationStatistics: Sendable, Equatable {
     private(set) var positions = 0
     private(set) var sum: [Double]
     private(set) var sumSquares: [Double]
+    /// Σ(x − mean)² per element (M2; see the type doc): the one input of
+    /// every standard deviation.
+    private(set) var centredSumSquares: [Double]
     private(set) var sumAbs: [Double]
     /// Observations with x > 0, as an exact Float64 count.
     private(set) var positiveCount: [Double]
@@ -52,6 +69,7 @@ struct ActivationStatistics: Sendable, Equatable {
         let count = units * squares
         sum = [Double](repeating: 0, count: count)
         sumSquares = [Double](repeating: 0, count: count)
+        centredSumSquares = [Double](repeating: 0, count: count)
         sumAbs = [Double](repeating: 0, count: count)
         positiveCount = [Double](repeating: 0, count: count)
         maximum = [Double](repeating: -.infinity, count: count)
@@ -74,9 +92,13 @@ struct ActivationStatistics: Sendable, Equatable {
         var threshold = Double.leastNonzeroMagnitude
         var one = 1.0
         var half = 0.5
+        // The chunk's own sums, for its mean and centred sum of squares.
+        let previousSum = sum
+        var chunkSum = [Double](repeating: 0, count: n)
         for position in 0..<count {
             vDSP_vspdp(base + position * n, 1, &wide, 1, length)
             vDSP_vaddD(sum, 1, wide, 1, &sum, 1, length)
+            vDSP_vaddD(chunkSum, 1, wide, 1, &chunkSum, 1, length)
             vDSP_vmaD(wide, 1, wide, 1, sumSquares, 1, &sumSquares, 1, length)
             vDSP_vabsD(wide, 1, &scratch, 1, length)
             vDSP_vaddD(sumAbs, 1, scratch, 1, &sumAbs, 1, length)
@@ -88,7 +110,62 @@ struct ActivationStatistics: Sendable, Equatable {
             vDSP_vsmsaD(scratch, 1, &half, &half, &scratch, 1, length)
             vDSP_vaddD(positiveCount, 1, scratch, 1, &positiveCount, 1, length)
         }
+        // Second pass over the chunk: squared deviations from its own mean.
+        var chunkCount = Double(count)
+        var chunkMean = [Double](repeating: 0, count: n)
+        vDSP_vsdivD(chunkSum, 1, &chunkCount, &chunkMean, 1, length)
+        var chunkCentred = [Double](repeating: 0, count: n)
+        for position in 0..<count {
+            vDSP_vspdp(base + position * n, 1, &wide, 1, length)
+            vDSP_vsubD(chunkMean, 1, wide, 1, &scratch, 1, length)
+            vDSP_vmaD(scratch, 1, scratch, 1, chunkCentred, 1, &chunkCentred, 1, length)
+        }
+        centredSumSquares = Self.joinedCentredSums(centredSumSquares, previousSum, count: positions,
+                                                   chunkCentred, chunkSum, count: count)
         positions += count
+    }
+
+    /// The centred sums of squares of two disjoint sets of observations of
+    /// the same elements joined (Chan, Golub and LeVeque): set a has `countA`
+    /// observations per element with sums `sumA` and centred sums
+    /// `centredA`, set b likewise. Exact algebra; the only subtraction is of
+    /// the two means, which carries no catastrophic cancellation.
+    private static func joinedCentredSums(_ centredA: [Double], _ sumA: [Double], count countA: Int,
+                                          _ centredB: [Double], _ sumB: [Double], count countB: Int) -> [Double] {
+        guard countA > 0 else { return centredB }
+        guard countB > 0 else { return centredA }
+        let count = centredA.count
+        let length = vDSP_Length(count)
+        var a = Double(countA), b = Double(countB)
+        var meanA = [Double](repeating: 0, count: count)
+        var meanB = [Double](repeating: 0, count: count)
+        vDSP_vsdivD(sumA, 1, &a, &meanA, 1, length)
+        vDSP_vsdivD(sumB, 1, &b, &meanB, 1, length)
+        // δ = mean_b − mean_a; M2 = δ²·n_a·n_b / (n_a + n_b) + M2_a + M2_b.
+        var delta = [Double](repeating: 0, count: count)
+        vDSP_vsubD(meanA, 1, meanB, 1, &delta, 1, length)
+        var deltaSquared = [Double](repeating: 0, count: count)
+        vDSP_vsqD(delta, 1, &deltaSquared, 1, length)
+        var weight = a * b / (a + b)
+        var weighted = [Double](repeating: 0, count: count)
+        vDSP_vsmaD(deltaSquared, 1, &weight, centredA, 1, &weighted, 1, length)
+        var joined = [Double](repeating: 0, count: count)
+        vDSP_vaddD(weighted, 1, centredB, 1, &joined, 1, length)
+        return joined
+    }
+
+    /// The population standard deviation of `observations` values whose
+    /// centred sum of squares is `centredSumSquares`: the one σ of every
+    /// statistic this type computes (per element, pooled per unit) and of
+    /// every file storing M2 (`centred_sum_squares` in a statistics folder of
+    /// schema 2; R7's files of schema 2 store the σ it gives). Exactly 0 when
+    /// every observation was the same value (`minimum == maximum`): M2 of a
+    /// constant keeps the rounding of its chunk means (far below any real
+    /// spread, but a reader dividing by σ would turn it into a huge ratio).
+    static func populationStandardDeviation(observations: Double, centredSumSquares: Double,
+                                            minimum: Double, maximum: Double) -> Double {
+        guard minimum != maximum else { return 0 }
+        return (centredSumSquares / observations).squareRoot()
     }
 
     /// Throws when any of `values` is NaN or infinite. The values are
@@ -118,6 +195,8 @@ struct ActivationStatistics: Sendable, Equatable {
         var out = self
         out.positions += other.positions
         let length = vDSP_Length(elementCount)
+        out.centredSumSquares = Self.joinedCentredSums(centredSumSquares, sum, count: positions,
+                                                       other.centredSumSquares, other.sum, count: other.positions)
         vDSP_vaddD(sum, 1, other.sum, 1, &out.sum, 1, length)
         vDSP_vaddD(sumSquares, 1, other.sumSquares, 1, &out.sumSquares, 1, length)
         vDSP_vaddD(sumAbs, 1, other.sumAbs, 1, &out.sumAbs, 1, length)
@@ -132,15 +211,13 @@ struct ActivationStatistics: Sendable, Equatable {
         positions > 0 ? sum[element] / Double(positions) : nil
     }
 
-    /// Element `element`'s population standard deviation; nil before any
-    /// observation. Exactly 0 when every observation was the same value
-    /// (`minimum == maximum`): E[x²] − E[x]² of a constant is rounding (about
-    /// 1e-8 of a non-dyadic value), which a reader dividing by σ would turn
-    /// into a huge ratio. A rounding-negative variance is 0.
+    /// Element `element`'s population standard deviation, from its centred
+    /// sum of squares (`populationStandardDeviation`); nil before any
+    /// observation.
     func standardDeviation(_ element: Int) -> Double? {
-        guard let mean = mean(element) else { return nil }
-        guard minimum[element] != maximum[element] else { return 0 }
-        return max(0, sumSquares[element] / Double(positions) - mean * mean).squareRoot()
+        guard positions > 0 else { return nil }
+        return Self.populationStandardDeviation(observations: Double(positions), centredSumSquares: centredSumSquares[element],
+                                                minimum: minimum[element], maximum: maximum[element])
     }
 
     /// One unit's statistics pooled over its squares (every square of every
@@ -160,10 +237,13 @@ struct ActivationStatistics: Sendable, Equatable {
 
         /// The standard deviation every reader uses: exactly 0 for a unit
         /// that took one value (`minimum == maximum`). This build's writer
-        /// stores that 0 (`summary(unit:)`); files written before it hold
-        /// E[x²] − E[x]² rounding there (about 1e-8), which R8 would divide
-        /// by and a card would show as a huge |mean| / σ. Reading through
-        /// this keeps every phase on one rule without rewriting those files.
+        /// stores that 0 (`summary(unit:)`, from centred sums: R7's files of
+        /// schema 2); files written before it hold E[x²] − E[x]² there (R7's
+        /// schema 1, map 4's product), whose rounding leaves about 1e-8 on a
+        /// constant unit, which R8 would divide by and a card would show as a
+        /// huge |mean| / σ. Reading through this keeps every phase on one
+        /// rule without rewriting those files; their other σ values are read
+        /// as recorded.
         var exactStandardDeviation: Double { minimum == maximum ? 0 : standardDeviation }
 
         enum CodingKeys: String, CodingKey {
@@ -181,15 +261,21 @@ struct ActivationStatistics: Sendable, Equatable {
         let range = (unit * squares)..<((unit + 1) * squares)
         let n = Double(positions * squares)
         let mean = range.reduce(0.0) { $0 + sum[$1] } / n
-        let meanSquare = range.reduce(0.0) { $0 + sumSquares[$1] } / n
         let squareMeans = range.map { sum[$0] / Double(positions) }
         let squareMeansMean = squareMeans.reduce(0, +) / Double(squares)
-        let spatialVariance = squareMeans.reduce(0.0) { $0 + ($1 - squareMeansMean) * ($1 - squareMeansMean) } / Double(squares)
+        let spatialSquaredDeviations = squareMeans.reduce(0.0) { $0 + ($1 - squareMeansMean) * ($1 - squareMeansMean) }
+        let spatialVariance = spatialSquaredDeviations / Double(squares)
+        // Pooling the squares is the same join as pooling chunks: each
+        // square's M2, plus each square's deviation of its mean from the
+        // unit's, weighted by its positions.
+        let pooledCentredSumSquares = range.reduce(0.0) { $0 + centredSumSquares[$1] }
+            + Double(positions) * spatialSquaredDeviations
         let minimum = range.reduce(Double.infinity) { min($0, self.minimum[$1]) }
         let maximum = range.reduce(-Double.infinity) { max($0, self.maximum[$1]) }
         return UnitSummary(
             mean: mean,
-            standardDeviation: minimum == maximum ? 0 : max(0, meanSquare - mean * mean).squareRoot(),
+            standardDeviation: Self.populationStandardDeviation(observations: n, centredSumSquares: pooledCentredSumSquares,
+                                                                minimum: minimum, maximum: maximum),
             meanAbs: range.reduce(0.0) { $0 + sumAbs[$1] } / n,
             fractionPositive: range.reduce(0.0) { $0 + positiveCount[$1] } / n,
             maximum: maximum,
@@ -197,13 +283,20 @@ struct ActivationStatistics: Sendable, Equatable {
             spatialStandardDeviation: max(0, spatialVariance).squareRoot())
     }
 
-    /// The moments as named Float64 blocks, for the statistics data file
-    /// (`ActivationStatsFile`), in a fixed order.
-    /// The moments' block names in the data file's order (`blocks`).
-    static let blockNames = ["sum", "sum_squares", "sum_abs", "positive_count", "maximum", "minimum"]
+    /// The centred sum of squares' block name (schema 2 of the statistics
+    /// folder on).
+    static let centredSumSquaresBlockName = "centred_sum_squares"
 
+    /// The moments' block names in the data file's order (`blocks`): a
+    /// statistics folder of schema 2 holds all of them; one of schema 1 the
+    /// raw sums only (`ActivationStatsFile.momentBlockNames(schema:)`).
+    static let blockNames = ["sum", "sum_squares", "sum_abs", "positive_count", "maximum", "minimum",
+                             centredSumSquaresBlockName]
+
+    /// The moments as named Float64 blocks, for the statistics data file
+    /// (`ActivationStatsFile`), in `blockNames`' order.
     var blocks: [(name: String, values: [Double])] {
-        zip(Self.blockNames, [sum, sumSquares, sumAbs, positiveCount, maximum, minimum]).map { ($0, $1) }
+        zip(Self.blockNames, [sum, sumSquares, sumAbs, positiveCount, maximum, minimum, centredSumSquares]).map { ($0, $1) }
     }
 }
 

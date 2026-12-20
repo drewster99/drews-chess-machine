@@ -14,6 +14,8 @@ import Foundation
 /// --activation-pair-stats <model A> --activation-pair-with <model B> --activation-sample-file <file>
 ///     --activation-sites <a1,a2,…>:<b1,b2,…> --activation-out <new folder>
 ///     [--ablation-set … | --probe-set-file …] [--activation-chunk-positions <n>]
+/// --activation-stats <model> --activation-sample-file <file> --activation-raw-dump <count> --activation-out <new folder>
+///     [--ablation-set … | --probe-set-file …] [--activation-chunk-positions <n>]
 /// ```
 ///
 /// `--activation-sample` draws the fixed sample (`ActivationSample`).
@@ -28,6 +30,8 @@ import Foundation
 /// map's `analysis/stats/` (same model file; the site's replay check accepted
 /// on this build). `--activation-pair-stats` accumulates two models' listed
 /// sites' Gram matrices over the same chunks (A8's cross-model products).
+/// With `--activation-raw-dump` it writes the residual-stream sites' raw
+/// values of the sample's first positions instead (`ActivationRawDump`).
 ///
 /// Exit status: 0 done; 240 usage; 241 sample, corpus, model or statistics
 /// unusable; 242 output unusable; 243 puzzle set unusable; 244 a pass
@@ -50,6 +54,10 @@ enum ActivationStatsCLI {
     /// Sites whose readback network may differ from production, by name
     /// (`ActivationStatsRun.Agreement.differenceAllowed`).
     static let allowDifferenceFlag = "--activation-allow-readback-difference"
+    /// With `--activation-stats`: dump the residual-stream sites' raw values
+    /// of the sample's first `<count>` positions instead of the statistics
+    /// (`ActivationRawDump`).
+    static let rawDumpFlag = "--activation-raw-dump"
 
     private enum ExitCode: Int32 {
         case usage = 240
@@ -83,7 +91,13 @@ enum ActivationStatsCLI {
         case sampleFlag: drawSample(rawArgs)
         case pairFlag: pairStatistics(rawArgs)
         default:
-            if rawArgs.contains(quietFlag) { quietMatches(rawArgs) } else { statistics(rawArgs) }
+            if rawArgs.contains(quietFlag) {
+                quietMatches(rawArgs)
+            } else if rawArgs.contains(rawDumpFlag) {
+                rawDump(rawArgs)
+            } else {
+                statistics(rawArgs)
+            }
         }
     }
 
@@ -152,7 +166,7 @@ enum ActivationStatsCLI {
     // MARK: - Shared opening
 
     /// The sample file, read, replayed and checked.
-    private struct OpenedSample {
+    struct OpenedSample {
         let url: URL
         let sample: ActivationSample
         let sha256: String
@@ -179,7 +193,7 @@ enum ActivationStatsCLI {
     }
 
     /// A model file, loaded with its identity.
-    private struct OpenedModel {
+    struct OpenedModel {
         let url: URL
         let file: ModelCheckpointFile
         let identity: AblationRunFolder.ModelIdentity
@@ -330,54 +344,76 @@ enum ActivationStatsCLI {
         let battery = openBattery(arguments)
         let (networks, agreements) = checkedNetworks(model, sites: nil, battery: battery, chunk: chunk,
                                                      allowed: allowedSites(arguments), label: "ActivationStatsCLI.readback")
-        let sites = networks.sites
-        let accumulator = ActivationStatsAccumulator(
-            sites: sites.map { .init(name: $0.id.description, units: $0.unitCount, squares: $0.squaresPerUnit) },
-            withLabels: true, withMoments: true)
-        say("\(opened.positions.count) positions, \(sites.count) sites; Gram columns \(accumulator.squareLayout.dimension) "
-            + "(position, square) and \(accumulator.positionLayout.dimension) (position)")
-        let encoding = model.file.architecture.inputEncoding
-        var processed = 0
+        let accumulator: ActivationStatsAccumulator
         do {
-            for (fold, indices) in foldChunks(opened.positions, chunk: chunk) {
-                try autoreleasepool {
-                    let result = try networks.read(boards: planes(opened.positions, indices, encoding: encoding),
-                                                   count: indices.count)
-                    var squareLabels: [[Double]] = []
-                    var globalLabels: [[Double]] = []
-                    for index in indices {
-                        let labels = try BoardConceptLabels(opened.positions[index].state)
-                        squareLabels.append(ActivationConceptLabels.squareValues(labels))
-                        globalLabels.append(ActivationConceptLabels.globalValues(labels))
-                    }
-                    var values: [String: [Float]] = [:]
-                    for site in sites { values[site.id.description] = result[site.id] }
-                    try accumulator.add(fold: fold, count: indices.count, values: values, sampleIndices: indices,
-                                        squareLabels: squareLabels, globalLabels: globalLabels)
-                }
-                processed += indices.count
-                say(String(format: "%d / %d positions (%.0f s)", processed, opened.positions.count, Date().timeIntervalSince(started)))
-            }
+            accumulator = try accumulateStatistics(networks: networks, positions: opened.positions,
+                                                   encoding: model.file.architecture.inputEncoding, chunk: chunk, started: started)
         } catch {
             fail("error: statistics pass: \(error.localizedDescription)", code: .passFailed)
         }
         do {
-            try ActivationStatsFile.write(folder: outURL, manifest: { blocks, digest, heapsDigest in
-                ActivationStatsFile.Manifest(
-                    schema: ActivationStatsFile.schema, kind: "single", build: BuildInfo.buildNumber, git: BuildInfo.gitHash,
-                    models: [model.reference(role: "model")], sample: opened.reference, chunkPositions: chunk,
-                    sites: sites.map { .init(name: $0.id.description, site: $0.id.description, role: "model",
-                                             units: $0.unitCount, squares: $0.squaresPerUnit) },
-                    squareLabels: ActivationConceptLabels.squareNames, globalLabels: ActivationConceptLabels.globalNames,
-                    squareLayout: accumulator.squareLayout, positionLayout: accumulator.positionLayout,
-                    agreements: agreements, heapCapacity: ActivationStatsRun.heapCapacity, blocks: blocks,
-                    dataSHA256: digest, heapsSHA256: heapsDigest, seconds: Date().timeIntervalSince(started))
-            }, accumulator: accumulator)
+            try writeStatistics(accumulator, networks: networks, agreements: agreements, model: model, sample: opened,
+                                chunk: chunk, outURL: outURL, started: started)
         } catch {
             fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
         }
         say(String(format: "done in %.0f s: %@", Date().timeIntervalSince(started), outURL.path))
         done()
+    }
+
+    /// F3's pass: every site of `networks` read over `positions` in the
+    /// sample's fold chunks, with each position's board labels, into one
+    /// accumulator (Gram matrices, moments and heaps). `--activation-stats`
+    /// runs it; so do the tests that need a real statistics folder. Blocks
+    /// on the GPU: call it from a thread outside Swift concurrency.
+    static func accumulateStatistics(networks: ActivationReadbackNetworks, positions: [ActivationSample.Position],
+                                     encoding: InputEncoding, chunk: Int, started: Date) throws -> ActivationStatsAccumulator {
+        let sites = networks.sites
+        let accumulator = ActivationStatsAccumulator(
+            sites: sites.map { .init(name: $0.id.description, units: $0.unitCount, squares: $0.squaresPerUnit) },
+            withLabels: true, withMoments: true)
+        say("\(positions.count) positions, \(sites.count) sites; Gram columns \(accumulator.squareLayout.dimension) "
+            + "(position, square) and \(accumulator.positionLayout.dimension) (position)")
+        var processed = 0
+        for (fold, indices) in foldChunks(positions, chunk: chunk) {
+            try autoreleasepool {
+                let result = try networks.read(boards: planes(positions, indices, encoding: encoding), count: indices.count)
+                var squareLabels: [[Double]] = []
+                var globalLabels: [[Double]] = []
+                for index in indices {
+                    let labels = try BoardConceptLabels(positions[index].state)
+                    squareLabels.append(ActivationConceptLabels.squareValues(labels))
+                    globalLabels.append(ActivationConceptLabels.globalValues(labels))
+                }
+                var values: [String: [Float]] = [:]
+                for site in sites { values[site.id.description] = result[site.id] }
+                try accumulator.add(fold: fold, count: indices.count, values: values, sampleIndices: indices,
+                                    squareLabels: squareLabels, globalLabels: globalLabels)
+            }
+            processed += indices.count
+            say(String(format: "%d / %d positions (%.0f s)", processed, positions.count, Date().timeIntervalSince(started)))
+        }
+        return accumulator
+    }
+
+    /// Writes F3's statistics folder (`kind` single) at `outURL` from
+    /// `accumulator`, with the model, sample, sites and readback agreements
+    /// it was taken with.
+    static func writeStatistics(_ accumulator: ActivationStatsAccumulator, networks: ActivationReadbackNetworks,
+                                agreements: [ActivationStatsRun.Agreement], model: OpenedModel, sample: OpenedSample,
+                                chunk: Int, outURL: URL, started: Date) throws {
+        let sites = networks.sites
+        try ActivationStatsFile.write(folder: outURL, manifest: { blocks, digest, heapsDigest in
+            ActivationStatsFile.Manifest(
+                schema: ActivationStatsFile.schema, kind: "single", build: BuildInfo.buildNumber, git: BuildInfo.gitHash,
+                models: [model.reference(role: "model")], sample: sample.reference, chunkPositions: chunk,
+                sites: sites.map { .init(name: $0.id.description, site: $0.id.description, role: "model",
+                                         units: $0.unitCount, squares: $0.squaresPerUnit) },
+                squareLabels: ActivationConceptLabels.squareNames, globalLabels: ActivationConceptLabels.globalNames,
+                squareLayout: accumulator.squareLayout, positionLayout: accumulator.positionLayout,
+                agreements: agreements, heapCapacity: ActivationStatsRun.heapCapacity, blocks: blocks,
+                dataSHA256: digest, heapsSHA256: heapsDigest, seconds: Date().timeIntervalSince(started))
+        }, accumulator: accumulator)
     }
 
     // MARK: - Paired pass (A8)
@@ -489,6 +525,121 @@ enum ActivationStatsCLI {
         }
         say(String(format: "done in %.0f s: %@", Date().timeIntervalSince(started), outURL.path))
         done()
+    }
+
+    // MARK: - Raw dump (F3, optional)
+
+    /// The residual-stream sites (`ActivationRawDump.isResidualStream`) of
+    /// the sample's first `--activation-raw-dump` positions, each site read
+    /// by its own readback network checked against production first (as
+    /// the statistics are), written in its own dtype (`ActivationRawDump`).
+    @MainActor
+    private static func rawDump(_ rawArgs: [String]) -> Never {
+        let arguments: InsightCLIArguments
+        let chunk: Int, count: Int
+        let modelURL: URL, sampleURL: URL, outURL: URL
+        do {
+            arguments = try InsightCLIArguments(rawArgs, command: "\(statsFlag) \(rawDumpFlag)", valueFlags: [
+                statsFlag, rawDumpFlag, sampleFileFlag, outFlag, chunkFlag, AblationMapCLI.setFlag, ProbeModelCLI.setFileFlag,
+                allowDifferenceFlag])
+            chunk = try chunkPositions(arguments)
+            count = try arguments.positiveInt(rawDumpFlag, defaultValue: 0)
+            guard (1...ActivationRawDump.maximumPositions).contains(count) else {
+                throw InsightCLIArguments.UsageError(message: "\(rawDumpFlag) takes 1-\(ActivationRawDump.maximumPositions) "
+                    + "positions, got \(count)")
+            }
+            modelURL = try arguments.url(statsFlag)
+            sampleURL = try arguments.url(sampleFileFlag)
+            outURL = try arguments.url(outFlag)
+        } catch {
+            fail("error: \(error.localizedDescription)", code: .usage)
+        }
+        do {
+            guard try FileSafety.existingItem(at: outURL) == nil else {
+                fail("error: \(outURL.path) exists; a raw dump is written to a new folder", code: .outputUnusable)
+            }
+        } catch {
+            fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
+        }
+        let started = Date()
+        let opened = openSample(sampleURL)
+        guard count <= opened.positions.count else {
+            fail("error: \(rawDumpFlag) \(count) exceeds the sample's \(opened.positions.count) positions", code: .usage)
+        }
+        let model = openModel(modelURL)
+        let battery = openBattery(arguments)
+        let residual: [String]
+        do {
+            let catalog = try ChessNetwork(arch: model.file.architecture, bnMode: .inference,
+                                           initialization: .overwrittenByLoad, ablationReadback: true)
+            residual = catalog.ablationReadbackSites.filter { ActivationRawDump.isResidualStream($0.id) }.map(\.id.description)
+        } catch {
+            fail("error: \(model.url.path): \(error.localizedDescription)", code: .inputUnusable)
+        }
+        guard !residual.isEmpty else { fail("error: the model has no residual-stream site", code: .inputUnusable) }
+        let (networks, agreements) = checkedNetworks(model, sites: residual, battery: battery, chunk: chunk,
+                                                     allowed: allowedSites(arguments), label: "ActivationStatsCLI.rawDump")
+        let values: [AblationSiteID: [Float]]
+        do {
+            values = try readRawDumpValues(networks, positions: opened.positions, count: count, chunk: chunk,
+                                           encoding: model.file.architecture.inputEncoding, started: started)
+        } catch {
+            fail("error: raw dump pass: \(error.localizedDescription)", code: .passFailed)
+        }
+        do {
+            try writeRawDump(values, networks: networks, agreements: agreements, model: model, sample: opened, count: count,
+                             chunk: chunk, outURL: outURL, started: started)
+        } catch {
+            fail("error: \(outURL.path): \(error.localizedDescription)", code: .outputUnusable)
+        }
+        say(String(format: "raw dump of %d sites × %d positions done in %.0f s: %@", networks.sites.count, count,
+                   Date().timeIntervalSince(started), outURL.path))
+        done()
+    }
+
+    /// Writes the raw dump folder at `outURL` from each site's values, with
+    /// the model, sample rows and readback checks they were read with.
+    private static func writeRawDump(_ values: [AblationSiteID: [Float]], networks: ActivationReadbackNetworks,
+                                     agreements: [ActivationStatsRun.Agreement], model: OpenedModel, sample: OpenedSample,
+                                     count: Int, chunk: Int, outURL: URL, started: Date) throws {
+        var sites: [ActivationRawDump.SiteValues] = []
+        for site in networks.sites {
+            guard let siteValues = values[site.id] else { throw AblationError.passFailed("no readback of \(site.id)") }
+            sites.append(ActivationRawDump.SiteValues(site: site.id, units: site.unitCount,
+                                                      elementType: try ActivationRawDump.ElementType(site.dataType),
+                                                      values: siteValues))
+        }
+        let rows = ActivationRawDump.Rows(samplePath: sample.url.path, sampleSHA256: sample.sha256, corpusID: sample.sample.corpusID,
+                                          samplePositions: sample.positions.count, count: count)
+        let reference = model.reference(role: "model")
+        try ActivationRawDump.write(folder: outURL, sites: sites, rows: count) { entries in
+            ActivationRawDump.Manifest(schema: ActivationRawDump.schema, build: BuildInfo.buildNumber, git: BuildInfo.gitHash,
+                                       model: reference, rows: rows, chunkPositions: chunk, sites: entries,
+                                       agreements: agreements, seconds: Date().timeIntervalSince(started))
+        }
+    }
+
+    /// Every site of `networks` read over the sample's positions 0..<`count`
+    /// in chunks of `chunk`, concatenated per site in row order.
+    private static func readRawDumpValues(_ networks: ActivationReadbackNetworks, positions: [ActivationSample.Position],
+                                          count: Int, chunk: Int, encoding: InputEncoding,
+                                          started: Date) throws -> [AblationSiteID: [Float]] {
+        var values: [AblationSiteID: [Float]] = [:]
+        var start = 0
+        while start < count {
+            let end = min(start + chunk, count)
+            let indices = Array(start..<end)
+            try autoreleasepool {
+                let result = try networks.read(boards: planes(positions, indices, encoding: encoding), count: indices.count)
+                for site in networks.sites {
+                    guard let siteValues = result[site.id] else { throw AblationError.passFailed("no readback of \(site.id)") }
+                    values[site.id, default: []] += siteValues
+                }
+            }
+            start = end
+            say(String(format: "%d / %d positions (%.0f s)", end, count, Date().timeIntervalSince(started)))
+        }
+        return values
     }
 
     // MARK: - Quiet matches (A5)
@@ -708,9 +859,10 @@ enum ActivationStatsCLI {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(file)
-        // Named by the build and its own bytes' digest: an earlier
-        // generation's file stays until the manifest stops naming it.
-        let name = "\(site).quiet.b\(file.build).\(AblationRunFolder.hex(SHA256.hash(data: data)).prefix(12)).json"
+        // Named by its own bytes' SHA-256 (`StatsChildName`, which every
+        // reader checks): an earlier generation's file stays until the
+        // manifest stops naming it.
+        let name = AblationRunFolder.StatsChildName.fileName(site: site, kind: .quietMatches, contents: data)
         guard let run else {
             let url = statsURL.appendingPathComponent(name)
             _ = try FileSafety.publishNewFile(data, to: url)

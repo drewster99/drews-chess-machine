@@ -21,6 +21,10 @@ extension AblationRunFolder {
         /// R7's statistics per unit and A5's quiet matches
         /// (`AblationRunFolder.StatsPayload`).
         case stats
+        /// R7's statistics per unit over the map's own puzzle set
+        /// (`AblationRunFolder.PuzzleStatsPayload`), beside the reference
+        /// sample's in `stats`.
+        case puzzleStats = "puzzle-stats"
         /// R8's propagation: how each unit's removal changes every site
         /// downstream of it (`AblationPropagation`).
         case propagation

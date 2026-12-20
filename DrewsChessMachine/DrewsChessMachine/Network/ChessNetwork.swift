@@ -805,6 +805,7 @@ final class ChessNetwork: @unchecked Sendable {
          ablationSiteFilter: Set<String>? = nil,
          ablationIntervention: AblationIntervention = .channelSelect,
          ablationReadback: Bool = false,
+         ablationBranchReadback: AblationBranchReadback = .direct,
          ablationPropagationTaps: Set<String> = [],
          logitLens: LogitLensReadout? = nil,
          graphRecorder: InferenceGraphRecorder? = nil) throws {
@@ -827,6 +828,11 @@ final class ChessNetwork: @unchecked Sendable {
         // One network either masks its sites or reads them back (F3), never both.
         if ablationSites, ablationReadback {
             throw ChessNetworkError.ablationInterventionRefused(["a network either masks its sites or reads them back, not both"])
+        }
+        // A branch copy is a way of reading a site back; nothing else builds one.
+        if ablationBranchReadback == .materializedCopy, !ablationReadback {
+            throw ChessNetworkError.ablationInterventionRefused(
+                ["a \(AblationBranchReadback.materializedCopy.rawValue) branch readback needs a readback network"])
         }
         try Self.requireConsistentInterventionOptions(
             ablationSites: ablationSites, filter: ablationSiteFilter, intervention: ablationIntervention,
@@ -928,7 +934,8 @@ final class ChessNetwork: @unchecked Sendable {
         // site's tensor for readback.
         let ablation: AblationSiteRecorder? = ablationSites || ablationReadback
             ? AblationSiteRecorder(only: ablationSiteFilter, intervention: ablationIntervention,
-                                   readsBackOnly: ablationReadback, propagationTaps: ablationPropagationTaps) : nil
+                                   readsBackOnly: ablationReadback, propagationTaps: ablationPropagationTaps,
+                                   branchReadback: ablationBranchReadback) : nil
 
         // Hands every conv / FC weight its initial values by plan name and
         // checks the build covers the plan exactly (see `TensorInitializer`).
@@ -4418,6 +4425,9 @@ final class ChessNetwork: @unchecked Sendable {
         // post-activation blocks it is the raw block input (v1 convention).
         let z: MPSGraphTensor
         var skipProjInput = input
+        // conv2's input and weights, for a readback network that reads the
+        // branch from a copy (`AblationBranchReadback.materializedCopy`).
+        var branchCopySource: (input: MPSGraphTensor, weights: MPSGraphTensor)?
         switch spec.activationStyle {
         case .pre:
             var h = batchNorm(ops: ops, input: input, channels: inC, gammaInitValue: Self.standardBatchNormGamma, name: "\(prefix)_bn1", taps: taps, bnMode: bnMode, dataType: Self.mpsDataType(for: arch),
@@ -4446,6 +4456,7 @@ final class ChessNetwork: @unchecked Sendable {
             taps?.record("\(prefix)_act2", h)
             let conv2W = try makeConvWeight("\(prefix)_conv2", planName: "\(planPrefix).conv2.weight", spec.conv2KernelSize, outC, outC)
             trainables.append(conv2W); shouldDecay.append(true)
+            branchCopySource = (h, conv2W)
             z = try Self.convolution(ops: ops, h, weights: conv2W, descriptor: conv2Desc, name: "\(prefix)_conv2",
                                      weightName: "\(planPrefix).conv2.weight", bnMode: bnMode, split: convolutionSplit)
         case .post:
@@ -4556,9 +4567,25 @@ final class ChessNetwork: @unchecked Sendable {
             taps?.record("\(prefix)_branch_scaled", branch)
         }
         // Ablation site: the branch's contribution, after SE and ReZero,
-        // before the skip add (the skip path still runs).
+        // before the skip add (the skip path still runs). Read from a copy,
+        // the production branch is left with the merge as its only consumer
+        // (`AblationBranchReadback`); the copy exists only where the branch
+        // is conv2 alone.
         if let ablation {
-            branch = ablation.mask(branch, at: .blockBranch(block: blockIndex), layout: .channels, units: outC, ops: ops)
+            if ablation.readsBranchFromCopy(block: blockIndex) {
+                if let source = branchCopySource, !spec.hasSEFC1, !spec.useRezero {
+                    let copy = try Self.convolution(ops: ops, source.input, weights: source.weights, descriptor: conv2Desc,
+                                                    name: "\(prefix)_conv2_readback_copy",
+                                                    weightName: "\(planPrefix).conv2.weight", bnMode: bnMode,
+                                                    split: convolutionSplit)
+                    ablation.recordBranchCopy(copy, block: blockIndex, units: outC)
+                } else {
+                    ablation.refuseBranchCopy(block: blockIndex, reason: "the branch is not conv2 alone: post-activation, "
+                                              + "SE or ReZero")
+                }
+            } else {
+                branch = ablation.mask(branch, at: .blockBranch(block: blockIndex), layout: .channels, units: outC, ops: ops)
+            }
         }
 
         // Skip path: clean identity everywhere widths match; at a width

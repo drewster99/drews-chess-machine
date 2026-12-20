@@ -41,6 +41,12 @@ enum ActivationStatsRun {
         /// allowance covers that fusion effect, never a broken graph.
         let differenceAllowed: Bool
         let chunkPositions: Int
+        /// How the checked network read a `block<i>.branch` site
+        /// (`AblationBranchReadback`): written only for a materialized copy.
+        /// Absent means the branch tensor itself was read — the only reading
+        /// before the option, and still the default — or a site that is not
+        /// a branch.
+        var branchReadback: AblationBranchReadback?
 
         /// Whether statistics taken through this network may be used.
         var accepted: Bool { withinTolerance || differenceAllowed }
@@ -81,6 +87,7 @@ enum ActivationStatsRun {
             case maxNLLDifference = "max_nll_difference"
             case withinTolerance = "within_tolerance"
             case chunkPositions = "chunk_positions"
+            case branchReadback = "branch_readback"
         }
     }
 }
@@ -104,19 +111,26 @@ final class ActivationReadbackNetworks: @unchecked Sendable {
     let sites: [AblationReadbackSite]
     private let networks: [ChessNetwork]
     let file: ModelCheckpointFile
+    /// How every `block<i>.branch` network reads its site.
+    let branchReadback: AblationBranchReadback
 
     /// Networks for `names` (nil: every site of the model with a unit
-    /// tensor), each loaded with `file`'s weights.
-    init(file: ModelCheckpointFile, sites names: [String]?, label: String) throws {
+    /// tensor), each loaded with `file`'s weights; branch sites read as
+    /// `branchReadback` says (`AblationBranchReadback`).
+    init(file: ModelCheckpointFile, sites names: [String]?, label: String,
+         branchReadback: AblationBranchReadback = .direct) throws {
         self.file = file
+        self.branchReadback = branchReadback
         // The site list without weights (never run).
         let catalog = try ChessNetwork(arch: file.architecture, bnMode: .inference, initialization: .overwrittenByLoad,
-                                       ablationSiteFilter: names.map(Set.init), ablationReadback: true)
+                                       ablationSiteFilter: names.map(Set.init), ablationReadback: true,
+                                       ablationBranchReadback: branchReadback)
         var sites: [AblationReadbackSite] = []
         var networks: [ChessNetwork] = []
         for site in catalog.ablationReadbackSites {
             let network = try ChessNetwork(arch: file.architecture, bnMode: .inference, initialization: .overwrittenByLoad,
-                                           ablationSiteFilter: [site.id.description], ablationReadback: true)
+                                           ablationSiteFilter: [site.id.description], ablationReadback: true,
+                                           ablationBranchReadback: branchReadback)
             network.commandQueue.label = "\(label).\(site.id)"
             let baseCount = network.trainableVariables.count + network.bnRunningStatsVariables.count
             guard file.weights.count >= baseCount else {
@@ -206,11 +220,18 @@ final class ActivationReadbackNetworks: @unchecked Sendable {
                 puzzles: probes.count, solveDifferences: differences, maxNLLDifference: maxNLL, withinTolerance: within,
                 differenceAllowed: !within && allowed.contains(site.id.description)
                     && ActivationStatsRun.Agreement.allowable(solveDifferences: differences, puzzles: probes.count),
-                chunkPositions: chunk)
+                chunkPositions: chunk, branchReadback: copiesBranch(site.id) ? branchReadback : nil)
             progress(agreement)
             out.append(agreement)
         }
         return out
+    }
+
+    /// Whether `id`'s network reads a materialized copy (only branch sites
+    /// have one).
+    private func copiesBranch(_ id: AblationSiteID) -> Bool {
+        guard branchReadback == .materializedCopy, case .blockBranch = id else { return false }
+        return true
     }
 
     /// Each site's moments over `positions`, in chunks of `chunk`: R7's
@@ -464,7 +485,19 @@ final class ActivationStatsAccumulator {
 /// SHA-256 is in it and checked on every read. Python reads a block with
 /// `numpy.fromfile(path, '<f8', count, offset=8 * offset)`.
 enum ActivationStatsFile {
-    static let schema = 1
+    /// Schema 2 adds each site's centred sum of squares
+    /// (`centred_sum_squares`, M2 = Σ(x − mean)² per unit and square over the
+    /// fold), the input of every standard deviation
+    /// (`ActivationStatistics.populationStandardDeviation`). Schema-1
+    /// folders (phase 5's statistics of 782,000 and the twin, every folder
+    /// before this) hold the raw sums only; their σ would be
+    /// E[x²] − E[x]², which loses every digit of a unit whose spread is
+    /// small beside its mean. No reader in the app takes a σ from a
+    /// folder's moments (the probes, lenses and similarity read the Gram
+    /// matrices), so schema-1 folders read as before, Gram matrices and all.
+    static let schema = 2
+    /// The schemas `read(folder:)` accepts.
+    static let readableSchemas: ClosedRange<Int> = 1...2
     static let manifestName = "manifest.json"
     static let dataName = "stats.bin"
     static let heapsName = "heaps.json"
@@ -700,16 +733,28 @@ enum ActivationStatsFile {
         }
     }
 
+    /// The moments blocks of each site in a folder of `schema`, in the
+    /// writer's order: the raw sums (schema 1), then the centred sum of
+    /// squares (schema 2, `ActivationStatistics.blockNames`).
+    static func momentBlockNames(schema: Int) throws -> [String] {
+        switch schema {
+        case 1: return ActivationStatistics.blockNames.filter { $0 != ActivationStatistics.centredSumSquaresBlockName }
+        case 2: return ActivationStatistics.blockNames
+        default: throw ActivationStatistics.StatisticsError.shape("statistics schema \(schema), not one of \(readableSchemas)")
+        }
+    }
+
     /// The blocks the writer (`encodeBlocks`) produces for `manifest`, in its
     /// order: per fold the two Gram matrices, then (statistics with moments,
     /// which are the ones with top activations) every site's moments.
-    static func canonicalBlocks(_ manifest: Manifest) -> [(name: String, fold: String, site: String?)] {
+    static func canonicalBlocks(_ manifest: Manifest) throws -> [(name: String, fold: String, site: String?)] {
+        let momentNames = try momentBlockNames(schema: manifest.schema)
         var out: [(name: String, fold: String, site: String?)] = []
         for fold in ActivationSample.Fold.allCases {
             out += [("gram_square", fold.rawValue, nil), ("gram_position", fold.rawValue, nil)]
             guard manifest.heapCapacity != nil else { continue }
             for site in manifest.sites {
-                out += ActivationStatistics.blockNames.map { ($0, fold.rawValue, site.name) }
+                out += momentNames.map { ($0, fold.rawValue, site.name) }
             }
         }
         return out
@@ -742,7 +787,7 @@ enum ActivationStatsFile {
     }
 
     static func validateBlocks(_ manifest: Manifest, values: Int) throws {
-        let expected = canonicalBlocks(manifest)
+        let expected = try canonicalBlocks(manifest)
         guard manifest.blocks.count == expected.count,
               zip(manifest.blocks, expected).allSatisfy({ $0.name == $1.name && $0.fold == $1.fold && $0.site == $1.site }) else {
             throw ActivationStatistics.StatisticsError.shape("the manifest's blocks are not the writer's blocks in its order")
@@ -822,8 +867,8 @@ enum ActivationStatsFile {
 
     static func read(folder: URL) throws -> Stored {
         let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: folder.appendingPathComponent(manifestName)))
-        guard manifest.schema == schema else {
-            throw ActivationStatistics.StatisticsError.shape("statistics schema \(manifest.schema), not \(schema)")
+        guard readableSchemas.contains(manifest.schema) else {
+            throw ActivationStatistics.StatisticsError.shape("statistics schema \(manifest.schema), not one of \(readableSchemas)")
         }
         let data = try Data(contentsOf: folder.appendingPathComponent(dataName), options: .mappedIfSafe)
         guard AblationRunFolder.hex(SHA256.hash(data: data)) == manifest.dataSHA256 else {
