@@ -333,13 +333,17 @@ final class Basic25EncodingTests: XCTestCase {
 
     // MARK: - New-model default
 
-    /// Newly built models default to the 25-plane encoding; everything else
-    /// is the current preset, which (like every existing model) keeps its
-    /// 30-plane encoding.
-    func testNewModelDefaultIsTheCurrentPresetWithBasic25() {
+    /// Newly built models default to the 25-plane encoding and (reduced
+    /// precision) the `fp32_from_pre_bn` policy tail (owner decision
+    /// 2026-12-20); everything else is the current preset, which (like every
+    /// existing model) keeps its 30-plane encoding and its recorded tail.
+    func testNewModelDefaultIsTheCurrentPresetWithBasic25() throws {
         var expected = NetworkArchitecture.current
         XCTAssertEqual(expected.inputEncoding, .basic30)
+        XCTAssertEqual(expected.policyTailPrecision, .mixedFinalProjection)
         expected.inputEncoding = .basic25
+        expected = try expected.withComputeDataType(expected.computeDataType, tail: .float32FromPreBatchNorm)
         XCTAssertEqual(NetworkArchitecture.newModelDefault, expected)
+        XCTAssertEqual(NetworkArchitecture.newModelDefault.policyTailPrecision, .float32FromPreBatchNorm)
     }
 }

@@ -4070,10 +4070,22 @@ extension NetworkArchitecture {
     /// their own encoding, so every existing model and every preset still
     /// describes exactly what it was trained with; only new builds move to
     /// the new input.
+    ///
+    /// A reduced-precision new model also gets the `fp32_from_pre_bn` policy
+    /// tail (owner decision 2026-12-20): every model trained since the field
+    /// existed (R-mxrv, the Engram series) uses it, while the built-in presets
+    /// keep the `mixed_final_projection` tail their models were built with.
     static var newModelDefault: NetworkArchitecture {
         var architecture = current
         architecture.inputEncoding = .basic25
-        return architecture
+        guard architecture.computeDataType != .float32 else { return architecture }
+        do {
+            return try architecture.withComputeDataType(architecture.computeDataType, tail: .float32FromPreBatchNorm)
+        } catch {
+            // The current preset is reduced precision and `fp32_from_pre_bn` is consistent with every reduced
+            // precision, so this is a code error in the preset table, not a runtime condition.
+            fatalError("newModelDefault: \(error)")
+        }
     }
 
     /// Legacy `.dcmmodel` archHash (the old FNV value stored at byte offset 12:
