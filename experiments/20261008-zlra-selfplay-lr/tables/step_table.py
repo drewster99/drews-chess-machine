@@ -1,5 +1,7 @@
 import re,json,glob,os,sys
 sys.path.insert(0,"/Users/andrew/cursor/drews-chess-machine/scripts"); import dcm_arch
+# The writer's logged test-set line is parsed by the dashboard tracker's one pattern, never a copy here.
+sys.path.insert(0,"/Users/andrew/cursor/drews-chess-machine/documentation/dashboards"); from _schema import CHECKPOINT_TEST_SETS as _TEST_SETS
 L=os.path.expanduser("~/Library/Logs/DrewsChessMachine/"); M=os.path.expanduser("~/Library/Application Support/DrewsChessMachine/")
 kv=lambda l,k:(m.group(1) if (m:=re.search(r"(?<![\w.])"+re.escape(k)+r"=([^\s)]+)",l)) else None)
 def f(x,d=3):
@@ -49,6 +51,14 @@ def collect(logs,glob_,key):
         if w: runrec[str(int(re.findall(r"step(\d+)",os.path.basename(fn))[-1]))]=[w[0],w[1]]
     tmp=RECORD+".tmp"; json.dump(rec,open(tmp,"w"),indent=0,sort_keys=True); os.replace(tmp,RECORD)
     pe={int(s):tuple(v) for s,v in runrec.items()}
+    # A step whose file was thinned before the record held it (R-elitecyc's 721k–789k) takes the lichess-wide
+    # result its writer logged for that save ([CHECKPOINT] test sets trainer step N): the same evaluation of the
+    # same weights, logged before the file was deleted. File values win where both exist (the log rounds to 0.1).
+    # A later log's line for a step wins, as a later pass overwrites an earlier one's rows.
+    logged={}
+    for l in lines:
+        if "test sets trainer step" in l and (m:=_TEST_SETS.search(l)): logged[int(m.group(1))]=(float(m.group(3)),float(m.group(2)))
+    for s,v in logged.items(): pe.setdefault(s,v)
     rows={}
     for i,l in enumerate(lines):
         if "[REPLAY] step=" not in l: continue

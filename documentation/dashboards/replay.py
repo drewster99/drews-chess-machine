@@ -217,8 +217,8 @@ _TRAINER_STEP = re.compile(r"\btrainerStep=(\d+)\b")
 # checkpoint holds, whatever the era's save cadence was: segment-step thousands before
 # architecture format v11, trainer-step thousands from v11, plus abort / final saves.
 _SAVED = re.compile(r"\[REPLAY\] saved trainer model \([^)]*\) step=(\d+)\b")
-_TEST_SETS = re.compile(r"\[CHECKPOINT\] test sets trainer step (\d+) .*?\blichess-wide n=\d+ .*?"
-                        r"\bnll=([\d.]+) pElo=(-?[\d.]+)")
+# The pattern lives in _schema (no numpy), so the step tables read the same lines with the same pattern.
+from _schema import CHECKPOINT_TEST_SETS as _TEST_SETS  # noqa: E402
 
 
 class LogIndex:

@@ -53,3 +53,13 @@ FIELDS = ["cum_step", "meta_step", "segment", "elapsed_train_sec", "wallclock_is
 # It is what tells such a row apart from one that was never probed: the trackers
 # write it, and the experiment tables read it to show "non-finite" instead of a gap.
 NON_FINITE_PELO_NOTE = "probe: pElo non-finite"
+
+# The writer's own lichess-wide result of each save it logged (builds from 2026-10-07), e.g.
+#   [CHECKPOINT] test sets trainer step 720000 (…-latest.safetensors) (311 ms): lichess-200 … ;
+#   lichess-wide n=4435 top1=2556 top5=3963 nll=1.8361 pElo=1807.7
+# Groups: trainer step, NLL, pElo. The one pattern for these lines: replay.py's LogIndex (the dashboard CSVs) and
+# the step tables (experiments/20261008-zlra-selfplay-lr/tables/step_table.py) both read the pElo of a save whose
+# file was later thinned from it, so they must agree on what the line says.
+import re as _re
+CHECKPOINT_TEST_SETS = _re.compile(r"\[CHECKPOINT\] test sets trainer step (\d+) .*?\blichess-wide n=\d+ .*?"
+                                   r"\bnll=([\d.]+) pElo=(-?[\d.]+)")
