@@ -1,0 +1,72 @@
+== /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261220-k15-1x15x15-128-rayfile-step0-latest-step10000.safetensors
+   model 20261220-3752-EOFr  trainer step 10000  positions: 4635 test-set positions (lichess-200, lichess-wide) (4635 of 20000 requested: the bundled test sets hold 4635)
+   initial values: rebuilt from init seed 6460695182397697709 (dcm-init-1), drawn under bfloat16
+   branch engram0  after_stem  gate key_value_dot  feature sets ray_file  heads 3x8192x128
+     head rows x width       norm mean / p50 / p90 / p99 / max        never moved  moved>1%   drift p50 / max     sample rows  patterns  colliding rows  lookups in colliding rows
+     0    8192 x 128       5.645 / 5.639 / 6.101 / 6.505 / 7.077    0.00%        1.27%      0.02817 / 1.837     4038         5600      1211            55.13%
+     1    8192 x 128       5.65 / 5.647 / 6.11 / 6.471 / 7.13       0.00%        1.31%      0.02838 / 2.026     4049         5600      1254            56.84%
+     2    8192 x 128       5.64 / 5.635 / 6.095 / 6.492 / 6.924     0.00%        1.32%      0.02974 / 2.419     4074         5600      1223            49.34%
+     head 0 initial values: rebuilt from init seed 6460695182397697709 (drawn under bfloat16)
+     head 1 initial values: rebuilt from init seed 6460695182397697709 (drawn under bfloat16)
+     head 2 initial values: rebuilt from init seed 6460695182397697709 (drawn under bfloat16)
+     head 0 most changed: row 2957 drift 1.837 norm 5.709->6.321; 64 lookups, 3 patterns: -- Kr file=4 x48, -- bPr file=0 x8, -- Qbqk file=6 x8
+     head 0 most changed: row 5968 drift 1.434 norm 5.369->5.819; 16 lookups, 2 patterns: -- pP file=0 x8, -- Kqpk file=6 x8
+     head 0 most changed: row 3607 drift 1.32 norm 6.098->6.42; 24 lookups, 1 patterns: -- KQpk file=4 x24
+     head 0 most shared: row 1229; 5544 lookups, 6 patterns: -- RPpr file=0 x5392, -- Pbpr file=5 x88, -- RRr file=3 x32, -- npk file=1 x16, -- qbQp file=4 x8
+     head 0 most shared: row 4276; 328 lookups, 6 patterns: -- PPp file=2 x224, -- NPp file=5 x40, -- pK file=6 x32, -- Bbr file=4 x16, -- QKpr file=3 x8
+     head 0 most shared: row 2343; 224 lookups, 6 patterns: -- Np file=2 x112, -- PB file=1 x56, -- rPp file=3 x24, -- PNpq file=5 x16, -- PPk file=4 x8
+     head 1 most changed: row 2159 drift 2.026 norm 5.534->6.215; 72 lookups, 3 patterns: -- Kr file=4 x48, -- qpQ file=4 x16, -- KQPPq file=2 x8
+     head 1 most changed: row 775 drift 1.688 norm 6->6.394; 8 lookups, 1 patterns: -- PRnpk file=7 x8
+     head 1 most changed: row 7568 drift 1.614 norm 5.24->5.609; 48 lookups, 1 patterns: -- Kr file=6 x48
+     head 1 most shared: row 6006; 224 lookups, 5 patterns: -- Pnp file=6 x112, -- RPbpr file=0 x88, -- pN file=0 x8, -- Kppp file=2 x8, -- QBpp file=3 x8
+     head 1 most shared: row 7173; 120 lookups, 5 patterns: -- Rbk file=4 x48, -- Pbpb file=2 x32, -- PQpk file=5 x24, -- pKp file=6 x8, -- KRPr file=6 x8
+     head 1 most shared: row 7312; 56 lookups, 5 patterns: -- KBpk file=7 x24, -- QRr file=2 x8, -- KPPk file=2 x8, -- BPBkpb file=2 x8, -- PQbr file=5 x8
+     head 2 most changed: row 2039 drift 2.419 norm 5.478->6.525; 72 lookups, 3 patterns: -- Kr file=4 x48, -- ppR file=4 x16, -- RPppk file=7 x8
+     head 2 most changed: row 3281 drift 1.873 norm 5.316->5.849; 32 lookups, 1 patterns: -- Rpp file=4 x32
+     head 2 most changed: row 2966 drift 1.701 norm 5.231->5.585; 160 lookups, 3 patterns: -- rp file=2 x144, -- KBqpnk file=4 x8, -- Kqpk file=6 x8
+     head 2 most shared: row 1468; 72 lookups, 8 patterns: -- RNrr file=3 x16, -- BQNb file=2 x8, -- RKPB file=3 x8, -- Rnq file=4 x8, -- BPqk file=4 x8
+     head 2 most shared: row 616; 80 lookups, 6 patterns: -- KR file=5 x40, -- KNPpr file=0 x8, -- NPpbn file=1 x8, -- prr file=2 x8, -- RQnr file=3 x8
+     head 2 most shared: row 7756; 48 lookups, 6 patterns: -- BPPQpkb file=2 x8, -- RNbp file=3 x8, -- Rpqr file=3 x8, -- RRQ file=5 x8, -- BPQb file=5 x8
+     value projection 128x384: sigma max 0.7311, effective rank 106.99 (entropy), 128 above 1% of max
+     key projection 128x384: sigma max 2.14, effective rank 122.01 (entropy), 128 above 1% of max
+     gate alpha: mean 0.5181 p10 0.2307 p50 0.5229 p90 0.7988 <0.05 0.0014 >0.95 0.0029
+       by centre: empty 0.521  my_pawn 0.501  my_knight 0.502  my_bishop 0.490  my_rook 0.581  my_queen 0.519  my_king 0.489  their_pawn 0.494  their_knight 0.498  their_bishop 0.499  their_rook 0.569  their_queen 0.507  their_king 0.512
+       by phase:  material_0-4 0.519 (n=709)  material_5-8 0.512 (n=1511)  material_9-14 0.518 (n=2134)  material_15-22 0.552 (n=281)
+   branch engram1  after_block:0  gate key_value_dot  feature sets ray_file  heads 3x8192x128
+     head rows x width       norm mean / p50 / p90 / p99 / max        never moved  moved>1%   drift p50 / max     sample rows  patterns  colliding rows  lookups in colliding rows
+     0    8192 x 128       5.642 / 5.636 / 6.106 / 6.512 / 7.207    0.00%        0.87%      0.03431 / 1.287     4077         5600      1223            51.28%
+     1    8192 x 128       5.649 / 5.646 / 6.105 / 6.463 / 7.232    0.00%        0.87%      0.03345 / 1.275     4060         5600      1249            45.96%
+     2    8192 x 128       5.639 / 5.638 / 6.089 / 6.465 / 7.15     0.00%        0.92%      0.03415 / 1.232     4067         5600      1229            48.98%
+     head 0 initial values: rebuilt from init seed 6460695182397697709 (drawn under bfloat16)
+     head 1 initial values: rebuilt from init seed 6460695182397697709 (drawn under bfloat16)
+     head 2 initial values: rebuilt from init seed 6460695182397697709 (drawn under bfloat16)
+     head 0 most changed: row 3165 drift 1.287 norm 5.604->5.848; 64 lookups, 1 patterns: -- Qr file=3 x64
+     head 0 most changed: row 2825 drift 1.255 norm 4.803->5.031; not reached by the sample
+     head 0 most changed: row 6781 drift 1.195 norm 5.499->5.798; 32 lookups, 1 patterns: -- Qr file=2 x32
+     head 0 most shared: row 7700; 416 lookups, 5 patterns: -- Pk file=5 x376, -- npr file=3 x16, -- BbPn file=2 x8, -- kpb file=5 x8, -- RBkr file=5 x8
+     head 0 most shared: row 2784; 96 lookups, 5 patterns: -- NP file=4 x64, -- PNpnb file=2 x8, -- KBp file=5 x8, -- KPpqp file=6 x8, -- KPnpr file=6 x8
+     head 0 most shared: row 6195; 88 lookups, 5 patterns: -- RBPp file=0 x40, -- KBP file=6 x24, -- QPr file=2 x8, -- PPnqpk file=5 x8, -- KPNpqk file=6 x8
+     head 1 most changed: row 3642 drift 1.275 norm 5.739->6.093; 72 lookups, 2 patterns: -- Qr file=3 x64, -- QPNBnp file=2 x8
+     head 1 most changed: row 956 drift 1.128 norm 5.481->5.649; not reached by the sample
+     head 1 most changed: row 2175 drift 1.109 norm 5.308->5.554; not reached by the sample
+     head 1 most shared: row 1242; 3824 lookups, 6 patterns: -- Pp file=6 x3600, -- pq file=4 x144, -- Npk file=4 x48, -- Rpn file=1 x16, -- Qpb file=1 x8
+     head 1 most shared: row 66; 128 lookups, 6 patterns: -- PKp file=5 x56, -- Kbp file=6 x40, -- BPNQp file=2 x8, -- qNr file=4 x8, -- BNPp file=4 x8
+     head 1 most shared: row 5469; 72 lookups, 6 patterns: -- bPp file=4 x24, -- NPpb file=3 x16, -- Rppn file=4 x8, -- PBPp file=5 x8, -- BPpk file=7 x8
+     head 2 most changed: row 3834 drift 1.232 norm 5.074->5.191; 80 lookups, 2 patterns: -- Qr file=3 x64, -- Rpk file=0 x16
+     head 2 most changed: row 3977 drift 1.144 norm 5.211->5.523; not reached by the sample
+     head 2 most changed: row 5325 drift 1.139 norm 5.309->5.43; 200 lookups, 1 patterns: -- Qq file=3 x200
+     head 2 most shared: row 1956; 392 lookups, 5 patterns: -- KP file=2 x176, -- Rp file=0 x136, -- BP file=1 x64, -- QnB file=5 x8, -- NPQp file=6 x8
+     head 2 most shared: row 8130; 328 lookups, 5 patterns: -- Rp file=3 x296, -- RpQ file=1 x8, -- KPqN file=4 x8, -- kPr file=5 x8, -- KQqk file=6 x8
+     head 2 most shared: row 3311; 80 lookups, 5 patterns: -- rpk file=7 x48, -- rqP file=3 x8, -- QPpbqr file=3 x8, -- KQNr file=4 x8, -- BBPpr file=4 x8
+     value projection 128x384: sigma max 0.4411, effective rank 107.52 (entropy), 128 above 1% of max
+     key projection 128x384: sigma max 2.119, effective rank 122.06 (entropy), 128 above 1% of max
+     gate alpha: mean 0.5217 p10 0.2161 p50 0.5261 p90 0.8183 <0.05 0.0009 >0.95 0.0013
+       by centre: empty 0.535  my_pawn 0.447  my_knight 0.440  my_bishop 0.443  my_rook 0.461  my_queen 0.454  my_king 0.447  their_pawn 0.543  their_knight 0.493  their_bishop 0.487  their_rook 0.538  their_queen 0.510  their_king 0.497
+       by phase:  material_0-4 0.569 (n=709)  material_5-8 0.519 (n=1511)  material_9-14 0.509 (n=2134)  material_15-22 0.511 (n=281)
+   test sets, memory off (value projection zero) vs normal; delta = off - normal
+     engram0 off  lichess-200    pElo 1134.6->1111.8 (-22.8)  NLL 2.3166->2.3542 (+0.0377)  top1 -2.00%  top5 +1.00%
+     engram0 off  lichess-wide   pElo 1163.4->1138.9 (-24.5)  NLL 2.4679->2.5117 (+0.0438)  top1 -1.06%  top5 -0.54%
+     engram1 off  lichess-200    pElo 1134.6->1111.8 (-22.8)  NLL 2.3166->2.3603 (+0.0437)  top1 -2.00%  top5 +0.00%
+     engram1 off  lichess-wide   pElo 1163.4->1135.8 (-27.6)  NLL 2.4679->2.5174 (+0.0495)  top1 -1.20%  top5 -1.49%
+
+wrote /Users/andrew/cursor/drews-chess-machine/experiments/20261209-engram-series-analysis/analyze-engram/ae-k15-step10000.json
