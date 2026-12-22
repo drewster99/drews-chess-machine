@@ -77,3 +77,26 @@ python3 $X/check_against_rmxrv.py <its session log> <its step-501000 checkpoint>
 DCM_ACCEPT_INEXACT=params,move_credit $X/launch.sh calib 400
 $X/run_arms.sh lambda08 uniform                       # both arms, scored on the large set as they go
 ```
+
+### Early reading at 509,000: better at puzzles, worse at ordinary moves (2026-12-22)
+
+- **Puzzles:** `lambda08` leads R-mxrv at all nine checkpoints, by 111 pElo on average on the large set and 117 on the wide set.
+- **Ordinary positions:** 2,000 positions from held-out October 2026 games (`20261108-100629-lahw9i`), each network's first
+  choice graded by Stockfish at depth 14, averaged over 501,000, 505,000 and 509,000, 95% interval over positions:
+
+| | R-mxrv | lambda08 | difference |
+|---|---|---|---|
+| mean loss against Stockfish's best | 67.8 cp | 77.3 cp | +9.5 (4.6 to 14.2) |
+| chose Stockfish's best | 45.7% | 44.0% | -1.7 points (-2.8 to -0.6) |
+| loses 300 cp or more | 5.4% | 6.6% | +1.2 points (0.7 to 1.7) |
+| first choice is a capture (Stockfish's: 20.3%) | 23.5% | 25.1% | +1.6 points (0.9 to 2.3) |
+
+- It finds slightly more of the best moves that are captures (69.9% against 68.5%) and fewer that are quiet (37.4% against 39.9%).
+- So puzzle pElo alone cannot decide phase 3: puzzles always have a winning tactic, ordinary positions mostly do not.
+
+```bash
+<DCM-3234> --freeze-checkpoint-list <probe lines of the steps> --checkpoint-list-out <list.json>       # one list per network
+<DCM-3234> --stockfish-loss --checkpoint-list <list.json> --loss-steps 501000,505000,509000 --stockfish ~/bin/stockfish \
+  --stockfish-cache <Insight/stockfish-cache> --loss-out <folder> --loss-corpus 20261108-100629-lahw9i
+python3 compare_stockfish_loss.py <R-mxrv folder> <arm folder>      # the rows are kept in stockfish-loss/*.jsonl.gz
+```
