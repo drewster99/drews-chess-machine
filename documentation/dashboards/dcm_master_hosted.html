@@ -53,6 +53,7 @@ details{margin:8px 0}summary{cursor:pointer;color:var(--mut);font-size:12.5px;pa
 .tip .r.hi{background:#ffffff1f;border-radius:5px;margin:1px -5px;padding:1px 5px;font-weight:700}
 .tip .r .fin{color:#999;font-size:9.5px;font-weight:400;margin-left:4px}
 .tip .r b{font-variant-numeric:tabular-nums}
+.tip .rows{display:grid;grid-auto-flow:column;column-gap:22px}
 @media (prefers-color-scheme:dark){:root{--bg:#171614;--ink:#eceae6;--mut:#9a958c;--line:#302e2a;--card:#201e1b;--arch:#c1bcb2}
  .chip{background:#2a2825;color:#d8d3ca}.seg button.on{color:#fff}}
 </style><div class=wrap>
@@ -192,14 +193,17 @@ class Chart{
   items.sort((a,b)=>b.val-a.val);
   tip.innerHTML="<div class=hd>"+(st.x=="time"?"~"+xv.toFixed(1)+"h":
     st.x=="compute"?"~"+xv.toFixed(1)+"M games":"~cum "+Math.round(xv))+"</div>"+
+   /* Rows fill top to bottom, then wrap into further columns so a long list always fits the viewport. */
+   "<div class=rows style='grid-template-rows:repeat("+Math.max(1,Math.ceil(items.length/Math.max(1,Math.ceil(items.length*18.5/(innerHeight*0.82)))))+",auto)'>"+
    items.map(it=>{const on=it.run.k===nearest,cls=on?"hi":(it.ended?"dim":"");
     return "<div class='r "+cls+"'><span><span class=sw style='display:inline-block;background:"+it.run.color+
      ";border-radius:2px;margin-right:5px'></span>"+it.run.k+(it.ended?"<span class=fin>final</span>":"")+
-     "</span><b>"+fmtY(it.val)+"</b></div>";}).join("");
+     "</span><b>"+fmtY(it.val)+"</b></div>";}).join("")+"</div>";
   tip.style.display="block";
   let tx=ev.clientX+14,ty=ev.clientY+14;
   if(tx+tip.offsetWidth>innerWidth)tx=ev.clientX-tip.offsetWidth-14;
   if(ty+tip.offsetHeight>innerHeight)ty=ev.clientY-tip.offsetHeight-14;
+  tx=Math.max(4,Math.min(tx,innerWidth-tip.offsetWidth-4));ty=Math.max(4,Math.min(ty,innerHeight-tip.offsetHeight-4));
   tip.style.left=tx+"px";tip.style.top=ty+"px";
   this.draw(mx,{nearest,dim});}
 }
