@@ -64,6 +64,13 @@
       "order": "Owner 2026-12-20: build 1 block 15x15 @128 with ray_file Engram before and after it (3 x 8192 x 128) and train it from 0 on the elite corpus with the series' settings; started 2026-12-20 04:3x. Segment 0 died at trainer step 79,520 on 2026-12-22 02:38 when the disk filled (Spotlight index file, 13.7 GB); resumed exactly from 79,000 at 03:26 under this order (segment 1).",
       "launcher": "experiments/20261220-k15-1x15x15-128-rayfile/launch-seg1.sh",
       "on_target": "Stops by itself at its step limit; then start queued R-iyct3 (launch-seg1.sh); write-up, report, push-notify."
+    },
+    "mxrv_lambda08": {
+      "state": "run",
+      "target_step": 550000,
+      "order": "Owner 2026-12-22: \"go ahead with changes and run alongside\" (move-credit plan, phase 3): R-mxrv fork from 500,000 judged by value change at lambda 0.8, beside R-k15; run_arms.sh starts mxrv_uniform when this ends cleanly.",
+      "launcher": "experiments/20261222-move-credit-signal/run_arms.sh",
+      "on_target": "Stops by itself at its step limit; the runner then starts the plain cross-entropy arm. Verdict only after both: mean large-set pElo over 521,000-550,000."
     }
   }
 }
