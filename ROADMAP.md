@@ -11,6 +11,8 @@ original rationale is not lost.
 
 ## Future improvements (validated open)
 
+- **Move-credit signal (proposed 2026-12-22; plan only, not started).** Weight each played move in the policy loss by how the network's own value estimate changes over the next plies (λ-return) instead of by the game's final result; tested on corpus replay against R-mxrv's record and against plain cross-entropy, then on self-play. Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`; measurement: `experiments/20261222-move-credit-signal/`.
+
 - **Lichess bot model picker: fast header reading (owner request 2026-12-06; ✅ implemented 2026-12-06 — tests written, not yet run).** The "Choose a lineage to follow" / model picker sits on "Reading model headers…" for a long time: it reads the safetensors header (lineage record, test-set results) of every file under `Models/` (5,749 files, 108 session champions on 2026-12-06) on each open (`LichessBot/UI/LichessBotModelLinePicker.swift`, `LichessBotFollowedLineageRow.swift`). Make it fast, or at least cached: a persistent header cache keyed by file identity (path + size + modification time + inode), so an unchanged file is never re-read; read only new or changed files on open; show cached rows at once and fill in the rest. To measure first: per-file header read cost, how much is JSON decoding of the lineage record vs. file I/O, and whether the same read already exists in `--describe-model` / `SafetensorsModelIO.inspect` (one reader, no second parser).
 
   Done (2026-12-06; owner: "if you can do it significantly faster, do that; otherwise add caching"; also prefetch at bot start):
