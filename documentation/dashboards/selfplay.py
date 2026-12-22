@@ -52,10 +52,6 @@ DATA = os.path.join(HERE, "data")
 GNORM_CEIL = 100.0
 LOSS_CEIL = 20.0
 
-# Nominal random-init pElo baseline for imported self-play runs whose recorded
-# probe curve begins late (see build_run): a fresh net scores ~450 near step 1000.
-BASELINE_STEP = 1000
-BASELINE_PELO = 450
 
 # A launch is a FRESH restart (steps= counter returned to ~1) iff its first
 # [STATS] step is at/below this bound. Every launch logs a [STATS] line at its
@@ -310,17 +306,6 @@ def build_run(key, cfg, allow_shrink=False):
         put_pelo(last, rows[last]["meta_step"], cfg.get("endpoint_pElo", ""),
                  cfg.get("endpoint_nll", ""), "trainer probe endpoint")
 
-    # Random-init baseline: imported self-play runs whose recorded pElo begins only
-    # LATE (endpoint-only runs, and late-probe runs like KbHZ/bzw3) get a nominal
-    # (step 1000, pElo 450) floor anchor so the curve reads as "started at random and
-    # climbed". Skipped when the run already has pElo at/below step 1000 (adding it
-    # there would create a backward dip), and for a run whose logs begin mid-lineage
-    # (a branch resumed from another run's save): that run never was a random
-    # init, and an anchor at step 1000 would invent a point long before it existed.
-    pelo_cums = [c for c, r in rows.items() if r["pElo"] not in ("", None)]
-    starts_at_init = bool(el_cums) and el_cums[0] <= RESET_FRESH_STEP
-    if starts_at_init and pelo_cums and min(pelo_cums) > BASELINE_STEP:
-        put_pelo(BASELINE_STEP, BASELINE_STEP, BASELINE_PELO, "", "baseline (random-init anchor)")
 
     # Sample every ~1000 cum-steps to match the replay tracker's cadence. The raw
     # sources are far denser — [STATS] telemetry is ~per-60s on older builds (every

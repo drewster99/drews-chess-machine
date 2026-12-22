@@ -450,6 +450,13 @@ function drawnSeries(run,key){let pts=rawSeries(run,key);
  if(st.ema&&pts.length>3){let e=ema(pts.map(p=>p[1]),10);return pts.map((p,i)=>[p[0],e[i]]);}
  return pts;}
 
+/* A gap wider than GAP_FACTOR x the series' median spacing ends one line and starts the next. */
+const GAP_FACTOR=8;
+function splitAtGaps(pts){if(pts.length<3)return pts.length==2?[pts]:pts.map(p=>[p]);
+ const d=[];for(let i=1;i<pts.length;i++)d.push(pts[i][0]-pts[i-1][0]);
+ const med=[...d].sort((a,b)=>a-b)[Math.floor(d.length/2)]||0,lim=med*GAP_FACTOR;
+ const out=[[pts[0]]];for(let i=1;i<pts.length;i++){if(lim>0&&d[i-1]>lim)out.push([]);out[out.length-1].push(pts[i]);}
+ return out;}
 /* notes on this run that apply to a chart's metric (a note without `metrics` applies to every chart) */
 function noteFor(run,key){return (run.notes||[]).filter(n=>!n.metrics||n.metrics.includes(key));}
 
@@ -493,6 +500,12 @@ class Chart{
    if(!ys.length){this.ok=false;this.empty="no data in the zoomed range";return;}}
   this.y0=Math.min(...ys);this.y1=Math.max(...ys);
   if(this.x1==this.x0)this.x1=this.x0+1;let pd=(this.y1-this.y0)*0.06||1;this.y0-=pd;this.y1+=pd;}
+ /* Path of one series, broken wherever consecutive points are far apart compared with the run's usual spacing
+    (a run with no measurements in between must not show a straight line as if it had some); a point with no
+    neighbour inside its gap is drawn as a dot so it stays visible. */
+ trace(pts){const c=this.c,segs=splitAtGaps(pts);
+  for(const sg of segs){if(sg.length==1){const x=this.px(sg[0][0]),y=this.py(sg[0][1]);c.moveTo(x+2.4,y);c.arc(x,y,2.4,0,7);continue;}
+   sg.forEach((p,i)=>i?c.lineTo(this.px(p[0]),this.py(p[1])):c.moveTo(this.px(p[0]),this.py(p[1])));}}
  px(x){return this.pad.l+(x-this.x0)/(this.x1-this.x0)*(this.W-this.pad.l-this.pad.r);}
  py(yv){let y=this.m.logy?Math.log10(yv):yv;
   return this.pad.t+(1-(y-this.y0)/(this.y1-this.y0))*(this.H-this.pad.t-this.pad.b);}
@@ -513,9 +526,9 @@ class Chart{
    let alpha=1,lw=st.ema?1.8:1.4;
    if(hi){if(hi.dim.has(s.run.k))alpha=.12;else if(s.run.k===hi.nearest){alpha=1;lw=2.9;}else alpha=.4;}
    if(!hi&&st.ema&&pts.length>3){c.globalAlpha=.2;c.strokeStyle=col;c.lineWidth=1;c.beginPath();
-    pts.forEach((p,i)=>i?c.lineTo(this.px(p[0]),this.py(p[1])):c.moveTo(this.px(p[0]),this.py(p[1])));c.stroke();}
+    this.trace(pts);c.stroke();}
    c.globalAlpha=alpha;c.strokeStyle=col;c.lineWidth=lw;c.beginPath();
-   pts.forEach((p,i)=>i?c.lineTo(this.px(p[0]),this.py(p[1])):c.moveTo(this.px(p[0]),this.py(p[1])));c.stroke();
+   this.trace(pts);c.stroke();
    if(!st.ema&&!hi){c.fillStyle=col;pts.forEach(p=>{c.beginPath();c.arc(this.px(p[0]),this.py(p[1]),1.6,0,7);c.fill();});}
    c.globalAlpha=1;}
   c.restore();
