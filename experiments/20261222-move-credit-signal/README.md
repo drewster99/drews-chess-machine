@@ -100,3 +100,35 @@ $X/run_arms.sh lambda08 uniform                       # both arms, scored on the
   --stockfish-cache <Insight/stockfish-cache> --loss-out <folder> --loss-corpus 20261108-100629-lahw9i
 python3 compare_stockfish_loss.py <R-mxrv folder> <arm folder>      # the rows are kept in stockfish-loss/*.jsonl.gz
 ```
+
+### Games at every checkpoint: lambda08 loses to R-mxrv through 509,000 (2026-12-22)
+
+- Each checkpoint played 1,000 games against R-mxrv's checkpoint at the same step: 500 openings from held-out elite games,
+  each twice with the colors swapped, both networks playing their first choice.
+- `lambda08` scored below 50% at all nine checkpoints, 44.8% in all: -36 Elo (95% range -42 to -30, over the openings).
+- This agrees with the Stockfish check above and not with the puzzles, where it leads by 111 pElo.
+- Both networks play without temperature here, so this says nothing about play with sampled moves.
+
+| step | puzzles: R-mxrv | lambda08 | difference | games: won / drawn / lost | score | Elo | 95% range |
+|---|---|---|---|---|---|---|---|
+| 501,000 | 1677 | 1785 | +109 | 342 / 222 / 436 | 45.3% | -33 | -53 to -13 |
+| 502,000 | 1659 | 1778 | +118 | 354 / 240 / 406 | 47.4% | -18 | -36 to -1 |
+| 503,000 | 1661 | 1770 | +109 | 306 / 204 / 490 | 40.8% | -65 | -84 to -45 |
+| 504,000 | 1595 | 1758 | +163 | 339 / 243 / 418 | 46.1% | -28 | -46 to -9 |
+| 505,000 | 1653 | 1728 | +76 | 339 / 204 / 457 | 44.1% | -41 | -60 to -23 |
+| 506,000 | 1615 | 1669 | +54 | 308 / 241 / 451 | 42.9% | -50 | -69 to -31 |
+| 507,000 | 1611 | 1709 | +97 | 307 / 213 / 480 | 41.3% | -61 | -80 to -42 |
+| 508,000 | 1603 | 1742 | +139 | 379 / 229 / 392 | 49.4% | -5 | -23 to +14 |
+| 509,000 | 1629 | 1764 | +135 | 364 / 194 / 442 | 46.1% | -27 | -46 to -8 |
+| all 9 | | | +111 | 3038 / 1990 / 3972 | 44.8% | -36 | -42 to -30 |
+
+Checks of the match itself, on the same build and openings:
+
+- R-mxrv 509,000 against itself: 50.0%, 497 of 500 opening pairs exactly even.
+- R-mxrv 509,000 against its own 1,000-step checkpoint: won 971, drew 29, lost 0 (98.6%); with the two swapped, 1.5%.
+- R-mxrv 100,000 against 500,000: 24.1% (-199 Elo).
+
+```bash
+python3 play_matches.py lambda08 uniform --follow      # build: match-build.txt; one line per match in matches-<run>.jsonl
+python3 match_table.py lambda08 501000 509000          # the table above
+```
