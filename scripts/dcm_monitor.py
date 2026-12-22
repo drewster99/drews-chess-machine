@@ -18,7 +18,7 @@ system state (power, disk free, other GPU-heavy apps), then a numbered ACTION li
   - a run past its target step;
   - a live trainer whose out-model no registry run names (register it: dcm-refresh);
   - [ALARM] / [GPU-ERR] / GPU fault / refused / health-stop lines in the last --since-hours (default 2);
-  - disk free below 20 GB, running on battery.
+  - disk free below 20 GB, a trainer running on battery or frozen on AC power, the battery watcher not running.
 Other GPU-heavy apps (local LLM servers) are listed, not flagged: an idle server is normal.
 Exit status 1 when the list is not empty. The dcm-monitor skill says what to do with each action.
 """
@@ -168,8 +168,19 @@ def main():
     print(f"power: {'BATTERY' if on_battery else 'AC'} {pct.group(1) + '%' if pct else ''}")
     print(f"disk free: {free_gb:.1f} GB")
     print(f"other GPU-heavy apps: {', '.join(contenders) or 'none'}")
-    if on_battery:
-        actions.append(f"on battery ({pct.group(1) if pct else '?'}%): tell the owner; runs keep going unless an order says otherwise")
+    # Owner 2026-12-22: training pauses on battery. pause_training_on_battery.py freezes the trainers in place and
+    # continues them on AC power, so a frozen trainer on battery is the order being followed, not a stall.
+    frozen = {run for run, pid in live.items()
+              if subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.startswith("T")}
+    watching = subprocess.run(["pgrep", "-f", "scripts/pause_training_on_battery.py"], capture_output=True).returncode == 0
+    print(f"paused trainers: {', '.join(sorted(frozen)) or 'none'} (battery watcher {'running' if watching else 'NOT RUNNING'})")
+    if live and not watching:
+        actions.append("the battery watcher is not running: start scripts/pause_training_on_battery.py (its docstring has the command)")
+    for run in sorted(live if on_battery else frozen):
+        if on_battery and run not in frozen:
+            actions.append(f"{run} is training on battery; it should be paused (pause_training_on_battery.log)")
+        elif not on_battery:
+            actions.append(f"{run} is frozen on AC power: read pause_training_on_battery.log; it was stopped by hand or the watcher failed")
     if free_gb < DISK_FREE_MIN_GB:
         actions.append(f"disk free {free_gb:.1f} GB (< {DISK_FREE_MIN_GB}): tell the owner; delete nothing without permission")
 
