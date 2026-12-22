@@ -188,6 +188,9 @@ final class ActiveGame: @unchecked Sendable {
     /// Per-row outcome for the merged block: white-mover rows carry
     /// `whiteOutcome` (+1/0/−1), black-mover rows carry its negation.
     private var mergedOutcomes: UnsafeMutablePointer<Float>
+    /// Per-row policy credit for the merged block; filled only by a flush
+    /// that is given credits.
+    private var mergedPolicyCredits: UnsafeMutablePointer<Float>
 
     // MARK: - Draw-watch (stealth pDraw monitor — does NOT affect gameplay)
 
@@ -294,6 +297,7 @@ final class ActiveGame: @unchecked Sendable {
         self.mergedStateHashes = Self.allocUInt64(mergedCap)
         self.mergedMaterialCounts = Self.allocUInt8(mergedCap)
         self.mergedOutcomes = Self.allocFloat(mergedCap)
+        self.mergedPolicyCredits = Self.allocFloat(mergedCap)
     }
 
     deinit {
@@ -321,6 +325,7 @@ final class ActiveGame: @unchecked Sendable {
         mergedStateHashes.deinitialize(count: mergedCap);    mergedStateHashes.deallocate()
         mergedMaterialCounts.deinitialize(count: mergedCap); mergedMaterialCounts.deallocate()
         mergedOutcomes.deinitialize(count: mergedCap);       mergedOutcomes.deallocate()
+        mergedPolicyCredits.deinitialize(count: mergedCap);  mergedPolicyCredits.deallocate()
     }
 
     // MARK: - Lifecycle
@@ -500,23 +505,22 @@ final class ActiveGame: @unchecked Sendable {
     /// `selfPlayDrawKeepFraction` for drawn games): this method
     /// unconditionally flushes. The caller decides whether to call it.
     ///
+    /// `policyCreditsByPly`: the policy credit of every recorded ply, in
+    /// game-ply order and from that ply's mover's side, stored beside its
+    /// position; nil when the caller computed none.
+    ///
     /// Returns the merged `FlushedGameStats`, or `nil` if there's nothing
     /// to flush.
     @discardableResult
-    func flush(buffer: ReplayBuffer, result: GameResult) -> FlushedGameStats? {
+    func flush(buffer: ReplayBuffer, result: GameResult, policyCreditsByPly: [Float]? = nil) -> FlushedGameStats? {
         let total = whitePliesRecorded + blackPliesRecorded
         guard total > 0 else { return nil }
-
-        let whiteOutcome: Float
-        switch result {
-        case .checkmate(let winner):
-            whiteOutcome = (winner == .white) ? 1.0 : -1.0
-        case .stalemate,
-             .drawByFiftyMoveRule,
-             .drawByInsufficientMaterial,
-             .drawByThreefoldRepetition:
-            whiteOutcome = 0.0
+        if let policyCreditsByPly {
+            precondition(policyCreditsByPly.count == total,
+                         "ActiveGame.flush: \(policyCreditsByPly.count) policy credits for \(total) recorded plies")
         }
+
+        let whiteOutcome = Self.whiteOutcome(of: result)
         let blackOutcome: Float = -whiteOutcome
 
         let gameLengthClamped = UInt16(min(totalPliesPlayed, Int(UInt16.max)))
@@ -554,6 +558,7 @@ final class ActiveGame: @unchecked Sendable {
                 mergedMaterialCounts[dst] = blackMaterialCounts[sideIndex]
                 mergedOutcomes[dst] = blackOutcome
             }
+            if let policyCreditsByPly { mergedPolicyCredits[dst] = policyCreditsByPly[gamePly] }
             // Phase histograms are order-independent over the game's
             // positions, so accumulate straight from the merged row.
             let plyBucket = PhaseHistogram.plyBucket(ply: Int(mergedPlyIndices[dst]))
@@ -587,6 +592,7 @@ final class ActiveGame: @unchecked Sendable {
             workerId: workerId,
             intraWorkerGameIndex: intraWorkerGameIndex,
             outcomes: mergedOutcomes,
+            policyCredits: policyCreditsByPly == nil ? nil : UnsafePointer(mergedPolicyCredits),
             count: total
         )
 
@@ -595,6 +601,22 @@ final class ActiveGame: @unchecked Sendable {
             phaseByPly: phaseByPly,
             phaseByMaterial: phaseByMaterial
         )
+    }
+
+    /// The value target of a white-to-move position in a game with this
+    /// result (+1 / 0 / −1); a black-to-move position's is its negation. The
+    /// one definition of the sign, for the stored outcomes and for whatever
+    /// a caller derives from the result before the flush.
+    static func whiteOutcome(of result: GameResult) -> Float {
+        switch result {
+        case .checkmate(let winner):
+            return (winner == .white) ? 1.0 : -1.0
+        case .stalemate,
+             .drawByFiftyMoveRule,
+             .drawByInsufficientMaterial,
+             .drawByThreefoldRepetition:
+            return 0.0
+        }
     }
 
     // MARK: - Scratch growth
@@ -628,6 +650,7 @@ final class ActiveGame: @unchecked Sendable {
         mergedStateHashes.deinitialize(count: oldMergedCap);    mergedStateHashes.deallocate()
         mergedMaterialCounts.deinitialize(count: oldMergedCap); mergedMaterialCounts.deallocate()
         mergedOutcomes.deinitialize(count: oldMergedCap);       mergedOutcomes.deallocate()
+        mergedPolicyCredits.deinitialize(count: oldMergedCap);  mergedPolicyCredits.deallocate()
 
         whiteBoardScratch = Self.allocBoardScratch(newCap, boardFloats: bf)
         blackBoardScratch = Self.allocBoardScratch(newCap, boardFloats: bf)
@@ -650,6 +673,7 @@ final class ActiveGame: @unchecked Sendable {
         mergedStateHashes = Self.allocUInt64(newMergedCap)
         mergedMaterialCounts = Self.allocUInt8(newMergedCap)
         mergedOutcomes = Self.allocFloat(newMergedCap)
+        mergedPolicyCredits = Self.allocFloat(newMergedCap)
 
         perSideCap = newCap
     }

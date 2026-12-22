@@ -217,6 +217,11 @@ enum TrainVsUciRunner {
         }()
         let runStart = CFAbsoluteTimeGetCurrent()
         guard !config.opponents.isEmpty else { throw TrainVsUciError.noOpponents }
+        do {
+            try configuredParams.trainer.policyMoveCredit.requireGameResult(trainingPath: "--train-vs-uci")
+        } catch {
+            throw CLIRunRefusal(message: error.localizedDescription)
+        }
 
         // Resolve architecture from --start-model (embeds its own arch) or a
         // fresh preset / the current default.
@@ -480,6 +485,7 @@ enum TrainVsUciRunner {
                 hp.lrWarmupSteps, p.replayBufferCapacity
             )
             + " negAdvLoss=\(hp.negativeAdvantagePolicyLoss.logToken)"
+            + " " + hp.policyMoveCredit.logFields
             + " sqrtBatchLR=\(hp.sqrtBatchScalingForLR ? "on" : "off")"
             + " " + hp.engramTableLogFields
             + " " + hp.engramProjectionDecayLogFields

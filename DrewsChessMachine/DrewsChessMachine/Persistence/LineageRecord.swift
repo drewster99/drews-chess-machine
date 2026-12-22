@@ -61,6 +61,9 @@
 //  `ancestry.runs[].initialization`, which dropped the seed source at a
 //  branch before. An older record reads every one of them back as unrecorded.
 //
+//  Schema 9 (policy move credit) adds no field: the parameter snapshot may
+//  carry `policy_move_credit` / `policy_move_credit_lambda`.
+//
 //  The JSON value is the single source of truth. The flat `__metadata__`
 //  mirror keys (`lineage_run_id`, `cum_trainer_step`, …) are derived from it
 //  at write time for grep and header-scanning tools and are never read back.
@@ -102,7 +105,11 @@ struct LineageRecord: Codable, Equatable, Sendable {
     /// seed source, running-statistics start and precision in
     /// `ancestry.runs[].initialization`. An older record reads them back as
     /// unrecorded.
-    static let currentSchema = 8
+    /// Schema 9 (policy move credit) adds no field: its snapshot carries
+    /// `policy_move_credit` and its λ. An older build does not know the keys
+    /// and would continue such a run on the game result; the bump makes it
+    /// refuse the record instead.
+    static let currentSchema = 9
     /// The first schema whose `rng` states `init_seed_source`.
     static let initSeedSourceRequiredFromSchema = 7
     /// The first schema whose `rng` states `init_running_statistics_start`

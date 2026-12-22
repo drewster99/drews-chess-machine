@@ -2233,6 +2233,32 @@ final class ChessNetwork: @unchecked Sendable {
         }
     }
 
+    /// The value head's output (`p_win − p_loss` on a W/D/L head) for
+    /// `count` positions, waited for and read back: the value-only forward of
+    /// `computeValueBaselineGPU` for callers that need the numbers rather
+    /// than a GPU buffer, and without the policy head's work
+    /// `evaluateBatched` does. Computes an Engram network's row indices from
+    /// the boards itself.
+    func evaluateValues(batchBoards: [Float], count: Int) async throws -> [Float] {
+        try await enqueue {
+            let engramIndices: [Int32]? = try self.engramIndexInput.map { input in
+                var indices = [Int32](repeating: 0, count: try input.indexer.outputCount(positions: count))
+                try batchBoards.withUnsafeBufferPointer { planes in
+                    try indices.withUnsafeMutableBufferPointer { out in
+                        try input.indexer.computeIndices(positions: count, planes: planes, into: out)
+                    }
+                }
+                return indices
+            }
+            var result: MPSGraphTensorData?
+            try self.internalComputeValueBaseline(batchBoards: batchBoards, count: count,
+                                                  engramIndices: engramIndices) { result = $0 }
+            try self.verifyPendingValueBaseline()
+            guard let result else { throw ChessNetworkError.outputMissing("value") }
+            return Self.readFloatsFP32(from: result, count: count)
+        }
+    }
+
     private func internalComputeValueBaseline(
         batchBoards: [Float],
         count: Int,

@@ -1050,6 +1050,23 @@ final class CliTrainingRecorder: @unchecked Sendable {
         /// construction site that predates it; every production call site
         /// passes it.
         var negativeAdvantagePolicyLoss: String? = nil
+        /// What the policy loss judges a move by this tick
+        /// (`PolicyMoveCredit.logToken`), and its λ where one is read. Nil
+        /// (omitted) on a construction site that predates them; λ also in the
+        /// modes that read none.
+        var policyMoveCredit: String? = nil
+        var policyMoveCreditLambda: Double? = nil
+        /// Mean per-position weights of the policy loss on this row's step
+        /// (`TrainStepTiming.policyWeightUpMean` / `policyWeightDownMean`);
+        /// nil on a step without diagnostics.
+        var policyWeightUpMean: Double? = nil
+        var policyWeightDownMean: Double? = nil
+        /// The policy credits stored since the previous row and the wall time
+        /// their evaluation took; nil on a run that stores none.
+        var policyCreditPositions: Int? = nil
+        var policyCreditMean: Double? = nil
+        var policyCreditRMS: Double? = nil
+        var policyCreditEvaluationMs: Double? = nil
         /// The Engram table treatment in effect this tick (learning-rate
         /// multiplier, table weight decay on/off), recorded on every run so
         /// arms of an Engram A/B are distinguishable in `results.json`; inert
@@ -1197,6 +1214,14 @@ final class CliTrainingRecorder: @unchecked Sendable {
             case policyLabelSmoothingPerMove = "policy_label_smoothing_per_move"
             case policyLabelSmoothingPerMoveCap = "policy_label_smoothing_per_move_cap"
             case negativeAdvantagePolicyLoss = "negative_advantage_policy_loss"
+            case policyMoveCredit = "policy_move_credit"
+            case policyMoveCreditLambda = "policy_move_credit_lambda"
+            case policyWeightUpMean = "policy_weight_up_mean"
+            case policyWeightDownMean = "policy_weight_down_mean"
+            case policyCreditPositions = "policy_credit_positions"
+            case policyCreditMean = "policy_credit_mean"
+            case policyCreditRMS = "policy_credit_rms"
+            case policyCreditEvaluationMs = "policy_credit_evaluation_ms"
             case engramTableLRMultiplier = "engram_table_lr_multiplier"
             case engramTableWeightDecay = "engram_table_weight_decay"
             case engramTableUpdate = "engram_table_update"
@@ -1323,6 +1348,17 @@ extension CliTrainingRecorder.StatsLine {
         advantageRMSMax = reading.rmsMax
         advantageFlooredSteps = reading.flooredSteps
         advantagePowerSteps = reading.steps
+    }
+
+    /// Fill the policy-weight fields from the row's step, and the credit
+    /// fields from the step line's reading on a run that stores credits.
+    mutating func recordPolicyWeights(of timing: TrainStepTiming, credits: PolicyCreditStepLineReading?) {
+        policyWeightUpMean = timing.hasDiagnostics ? Double(timing.policyWeightUpMean) : nil
+        policyWeightDownMean = timing.hasDiagnostics ? Double(timing.policyWeightDownMean) : nil
+        policyCreditPositions = credits?.positions
+        policyCreditMean = credits?.mean
+        policyCreditRMS = credits?.rms
+        policyCreditEvaluationMs = credits?.evaluationMs
     }
 
     /// Build a stats line for a CLI training run that has **no self-play loop
@@ -1591,6 +1627,9 @@ extension CliTrainingRecorder.StatsLine {
         policyLabelSmoothingPerMove = Double(hyperparameters.policyLabelSmoothingPerMove)
         policyLabelSmoothingPerMoveCap = Double(hyperparameters.policyLabelSmoothingPerMoveCap)
         negativeAdvantagePolicyLoss = hyperparameters.negativeAdvantagePolicyLoss.logToken
+        policyMoveCredit = hyperparameters.policyMoveCredit.mode.logToken
+        policyMoveCreditLambda = hyperparameters.policyMoveCredit.mode == .valueChange
+            ? hyperparameters.policyMoveCredit.lambda : nil
         engramTableLRMultiplier = Double(hyperparameters.engramTableLRMultiplier)
         engramTableWeightDecay = hyperparameters.engramTableWeightDecay
         engramTableUpdate = hyperparameters.engramTableUpdate.logToken

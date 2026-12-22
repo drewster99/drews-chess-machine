@@ -93,6 +93,11 @@ enum ResumeGap: String, CaseIterable, Sendable {
     /// fresh, velocity zero), so the trajectory is not the saved run's.
     /// Raised whenever a graft carried the trainer state since its capture.
     case graft
+    /// Corpus replay under `PolicyMoveCredit.valueChange` with λ < 1: the
+    /// saved buffer's policy credits came from the weights the trainer had
+    /// when each game was fed. The refeed rebuilds the same positions, but
+    /// computes their credits with the resumed weights.
+    case moveCredit = "move_credit"
 
     /// The token logged and recorded for this gap.
     var token: String { rawValue }
@@ -120,6 +125,14 @@ enum ResumeGap: String, CaseIterable, Sendable {
         case (.notInCheckpoint, .clip): return [.gradNormHistory]
         case (.restored, _), (.notInCheckpoint, .off), (.notInCheckpoint, .logOnly): return []
         }
+    }
+
+    /// `moveCredit` when the resumed run's credits depend on the weights that
+    /// evaluated them. Raised whatever the saved run trained on: a run that
+    /// switches to `valueChange` at the resume computes its whole buffer's
+    /// credits from one set of weights too.
+    static func moveCreditGaps(running credit: PolicyMoveCreditSettings) -> [ResumeGap] {
+        credit.dependsOnNetworkValues ? [.moveCredit] : []
     }
 
     /// `dropoutState` when a resume restores no dropout Philox state.

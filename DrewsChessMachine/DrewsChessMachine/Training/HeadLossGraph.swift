@@ -509,17 +509,71 @@ enum HeadLossGraph {
         )
         let complementWeight = graph.subtraction(
             graph.constant(1.0, dataType: dataType), unlikelihoodWeight, name: "negative_advantage_use_complement")
-        let enabled = graph.cast(
-            graph.greaterThan(selector, graph.constant(0.5, dataType: dataType), name: "negative_advantage_enabled_bool"),
-            to: dataType,
-            name: "negative_advantage_enabled"
-        )
+        let enabled = negativeBranchEnabled(graph: graph, selector: selector, name: "negative_advantage_enabled")
         let chosen = graph.addition(
             graph.multiplication(unlikelihood, unlikelihoodWeight, name: "negative_advantage_unlikelihood_part"),
             graph.multiplication(complementCE, complementWeight, name: "negative_advantage_complement_part"),
             name: "negative_advantage_loss_selected"
         )
         return graph.multiplication(chosen, enabled, name: "negative_advantage_loss_per_pos")
+    }
+
+    /// 1 when `selector` (see `negativeAdvantagePolicyLossPerPosition`) picks
+    /// a negative branch this step, 0 when it is off.
+    static func negativeBranchEnabled(graph: MPSGraph, selector: MPSGraphTensor, name: String) -> MPSGraphTensor {
+        graph.cast(
+            graph.greaterThan(selector, graph.constant(0.5, dataType: dataType), name: name + "_bool"),
+            to: dataType,
+            name: name
+        )
+    }
+
+    /// What `advantageWeightedPolicyLoss` builds, each `[batch, 1]`.
+    struct AdvantageWeightedPolicyLoss {
+        /// The weight on the played move's cross-entropy.
+        let weightUp: MPSGraphTensor
+        /// The weight on the negative branch.
+        let weightDown: MPSGraphTensor
+        let lossPerPosition: MPSGraphTensor
+    }
+
+    /// The policy loss per position:
+    ///
+    ///     up   = (1 − u)·max(0,  advantage) + u
+    ///     down = (1 − u)·max(0, −advantage)
+    ///     loss = up·playedMoveLoss + down·negativeBranchLoss
+    ///
+    /// `uniformWeight` is u: 1 for `PolicyMoveCredit.uniform`, which weighs
+    /// every played move the same and pushes none down, else 0. At u = 0 both
+    /// weights are the advantage's parts exactly (x·1 + 0 = x for every
+    /// finite x ≥ 0). Arithmetic, not `graph.select`: a select on the loss
+    /// path has no gradient and aborts autodiff
+    /// (`negativeAdvantagePolicyLossPerPosition`).
+    static func advantageWeightedPolicyLoss(
+        graph: MPSGraph,
+        advantage: MPSGraphTensor,
+        uniformWeight: MPSGraphTensor,
+        playedMoveLoss: MPSGraphTensor,
+        negativeBranchLoss: MPSGraphTensor
+    ) -> AdvantageWeightedPolicyLoss {
+        let zero = graph.constant(0.0, dataType: dataType)
+        let positivePart = graph.maximum(advantage, zero, name: "advantage_positive_part")
+        let negativePart = graph.maximum(
+            graph.negative(with: advantage, name: "advantage_negated"), zero, name: "advantage_negative_part")
+        let advantageShare = graph.subtraction(
+            graph.constant(1.0, dataType: dataType), uniformWeight, name: "policy_advantage_weight_share")
+        let weightUp = graph.addition(
+            graph.multiplication(advantageShare, positivePart, name: "policy_weight_up_advantage"),
+            uniformWeight,
+            name: "policy_weight_up"
+        )
+        let weightDown = graph.multiplication(advantageShare, negativePart, name: "policy_weight_down")
+        let loss = graph.addition(
+            graph.multiplication(weightUp, playedMoveLoss, name: "policy_term_positive"),
+            graph.multiplication(weightDown, negativeBranchLoss, name: "policy_term_negative"),
+            name: "adv_weighted_ce"
+        )
+        return AdvantageWeightedPolicyLoss(weightUp: weightUp, weightDown: weightDown, lossPerPosition: loss)
     }
 
     /// Build the W/D/L value target, `[batch, classes]`:

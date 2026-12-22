@@ -194,6 +194,10 @@ enum NegativeAdvantageAuditCLI {
                 throw AblationError.passFailed("the run's negative branch is \(hyperparameters.negativeAdvantagePolicyLoss), "
                     + "not the unlikelihood this audit is about")
             }
+            guard hyperparameters.policyMoveCredit.mode == .gameResult else {
+                throw AblationError.passFailed("the audit's advantage is the game result minus the baseline; the run's "
+                    + "policy credit is \(hyperparameters.policyMoveCredit.mode.logToken)")
+            }
             guard hyperparameters.policyLabelSmoothingMode == .fixedTotal else {
                 throw AblationError.passFailed("the audit's positive target is the fixed-total form; the run used "
                     + "\(hyperparameters.policyLabelSmoothingMode)")

@@ -1807,7 +1807,7 @@ final class TrainingSettingsPopoverModel {
             // written; `validated` is the backstop, and a refusal keeps the
             // popover open with the error logged.
             do {
-                try TrainerHyperparameters.validated(p.snapshot()).apply(to: trainer)
+                try TrainerHyperparameters.validatedForPlayAndTrain(p.snapshot()).apply(to: trainer)
             } catch {
                 SessionLogger.shared.log("[PARAM] trainer not updated: \(error.localizedDescription)")
                 relativeGradClipMinHistoryStepsError = true

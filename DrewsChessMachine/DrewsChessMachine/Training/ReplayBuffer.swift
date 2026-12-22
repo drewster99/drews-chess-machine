@@ -157,6 +157,20 @@ final class ReplayBuffer: @unchecked Sendable {
     /// as `boardStorage`. Persisted in v6+.
     private let materialCountStorage: UnsafeMutablePointer<UInt8>
 
+    /// Per-position policy credit (`PolicyMoveCredit.valueChange`): what the
+    /// policy loss measures the played move against the position's value
+    /// with, computed from the network's own values when the game was fed.
+    /// `policyCreditNotComputed` on every slot whose producer computed none.
+    /// Same ring index as `boardStorage`. Never persisted: no path that saves
+    /// a buffer trains on credits, so a restored slot holds
+    /// `policyCreditNotComputed`.
+    private let policyCreditStorage: UnsafeMutablePointer<Float>
+
+    /// The stored credit of a position whose producer computed none. NaN, so
+    /// a step that trains on it fails its finiteness check instead of
+    /// training on an invented credit.
+    static let policyCreditNotComputed = Float.nan
+
     /// Number of positions currently held, capped at `capacity`.
     private var storedCount: Int = 0
     /// Next write slot in the ring.
@@ -445,6 +459,10 @@ final class ReplayBuffer: @unchecked Sendable {
         let materials = UnsafeMutablePointer<UInt8>.allocate(capacity: capacity)
         materials.initialize(repeating: 0, count: capacity)
         self.materialCountStorage = materials
+
+        let credits = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
+        credits.initialize(repeating: Self.policyCreditNotComputed, count: capacity)
+        self.policyCreditStorage = credits
     }
 
     /// Stored-stride convenience initializer. Resolves the stride to a
@@ -507,6 +525,9 @@ final class ReplayBuffer: @unchecked Sendable {
 
         materialCountStorage.deinitialize(count: capacity)
         materialCountStorage.deallocate()
+
+        policyCreditStorage.deinitialize(count: capacity)
+        policyCreditStorage.deallocate()
     }
 
     // MARK: - Introspection
@@ -1247,6 +1268,11 @@ final class ReplayBuffer: @unchecked Sendable {
     /// cannot broadcast a single value across the chunk and instead reads
     /// each row's outcome for the W/D/L bookkeeping.
     ///
+    /// `policyCredits`: each position's policy credit, or nil when the caller
+    /// computed none (every path but corpus replay under
+    /// `PolicyMoveCredit.valueChange`); the slots then hold
+    /// `policyCreditNotComputed`, whatever they held before.
+    ///
     /// The caller owns the input buffers — they are not retained past
     /// the call, so this method synchronously copies the input bytes
     /// into the ring storage under the buffer's lock before returning.
@@ -1261,6 +1287,7 @@ final class ReplayBuffer: @unchecked Sendable {
         workerId: UInt16,
         intraWorkerGameIndex: UInt32,
         outcomes: UnsafePointer<Float>,
+        policyCredits: UnsafePointer<Float>? = nil,
         count positionCount: Int
     ) {
         guard positionCount > 0 else { return }
@@ -1356,6 +1383,11 @@ final class ReplayBuffer: @unchecked Sendable {
                     from: materialCounts + srcOffset,
                     count: chunk
                 )
+                if let policyCredits {
+                    (policyCreditStorage + writeIndex).update(from: policyCredits + srcOffset, count: chunk)
+                } else {
+                    (policyCreditStorage + writeIndex).update(repeating: Self.policyCreditNotComputed, count: chunk)
+                }
 
                 // INSERTION pass for the hash dict — increment counters
                 // for the freshly written slots, reading each row's own
@@ -1866,7 +1898,10 @@ final class ReplayBuffer: @unchecked Sendable {
     /// (`dstPlies`, `dstGameLengths`, `dstTaus`, `dstHashes`,
     /// `dstWorkerGameIds`) are optional — pass `nil` when the caller
     /// only needs the training payload (most batches), pass non-nil
-    /// when it's a stats-collection batch.
+    /// when it's a stats-collection batch. `dstPolicyCredits` is optional the
+    /// same way: a trainer asks for it only when it trains on the stored
+    /// credits, and it changes no draw, so a batch is the same with or
+    /// without it.
     func sample(
         count sampleCount: Int,
         intoBoards dstBoards: UnsafeMutablePointer<Float>,
@@ -1877,7 +1912,8 @@ final class ReplayBuffer: @unchecked Sendable {
         taus dstTaus: UnsafeMutablePointer<Float>? = nil,
         hashes dstHashes: UnsafeMutablePointer<UInt64>? = nil,
         workerGameIds dstWorkerGameIds: UnsafeMutablePointer<UInt32>? = nil,
-        materialCounts dstMaterialCounts: UnsafeMutablePointer<UInt8>? = nil
+        materialCounts dstMaterialCounts: UnsafeMutablePointer<UInt8>? = nil,
+        policyCredits dstPolicyCredits: UnsafeMutablePointer<Float>? = nil
     ) -> Bool {
         precondition(sampleCount > 0, "Sample count must be positive")
         // `UnsafeMutablePointer` isn't Sendable; the closure runs
@@ -1903,6 +1939,7 @@ final class ReplayBuffer: @unchecked Sendable {
                 if let dstHashes { dstHashes[i] = stateHashStorage[srcIndex] }
                 if let dstWorkerGameIds { dstWorkerGameIds[i] = workerGameIdStorage[srcIndex] }
                 if let dstMaterialCounts { dstMaterialCounts[i] = materialCountStorage[srcIndex] }
+                if let dstPolicyCredits { dstPolicyCredits[i] = policyCreditStorage[srcIndex] }
             }
 
             let constraints = samplingConstraints
@@ -3651,6 +3688,10 @@ final class ReplayBuffer: @unchecked Sendable {
                 slotBytes: MemoryLayout<UInt8>.size,
                 count: target
             )
+
+            // The file carries no credits: every slot is one nobody computed
+            // a credit for, whatever this ring held before the restore.
+            policyCreditStorage.update(repeating: Self.policyCreditNotComputed, count: capacity)
 
             storedCount = target
             writeIndex = (target == capacity) ? 0 : target

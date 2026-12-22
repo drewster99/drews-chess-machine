@@ -1112,13 +1112,15 @@ final class SessionController {
         // One resolution of every trainer-level parameter, shared with the
         // CLI runners (see `TrainerHyperparameters`).
         // `validated` refuses a relative-cap configuration with W > N (which
-        // per-key validation of the stored settings cannot catch) before any
-        // trainer is configured, and the start reports it.
+        // per-key validation of the stored settings cannot catch) and a
+        // policy move credit only corpus replay computes, before any trainer
+        // is configured, and the start reports it.
         let hyperparameters: TrainerHyperparameters
         do {
-            hyperparameters = try TrainerHyperparameters.validated(TrainingParameters.shared.snapshot())
+            hyperparameters = try TrainerHyperparameters.validatedForPlayAndTrain(TrainingParameters.shared.snapshot())
         } catch {
             trainingError = "Training parameters refused: \(error.localizedDescription)"
+            SessionLogger.shared.log("[PARAM] training parameters refused: \(error.localizedDescription)")
             return nil
         }
         if let trainer {

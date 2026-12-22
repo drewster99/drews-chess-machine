@@ -128,7 +128,55 @@ When true, scales the effective learning rate by sqrt(batch / referenceBatch). S
 
 What a negative-advantage sample (the game went worse than the value head expected) trains the policy with, weighted by max(0, −A): 0 = off (negative samples contribute no policy gradient; only positive-advantage samples teach the policy), 1 = complement CE (cross-entropy against the complement target: the (1−ε) main mass spread evenly over the other legal moves, the label-smoothing share over all legal moves, so the played move keeps a floor; every other legal move is pulled toward the same mass), 2 = unlikelihood (−log of the probability the policy gives the other legal moves, Σ p over the legal moves except the played one, over the same unmasked softmax: lowers the played move and every illegal move, and raises each other legal move in proportion to its current probability, keeping their order; no label smoothing, and its pull on the played move fades as that move's probability falls). Both are bounded below by zero and zero on a position with one legal move. The negative branch's loss magnitude differs between 1 and 2 (the complement CE settles near the complement target's entropy, several nats; the unlikelihood near 0), so pLoss levels compare only within one form. A change takes effect on the next training step.
 
-**Type:** Int · **Range:** 0..2 · **Default:** 1 · **Live-tunable** (mid-session UI changes propagate to the running trainer)
+**Type:** Int · **Range:** 0..2 · **Default:** 2 · **Live-tunable** (mid-session UI changes propagate to the running trainer)
+
+### policy_move_credit
+
+What a played move is judged by in the policy loss, whose weight per position is the advantage A = credit − v(position): 0 = game_result (the credit is the game's final result for the mover, so every move of a won game is pushed up and every move of a lost game down), 1 = value_change (the credit is the λ-return of the network's own value along the game: how the position's value changed over the plies after the move, blended with the result by Policy Move Credit λ; computed when a game is fed, by an inference copy of the trainer refreshed every 25 trainer steps), 2 = uniform (plain cross-entropy: every position weighs 1 and the negative-advantage branch is off). The value head trains on the game result in every mode. 1 and 2 are supported by --replay-corpus only; Play-and-Train and --train-vs-uci refuse them. 1 cannot be combined with a non-zero Draw Penalty. The mean policy weight per position differs between modes (≈ 0.87, ≈ 0.68 and 1.0 measured on one model), so compare modes at equal weight by scaling Policy Loss Weight.
+
+**Type:** Int · **Range:** 0..2 · **Default:** 0
+
+### policy_move_credit_lambda
+
+How far ahead Policy Move Credit = 1 (value_change) looks: the credit of a move is G(t) = −[(1−λ)·v(t+1) + λ·G(t+1)], with G of the last move = the game's result. λ = 1 is the game's result for every move; λ = 0 is the value one ply later; 0.8 averages over roughly the next 5 plies. Not read in the other modes. Range [0, 1].
+
+**Type:** Double · **Range:** 0.0..1.0 · **Default:** 0.8
+
+### engram_table_lr_multiplier
+
+Learning-rate multiplier for Engram hash tables only: each table's SGD step (momentum term and, when Engram Table Weight Decay is on, its decay term) uses learning rate × this value; every other trainable uses the learning rate unchanged. A table row gets a gradient only on the steps whose batch looks it up (under Engram Table Update dense its momentum keeps moving it for a while after; under touched rows it moves only on those steps), so a multiplier above 1 lets rarely seen rows learn faster. 0 freezes the tables. No effect on a model without Engram. A change takes effect on the next training step.
+
+**Type:** Double · **Range:** 0.0..1000.0 · **Default:** 1.0 · **Live-tunable** (mid-session UI changes propagate to the running trainer)
+
+### engram_table_weight_decay
+
+Whether Engram hash tables take the (decoupled) weight decay every other decayed weight takes, at the same Weight Decay coefficient. Off by default. Under Engram Table Update dense, decay shrinks every row on every step, while a rarely seen row gets a gradient only on the few steps that look it up, so decay would erase what it learned; under touched rows a row decays only on the steps that look it up (decay in proportion to how often it is used). No effect on a model without Engram. A change takes effect on the next training step.
+
+**Type:** Bool · **Range:** — · **Default:** false · **Live-tunable** (mid-session UI changes propagate to the running trainer)
+
+### engram_value_projection_weight_decay
+
+Whether each Engram branch's value projection (W_V, the tensor <branch>.value.weight) takes the (decoupled) weight decay every other decayed weight takes, at the same Weight Decay coefficient. On by default, the behavior before this setting existed. Off: W_V steps by its momentum step alone (its gradient and momentum are unchanged) and nothing else changes. A value projection that gets little gradient shrinks steadily under decay, which keeps the memory's contribution near zero. No effect on a model without Engram. A change takes effect on the next training step.
+
+**Type:** Bool · **Range:** — · **Default:** true · **Live-tunable** (mid-session UI changes propagate to the running trainer)
+
+### engram_key_projection_weight_decay
+
+Whether each Engram branch's key projection (W_K, the tensor <branch>.key.weight, which feeds the key_value_dot gate) takes the (decoupled) weight decay every other decayed weight takes, at the same Weight Decay coefficient. On by default, the behavior before this setting existed. Off: W_K steps by its momentum step alone (its gradient and momentum are unchanged) and nothing else changes. A branch with gate none has no key projection, so this has no effect on it. No effect on a model without Engram. A change takes effect on the next training step.
+
+**Type:** Bool · **Range:** — · **Default:** true · **Live-tunable** (mid-session UI changes propagate to the running trainer)
+
+### engram_table_update
+
+Which rows of the Engram hash tables a training step updates: 0 = dense (every row, every step: momentum keeps moving a row on the steps after its last lookup, and decay, when on, shrinks every row every step), 1 = touched rows (only the rows the step's batch looks up, each by learning rate × Engram Table LR Multiplier × its gradient, with no momentum: a row moves only on steps that look it up, by exactly what dense does at momentum 0; every other row stays bit for bit; with Engram Table Weight Decay on, a row decays only when looked up). Without momentum a looked-up row's total movement is about 1 / (1 − momentum) times smaller than dense's at the same multiplier. Touched rows requires Engram Table Momentum off (refused otherwise). Every other trainable keeps momentum in both modes. The mode decides which training graph the trainer builds: a change applies at the next Play-and-Train start (the trainer is rebuilt with its state) or the next command-line run. No effect on a model without Engram.
+
+**Type:** Int · **Range:** 0..1 · **Default:** 0
+
+### engram_table_momentum
+
+Whether Engram hash tables keep momentum (on, default) or step without it (off: each table row steps by learning rate × Engram Table LR Multiplier × its clipped gradient, the update at momentum 0, and the tables keep no velocity). Every other trainable keeps momentum either way. Engram Table Update touched rows trains the tables without momentum, so it requires this off; the combination touched rows with momentum on is refused at a run start. Without momentum a gradient's total movement of a row is about 1 / (1 − momentum) times smaller than with it at the same multiplier. Decides the training graph: a change applies at the next Play-and-Train start (the trainer is rebuilt with its state; table velocity is dropped, or started at zero) or the next command-line run. No effect on a model without Engram.
+
+**Type:** Bool · **Range:** — · **Default:** true
 
 ### lr_warmup_steps
 
@@ -607,6 +655,36 @@ What the legal_mass_stall alarm (window median illegal mass above Legal-Mass Col
 ### training_health_action_bn_running_variance_jump
 
 What the bn_running_variance_jump alarm (a batch-norm channel's running variance at ≥ 10× its site's median that rose ≥ 10× above its lowest value in the previous 1,000 trainer steps — critical when the channel is at ≥ 100× — or the number of channels at ≥ 10× rising to at least twice, and at least 5 more than, its lowest in the previous 1,000 trainer steps; judged from the learning gate on) does besides logging: 0 = log only (default), 1 = also stop the run while it is active at critical, 2 = also stop the run while it is active at any severity. A stop ends a command-line run through its final save (exit status 35) and suspends GUI training.
+
+**Type:** Int · **Range:** 0..2 · **Default:** 0 · **Live-tunable** (mid-session UI changes propagate to the running trainer)
+
+### training_health_action_engram_memory_ignored
+
+What the engram_memory_ignored alarm (Engram models only: past warmup plus the learning grace, a branch's step-line window gate mean below 0.02 or its value projection's norm below 1e-4 — the memory never engaged; warning only; thresholds provisional) does besides logging: 0 = log only (default), 1 = also stop the run while it is active at critical, 2 = also stop the run while it is active at any severity. A stop ends a command-line run through its final save (exit status 35) and suspends GUI training.
+
+**Type:** Int · **Range:** 0..2 · **Default:** 0 · **Live-tunable** (mid-session UI changes propagate to the running trainer)
+
+### training_health_action_engram_memory_dominant
+
+What the engram_memory_dominant alarm (Engram models only: a branch's step-line window mean of the contribution ratio ‖α·v‖/‖h‖ above 1.0 on three step lines spanning at least 100 trainer steps — the memory louder than the trunk; warning only; thresholds provisional) does besides logging: 0 = log only (default), 1 = also stop the run while it is active at critical, 2 = also stop the run while it is active at any severity. A stop ends a command-line run through its final save (exit status 35) and suspends GUI training.
+
+**Type:** Int · **Range:** 0..2 · **Default:** 0 · **Live-tunable** (mid-session UI changes propagate to the running trainer)
+
+### training_health_action_engram_table_runaway
+
+What the engram_table_runaway alarm (Engram models only: a table's largest row norm at or above 50× its starting scale std·√width (warning), or any non-finite table value (critical), read on step lines; thresholds provisional) does besides logging: 0 = log only (default), 1 = also stop the run while it is active at critical, 2 = also stop the run while it is active at any severity. A stop ends a command-line run through its final save (exit status 35) and suspends GUI training.
+
+**Type:** Int · **Range:** 0..2 · **Default:** 0 · **Live-tunable** (mid-session UI changes propagate to the running trainer)
+
+### training_health_action_engram_gradient_dominance
+
+What the engram_gradient_dominance alarm (Engram models only: the tables' share of the squared global gradient norm above 0.5 on three step lines spanning at least 100 trainer steps — the global clip then throttles the trunk; warning only; thresholds provisional) does besides logging: 0 = log only (default), 1 = also stop the run while it is active at critical, 2 = also stop the run while it is active at any severity. A stop ends a command-line run through its final save (exit status 35) and suspends GUI training.
+
+**Type:** Int · **Range:** 0..2 · **Default:** 0 · **Live-tunable** (mid-session UI changes propagate to the running trainer)
+
+### training_health_action_engram_index_anomaly
+
+What the engram_index_anomaly alarm (Engram models only: in a step-line window, a head's distinct rows looked up below 1% of min(lookups, rows) (warning), or below half of min(64, rows) — fewer rows than one position's 64 distinct keys — or any index outside the table (critical): an indexing or hashing defect; thresholds provisional) does besides logging: 0 = log only (default), 1 = also stop the run while it is active at critical, 2 = also stop the run while it is active at any severity. A stop ends a command-line run through its final save (exit status 35) and suspends GUI training.
 
 **Type:** Int · **Range:** 0..2 · **Default:** 0 · **Live-tunable** (mid-session UI changes propagate to the running trainer)
 

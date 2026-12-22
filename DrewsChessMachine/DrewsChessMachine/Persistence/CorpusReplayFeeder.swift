@@ -18,6 +18,15 @@ import Foundation
 /// made — an illegal move, or any move after checkmate or stalemate — marks
 /// a game as corrupt, and that game is reported, never silently dropped.
 ///
+/// **With policy credits** (`PolicyMoveCredit.valueChange`) a game cannot go
+/// into the buffer as it is replayed: each move's credit needs the network's
+/// values of the positions after it, and evaluating game by game would leave
+/// the GPU nearly idle. So `feed` stages games and `flushPending` evaluates all
+/// of them together and appends them in the order they were fed. The caller
+/// flushes before anything samples the buffer; the buffer then holds the same
+/// positions in the same order as without credits, so the same batches are
+/// drawn.
+///
 /// Single-threaded by design: the offline runner feeds games sequentially, so
 /// the one reused encode scratch needs no synchronization.
 final class CorpusReplayFeeder {
@@ -32,12 +41,39 @@ final class CorpusReplayFeeder {
     /// separate games (each fresh `ActiveGame` resets its intra-worker index).
     private var gameCounter: UInt16 = 0
 
+    /// What evaluates positions for policy credits; nil when the run stores
+    /// none, and every game is then appended by `feed` itself.
+    private let creditValues: PolicyCreditValueNetwork?
+    /// Games replayed and waiting for `flushPending`, in feed order, with the
+    /// full network inputs of their positions one after another. Always empty
+    /// without `creditValues`.
+    private var pendingGames: [ReplayedGame] = []
+    private var pendingPlanes: [Float] = []
+    /// Positions staged by `feed` and not yet in the buffer.
+    private(set) var pendingPositions = 0
+    /// `flushPendingIfFull`'s limit: two of the value network's largest
+    /// batches, so a bulk feed keeps the GPU busy without holding every
+    /// game's planes at once.
+    private static let pendingPositionsPerFlush = 8192
+
+    private struct ReplayedGame {
+        let active: ActiveGame
+        let result: GameResult
+        let positions: Int
+        /// The game's result from the side that made the last move.
+        let lastMoverOutcome: Float
+    }
+
+    /// `creditValues`: what evaluates the fed positions when the run trains on
+    /// policy credits; nil stores none.
     init(network: ChessMPSNetwork,
          buffer: ReplayBuffer,
-         schedule: SamplingSchedule = .selfPlay) {
+         schedule: SamplingSchedule = .selfPlay,
+         creditValues: PolicyCreditValueNetwork? = nil) {
         self.network = network
         self.buffer = buffer
         self.schedule = schedule
+        self.creditValues = creditValues
         self.tensorLength = BoardEncoder.tensorLength(for: network.inputEncoding)
         self.scratch = UnsafeMutablePointer<Float>.allocate(capacity: tensorLength)
         self.scratch.initialize(repeating: 0, count: tensorLength)
@@ -52,6 +88,8 @@ final class CorpusReplayFeeder {
     /// it. A rejected game contributes no positions: its staged plies are
     /// discarded with its `ActiveGame`, so a half-replayed game never reaches
     /// the buffer.
+    ///
+    /// With policy credits the game is only staged; see `flushPending`.
     func feed(_ game: GameRecord) -> CorpusReplayFeedOutcome {
         guard !game.moves.isEmpty else { return .skippedEmpty }
         // Standard-start games only for now; a FEN setup would need a FEN
@@ -73,10 +111,13 @@ final class CorpusReplayFeeder {
         gameCounter = gameCounter &+ 1
 
         let encoding = network.inputEncoding
+        let pendingPlanesBeforeGame = pendingPlanes.count
         var ply = 0
+        var lastMover = PieceColor.white
         for move in game.moves {
             let state = engine.state
             let sideToMove = state.currentPlayer
+            lastMover = sideToMove
             BoardEncoder.encode(
                 state,
                 history: engine.recentStates,
@@ -98,22 +139,72 @@ final class CorpusReplayFeeder {
                 samplingTau: schedule.tau(forPly: ply),
                 materialCount: materialCount
             )
+            if creditValues != nil {
+                pendingPlanes.append(contentsOf: UnsafeBufferPointer(start: scratch, count: tensorLength))
+            }
             do {
                 try engine.applyMoveAndAdvance(move)
             } catch {
+                pendingPlanes.removeLast(pendingPlanes.count - pendingPlanesBeforeGame)
                 return .rejected(ply: ply, error: error)
             }
             ply += 1
         }
 
         let result = Self.gameResult(for: game.outcome)
-        // `flush` returns nil only for a game with no recorded plies, and every
-        // move above recorded one before it was applied — so nil here is a
-        // defect in this function, not a property of the corpus.
-        guard let flushed = active.flush(buffer: buffer, result: result) else {
-            preconditionFailure("CorpusReplayFeeder: flush of a fully replayed \(game.moves.count)-move game appended nothing")
+        let whiteOutcome = ActiveGame.whiteOutcome(of: result)
+        let replayed = ReplayedGame(active: active, result: result, positions: ply,
+                                    lastMoverOutcome: lastMover == .white ? whiteOutcome : -whiteOutcome)
+        if creditValues == nil {
+            append(replayed, policyCreditsByPly: nil)
+        } else {
+            pendingGames.append(replayed)
+            pendingPositions += replayed.positions
         }
-        return .fed(positions: flushed.positions)
+        return .fed(positions: replayed.positions)
+    }
+
+    /// Evaluates every staged game's positions, computes their policy credits
+    /// and appends the games to the buffer in feed order. Nothing is appended
+    /// when the evaluation throws. Does nothing without staged games.
+    func flushPending() async throws {
+        guard let creditValues, !pendingGames.isEmpty else { return }
+        let values = try await creditValues.values(ofPositions: pendingPositions, planes: pendingPlanes)
+        var firstPosition = 0
+        for game in pendingGames {
+            let credits = PolicyMoveCreditSettings.lambdaReturns(
+                values: Array(values[firstPosition..<(firstPosition + game.positions)]),
+                lambda: creditValues.lambda, lastMoverOutcome: game.lastMoverOutcome)
+            creditValues.record(credits)
+            append(game, policyCreditsByPly: credits)
+            firstPosition += game.positions
+        }
+        pendingGames.removeAll(keepingCapacity: true)
+        pendingPlanes.removeAll(keepingCapacity: true)
+        pendingPositions = 0
+    }
+
+    /// `buffer.count` as it will be once the staged games are flushed. A feed
+    /// that stops at a fill level reads this, so it stops at the same game
+    /// with and without policy credits, a full ring included.
+    var bufferCountOnceFlushed: Int { min(buffer.count + pendingPositions, buffer.capacity) }
+
+    /// `flushPending` once enough positions are staged for full batches, so a
+    /// long feed never holds more than that; it must still end with
+    /// `flushPending`.
+    func flushPendingIfFull() async throws {
+        guard pendingPositions >= Self.pendingPositionsPerFlush else { return }
+        try await flushPending()
+    }
+
+    private func append(_ game: ReplayedGame, policyCreditsByPly: [Float]?) {
+        // `flush` returns nil only for a game with no recorded plies, and
+        // `feed` recorded one for every move before applying it — so nil here
+        // is a defect in this class, not a property of the corpus.
+        guard let flushed = game.active.flush(buffer: buffer, result: game.result, policyCreditsByPly: policyCreditsByPly),
+              flushed.positions == game.positions else {
+            preconditionFailure("CorpusReplayFeeder: a fully replayed \(game.positions)-move game was not appended whole")
+        }
     }
 
     /// The corpus stores only an objective W/D/L outcome; map it to a
@@ -131,7 +222,8 @@ final class CorpusReplayFeeder {
 
 /// What `CorpusReplayFeeder.feed` did with one recorded game.
 enum CorpusReplayFeedOutcome {
-    /// Every position was appended to the replay buffer.
+    /// Every position was appended to the replay buffer, or — on a feeder
+    /// that computes policy credits — staged for the next `flushPending`.
     case fed(positions: Int)
     /// The game has no moves.
     case skippedEmpty

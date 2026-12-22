@@ -1,7 +1,7 @@
 # Move-credit signal: judge a move by what happened next, not by who won
 
-**Status:** proposed 2026-12-22 (plan requested by the owner). Nothing is implemented and no run is started; each phase
-from 1 on waits for the owner's go-ahead.
+**Status:** phases 1–4 approved by the owner on 2026-12-22 ("go ahead with changes and run alongside"); phase 1 is
+implemented. Phase 5 (self-play) still needs its own go-ahead.
 
 ## 1. The idea
 
@@ -199,7 +199,10 @@ Plain cross-entropy is not an option there: it would teach the network to copy i
 
 ## 10. Owner decisions
 
-1. **Phase 1 code:** go or no-go.
-2. **GPU time for phase 3,** about 14–17 h alone: after the current R-k15 run, or beside it.
-3. **Stockfish as a referee in evaluation only:** acceptable, or drop those measurements. The primary measure does not
-   use it.
+Answered by the owner on 2026-12-22:
+
+1. **Phase 1 code:** go.
+2. **GPU time for phase 3:** beside the current R-k15 run.
+3. **Stockfish:** always allowed to measure how DCM is doing, never to change training in any way.
+
+Open: **phase 5 (self-play)**, after phase 4's result.

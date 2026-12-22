@@ -46,6 +46,9 @@ enum ChessTrainerError: LocalizedError {
     /// `lossGradients` was given a malformed batch, or its pass returned
     /// something it cannot read.
     case lossGradientBatchMalformed(String)
+    /// A step under `PolicyMoveCredit.valueChange` sampled a position with no
+    /// finite policy credit: it was fed without one, or restored from a file.
+    case policyCreditNotFinite(batchPosition: Int, credit: Float)
 
     var errorDescription: String? {
         switch self {
@@ -80,6 +83,10 @@ enum ChessTrainerError: LocalizedError {
             return "Engram touched-rows training graph: \(detail)"
         case .lossGradientBatchMalformed(let detail):
             return "loss gradients: \(detail)"
+        case .policyCreditNotFinite(let batchPosition, let credit):
+            return "\(PolicyMoveCreditParameter.id) = \(PolicyMoveCredit.valueChange.rawValue) "
+                + "(\(PolicyMoveCredit.valueChange.logToken)): position \(batchPosition) of the sampled batch has policy "
+                + "credit \(credit), so it was fed without one; the step was not trained"
         }
     }
 }
@@ -371,6 +378,15 @@ struct TrainStepTiming: Sendable {
     /// "not measured") only keeps memberwise construction that predates it
     /// compiling; the trainer always sets it.
     var advantageMeanSquare: Float = .nan
+    /// Batch mean of the weight the policy loss put on the played move's
+    /// cross-entropy (`max(0, A/rms)`, or 1 under `PolicyMoveCredit.uniform`)
+    /// and on the negative branch (`max(0, −A/rms)`; 0 under `uniform` and
+    /// with `negative_advantage_policy_loss` off). Their sum is how
+    /// hard the average position pushes the policy, which differs between
+    /// credit modes at one `policy_loss_weight`. Diagnostic-step only, like
+    /// `policyLogitMean`.
+    var policyWeightUpMean: Float = .nan
+    var policyWeightDownMean: Float = .nan
     /// Per Engram branch, in configuration order: the gate α's batch mean,
     /// spread and closed / open fractions, and the contribution ratio
     /// ‖α·v‖ / ‖h‖ over squares (`EngramBranchStepStatistics`). Read back on
@@ -1698,6 +1714,23 @@ final class ChessTrainer: @unchecked Sendable {
     }
     private let _negativeAdvantagePolicyLoss: SyncBox<NegativeAdvantagePolicyLoss>
 
+    /// What the policy loss measures a played move against the position's
+    /// value with (`PolicyMoveCredit`). The value loss never reads it.
+    ///
+    /// - `.gameResult`: the outcome `z`, after the draw-penalty rewrite.
+    /// - `.valueChange`: the credit stored beside each sampled position; a
+    ///   position without one fails the step before any GPU work
+    ///   (`ChessTrainerError.policyCreditNotFinite`).
+    /// - `.uniform`: every position weighs 1, no negative branch.
+    ///
+    /// Not live-tunable (the stored credits belong to one mode); lock-boxed
+    /// because `TrainerHyperparameters.apply` writes it off this queue.
+    var policyMoveCredit: PolicyMoveCreditSettings {
+        get { _policyMoveCredit.value }
+        set { _policyMoveCredit.value = newValue }
+    }
+    private let _policyMoveCredit: SyncBox<PolicyMoveCreditSettings>
+
     /// Learning-rate multiplier for the Engram hash tables only
     /// (`engram_table_lr_multiplier`): each table's step uses
     /// `lr · multiplier`, every other trainable exactly `lr`. Fed each step
@@ -1865,7 +1898,10 @@ final class ChessTrainer: @unchecked Sendable {
                 floatsPerBoard: floatsPerBoard,
                 boards: Array(UnsafeBufferPointer(start: boards, count: batchSize * floatsPerBoard)),
                 moves: Array(UnsafeBufferPointer(start: moves, count: batchSize)),
-                outcomes: Array(UnsafeBufferPointer(start: zs, count: batchSize)))
+                outcomes: Array(UnsafeBufferPointer(start: zs, count: batchSize)),
+                policyCredits: self.policyMoveCredit.mode == .valueChange
+                    ? self.replayBatchPolicyCredits.map { Array(UnsafeBufferPointer(start: $0, count: batchSize)) }
+                    : nil)
         }
     }
 
@@ -2009,6 +2045,8 @@ final class ChessTrainer: @unchecked Sendable {
     private let networkBox: SyncBox<ChessNetwork>
     private var movePlayedPlaceholder: MPSGraphTensor   // [batch] int32
     private var zPlaceholder: MPSGraphTensor            // [batch, 1] float
+    private var policyCreditPlaceholder: MPSGraphTensor // [batch, 1] float — the advantage's credit
+    private var policyUniformWeightPlaceholder: MPSGraphTensor // [1] scalar float (PolicyMoveCredit.graphUniformWeight: 0/1)
     private var vBaselinePlaceholder: MPSGraphTensor    // [batch, 1] float
     private var legalMaskPlaceholder: MPSGraphTensor
     private var lrPlaceholder: MPSGraphTensor           // [] scalar float
@@ -2243,6 +2281,10 @@ final class ChessTrainer: @unchecked Sendable {
     /// Scalar batch mean of the value head's per-position mean logit,
     /// before centering. Same role as `policyLogitMeanTensor`.
     private var valueLogitMeanTensor: MPSGraphTensor
+    /// Batch means of the policy loss's two per-position weights
+    /// (`TrainStepTiming.policyWeightUpMean` / `policyWeightDownMean`).
+    private var policyWeightUpMeanTensor: MPSGraphTensor
+    private var policyWeightDownMeanTensor: MPSGraphTensor
     /// The training step's assigns (SGD weights, velocities, masters, BN
     /// running stats) — everything except the dropout-RNG advance, which
     /// every step issues as its own pass (`advanceDropoutRNG`).
@@ -2306,6 +2348,8 @@ final class ChessTrainer: @unchecked Sendable {
     private var momentumTensorData: MPSGraphTensorData
     private var negativeAdvantagePolicyLossSelectorNDArray: MPSNDArray
     private var negativeAdvantagePolicyLossSelectorTensorData: MPSGraphTensorData
+    private var policyUniformWeightNDArray: MPSNDArray
+    private var policyUniformWeightTensorData: MPSGraphTensorData
 
     /// Pre-allocated ND-array-backed tensor data for the three training
     /// placeholders at a given batch size, plus the pre-built
@@ -2324,6 +2368,8 @@ final class ChessTrainer: @unchecked Sendable {
         let moveTD: MPSGraphTensorData
         let zND: MPSNDArray
         let zTD: MPSGraphTensorData
+        let policyCreditND: MPSNDArray
+        let policyCreditTD: MPSGraphTensorData
         let vBaselineND: MPSNDArray
         let vBaselineTD: MPSGraphTensorData
         let legalMaskND: MPSNDArray
@@ -2480,7 +2526,9 @@ final class ChessTrainer: @unchecked Sendable {
     private static let lossReadbackSlotPolicyLogitMean: Int = 27
     private static let lossReadbackSlotValueLogitMean: Int = 28
     private static let lossReadbackSlotAdvantageMeanSquare: Int = 29
-    private static let lossReadbackSlotCount: Int = 30
+    private static let lossReadbackSlotPolicyWeightUpMean: Int = 30
+    private static let lossReadbackSlotPolicyWeightDownMean: Int = 31
+    private static let lossReadbackSlotCount: Int = 32
 
     /// Reusable host-side staging buffers for replay-buffer samples.
     /// The trainer owns these buffers so real-data training can hop
@@ -2490,6 +2538,9 @@ final class ChessTrainer: @unchecked Sendable {
     private var replayBatchBoards: UnsafeMutablePointer<Float>?
     private var replayBatchMoves: UnsafeMutablePointer<Int32>?
     private var replayBatchZs: UnsafeMutablePointer<Float>?
+    /// The sampled positions' stored credits; filled only by a step under
+    /// `PolicyMoveCredit.valueChange`.
+    private var replayBatchPolicyCredits: UnsafeMutablePointer<Float>?
     private var replayBatchLegalMasks: UnsafeMutablePointer<Float>?
 
     // Per-position observability metadata staging buffers — populated
@@ -2600,6 +2651,10 @@ final class ChessTrainer: @unchecked Sendable {
         negativeAdvantagePolicyLoss: NegativeAdvantagePolicyLoss = NegativeAdvantagePolicyLoss(
             persistedRawValue: NegativeAdvantagePolicyLossParameter.declaredDefault
         ),
+        policyMoveCredit: PolicyMoveCreditSettings = PolicyMoveCreditSettings(
+            mode: PolicyMoveCredit(persistedRawValue: PolicyMoveCreditParameter.declaredDefault),
+            lambda: PolicyMoveCreditLambda.declaredDefault
+        ),
         sqrtBatchScalingForLR: Bool = SqrtBatchScalingLR.declaredDefault,
         lrWarmupSteps: Int = LRWarmupSteps.declaredDefault,
         arch: NetworkArchitecture = .current,
@@ -2628,6 +2683,7 @@ final class ChessTrainer: @unchecked Sendable {
         self.valueLabelSmoothingEpsilon = valueLabelSmoothingEpsilon
         self.momentumCoeff = momentumCoeff
         self._negativeAdvantagePolicyLoss = SyncBox(negativeAdvantagePolicyLoss)
+        self._policyMoveCredit = SyncBox(policyMoveCredit)
         self.sqrtBatchScalingForLR = sqrtBatchScalingForLR
         self.lrWarmupSteps = lrWarmupSteps
         self.arch = arch
@@ -2659,6 +2715,8 @@ final class ChessTrainer: @unchecked Sendable {
         }
         self.movePlayedPlaceholder = built.movePlayed
         self.zPlaceholder = built.z
+        self.policyCreditPlaceholder = built.policyCredit
+        self.policyUniformWeightPlaceholder = built.policyUniformWeight
         self.vBaselinePlaceholder = built.vBaseline
         self.legalMaskPlaceholder = built.legalMask
         self.lrPlaceholder = built.lr
@@ -2734,6 +2792,8 @@ final class ChessTrainer: @unchecked Sendable {
         self.parameterDynamics = built.parameterDynamics
         self.policyLogitMeanTensor = built.policyLogitMean
         self.valueLogitMeanTensor = built.valueLogitMean
+        self.policyWeightUpMeanTensor = built.policyWeightUpMean
+        self.policyWeightDownMeanTensor = built.policyWeightDownMean
         self.trainingStepAssignOps = built.assignOps
         // Experiment: when the working-weight sync is split out of the fused
         // executable, build the separate `working = cast(master)` assigns here
@@ -2813,6 +2873,10 @@ final class ChessTrainer: @unchecked Sendable {
         negativeAdvantagePolicyLossSelectorND.label = "trainer.scalar.negativeAdvantagePolicyLossSelector (init)"
         self.negativeAdvantagePolicyLossSelectorNDArray = negativeAdvantagePolicyLossSelectorND
         self.negativeAdvantagePolicyLossSelectorTensorData = MPSGraphTensorData(negativeAdvantagePolicyLossSelectorND)
+        let policyUniformWeightND = MPSNDArray(device: net.metalDevice, descriptor: scalarFeedDesc)
+        policyUniformWeightND.label = "trainer.scalar.policyUniformWeight (init)"
+        self.policyUniformWeightNDArray = policyUniformWeightND
+        self.policyUniformWeightTensorData = MPSGraphTensorData(policyUniformWeightND)
 
         let lossPtr = UnsafeMutablePointer<Float>.allocate(
             capacity: Self.lossReadbackSlotCount
@@ -2848,6 +2912,10 @@ final class ChessTrainer: @unchecked Sendable {
             ptr.deallocate()
         }
         if let ptr = replayBatchZs {
+            ptr.deinitialize(count: replayBatchCapacity)
+            ptr.deallocate()
+        }
+        if let ptr = replayBatchPolicyCredits {
             ptr.deinitialize(count: replayBatchCapacity)
             ptr.deallocate()
         }
@@ -2982,6 +3050,8 @@ final class ChessTrainer: @unchecked Sendable {
         }
         self.movePlayedPlaceholder = built.movePlayed
         self.zPlaceholder = built.z
+        self.policyCreditPlaceholder = built.policyCredit
+        self.policyUniformWeightPlaceholder = built.policyUniformWeight
         self.vBaselinePlaceholder = built.vBaseline
         self.legalMaskPlaceholder = built.legalMask
         self.lrPlaceholder = built.lr
@@ -3057,6 +3127,8 @@ final class ChessTrainer: @unchecked Sendable {
         self.parameterDynamics = built.parameterDynamics
         self.policyLogitMeanTensor = built.policyLogitMean
         self.valueLogitMeanTensor = built.valueLogitMean
+        self.policyWeightUpMeanTensor = built.policyWeightUpMean
+        self.policyWeightDownMeanTensor = built.policyWeightDownMean
         self.trainingStepAssignOps = built.assignOps
         // Rebuild the split working-sync ops against the fresh network (stale
         // ops from the previous net must not be reused).
@@ -3113,6 +3185,9 @@ final class ChessTrainer: @unchecked Sendable {
         self.negativeAdvantagePolicyLossSelectorNDArray = MPSNDArray(device: net.metalDevice, descriptor: scalarFeedDesc)
         self.negativeAdvantagePolicyLossSelectorNDArray.label = "trainer.scalar.negativeAdvantagePolicyLossSelector (reset)"
         self.negativeAdvantagePolicyLossSelectorTensorData = MPSGraphTensorData(negativeAdvantagePolicyLossSelectorNDArray)
+        self.policyUniformWeightNDArray = MPSNDArray(device: net.metalDevice, descriptor: scalarFeedDesc)
+        self.policyUniformWeightNDArray.label = "trainer.scalar.policyUniformWeight (reset)"
+        self.policyUniformWeightTensorData = MPSGraphTensorData(policyUniformWeightNDArray)
         // The cached ND arrays were allocated against the old network's
         // device and are keyed by batch size against the old graph's
         // placeholders. Drop the cache so the first trainStep after
@@ -3606,6 +3681,11 @@ final class ChessTrainer: @unchecked Sendable {
     ) throws -> (
         movePlayed: MPSGraphTensor,
         z: MPSGraphTensor,
+        /// What the advantage measures the played move with, `[batch, 1]`.
+        policyCredit: MPSGraphTensor,
+        /// 1: every position weighs 1 and no negative branch; 0: the
+        /// advantage weights. Shape `[1]`.
+        policyUniformWeight: MPSGraphTensor,
         vBaseline: MPSGraphTensor,
         legalMask: MPSGraphTensor, // legal moves mask
         lr: MPSGraphTensor,
@@ -3685,6 +3765,10 @@ final class ChessTrainer: @unchecked Sendable {
         /// Batch mean of the per-position mean value logit, before
         /// centering — the value head's shared offset. Scalar.
         valueLogitMean: MPSGraphTensor,
+        /// Batch means of the policy loss's per-position weights on the
+        /// played move's cross-entropy and on the negative branch. Scalars.
+        policyWeightUpMean: MPSGraphTensor,
+        policyWeightDownMean: MPSGraphTensor,
         /// The Engram tables' learning-rate multiplier and decay-coefficient
         /// placeholders; nil when the network has no Engram table.
         engramTableLRMultiplier: MPSGraphTensor?,
@@ -3761,6 +3845,21 @@ final class ChessTrainer: @unchecked Sendable {
             shape: [-1, 1],
             dataType: lossDType,
             name: "z_outcome"
+        )
+        // The credit the policy advantage measures the played move with
+        // (`PolicyMoveCredit`). Its own input, beside `z`, because only the
+        // policy loss may see it: the value loss and the outcome-split
+        // diagnostics stay on the game result. A leaf like `vBaseline`, so
+        // no gradient reaches the values it was computed from.
+        let policyCredit = graph.placeholder(
+            shape: [-1, 1],
+            dataType: lossDType,
+            name: "policy_credit"
+        )
+        let policyUniformWeight = graph.placeholder(
+            shape: [1],
+            dataType: lossDType,
+            name: "policy_uniform_weight"
         )
         // vBaseline: the value-head's own prediction of this position,
         // fed as a placeholder so autodiff can't walk back into the value
@@ -4077,7 +4176,9 @@ final class ChessTrainer: @unchecked Sendable {
         // standard REINFORCE-with-baseline literature, with zero bias:
         // the baseline only has to be a function of state, which the
         // network's own value estimate is.
-        let advantage = graph.subtraction(z, vBaseline, name: "advantage")
+        // The advantage's credit is `z` itself unless the run trains on
+        // stored credits (`PolicyMoveCredit`).
+        let advantage = graph.subtraction(policyCredit, vBaseline, name: "advantage")
         // Per-batch advantage standardization: `A / RMS(A)`
         // before multiplying into the policy loss. Stabilizes the
         // policy-gradient magnitude batch-to-batch.
@@ -4096,7 +4197,7 @@ final class ChessTrainer: @unchecked Sendable {
         // correctly scales the update regardless of systematic bias.
         //
         // MPSGraph has no stopGradient — but advantage is a pure
-        // function of placeholders (`z`, `vBaseline`), so no gradient
+        // function of placeholders (`policyCredit`, `vBaseline`), so no gradient
         // path flows through `rms` back into trainable variables.
         // That's what makes this the "safe" standardization:
         // it adjusts the forward value used as the REINFORCE weight,
@@ -4174,35 +4275,25 @@ final class ChessTrainer: @unchecked Sendable {
         // well as wins" diagnostic. Its magnitude depends on the form:
         // the complement CE settles near the complement-target entropy
         // (several nats), the unlikelihood near 0.
-        let zeroForAdvantage = graph.constant(0.0, dataType: lossDType)
-        let advantageNegated = graph.negative(
-            with: advantageNormalized,
-            name: "advantage_negated"
+        let signedAdvantagePolicy = HeadLossGraph.advantageWeightedPolicyLoss(
+            graph: graph,
+            advantage: advantageNormalized,
+            uniformWeight: policyUniformWeight,
+            playedMoveLoss: negLogProb,
+            negativeBranchLoss: negativeBranchPerPosition
         )
-        let advantagePositivePart = graph.maximum(
-            advantageNormalized,
-            zeroForAdvantage,
-            name: "advantage_positive_part"
-        )
-        let advantageNegativePart = graph.maximum(
-            advantageNegated,
-            zeroForAdvantage,
-            name: "advantage_negative_part"
-        )
-        let policyTermPositive = graph.multiplication(
-            advantagePositivePart,
-            negLogProb,
-            name: "policy_term_positive"
-        )
-        let policyTermNegative = graph.multiplication(
-            advantageNegativePart,
-            negativeBranchPerPosition,
-            name: "policy_term_negative"
-        )
-        let weightedCE = graph.addition(
-            policyTermPositive,
-            policyTermNegative,
-            name: "adv_weighted_ce"
+        let weightedCE = signedAdvantagePolicy.lossPerPosition
+        let policyWeightUpMeanTensor = graph.mean(of: signedAdvantagePolicy.weightUp, axes: [0, 1], name: "policy_weight_up_mean")
+        // With the negative branch off, nothing is pushed down whatever the
+        // advantage says, so the reported weight is 0.
+        let policyWeightDownMeanTensor = graph.mean(
+            of: graph.multiplication(
+                signedAdvantagePolicy.weightDown,
+                HeadLossGraph.negativeBranchEnabled(
+                    graph: graph, selector: negativeAdvantagePolicyLossSelectorTensor, name: "policy_weight_down_enabled"),
+                name: "policy_weight_down_applied"),
+            axes: [0, 1],
+            name: "policy_weight_down_mean"
         )
         let policyLoss = graph.mean(
             of: weightedCE,
@@ -4761,7 +4852,7 @@ final class ChessTrainer: @unchecked Sendable {
 
         // --- Advantage-distribution scalars (diagnostic) ---
         //
-        // `advantage` is the [batch, 1] per-position `z − vBaseline`
+        // `advantage` is the [batch, 1] per-position `credit − vBaseline`
         // term that weights the policy loss. Its distribution tells
         // us whether the baseline is absorbing outcome variance
         // (advantageMean near 0, small std = good) or biasing
@@ -5577,7 +5668,7 @@ final class ChessTrainer: @unchecked Sendable {
         let engramBranchStatisticsTensor = Self.buildEngramBranchStatistics(network.engramBranchTensors, graph: graph)
 
         return (
-            movePlayed, z, vBaseline, legalMask,
+            movePlayed, z, policyCredit, policyUniformWeight, vBaseline, legalMask,
             lrTensor, entropyCoeffTensor, weightDecayTensor, gradClipMaxNormTensor, policyLossWeightTensor,
             valueLossWeightTensor,
             illegalMassWeightTensor,
@@ -5608,6 +5699,7 @@ final class ChessTrainer: @unchecked Sendable {
             velocityGlobalNormTensor,
             parameterDynamics,
             policyLogitMeanTensor, valueLogitMeanTensor,
+            policyWeightUpMeanTensor, policyWeightDownMeanTensor,
             engramTableLRMultiplierTensor, engramTableWeightDecayTensor,
             engramValueProjectionWeightDecayTensor, engramKeyProjectionWeightDecayTensor,
             engramBranchStatisticsTensor,
@@ -5703,7 +5795,8 @@ final class ChessTrainer: @unchecked Sendable {
                             return try Self.withOptionalBuffer(engramIndices) { indexPointer in
                                 try buildFeeds(BatchFeedsInput(
                                     batchSize: batchSize, boards: boardPointer, moves: movePointer,
-                                    zs: UnsafePointer(outcomePointer), vBaselines: nil, legalMasks: maskPointer,
+                                    zs: UnsafePointer(outcomePointer), policyCredits: UnsafePointer(outcomePointer),
+                                    vBaselines: nil, legalMasks: maskPointer,
                                     engramIndices: indexPointer, gradientCapFeed: gradClipMaxNorm))
                             }
                         }
@@ -6239,6 +6332,9 @@ final class ChessTrainer: @unchecked Sendable {
                                     boards: boardsBase,
                                     moves: movesBase,
                                     zs: zsBase,
+                                    // Synthetic positions have no game to
+                                    // compute a credit from.
+                                    policyCredits: zsBase,
                                     vBaselines: vBaseBase,
                                     legalMasks: legalMasksBase,
                                     engramIndices: engramIndices,
@@ -6302,6 +6398,9 @@ final class ChessTrainer: @unchecked Sendable {
             /// onto `TrainStepTiming` for the rolling chart windows.
             let sampledBatchMeanGameLength: Double
             let sampledBatchDrawFraction: Double
+            /// Whether phase 3 trains on the credits this phase sampled, or
+            /// on the outcomes: one read of the setting for the whole step.
+            let trainsOnStoredCredits: Bool
         }
         let phase1: Phase1? = try await enqueue { [batchSize] in
             try self.network.requireLoadedWeights("trainStep")
@@ -6311,6 +6410,7 @@ final class ChessTrainer: @unchecked Sendable {
                 let boards = self.replayBatchBoards,
                 let moves = self.replayBatchMoves,
                 let zs = self.replayBatchZs,
+                let policyCredits = self.replayBatchPolicyCredits,
                 let plies = self.replayBatchPlies,
                 let gameLengths = self.replayBatchGameLengths,
                 let taus = self.replayBatchTaus,
@@ -6333,6 +6433,7 @@ final class ChessTrainer: @unchecked Sendable {
             // fall back to a fixed cadence when it's 0 so the step lines and
             // the entropy alarms never lose their inputs.
             let includeDiagnostics = Self.isDiagnosticsStep(trainerStep: nextStep, batchStatsInterval: interval)
+            let trainsOnStoredCredits = self.policyMoveCredit.mode == .valueChange
             let didSample = replayBuffer.sample(
                 count: batchSize,
                 intoBoards: boards,
@@ -6343,10 +6444,19 @@ final class ChessTrainer: @unchecked Sendable {
                 taus: isStatsStep ? taus : nil,
                 hashes: isStatsStep ? hashes : nil,
                 workerGameIds: isStatsStep ? workerGameIds : nil,
-                materialCounts: isStatsStep ? materials : nil
+                materialCounts: isStatsStep ? materials : nil,
+                policyCredits: trainsOnStoredCredits ? policyCredits : nil
             )
             guard didSample else { return nil }
             self.lastSampledBatchSize = batchSize
+            // Before any GPU work: a position fed without a credit would
+            // turn the whole batch's normalization, and then the weights,
+            // non-finite.
+            if trainsOnStoredCredits {
+                for position in 0..<batchSize where !policyCredits[position].isFinite {
+                    throw ChessTrainerError.policyCreditNotFinite(batchPosition: position, credit: policyCredits[position])
+                }
+            }
             // Realized composition of the batch this step just drew, for the
             // rolling sampled-batch chart windows (mean game length + draw
             // rate). `lastSamplingResult()` is populated on EVERY sample — the
@@ -6441,7 +6551,8 @@ final class ChessTrainer: @unchecked Sendable {
                 isStatsStep: isStatsStep,
                 includeDiagnostics: includeDiagnostics,
                 sampledBatchMeanGameLength: sampledBatchMeanGameLength,
-                sampledBatchDrawFraction: sampledBatchDrawFraction
+                sampledBatchDrawFraction: sampledBatchDrawFraction,
+                trainsOnStoredCredits: trainsOnStoredCredits
             )
         }
         guard let phase1 else { return nil }
@@ -6486,7 +6597,8 @@ final class ChessTrainer: @unchecked Sendable {
         let sampledBatchDrawFraction = phase1.sampledBatchDrawFraction
         let boardsForHash = phase1.boardsCopy
         let engramIndices = phase1.engramIndices
-        return try await enqueue { [batchSize, vBaselineHandoff, freshBaselineMs, dispatchedAtPhase3, isStatsStep, includeDiagnostics, sampledBatchMeanGameLength, sampledBatchDrawFraction, boardsForHash, engramIndices] in
+        let trainsOnStoredCredits = phase1.trainsOnStoredCredits
+        return try await enqueue { [batchSize, vBaselineHandoff, freshBaselineMs, dispatchedAtPhase3, isStatsStep, includeDiagnostics, sampledBatchMeanGameLength, sampledBatchDrawFraction, boardsForHash, engramIndices, trainsOnStoredCredits] in
             let phase3Start = CFAbsoluteTimeGetCurrent()
             let phase3QueueWaitMs = (phase3Start - dispatchedAtPhase3) * 1000
             let totalStart = phase3Start
@@ -6496,6 +6608,7 @@ final class ChessTrainer: @unchecked Sendable {
                 let boards = self.replayBatchBoards,
                 let moves = self.replayBatchMoves,
                 let zs = self.replayBatchZs,
+                let policyCredits = self.replayBatchPolicyCredits,
                 let masks = self.replayBatchLegalMasks
             else {
                 preconditionFailure("ChessTrainer staging buffers vanished between phases")
@@ -6641,6 +6754,9 @@ final class ChessTrainer: @unchecked Sendable {
                     boards: UnsafePointer(boards),
                     moves: UnsafePointer(moves),
                     zs: UnsafePointer(zs),
+                    // The outcomes after the draw-penalty rewrite above, or
+                    // the credits phase 1 sampled with the batch.
+                    policyCredits: UnsafePointer(trainsOnStoredCredits ? policyCredits : zs),
                     vBaselines: nil,   // fed via GPU→GPU handoff; bound in runPreparedStep
                     legalMasks: UnsafePointer(masks),
                     engramIndices: engramIndicesPointer,
@@ -6839,6 +6955,8 @@ final class ChessTrainer: @unchecked Sendable {
                 policyLogitMean: baseTiming.policyLogitMean,
                 valueLogitMean: baseTiming.valueLogitMean,
                 advantageMeanSquare: baseTiming.advantageMeanSquare,
+                policyWeightUpMean: baseTiming.policyWeightUpMean,
+                policyWeightDownMean: baseTiming.policyWeightDownMean,
                 engramBranchStatistics: baseTiming.engramBranchStatistics
             )
         }
@@ -7095,6 +7213,10 @@ final class ChessTrainer: @unchecked Sendable {
             ptr.deinitialize(count: replayBatchCapacity)
             ptr.deallocate()
         }
+        if let ptr = replayBatchPolicyCredits {
+            ptr.deinitialize(count: replayBatchCapacity)
+            ptr.deallocate()
+        }
         if let ptr = replayBatchLegalMasks {                              // <-- add
             ptr.deinitialize(count: replayBatchCapacity * ChessNetwork.policySize)
             ptr.deallocate()
@@ -7138,6 +7260,10 @@ final class ChessTrainer: @unchecked Sendable {
         let newZs = UnsafeMutablePointer<Float>.allocate(capacity: needed)
         newZs.initialize(repeating: 0, count: needed)
         replayBatchZs = newZs
+
+        let newPolicyCredits = UnsafeMutablePointer<Float>.allocate(capacity: needed)
+        newPolicyCredits.initialize(repeating: ReplayBuffer.policyCreditNotComputed, count: needed)
+        replayBatchPolicyCredits = newPolicyCredits
 
         let maskFloats = needed * ChessNetwork.policySize                 // <-- add
         let newMasks = UnsafeMutablePointer<Float>.allocate(capacity: maskFloats)
@@ -8098,6 +8224,10 @@ final class ChessTrainer: @unchecked Sendable {
         let boards: UnsafePointer<Float>
         let moves: UnsafePointer<Int32>
         let zs: UnsafePointer<Float>
+        /// What the policy advantage measures the played move with: the
+        /// sampled credits under `PolicyMoveCredit.valueChange`, `zs` itself
+        /// otherwise.
+        let policyCredits: UnsafePointer<Float>
         /// `nil` on the real-data path: the vBaseline is supplied as a GPU buffer
         /// (the value-only forward's output) and bound directly in
         /// `runPreparedStep`, so there is no CPU vBaseline to stage. Non-nil only
@@ -8185,6 +8315,7 @@ final class ChessTrainer: @unchecked Sendable {
             * ChessNetwork.boardSize
         writeRealValuedFeed(cached.boardND, from: input.boards, count: boardElementCount, staging: cached.boardStaging)
         writeRealValuedFeed(cached.zND, from: input.zs, count: input.batchSize, staging: cached.zStaging)
+        writeRealValuedFeed(cached.policyCreditND, from: input.policyCredits, count: input.batchSize, staging: nil)
         // vBaseline: only the random-data sweep path stages it from the host. The
         // real-data path passes `nil` and binds the value-only forward's GPU
         // buffer directly in `runPreparedStep` (GPU→GPU handoff), so there is
@@ -8251,6 +8382,7 @@ final class ChessTrainer: @unchecked Sendable {
         // exactly like the LR channel so the two stay in phase.
         writeScalarFeed(momentumNDArray, value: fed.momentum)
         writeScalarFeed(negativeAdvantagePolicyLossSelectorNDArray, value: negativeAdvantagePolicyLoss.graphSelectorValue)
+        writeScalarFeed(policyUniformWeightNDArray, value: policyMoveCredit.mode.graphUniformWeight)
         // Engram tables' own update inputs: their LR multiplier, and their
         // decay coefficient — the shared coefficient when table decay is on,
         // exactly 0 when off (read once, so the pair comes from one setting).
@@ -8406,6 +8538,11 @@ final class ChessTrainer: @unchecked Sendable {
         zND.label = "trainer.feed.z[\(batchSize)]"
         let zTD = MPSGraphTensorData(zND)
 
+        // The policy credit: z's shape and dtype, its own array.
+        let policyCreditND = MPSNDArray(device: mtlDevice, descriptor: zDesc)
+        policyCreditND.label = "trainer.feed.policyCredit[\(batchSize)]"
+        let policyCreditTD = MPSGraphTensorData(policyCreditND)
+
         // vBaseline ND array — same shape as z, one scalar per row (fp32).
         let vBaselineDesc = MPSNDArrayDescriptor(
             dataType: .float32,
@@ -8445,6 +8582,8 @@ final class ChessTrainer: @unchecked Sendable {
             network.inputPlaceholder: boardTD,
             movePlayedPlaceholder: moveTD,
             zPlaceholder: zTD,
+            policyCreditPlaceholder: policyCreditTD,
+            policyUniformWeightPlaceholder: policyUniformWeightTensorData,
             vBaselinePlaceholder: vBaselineTD,
             legalMaskPlaceholder: legalMaskTD,
             lrPlaceholder: lrTensorData,
@@ -8520,6 +8659,8 @@ final class ChessTrainer: @unchecked Sendable {
             moveTD: moveTD,
             zND: zND,
             zTD: zTD,
+            policyCreditND: policyCreditND,
+            policyCreditTD: policyCreditTD,
             vBaselineND: vBaselineND,
             vBaselineTD: vBaselineTD,
             legalMaskND: legalMaskND,
@@ -8880,7 +9021,8 @@ final class ChessTrainer: @unchecked Sendable {
             advantageRawTensor,
             policyLossWinTensor, policyLossLossTensor,
             velocityGlobalNormTensor,
-            policyLogitMeanTensor, valueLogitMeanTensor
+            policyLogitMeanTensor, valueLogitMeanTensor,
+            policyWeightUpMeanTensor, policyWeightDownMeanTensor
         ]
         // The Engram branch statistics ride with the diagnostics: computed
         // every step, read back on diagnostics steps (absent without Engram,
@@ -9259,7 +9401,9 @@ final class ChessTrainer: @unchecked Sendable {
                 let policyLossLossData = results[policyLossLossTensor],
                 let velocityNormData = results[velocityGlobalNormTensor],
                 let policyLogitMeanData = results[policyLogitMeanTensor],
-                let valueLogitMeanData = results[valueLogitMeanTensor]
+                let valueLogitMeanData = results[valueLogitMeanTensor],
+                let policyWeightUpMeanData = results[policyWeightUpMeanTensor],
+                let policyWeightDownMeanData = results[policyWeightDownMeanTensor]
             else {
                 try failAfterStepLanded(ChessTrainerError.lossOutputMissing)
             }
@@ -9287,6 +9431,8 @@ final class ChessTrainer: @unchecked Sendable {
             ChessNetwork.readFloatsFP32(from: velocityNormData, into: lossReadbackScratchPtr.advanced(by: Self.lossReadbackSlotVelocityNorm), count: 1)
             ChessNetwork.readFloatsFP32(from: policyLogitMeanData, into: lossReadbackScratchPtr.advanced(by: Self.lossReadbackSlotPolicyLogitMean), count: 1)
             ChessNetwork.readFloatsFP32(from: valueLogitMeanData, into: lossReadbackScratchPtr.advanced(by: Self.lossReadbackSlotValueLogitMean), count: 1)
+            ChessNetwork.readFloatsFP32(from: policyWeightUpMeanData, into: lossReadbackScratchPtr.advanced(by: Self.lossReadbackSlotPolicyWeightUpMean), count: 1)
+            ChessNetwork.readFloatsFP32(from: policyWeightDownMeanData, into: lossReadbackScratchPtr.advanced(by: Self.lossReadbackSlotPolicyWeightDownMean), count: 1)
             // Raw per-position advantage — batch-sized vector. Read into a
             // fresh [Float] since the size depends on the runtime batch.
             let advRawBatchSize: Int = advRawData.shape.reduce(1) { acc, dim in
@@ -9354,6 +9500,8 @@ final class ChessTrainer: @unchecked Sendable {
         let velocityNormBufValue = includeDiagnostics ? lossReadbackScratchPtr[Self.lossReadbackSlotVelocityNorm] : Float.nan
         let policyLogitMeanBufValue = includeDiagnostics ? lossReadbackScratchPtr[Self.lossReadbackSlotPolicyLogitMean] : Float.nan
         let valueLogitMeanBufValue = includeDiagnostics ? lossReadbackScratchPtr[Self.lossReadbackSlotValueLogitMean] : Float.nan
+        let policyWeightUpMeanBufValue = includeDiagnostics ? lossReadbackScratchPtr[Self.lossReadbackSlotPolicyWeightUpMean] : Float.nan
+        let policyWeightDownMeanBufValue = includeDiagnostics ? lossReadbackScratchPtr[Self.lossReadbackSlotPolicyWeightDownMean] : Float.nan
         let readbackMs = (CFAbsoluteTimeGetCurrent() - readbackStart) * 1000
 
         // Health check: any NaN/Inf in the headline loss or grad scalars means
@@ -9575,6 +9723,8 @@ final class ChessTrainer: @unchecked Sendable {
             policyLogitMean: policyLogitMeanBufValue,
             valueLogitMean: valueLogitMeanBufValue,
             advantageMeanSquare: advantageMeanSquareBufValue,
+            policyWeightUpMean: policyWeightUpMeanBufValue,
+            policyWeightDownMean: policyWeightDownMeanBufValue,
             engramBranchStatistics: engramBranchStatistics
         )
         }  // autoreleasepool

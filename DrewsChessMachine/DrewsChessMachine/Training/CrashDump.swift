@@ -52,13 +52,17 @@ struct CrashDumpContext: Sendable {
 }
 
 /// A copy of the batch a training step consumed (boards, played-move
-/// indices, outcomes after the draw-penalty rewrite).
+/// indices, outcomes after the draw-penalty rewrite, and the policy credits
+/// when the step trained on stored ones).
 struct CapturedTrainingBatch: Sendable {
     let batchSize: Int
     let floatsPerBoard: Int
     let boards: [Float]
     let moves: [Int32]
     let outcomes: [Float]
+    /// Nil unless the run trains under `PolicyMoveCredit.valueChange`; every
+    /// other mode's credit is `outcomes`.
+    var policyCredits: [Float]? = nil
 }
 
 /// Writes a crash dump: one folder under `CrashDumps/` with everything known
@@ -291,12 +295,15 @@ enum CrashDumpWriter {
                 SafetensorsTensor(name: "boards", shape: [batch.batchSize, batch.floatsPerBoard], data: batch.boards),
                 SafetensorsTensor(name: "moves", shape: [batch.batchSize], data: batch.moves.map { Float($0) }),
                 SafetensorsTensor(name: "outcomes", shape: [batch.batchSize], data: batch.outcomes),
-            ],
+            ] + (batch.policyCredits.map {
+                [SafetensorsTensor(name: "policy_credits", shape: [batch.batchSize], data: $0)]
+            } ?? []),
             metadata: [
                 "dcm_crash_dump_batch": "1",
                 "trainer_step": String(context.batchTrainerStep),
                 "note": "Not a model file. boards: the network input planes per position; moves: played-move "
-                    + "policy indices (exact integers); outcomes: as trained (after the draw-penalty rewrite).",
+                    + "policy indices (exact integers); outcomes: as trained (after the draw-penalty rewrite); "
+                    + "policy_credits (value_change runs only): what the policy loss judged each move by.",
             ])
     }
 

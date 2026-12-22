@@ -60,9 +60,10 @@ struct ReplayParams: Sendable {
 
     init(_ parameters: TrainingParametersSnapshot) throws {
         self.parameters = parameters
-        // `validated` refuses a relative-cap configuration with W > N, naming
-        // both parameters, before any trainer exists.
-        trainer = TrainerHyperparameters(parameters)
+        // `validated` refuses a combination no per-key check catches (a
+        // relative cap with W > N, a draw penalty beside stored policy
+        // credits), naming both parameters, before any trainer exists.
+        trainer = try TrainerHyperparameters.validated(parameters)
         relativeGradientCap = try trainer.relativeGradientCap.validated()
         lineageParameters = try LineageRecord.Parameters(values: parameters.lineageValues())
         trainingBatchSize = parameters.trainingBatchSize
@@ -1213,6 +1214,7 @@ enum CorpusReplayRunner {
                 p.replayBufferMinPositionsBeforeTraining
             )
             + " negAdvLoss=\(hp.negativeAdvantagePolicyLoss.logToken)"
+            + " " + hp.policyMoveCredit.logFields
             + " sqrtBatchLR=\(hp.sqrtBatchScalingForLR ? "on" : "off")"
             + " " + hp.engramTableLogFields
             + " " + hp.engramProjectionDecayLogFields
@@ -1420,6 +1422,7 @@ enum CorpusReplayRunner {
             // max where the uninterrupted run fed the relative cap).
             resumeGaps += ResumeGap.gradNormHistoryGaps(
                 restoring: snapshot.gradNormHistory, runningMode: p.relativeGradientCap.mode)
+            resumeGaps += ResumeGap.moveCreditGaps(running: hp.policyMoveCredit)
             if let parentRecord, let corpus = parentRecord.fed.corpus {
                 // The corpus must be the one the checkpoint fed: same shards,
                 // same content. A changed corpus is not a gap anyone can
@@ -1657,9 +1660,20 @@ enum CorpusReplayRunner {
             buffer.restoreSamplerState(resumedStreams.samplerState)
             emit("[RESUME] rng: sampler=restored")
         }
-        let feeder = CorpusReplayFeeder(network: net, buffer: buffer)
+        // Under `value_change` the feeder net also evaluates every fed
+        // position, as a copy of the trainer (`PolicyCreditValueNetwork`).
+        let creditValues: PolicyCreditValueNetwork?
+        switch hp.policyMoveCredit.mode {
+        case .gameResult, .uniform:
+            creditValues = nil
+        case .valueChange:
+            creditValues = PolicyCreditValueNetwork(network: net, lambda: hp.policyMoveCredit.lambda)
+            emit("[REPLAY] \(hp.policyMoveCredit.logFields): each fed position is evaluated by a copy of the trainer "
+                + "refreshed every \(PolicyCreditValueNetwork.refreshIntervalTrainerSteps) trainer steps")
+        }
+        let feeder = CorpusReplayFeeder(network: net, buffer: buffer, creditValues: creditValues)
 
-        // Seed the feeder net (computes the value baseline while feeding) from
+        // Seed the feeder net (it supplies the input encoding while feeding) from
         // the start model's own tensors — trainables + BN running stats, the
         // prefix of a trainer-state file that also carries optimizer velocity.
         // The feeder is a plain inference network (no masters/velocity), so a
@@ -2032,6 +2046,41 @@ enum CorpusReplayRunner {
             }
         }
 
+        // The GPU fault that stopped training, or nil. Once set, nothing more
+        // is saved: the weights may be wrong in ways nothing can locate, and
+        // the last save (written before any fault, by the barrier) is the
+        // state to resume.
+        var gpuFault: GPUFaultLedger.Fault? = nil
+        // The trainer step whose batch is in the staging buffers when the
+        // fault stops training: the failing step for a failure the step
+        // reported, the last completed one for a fault seen later.
+        var gpuFaultBatchStep = 0
+        // A failed `GPUSubmission` logged `[GPU-ERR]` and recorded itself in
+        // the ledger; anything else that threw `gpuCommandFailed` is recorded
+        // here, so the run always stops on a recorded fault.
+        func recordedFault(stage: String, detail: String?) -> GPUFaultLedger.Fault {
+            faultWatch.firstFault ?? faultWatch.ledger.record(.submission(stage: stage, detail: detail ?? "no detail"))
+        }
+        // The GPU fault behind a failed policy-credit evaluation (the refresh
+        // or the forward pass over the fed games); any other error is thrown
+        // on. As for a non-finite step, a GPU reset can show up as NaN values
+        // before macOS's message does, so there the barrier decides.
+        func gpuFaultBehindCreditFailure(_ error: any Error) async throws -> GPUFaultLedger.Fault {
+            let fault: GPUFaultLedger.Fault
+            switch error {
+            case ChessNetworkError.gpuCommandFailed(let stage, _, let detail):
+                fault = recordedFault(stage: stage, detail: detail)
+            case let nonFinite as PolicyCreditValueError:
+                guard let found = await faultWatch.barrier() else { throw nonFinite }
+                fault = found
+            default:
+                throw error
+            }
+            emit("[REPLAY] GPU fault while evaluating the games fed before trainer step "
+                + "\(trainer.completedTrainSteps + 1) (\(fault.summary)); stopping training, no further saves")
+            return fault
+        }
+
         // Pre-fill — or, for --resume-exact, RECONSTRUCT: refeed games up to the
         // saved next_game_index so the fixed-capacity ring ends holding exactly
         // the last-capacity plies the original run had there (the surplus is
@@ -2040,38 +2089,50 @@ enum CorpusReplayRunner {
         // reaches back across the wrap; it ends in the saved epoch, which is
         // below the epoch budget (checked at launch), so its own wrap never
         // ends the feed.
-        if let until = reconstructUntil {
-            // Positions in the corpus's epoch-linear order: a game index
-            // counted across epochs, where the end of epoch e is the start of
-            // epoch e + 1. Refeed until the saved resume point.
-            let target = startEpoch * totalCorpusGames + until
-            while epochsCompleted * totalCorpusGames + nextGameWithinEpoch < target {
-                // Running out of games before the saved point leaves a buffer
-                // the saved run never had: an error, never a short resume.
-                guard let g = nextGame() else {
-                    if let exactResumeShardFailure { throw exactResumeShardFailure }
-                    throw CorpusReplayError.exactResumeRefeedEndedEarly(
-                        reachedEpoch: epochsCompleted, reachedGame: nextGameWithinEpoch,
-                        targetEpoch: startEpoch, targetGame: until)
+        do {
+            // The credits of the games fed before the first step come from the
+            // weights that step starts from.
+            try await creditValues?.refresh(from: trainer)
+            if let until = reconstructUntil {
+                // Positions in the corpus's epoch-linear order: a game index
+                // counted across epochs, where the end of epoch e is the start of
+                // epoch e + 1. Refeed until the saved resume point.
+                let target = startEpoch * totalCorpusGames + until
+                while epochsCompleted * totalCorpusGames + nextGameWithinEpoch < target {
+                    // Running out of games before the saved point leaves a buffer
+                    // the saved run never had: an error, never a short resume.
+                    guard let g = nextGame() else {
+                        if let exactResumeShardFailure { throw exactResumeShardFailure }
+                        throw CorpusReplayError.exactResumeRefeedEndedEarly(
+                            reachedEpoch: epochsCompleted, reachedGame: nextGameWithinEpoch,
+                            targetEpoch: startEpoch, targetGame: until)
+                    }
+                    feedAndCount(g)
+                    try await feeder.flushPendingIfFull()
                 }
-                feedAndCount(g)
+                try await feeder.flushPending()
+                SessionLogger.shared.log("[REPLAY] --resume-exact: buffer reconstructed bufCount=\(buffer.count)/\(p.replayBufferCapacity) (refed \(feedTally.games) games / \(feedTally.positions) plies;\(feedTally.countsSuffix)); resuming at game \(nextGameWithinEpoch) epoch \(epochsCompleted)")
+                // The refeed covers the last capacity's worth of positions before
+                // the saved point, but not where the saved run began: a run
+                // started part-way into the corpus (or one whose window held
+                // locally short games) can rebuild a buffer with more, or fewer,
+                // positions than it saved. Both feeds end at the same game, so
+                // equal counts mean equal contents.
+                if let expected = expectedRebuiltBufferPositions, buffer.count != expected {
+                    throw CorpusReplayError.exactResumeBufferMismatch(
+                        savedPositions: expected, rebuiltPositions: buffer.count, capacity: p.replayBufferCapacity)
+                }
+            } else {
+                while feeder.bufferCountOnceFlushed < minPrefill {
+                    guard let g = nextGame() else { corpusExhausted = true; break }
+                    feedAndCount(g)
+                    try await feeder.flushPendingIfFull()
+                }
+                try await feeder.flushPending()
             }
-            SessionLogger.shared.log("[REPLAY] --resume-exact: buffer reconstructed bufCount=\(buffer.count)/\(p.replayBufferCapacity) (refed \(feedTally.games) games / \(feedTally.positions) plies;\(feedTally.countsSuffix)); resuming at game \(nextGameWithinEpoch) epoch \(epochsCompleted)")
-            // The refeed covers the last capacity's worth of positions before
-            // the saved point, but not where the saved run began: a run
-            // started part-way into the corpus (or one whose window held
-            // locally short games) can rebuild a buffer with more, or fewer,
-            // positions than it saved. Both feeds end at the same game, so
-            // equal counts mean equal contents.
-            if let expected = expectedRebuiltBufferPositions, buffer.count != expected {
-                throw CorpusReplayError.exactResumeBufferMismatch(
-                    savedPositions: expected, rebuiltPositions: buffer.count, capacity: p.replayBufferCapacity)
-            }
-        } else {
-            while buffer.count < minPrefill {
-                guard let g = nextGame() else { corpusExhausted = true; break }
-                feedAndCount(g)
-            }
+        } catch {
+            gpuFault = try await gpuFaultBehindCreditFailure(error)
+            gpuFaultBatchStep = trainer.completedTrainSteps
         }
         // The feed target of step j is `base + j × K`. A fresh run's base is
         // its prefill; an exact resume's continues the saved phase, so the
@@ -2091,7 +2152,9 @@ enum CorpusReplayRunner {
         let reconstructionFed = reconstructUntil != nil
             ? (games: feedTally.games, positions: feedTally.positions)
             : (games: 0, positions: 0)
-        emit("[REPLAY] pre-filled: bufCount=\(buffer.count) positionsFed=\(feedTally.positions) gamesFed=\(feedTally.games)\(feedTally.countsSuffix)")
+        if gpuFault == nil {
+            emit("[REPLAY] pre-filled: bufCount=\(buffer.count) positionsFed=\(feedTally.positions) gamesFed=\(feedTally.games)\(feedTally.countsSuffix)")
+        }
 
         // Format a possibly-not-measured diagnostic. The trainer only computes
         // the diagnostic bundle (entropy, value W/D/L, played-move prob, illegal
@@ -2117,15 +2180,6 @@ enum CorpusReplayRunner {
         var aborted = false
         // The training-health stop the loop honoured (R3), or nil.
         var healthStop: TrainingHealthEvent? = nil
-        // The GPU fault that stopped training, or nil. Once set, nothing more
-        // is saved: the weights may be wrong in ways nothing can locate, and
-        // the last save (written before any fault, by the barrier) is the
-        // state to resume.
-        var gpuFault: GPUFaultLedger.Fault? = nil
-        // The trainer step whose batch is in the staging buffers when the
-        // fault stops training: the failing step for a failure the step
-        // reported, the last completed one for a fault seen later.
-        var gpuFaultBatchStep = 0
         // Crash dumps written (near misses during the run, the stop's at the
         // end), for `results.json`; and the step of the last near-miss dump.
         var crashDumps: [String] = []
@@ -2134,7 +2188,7 @@ enum CorpusReplayRunner {
         // the error if it could not.
         var gpuCaptureStarted = false
         var gpuCaptureFailure: Error? = nil
-        while true {
+        while gpuFault == nil {
             // Ctrl-C: stop cleanly before starting another step so the
             // post-loop save captures a complete, non-mid-step state.
             if abort.isRequested {
@@ -2153,9 +2207,21 @@ enum CorpusReplayRunner {
             }
             if let sl = stepLimit, step >= sl { break }
             let targetFed = feedPhase.target(step: step)
-            while feedTally.positions < targetFed && !corpusExhausted {
-                guard let g = nextGame() else { corpusExhausted = true; break }
-                feedAndCount(g)
+            // This step's games are in the buffer before it samples, and
+            // before an exhausted corpus ends the run, whose final save
+            // records the buffer's fill.
+            do {
+                try await creditValues?.refreshIfDue(from: trainer)
+                while feedTally.positions < targetFed && !corpusExhausted {
+                    guard let g = nextGame() else { corpusExhausted = true; break }
+                    feedAndCount(g)
+                    try await feeder.flushPendingIfFull()
+                }
+                try await feeder.flushPending()
+            } catch {
+                gpuFault = try await gpuFaultBehindCreditFailure(error)
+                gpuFaultBatchStep = trainer.completedTrainSteps
+                break
             }
             if let exactResumeShardFailure { throw exactResumeShardFailure }
             if corpusExhausted && epochLimit != nil { break }
@@ -2202,11 +2268,7 @@ enum CorpusReplayRunner {
                 if captureThisStep != nil {
                     MTLCaptureManager.shared().stopCapture()
                 }
-                // A failed `GPUSubmission` logged `[GPU-ERR]` and recorded
-                // itself in the ledger; anything else that threw this is
-                // recorded here, so the run always stops on a recorded fault.
-                gpuFault = faultWatch.firstFault
-                    ?? faultWatch.ledger.record(.submission(stage: stage, detail: detail ?? "no detail"))
+                gpuFault = recordedFault(stage: stage, detail: detail)
                 gpuFaultBatchStep = trainer.completedTrainSteps + 1
                 emit("[REPLAY] GPU fault during trainer step \(trainer.completedTrainSteps + 1); stopping training, "
                     + "no further saves")
@@ -2314,6 +2376,7 @@ enum CorpusReplayRunner {
                     history: try await trainer.exportGradNormHistory(), throughTrainerStep: observedSteps,
                     fedCap: timing.gradientCap.fedCap)
                 let advantagePowerReading = trainer.advantagePowerLog.take(throughTrainerStep: observedSteps)
+                let creditReading = creditValues?.takeStepLineReading()
                 let line = "[REPLAY] step=\(step)"
                     + String(format: " loss=%.4f pLoss=%.4f vLoss=%.4f", timing.loss, timing.policyLoss, timing.valueLoss)
                     + " pEnt=\(dg(timing.policyEntropy, 3)) pIllM=\(dg(timing.illegalMassPenalty, 4))"
@@ -2327,6 +2390,8 @@ enum CorpusReplayRunner {
                     + gradientCapReading.logFields
                     + " trainerStep=\(observedSteps)"
                     + advantagePowerReading.logFields
+                    + " wUp=\(dg(timing.policyWeightUpMean, 4)) wDown=\(dg(timing.policyWeightDownMean, 4))"
+                    + (creditReading?.logFields ?? "")
                 emit(line)
                 // Per-layer optimizer dynamics of this step, which sampled them
                 // (`TrainingDynamics.swift`) — session log only, like the
@@ -2400,6 +2465,7 @@ enum CorpusReplayRunner {
                 )
                 statsRow.recordGradientCap(gradientCapReading, settings: p.relativeGradientCap.settings)
                 statsRow.recordAdvantagePower(advantagePowerReading)
+                statsRow.recordPolicyWeights(of: timing, credits: creditReading)
                 recorder?.appendStats(statsRow)
             }
             // The live training-health evaluation, every 50 trainer steps:

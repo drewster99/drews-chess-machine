@@ -143,7 +143,7 @@ extension SessionController {
             // `validated` refuses a relative-cap pair with W > N; the start
             // stops and says why instead of configuring the trainer with it.
             do {
-                try TrainerHyperparameters.validated(TrainingParameters.shared.snapshot()).apply(to: trainer)
+                try TrainerHyperparameters.validatedForPlayAndTrain(TrainingParameters.shared.snapshot()).apply(to: trainer)
             } catch {
                 trainingError = "Training parameters refused: \(error.localizedDescription)"
                 SessionLogger.shared.log("[PARAM] Play-and-Train start refused: \(error.localizedDescription)")

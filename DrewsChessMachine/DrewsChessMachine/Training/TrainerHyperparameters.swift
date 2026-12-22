@@ -53,6 +53,9 @@ struct TrainerHyperparameters: Sendable, Equatable {
     /// What negative-advantage samples train the policy with (live: fed
     /// to the graph each step).
     var negativeAdvantagePolicyLoss: NegativeAdvantagePolicyLoss
+    /// What the policy loss judges a move by, with its λ. Not live: the
+    /// `value_change` credits are stored when a game is fed.
+    var policyMoveCredit: PolicyMoveCreditSettings
     /// The Engram tables' learning-rate multiplier and whether they decay
     /// (live: fed to the graph each step; inert without Engram tables).
     var engramTableLRMultiplier: Float
@@ -103,6 +106,7 @@ struct TrainerHyperparameters: Sendable, Equatable {
         valueLabelSmoothingEpsilon = Float(parameters.valueLabelSmoothingEpsilon)
         momentumCoeff = Float(parameters.momentumCoeff)
         negativeAdvantagePolicyLoss = parameters.negativeAdvantagePolicyLoss
+        policyMoveCredit = PolicyMoveCreditSettings(mode: parameters.policyMoveCredit, lambda: parameters.policyMoveCreditLambda)
         engramTableLRMultiplier = Float(parameters.engramTableLRMultiplier)
         engramTableWeightDecay = parameters.engramTableWeightDecay
         engramValueProjectionWeightDecay = parameters.engramValueProjectionWeightDecay
@@ -117,13 +121,25 @@ struct TrainerHyperparameters: Sendable, Equatable {
         relativeGradientCap = RelativeGradientCapSettings(parameters)
     }
 
-    /// `TrainerHyperparameters(parameters)`, or the relative cap's
-    /// configuration error (W > N) for the caller to surface: the check every
-    /// entry point runs before building a trainer configuration.
+    /// `TrainerHyperparameters(parameters)`, or the error of a combination
+    /// no per-key check can catch — the relative cap's (W > N), the Engram
+    /// table treatment's, the move credit's beside a draw penalty — for the
+    /// caller to surface: the check every entry point runs before building a
+    /// trainer configuration.
     static func validated(_ parameters: TrainingParametersSnapshot) throws -> TrainerHyperparameters {
         let hyperparameters = TrainerHyperparameters(parameters)
         _ = try hyperparameters.relativeGradientCap.validated()
         _ = try hyperparameters.engramTableOptimizer()
+        try hyperparameters.policyMoveCredit.requireCompatible(drawPenalty: hyperparameters.drawPenalty)
+        return hyperparameters
+    }
+
+    /// `validated`, plus what the app's own Play-and-Train (and its demo
+    /// trainer) cannot do: self-play computes no policy credits, so only
+    /// `PolicyMoveCredit.gameResult` trains there.
+    static func validatedForPlayAndTrain(_ parameters: TrainingParametersSnapshot) throws -> TrainerHyperparameters {
+        let hyperparameters = try validated(parameters)
+        try hyperparameters.policyMoveCredit.requireGameResult(trainingPath: "Play and Train")
         return hyperparameters
     }
 
@@ -152,6 +168,7 @@ struct TrainerHyperparameters: Sendable, Equatable {
         valueLabelSmoothingEpsilon = trainer.valueLabelSmoothingEpsilon
         momentumCoeff = trainer.momentumCoeff
         negativeAdvantagePolicyLoss = trainer.negativeAdvantagePolicyLoss
+        policyMoveCredit = trainer.policyMoveCredit
         engramTableLRMultiplier = trainer.engramTableLRMultiplier
         engramTableWeightDecay = trainer.engramTableWeightDecay
         engramValueProjectionWeightDecay = trainer.engramValueProjectionWeightDecay
@@ -189,6 +206,7 @@ struct TrainerHyperparameters: Sendable, Equatable {
         trainer.valueLabelSmoothingEpsilon = valueLabelSmoothingEpsilon
         trainer.momentumCoeff = momentumCoeff
         trainer.negativeAdvantagePolicyLoss = negativeAdvantagePolicyLoss
+        trainer.policyMoveCredit = policyMoveCredit
         trainer.engramTableLRMultiplier = engramTableLRMultiplier
         trainer.engramTableWeightDecay = engramTableWeightDecay
         trainer.engramValueProjectionWeightDecay = engramValueProjectionWeightDecay
@@ -233,6 +251,7 @@ extension ChessTrainer {
             valueLabelSmoothingEpsilon: hyperparameters.valueLabelSmoothingEpsilon,
             momentumCoeff: hyperparameters.momentumCoeff,
             negativeAdvantagePolicyLoss: hyperparameters.negativeAdvantagePolicyLoss,
+            policyMoveCredit: hyperparameters.policyMoveCredit,
             sqrtBatchScalingForLR: hyperparameters.sqrtBatchScalingForLR,
             lrWarmupSteps: hyperparameters.lrWarmupSteps,
             arch: arch,

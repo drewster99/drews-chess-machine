@@ -71,12 +71,12 @@ final class LineageStartFactsTests: XCTestCase {
 
     /// Protects: both start facts travel in `rng` beside `init_seed`, each
     /// value of each fact reads back equal, and a record is written at
-    /// schema 8.
+    /// this build's schema.
     /// Fails if: a fact is dropped on encode or decode, or the schema is not
     /// bumped (an older build would then read a schema-8 record and ignore
     /// the new keys).
     func testTheStartFactsRoundTripInTheRunsInitialization() throws {
-        XCTAssertEqual(LineageRecord.currentSchema, 8)
+        XCTAssertEqual(LineageRecord.currentSchema, 9)
         let elsewhere = try RunningStatisticsStart.CalibratedWarmup(warmupStream: "elsewhere", warmupPlies: 7,
                                                                     streamDerivation: "v9")
         let cases: [(RunningStatisticsStart, ComputeDataType)] = [
@@ -86,7 +86,7 @@ final class LineageStartFactsTests: XCTestCase {
         for (start, precision) in cases {
             let initialization = Self.initRecord(seed: UInt64.max - 3, start: start, precision: precision)
             let record = try mint(initialization)
-            XCTAssertEqual(record.schema, 8)
+            XCTAssertEqual(record.schema, 9)
             let text = try record.jsonText()
             XCTAssertTrue(text.contains("\"init_running_statistics_start\":{\"recorded\":true"), text)
             XCTAssertTrue(text.contains("\"init_compute_data_type\":{\"recorded\":true,\"value\":\"\(precision.rawValue)\"}"), text)
@@ -214,7 +214,7 @@ final class LineageStartFactsTests: XCTestCase {
         XCTAssertEqual(initialization.computeDataType, .unrecorded)
 
         let rewritten = try record.withoutTrainerState()
-        XCTAssertEqual(rewritten.schema, 8)
+        XCTAssertEqual(rewritten.schema, 9)
         let text = try rewritten.jsonText()
         XCTAssertTrue(text.contains("\"init_running_statistics_start\":{\"recorded\":false}"), text)
         XCTAssertTrue(text.contains("\"init_compute_data_type\":{\"recorded\":false}"), text)

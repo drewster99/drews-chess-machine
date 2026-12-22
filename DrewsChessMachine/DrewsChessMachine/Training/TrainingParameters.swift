@@ -691,6 +691,37 @@ public enum SqrtBatchScalingLR: TrainingParameterKey {}
 )
 public enum NegativeAdvantagePolicyLossParameter: TrainingParameterKey {}
 
+// MARK: Policy move credit
+//
+// What the policy loss judges a played move by (`PolicyMoveCredit`,
+// `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`). Neither is
+// live-tunable: the credits of mode 1 are computed when a game is fed and
+// stored beside its positions. No settings UI on purpose — only corpus
+// replay trains modes 1 and 2, and the GUI's own training refuses them.
+
+@TrainingParameter(
+    name: "Policy Move Credit",
+    description: "What a played move is judged by in the policy loss, whose weight per position is the advantage A = credit − v(position): 0 = game_result (the credit is the game's final result for the mover, so every move of a won game is pushed up and every move of a lost game down), 1 = value_change (the credit is the λ-return of the network's own value along the game: how the position's value changed over the plies after the move, blended with the result by Policy Move Credit λ; computed when a game is fed, by an inference copy of the trainer refreshed every 25 trainer steps), 2 = uniform (plain cross-entropy: every position weighs 1 and the negative-advantage branch is off). The value head trains on the game result in every mode. 1 and 2 are supported by --replay-corpus only; Play-and-Train and --train-vs-uci refuse them. 1 cannot be combined with a non-zero Draw Penalty. The mean policy weight per position differs between modes (≈ 0.87, ≈ 0.68 and 1.0 measured on one model), so compare modes at equal weight by scaling Policy Loss Weight.",
+    default: 0,
+    range: 0...2,
+    category: "Optimizer",
+    id: "policy_move_credit",
+    liveTunable: false,
+    absentValue: .preFeature(0)
+)
+public enum PolicyMoveCreditParameter: TrainingParameterKey {}
+
+@TrainingParameter(
+    name: "Policy Move Credit λ",
+    description: "How far ahead Policy Move Credit = 1 (value_change) looks: the credit of a move is G(t) = −[(1−λ)·v(t+1) + λ·G(t+1)], with G of the last move = the game's result. λ = 1 is the game's result for every move; λ = 0 is the value one ply later; 0.8 averages over roughly the next 5 plies. Not read in the other modes. Range [0, 1].",
+    default: 0.8,
+    range: 0.0...1.0,
+    category: "Optimizer",
+    liveTunable: false,
+    absentValue: .preFeature(0.8)
+)
+public enum PolicyMoveCreditLambda: TrainingParameterKey {}
+
 // MARK: Engram table training treatment
 //
 // How the optimizer treats Engram hash tables (`EngramConfiguration`,
@@ -1864,6 +1895,10 @@ public extension TrainingParametersSnapshot {
     var negativeAdvantagePolicyLoss: NegativeAdvantagePolicyLoss {
         NegativeAdvantagePolicyLoss(persistedRawValue: value(for: NegativeAdvantagePolicyLossParameter.self))
     }
+    var policyMoveCredit: PolicyMoveCredit {
+        PolicyMoveCredit(persistedRawValue: value(for: PolicyMoveCreditParameter.self))
+    }
+    var policyMoveCreditLambda: Double { value(for: PolicyMoveCreditLambda.self) }
     var engramTableLRMultiplier: Double { value(for: EngramTableLRMultiplier.self) }
     var engramTableWeightDecay: Bool { value(for: EngramTableWeightDecay.self) }
     var engramValueProjectionWeightDecay: Bool { value(for: EngramValueProjectionWeightDecay.self) }
@@ -2051,6 +2086,15 @@ public final class TrainingParameters {
             }
         }
     }
+    /// Stored as the enum, like `negativeAdvantagePolicyLoss`.
+    public var policyMoveCredit: PolicyMoveCredit {
+        didSet {
+            if !Self.commitAssignment(PolicyMoveCreditParameter.self, value: policyMoveCredit.rawValue, oldValue: oldValue.rawValue) {
+                policyMoveCredit = oldValue
+            }
+        }
+    }
+    public var policyMoveCreditLambda: Double { didSet { if !Self.commitAssignment(PolicyMoveCreditLambda.self, value: policyMoveCreditLambda, oldValue: oldValue) { policyMoveCreditLambda = oldValue } } }
     public var engramTableLRMultiplier: Double { didSet { if !Self.commitAssignment(EngramTableLRMultiplier.self, value: engramTableLRMultiplier, oldValue: oldValue) { engramTableLRMultiplier = oldValue } } }
     public var engramTableWeightDecay: Bool { didSet { if !Self.commitAssignment(EngramTableWeightDecay.self, value: engramTableWeightDecay, oldValue: oldValue) { engramTableWeightDecay = oldValue } } }
     public var engramValueProjectionWeightDecay: Bool { didSet { if !Self.commitAssignment(EngramValueProjectionWeightDecay.self, value: engramValueProjectionWeightDecay, oldValue: oldValue) { engramValueProjectionWeightDecay = oldValue } } }
@@ -2205,6 +2249,8 @@ public final class TrainingParameters {
         self.negativeAdvantagePolicyLoss = NegativeAdvantagePolicyLoss(
             persistedRawValue: Self.read(NegativeAdvantagePolicyLossParameter.self)
         )
+        self.policyMoveCredit = PolicyMoveCredit(persistedRawValue: Self.read(PolicyMoveCreditParameter.self))
+        self.policyMoveCreditLambda = Self.read(PolicyMoveCreditLambda.self)
         self.engramTableLRMultiplier = Self.read(EngramTableLRMultiplier.self)
         self.engramTableWeightDecay = Self.read(EngramTableWeightDecay.self)
         self.engramValueProjectionWeightDecay = Self.read(EngramValueProjectionWeightDecay.self)
@@ -2329,6 +2375,8 @@ public final class TrainingParameters {
         v[MomentumCoeff.id] = MomentumCoeff.encode(momentumCoeff)
         v[SqrtBatchScalingLR.id] = SqrtBatchScalingLR.encode(sqrtBatchScalingLR)
         v[NegativeAdvantagePolicyLossParameter.id] = NegativeAdvantagePolicyLossParameter.encode(negativeAdvantagePolicyLoss.rawValue)
+        v[PolicyMoveCreditParameter.id] = PolicyMoveCreditParameter.encode(policyMoveCredit.rawValue)
+        v[PolicyMoveCreditLambda.id] = PolicyMoveCreditLambda.encode(policyMoveCreditLambda)
         v[EngramTableLRMultiplier.id] = EngramTableLRMultiplier.encode(engramTableLRMultiplier)
         v[EngramTableWeightDecay.id] = EngramTableWeightDecay.encode(engramTableWeightDecay)
         v[EngramValueProjectionWeightDecay.id] = EngramValueProjectionWeightDecay.encode(engramValueProjectionWeightDecay)
@@ -2531,6 +2579,11 @@ public final class TrainingParameters {
             negativeAdvantagePolicyLoss = NegativeAdvantagePolicyLoss(
                 persistedRawValue: try NegativeAdvantagePolicyLossParameter.decode(raw)
             )
+        case PolicyMoveCreditParameter.id:
+            try PolicyMoveCreditParameter.definition.validate(raw)
+            policyMoveCredit = PolicyMoveCredit(persistedRawValue: try PolicyMoveCreditParameter.decode(raw))
+        case PolicyMoveCreditLambda.id:
+            try PolicyMoveCreditLambda.definition.validate(raw); policyMoveCreditLambda = try PolicyMoveCreditLambda.decode(raw)
         case EngramTableLRMultiplier.id:
             try EngramTableLRMultiplier.definition.validate(raw); engramTableLRMultiplier = try EngramTableLRMultiplier.decode(raw)
         case EngramTableWeightDecay.id:
@@ -3390,6 +3443,8 @@ public final class TrainingParameters {
         MomentumCoeff.self,
         SqrtBatchScalingLR.self,
         NegativeAdvantagePolicyLossParameter.self,
+        PolicyMoveCreditParameter.self,
+        PolicyMoveCreditLambda.self,
         EngramTableLRMultiplier.self,
         EngramTableWeightDecay.self,
         EngramValueProjectionWeightDecay.self,

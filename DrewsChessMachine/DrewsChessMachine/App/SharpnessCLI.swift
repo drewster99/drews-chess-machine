@@ -492,6 +492,7 @@ enum SharpnessCLI {
         case corpusStartBeyondEnd(start: Int, corpusGames: Int)
         case shardGameCountMismatch(shard: String, trailer: Int, read: Int)
         case notATrainerStateFile(String)
+        case storedPolicyCredits(String)
         case noLineageParameters(String)
         case checkpointNotBFloat16(ComputeDataType)
         case trainableCountMismatch(plan: Int, network: Int, velocity: Int)
@@ -522,6 +523,9 @@ enum SharpnessCLI {
             case .notATrainerStateFile(let path):
                 return "\(path) carries no trainer schedule (trainer_lr_schedule / trainer_completed_steps): "
                     + "not a trainer-state file, so its trainer step and fed LR are unknown"
+            case .storedPolicyCredits(let path):
+                return "\(path) was trained with \(PolicyMoveCreditParameter.id) = \(PolicyMoveCredit.valueChange.logToken): "
+                    + "the probe feeds its batches without policy credits, so it cannot reproduce that loss"
             case .noLineageParameters(let path):
                 return "\(path) has no lineage parameter snapshot to configure the trainer from"
             case .checkpointNotBFloat16(let type):
@@ -676,6 +680,9 @@ enum SharpnessCLI {
         let (parameters, absentFromRecord) = try recordedParameters(of: file, path: modelURL.path)
         let replayParams = try ReplayParams(parameters)
         var hyperparameters = replayParams.trainer
+        guard hyperparameters.policyMoveCredit.mode != .valueChange else {
+            throw SharpnessError.storedPolicyCredits(modelURL.path)
+        }
         // The probe's only departures from training (see the type doc): no
         // clipping, so the velocity is the gradient; no batch-stats or KL
         // probe work, which reads but never changes the gradient.
