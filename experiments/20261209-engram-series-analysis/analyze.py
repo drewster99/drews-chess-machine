@@ -140,6 +140,9 @@ ANALYZER_FILES = {
     "early-rays-tall": [os.path.join(AE, f) for f in ("ae-early.txt", "ae-early-95k.txt", "ae-early-latest.txt")],
     "rays-file": [os.path.join(AE, f) for f in ("ae-file.txt", "ae-file-64k.txt", "ae-file-latest.txt")],
     "file-every-block": [os.path.join(EXP, "20261211-mxrv-file-every-block", "network-analysis-20261219", "engram-500k.txt")],
+    # The 2026-12-20 runs on other networks, analyzed with their own build (DCM-3215: their files are lineage schema 8).
+    "iyct": [os.path.join(EXP, "20261220-iyct-16x16-7x7-rayfile", "network-analysis-20261220", "engram-1k.txt")],
+    **{r: sorted(os.path.join(AE, f) for f in os.listdir(AE) if re.fullmatch(rf"ae-{r}-step\d+\.txt", f)) for r in ("iyct3", "k15")},
 }
 AE_HEAD = re.compile(r"^\s+(\d+)\s+(\d+) x (\d+)\s+([\d.]+) / ([\d.]+) / ([\d.]+) / ([\d.]+) / ([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s+"
                      r"([\d.e+-]+) / ([\d.e+-]+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([\d.]+)%\s*$")
@@ -165,9 +168,10 @@ def engram_analyzer():
                 if m:
                     cur["positions"] = int(m.group(1))
                     continue
-                m = re.match(r"^\s+branch (\w+)\s+after_block:(\d+)", line)
+                # after_block: the block index the branch follows; None for a branch after the stem.
+                m = re.match(r"^\s+branch (\w+)\s+after_(?:block:(\d+)|stem)\b", line)
                 if m:
-                    branch = cur["branches"].setdefault(m.group(1), {"after_block": int(m.group(2)), "heads": []})
+                    branch = cur["branches"].setdefault(m.group(1), {"after_block": int(m.group(2)) if m.group(2) else None, "heads": []})
                     continue
                 m = AE_HEAD.match(line)
                 if m and branch is not None:

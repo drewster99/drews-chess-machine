@@ -14,7 +14,7 @@ LOGDIR = os.path.expanduser("~/Library/Logs/DrewsChessMachine")
 X = os.path.dirname(os.path.abspath(__file__))
 # Each run's session logs, in segment order, come from the dashboard registry (one list, kept up to date there).
 RUNS = ["rmxrv", "poc-a", "poc-b", "poc-c", "poc-d", "poc-e", "poc-f", "poc-g", "poc-h",
-        "rays", "rays-tall", "early-rays-tall", "rays-file", "file-every-block"]
+        "rays", "rays-tall", "early-rays-tall", "rays-file", "file-every-block", "iyct", "iyct3", "k15"]
 _REG = json.load(open(os.path.join(X, "..", "..", "documentation", "dashboards", "registry.json")))["runs"]
 LOGS = {run: [seg["log"] for seg in _REG[run.replace("-", "_")]["segments"]] for run in RUNS}
 NUM = r"(-?[\d.]+(?:e[-+]?\d+)?)"

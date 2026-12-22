@@ -13,14 +13,20 @@ E = html.escape
 
 # Fixed color per run (categorical slots in fixed order; color follows the run everywhere on the page).
 COLOR = {"rays": "--s1", "rays-tall": "--s2", "early-rays-tall": "--s3", "poc-c": "--s4", "poc-h": "--s5",
-         "poc-f": "--s6", "poc-g": "--s7", "poc-b": "--s8", "poc-d": "--sn", "poc-e": "--sn2", "poc-a": "--s2", "rays-file": "--s4", "file-every-block": "--s7", "rmxrv": "--fg"}
+         "poc-f": "--s6", "poc-g": "--s7", "poc-b": "--s8", "poc-d": "--sn", "poc-e": "--sn2", "poc-a": "--s2", "rays-file": "--s4", "file-every-block": "--s7", "rmxrv": "--fg",
+         "iyct": "--s6", "iyct3": "--s8", "k15": "--s5"}
 NAME = {"poc-a": "POC-A", "rays": "Rays", "rays-tall": "Rays-tall", "early-rays-tall": "Early rays-tall", "rays-file": "Rays-file", "file-every-block": "File every block", "poc-b": "POC-B",
-        "poc-c": "POC-C", "poc-d": "POC-D", "poc-e": "POC-E", "poc-f": "POC-F", "poc-g": "POC-G", "poc-h": "POC-H"}
+        "poc-c": "POC-C", "poc-d": "POC-D", "poc-e": "POC-E", "poc-f": "POC-F", "poc-g": "POC-G", "poc-h": "POC-H",
+        "iyct": "R-iyct", "iyct3": "R-iyct3", "k15": "R-k15"}
 # A run appears once analyze.py has probes for it (a new run has none until its first checkpoint).
 RAYS = [r for r in ["rays", "rays-tall", "early-rays-tall", "rays-file", "file-every-block"] if r in R]
 RAYS4 = ["rays", "rays-tall", "early-rays-tall"]   # the four-direction runs; rays-file has one set, no per-direction ablation
 POCS = ["poc-b", "poc-c", "poc-d", "poc-e", "poc-f", "poc-g", "poc-h"]
 ALL = POCS + RAYS
+# Engram on networks other than R-mxrv's (own initial weights, R-mxrv's seed, parameters and batches): outside ALL,
+# because every statement about ALL assumes R-mxrv's network; drawn in section 8 and listed in the run tables.
+OTHER = [r for r in ["iyct", "iyct3", "k15"] if r in R]
+K15_BRANCHES = ["stem", "block1"]
 NUM = {10: "Ten", 11: "Eleven", 12: "Twelve", 13: "Thirteen", 14: "Fourteen"}
 DIRS = ["rank", "file", "diagonal", "antidiagonal"]
 SETS3 = ["square", "pawn", "knight"]
@@ -92,7 +98,7 @@ def final_pair_row(run):
 
 
 stats = {}
-for run in ALL:
+for run in ALL + OTHER:
     rs = rows(run)
     last = rs[-1]
     late = [r for r in rs if r["step"] >= last["step"] - 10000]
@@ -128,8 +134,8 @@ def norm_drift(run, key, relative=False):
     e = TEL[run]["engram"]; last = str(max(int(k) for k in e))
     return max(abs(b["heads"][i][key] - a["heads"][i][key]) / (a["heads"][i][key] if relative else 1)
                for a, b in zip(_branches(run, "1000"), _branches(run, last)) for i in range(len(a["heads"])))
-drift50 = {r: norm_drift(r, "norm_p50") for r in ALL}
-drift99 = {r: norm_drift(r, "norm_p99") for r in ALL}
+drift50 = {r: norm_drift(r, "norm_p50") for r in ALL + OTHER}
+drift99 = {r: norm_drift(r, "norm_p99") for r in ALL + OTHER}
 fixed_runs = [r for r in ALL if max(drift50[r], drift99[r]) <= 0.001]
 moving_runs = [r for r in ALL if r not in fixed_runs]
 moving_text = ", ".join(f"{NAME[r]} (median {drift50[r]:.4f}, p99 {drift99[r]:.4f})" for r in moving_runs)
@@ -231,7 +237,8 @@ def set_row(run, step=None):
 
 SET_LABEL = {"rank": "rank", "file": "file", "diagonal": "diagonal", "antidiagonal": "antidiagonal",
              "square": "patch + square", "pawn": "patch + pawn window", "knight": "patch + knight squares",
-             **{f"b{i}": f"branch after block {i + 1}" for i in range(5)}}
+             **{f"b{i}": f"branch after block {i + 1}" for i in range(5)},
+             "stem": "branch after the stem", "block1": "branch after the block"}
 
 
 def set_bars(cid, runs, names, mode, xlab, step=None):
@@ -262,7 +269,8 @@ c_feb_drop = set_bars("c-feb-drop", ["file-every-block"], FEB_BRANCHES, "drop", 
 c_feb_only = set_bars("c-feb-only", ["file-every-block"], FEB_BRANCHES, "only", "pElo over memory off with only that branch's tables")
 c_sets3 = set_bars("c-sets3", ["poc-g", "poc-h"], SETS3, "drop", "pElo lost when that feature set's tables are zeroed")
 SET_COLOR = {"rank": "--s8", "file": "--s1", "diagonal": "--s3", "antidiagonal": "--s4", "square": "--s1", "pawn": "--s3",
-             "knight": "--s4", **{f"b{i}": c for i, c in enumerate(["--s1", "--s2", "--s3", "--s4", "--s5"])}}
+             "knight": "--s4", **{f"b{i}": c for i, c in enumerate(["--s1", "--s2", "--s3", "--s4", "--s5"])},
+             "stem": "--s1", "block1": "--s2"}
 
 
 def sets_over_time(cid, run, names):
@@ -282,7 +290,7 @@ def sets_over_time(cid, run, names):
 
 c_sets_time = {r: sets_over_time(f"c-sets-time-{r}", r, n) for r, n in
                [("rays", DIRS), ("rays-tall", DIRS), ("early-rays-tall", DIRS), ("file-every-block", FEB_BRANCHES),
-                ("poc-g", SETS3), ("poc-h", SETS3)] if r in R}
+                ("poc-g", SETS3), ("poc-h", SETS3), ("k15", K15_BRANCHES)] if r in R}
 
 
 def paired_bar(a, b, n, note):
@@ -384,9 +392,9 @@ c_contrib = tele_chart("c-contrib", CONTRIB_QUIET, "contrib", "memory contributi
 c_contrib_loud = tele_chart("c-contrib-loud", ["poc-b", "poc-c", "poc-d", "poc-e"], "contrib", "memory contribution ratio |α·v| / |h|", control_zero=True)
 
 
-def feb_branch_chart(cid, key, ylab, digits=3, transform=None, control_zero=False):
-    series = [{"name": SET_LABEL[f"b{i}"], "color": SET_COLOR[f"b{i}"],
-               "points": tele_points("file-every-block", key, transform, f"engram{i}")} for i in range(5)]
+def branch_chart(cid, run, branches, key, ylab, digits=3, transform=None, control_zero=False):
+    """One [ENGRAM] field per branch of a multi-branch run; branches: [(unit name, branch name)]."""
+    series = [{"name": SET_LABEL[u], "color": SET_COLOR[u], "points": tele_points(run, key, transform, b)} for u, b in branches]
     if control_zero:
         steps = sorted({p[0] for s in series for p in s["points"]})
         series.insert(0, {"name": "R-mxrv (control, no memory: 0)", "color": "--fg", "width": 2.4,
@@ -394,8 +402,9 @@ def feb_branch_chart(cid, key, ylab, digits=3, transform=None, control_zero=Fals
     return chart(cid, {"yLabel": ylab, "digits": digits, "series": series, "height": 260, "zero": True})
 
 
-c_feb_contrib = feb_branch_chart("c-feb-contrib", "contrib", "contribution ratio |α·v| / |h|", control_zero=True)
-c_feb_gate = feb_branch_chart("c-feb-gate", "gate_mean", "gate mean α")
+FEB_UNITS = [(f"b{i}", f"engram{i}") for i in range(5)]
+c_feb_contrib = branch_chart("c-feb-contrib", "file-every-block", FEB_UNITS, "contrib", "contribution ratio |α·v| / |h|", control_zero=True)
+c_feb_gate = branch_chart("c-feb-gate", "file-every-block", FEB_UNITS, "gate_mean", "gate mean α")
 c_gate_rays = tele_chart("c-gate-rays", RAYS, "gate_mean", "gate mean α (branch engram0)")
 c_gate_poc = tele_chart("c-gate-poc", POCS, "gate_mean", "gate mean α")
 c_vnorm_rays = tele_chart("c-vnorm-rays", RAYS, "value_norm", "‖W_V‖ (branch engram0)")
@@ -436,25 +445,37 @@ CFG = {
     "early-rays-tall": ("after block 2 of 5", "rank, file, diagonal, antidiagonal rays", "4 sets × 3 × 2¹⁶ × 8", "zero", "1× to 90,624, then 250×", "dense, momentum", "on", "DCM-2896"),
     "rays-file": ("after block 2 of 5", "file ray only", "1 set × 3 × 2¹⁷ × 16", "zero", "1× to 59,663, then 250×", "dense, momentum", "on", "DCM-2896"),
     "file-every-block": ("after each of blocks 1–5 (5 branches)", "file ray only", "5 branches × 3 × 2¹² × 8", "zero", "250×", "dense, momentum", "on", "DCM-2898"),
+    "iyct": ("after block 16 of 16", "file ray only", "1 set × 5 heads: 2⁸ × 64, 2¹⁰ × 32, 2¹² × 16, 2¹⁴ × 8, 2⁴ × 256", "zero", "250×", "dense, momentum", "on", "DCM-3215"),
+    "iyct3": ("after block 16 of 16", "file ray only", "1 set × 5 heads: 2⁸ × 64, 2¹⁰ × 32, 2¹² × 16, 2¹⁴ × 8, 2⁴ × 256", "zero", "250×", "dense, momentum", "on", "DCM-3215"),
+    "k15": ("after the stem and after block 1 of 1 (2 branches)", "file ray only", "2 branches × 3 × 2¹³ × 128", "zero", "250×", "dense, momentum", "on", "DCM-3215"),
 }
+# The network each run's branch was added to. R-mxrv's: stem 5×5 → 128, 5 blocks of 3×3 + 3×3 at 128, policy
+# intermediate_conv (128), value WDL (24 → FC 128). The other networks were trained from their own initial weights.
+TRUNK = {**{r: "R-mxrv's (graft of its step-0 model)" for r in POCS + RAYS},
+         "iyct": "own: stem 5×5 → 16, 16 blocks of 7×7 + 7×7 at 16, value conv 16",
+         "iyct3": "own: stem 5×5 → 16, 16 blocks of 3×3 + 3×3 at 16, value conv 16",
+         "k15": "own: stem 5×5 → 128, 1 block of 15×15 + 15×15 at 128, R-mxrv's heads"}
 cfg_rows = ["Inserted", "Feature sets", "Tables (sets × heads × rows × width)", "W_V init", "Table learning rate", "Table update", "W_V weight decay", "Frozen build"]
 
 def config_table():
     """One column per run, then the control: R-mxrv, the same network with no branch."""
-    head = "".join(f"<th>{E(NAME[r])}</th>" for r in ALL) + "<th>R-mxrv (control)</th>"
-    mx_cfg = ["no branch"] + ["–"] * (len(cfg_rows) - 2) + ["DCM-2701 (trained), probed with DCM-2896 for pairs"]
-    body = ""
+    cols = ALL + OTHER
+    head = "".join(f"<th>{E(NAME[r])}</th>" for r in cols) + "<th>R-mxrv (control)</th>"
+    mx_cfg = ["no branch"] + ["–"] * (len(cfg_rows) - 2) + ["DCM-2701 (trained), probed with DCM-2896 for pairs (DCM-3215 for section 8's)"]
+    body = "<tr><th>Network</th>" + "".join(f"<td>{E(TRUNK[r])}</td>" for r in cols) + "<td>5 blocks of 3×3 + 3×3 at 128</td></tr>"
     for i, label in enumerate(cfg_rows):
-        body += f"<tr><th>{E(label)}</th>" + "".join(f"<td>{E(CFG[r][i])}</td>" for r in ALL) + f"<td>{E(mx_cfg[i])}</td></tr>"
-    body += "<tr><th>Parameters</th>" + "".join(f"<td class=n>{R[r]['params']:,}</td>" for r in ALL) + f"<td class=n>{A['rmxrv']['params']:,}</td></tr>"
-    body += "<tr><th>Parameters over R-mxrv</th>" + "".join(f"<td class=n>{R[r]['params'] - A['rmxrv']['params']:,}</td>" for r in ALL) + "<td class=n>0</td></tr>"
-    body += "<tr><th>Trainer steps</th>" + "".join(f"<td class=n>{R[r]['final_step']:,}</td>" for r in ALL) + f"<td class=n>{A['rmxrv']['rows'][-1]['step']:,}</td></tr>"
-    body += "<tr><th>Checkpoints probed</th>" + "".join(f"<td class=n>{len(R[r]['rows'])}</td>" for r in ALL) + f"<td class=n>{len(A['rmxrv']['rows'])}</td></tr>"
+        body += f"<tr><th>{E(label)}</th>" + "".join(f"<td>{E(CFG[r][i])}</td>" for r in cols) + f"<td>{E(mx_cfg[i])}</td></tr>"
+    body += "<tr><th>Parameters</th>" + "".join(f"<td class=n>{R[r]['params']:,}</td>" for r in cols) + f"<td class=n>{A['rmxrv']['params']:,}</td></tr>"
+    body += "<tr><th>Parameters over R-mxrv</th>" + "".join(f"<td class=n>{R[r]['params'] - A['rmxrv']['params']:,}</td>" for r in cols).replace("-", "−") + "<td class=n>0</td></tr>"
+    body += "<tr><th>Trainer steps</th>" + "".join(f"<td class=n>{R[r]['final_step']:,}</td>" for r in cols) + f"<td class=n>{A['rmxrv']['rows'][-1]['step']:,}</td></tr>"
+    body += "<tr><th>Checkpoints probed</th>" + "".join(f"<td class=n>{len(R[r]['rows'])}</td>" for r in cols) + f"<td class=n>{len(A['rmxrv']['rows'])}</td></tr>"
     return f'<div class="tablebox"><table class="cfg"><thead><tr><th></th>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
 def results_table():
     out = ""
-    for r in ALL:
+    for r in ALL + OTHER:
+        if r == (OTHER or [None])[0]:
+            out += "<tr><th colspan=12 class=muted>Engram on other networks (section 8): R-mxrv is a different network here</th></tr>"
         s = stats[r]
         last = s["last"]
         v = s["vio"]
@@ -472,7 +493,8 @@ def results_table():
 # Table learning-rate multiplier per run and the trainer step it changed at (the configuration table's row, as data).
 LR_SCHEDULE = {"poc-a": [(0, 1)], "poc-b": [(0, 1)], **{f"poc-{a}": [(0, 100)] for a in "cdefgh"},
                "rays": [(0, 1)], "rays-tall": [(0, 1)], "early-rays-tall": [(0, 1), (90624, 250)],
-               "rays-file": [(0, 1), (59663, 250)], "file-every-block": [(0, 250)]}
+               "rays-file": [(0, 1), (59663, 250)], "file-every-block": [(0, 250)],
+               "iyct": [(0, 250)], "iyct3": [(0, 250)], "k15": [(0, 250)]}
 
 
 def lr_at(run, step):
@@ -497,7 +519,7 @@ def all_branch_lines(run):
 
 def telemetry_table():
     out = ""
-    for r in ALL:
+    for r in ALL + OTHER:
         lines = all_branch_lines(r)
         last = max(s for s, _ in lines)
         last_lines = [v for s, v in lines if s == last]
@@ -513,7 +535,7 @@ def telemetry_table():
 
 def analyzer_table():
     out = ""
-    for r in ALL + ["poc-a"]:
+    for r in ALL + ["poc-a"] + OTHER:
         for snap in A.get("engram_analyzer", {}).get(r, []):
             multi = len(snap["branches"]) > 1
             for bname, b in snap["branches"].items():
@@ -521,7 +543,8 @@ def analyzer_table():
                 if not hs:
                     continue
                 shape = rng([h["rows"] for h in hs], lambda x: f"{x:,}") + " × " + rng([h["width"] for h in hs], str)
-                label = NAME.get(r, r) + (f" · {SET_LABEL['b' + str(b['after_block'])]}" if multi else "")
+                where = "branch after the stem" if b["after_block"] is None else f"branch after block {b['after_block'] + 1}"
+                label = NAME.get(r, r) + (f" · {where}" if multi else "")
                 out += (f"<tr><th><span class=sw style='--c:var({COLOR.get(r, '--fg')})'></span>{E(label)}</th>"
                         f"<td class=n>{snap['step']:,}</td><td class=n>{lr_at(r, snap['step'])}×</td>"
                         f"<td class=n>{len(hs)} × {shape}</td>"
@@ -689,6 +712,149 @@ def poc_a_section():
 <figure><h3>POC-A against the control</h3>{c_diff}<figcaption>Paired differences. Orange: POC-A on (solid, shaded 95% interval) and off (dashed) minus R-mxrv at the same step. Purple: memory on minus off, shaded 95% interval.</figcaption></figure></div>""" + tele + ae)
 
 
+# ---------- Section 8: Engram on networks other than R-mxrv's (outside ALL) ----------
+OTHER_BUILD = "DCM-3215-c2df6864"
+OTHER_ARCH = {
+    "iyct": "the owner's GUI model 20261220-2365-IYcT: stem 5×5 → 16 channels, 16 residual blocks of 7×7 + 7×7 at 16 channels, value conv 16, basic25, bf16, fp32 policy tail; one file-ray branch after the last block with 5 heads of different shapes (256 × 64, 1,024 × 32, 4,096 × 16, 16,384 × 8, 16 × 256), table init normal std 0.177.",
+    "iyct3": "R-iyct with 3×3 block convolutions (model 20261220-2973-CbeU: same init seed and Engram hash seed), otherwise identical.",
+    "k15": "model 20261220-3737-RC8X: stem 5×5 → 128, one residual block of 15×15 + 15×15 at 128 channels, R-mxrv's heads, basic25, bf16, fp32 policy tail; two file-ray branches, one after the stem and one after the block, each 3 heads × 8,192 rows × 128, table init normal std 0.5.",
+}
+
+
+def other_trio(cid, run):
+    """Memory on and off beside R-mxrv at the same steps, all probed with DCM-3215 (raw, every probed checkpoint)."""
+    rs = [x for x in drawn_rows(run) if x.get("mxrv_pelo_same_build") is not None]
+    line = lambda key: [[x["step"], round(x[key], 1)] for x in rs if x.get(key) is not None]
+    mk = len(rs) < 12
+    return chart(cid, {"yLabel": "large-set pElo", "height": 240, "digits": 1, "series": [
+        {"name": "R-mxrv (baseline, DCM-3215)", "color": "--fg", "points": line("mxrv_pelo_same_build"), "width": 2.4, "markers": mk},
+        {"name": f"{NAME[run]}, memory on", "color": COLOR[run], "points": line("intact_pelo"), "markers": mk},
+        {"name": f"{NAME[run]}, memory off", "color": COLOR[run], "points": line("off_pelo"), "dash": True, "markers": mk}]})
+
+
+def other_vs_mxrv_chart(cid, runs):
+    """Paired differences from R-mxrv (same build): memory on (shaded 95% interval) and memory off (dashed)."""
+    series = []
+    for r in runs:
+        on, band, off = [], [], []
+        for x in drawn_rows(r):
+            if x.get("intact_vs_mxrv"):
+                v = x["intact_vs_mxrv"]
+                on.append([x["step"], round(v["d_pelo"], 2)])
+                band.append([x["step"], round(v["d_pelo"] - 1.96 * v["d_pelo_se"], 2), round(v["d_pelo"] + 1.96 * v["d_pelo_se"], 2)])
+            if x.get("off_vs_mxrv"):
+                off.append([x["step"], round(x["off_vs_mxrv"]["d_pelo"], 2)])
+        mk = len(on) < 12
+        series += [{"name": f"{NAME[r]} on − R-mxrv", "color": COLOR[r], "points": on, "band": band, "markers": mk},
+                   {"name": f"{NAME[r]} off − R-mxrv", "color": COLOR[r], "points": off, "dash": True, "markers": mk}]
+    series.insert(0, mxrv_reference(series))
+    return chart(cid, {"yLabel": "pElo minus R-mxrv's (paired, same build)", "zero": True, "signed": True, "series": series, "height": 280})
+
+
+def other_window(run, lo, hi):
+    """Means over the checkpoints in [lo, hi] that have memory on, memory off and R-mxrv's same-build record."""
+    rs = [x for x in rows(run) if lo <= x["step"] <= hi and x.get("intact_vs_off") and x.get("intact_vs_mxrv") and x.get("off_vs_mxrv")]
+    if not rs:
+        return None
+    m = lambda f: mean([f(x) for x in rs])
+    return {"n": len(rs), "lo": rs[0]["step"], "hi": rs[-1]["step"],
+            "on": m(lambda x: x["intact_pelo"]), "off": m(lambda x: x["off_pelo"]), "mx": m(lambda x: x["mxrv_pelo_same_build"]),
+            "on_off": m(lambda x: x["intact_vs_off"]["d_pelo"]), "on_mx": m(lambda x: x["intact_vs_mxrv"]["d_pelo"]),
+            "off_mx": m(lambda x: x["off_vs_mxrv"]["d_pelo"]),
+            "nll_on_off": m(lambda x: x["intact_vs_off"]["d_nll"]), "nll_on_mx": m(lambda x: x["intact_vs_mxrv"]["d_nll"]),
+            "nll_off_mx": m(lambda x: x["off_vs_mxrv"]["d_nll"])}
+
+
+def other_windows_table():
+    trs = ""
+    for r in OTHER:
+        last = rows(r)[-1]["step"]
+        seen = set()
+        for label, lo in (("last 10,000 steps", last - 10000), ("all checkpoints", 0)):
+            w = other_window(r, lo, last)
+            if not w or (w["lo"], w["hi"]) in seen:   # a run shorter than 10,000 steps: one window, shown once
+                continue
+            seen.add((w["lo"], w["hi"]))
+            label = label if lo > 0 and w["lo"] > rows(r)[0]["step"] else "all checkpoints"
+            trs += (f"<tr><th><span class=sw style='--c:var({COLOR[r]})'></span>{E(NAME[r])}</th><td>{label}</td>"
+                    f"<td class=n>{w['lo']:,}–{w['hi']:,}</td><td class=n>{w['n']}</td><td class=n>{u1(w['on'])}</td><td class=n>{u1(w['off'])}</td>"
+                    f"<td class=n>{u1(w['mx'])}</td><td class=n>{f1(w['on_off'])}</td><td class=n>{f1(w['on_mx'])}</td><td class=n>{f1(w['off_mx'])}</td>"
+                    f"<td class=n>{f1(w['nll_on_off'], 4)}</td><td class=n>{f1(w['nll_on_mx'], 4)}</td><td class=n>{f1(w['nll_off_mx'], 4)}</td></tr>")
+    return f"""<div class="tablebox"><table><thead><tr><th>Run</th><th>Window</th><th>Steps</th><th>Ckpts</th><th>On</th><th>Off</th><th>R-mxrv</th><th>On − off</th><th>On − R-mxrv</th><th>Off − R-mxrv</th><th>NLL gain on vs off</th><th>NLL gain on vs R-mxrv</th><th>NLL gain off vs R-mxrv</th></tr></thead>
+<tbody>{trs}</tbody></table></div>
+<p class="muted">Large-set pElo means over the same whole-thousand checkpoints in every column (each with memory on, memory off and R-mxrv's checkpoint at that step, all probed with DCM-3215), so on − off plus off − R-mxrv equals on − R-mxrv. NLL gains are means of the paired per-puzzle differences; positive: the first-named network is better.</p>"""
+
+
+def other_checkpoint_table():
+    cell = lambda pr: f"{f1(pr['d_pelo'])} <span class=ci>{pm(pr['d_pelo_se'])}</span> <span class=ci>(z {f1(pr['mcnemar_z'])})</span>" if pr else "–"
+    trs = ""
+    for r in OTHER:
+        rs = R[r]["rows"]
+        last = rs[-1]["step"]
+        shown = rs if len(rs) <= 12 else [x for x in rs if x["step"] % 10000 == 0 or x["step"] == last]
+        for x in shown:
+            v, vm, om = x.get("intact_vs_off"), x.get("intact_vs_mxrv"), x.get("off_vs_mxrv")
+            trs += (f"<tr><th><span class=sw style='--c:var({COLOR[r]})'></span>{E(NAME[r])}</th><td class=n>{x['step']:,}</td>"
+                    f"<td class=n>{u1(x['intact_pelo'])}</td><td class=n>{u1(x['off_pelo'])}</td><td class=n>{u1(x.get('mxrv_pelo_same_build'))}</td>"
+                    f"<td class=n>{cell(v)}</td><td class=n>{cell(vm)}</td><td class=n>{cell(om and neg(om))}</td>"
+                    f"<td class=n>{f1(v['d_nll'] if v else None, 4)}</td></tr>")
+    return f"""<div class="tablebox"><table><thead><tr><th>Run</th><th>Step</th><th>pElo, memory on</th><th>pElo, memory off</th><th>R-mxrv (baseline)</th><th>On − off</th><th>On − R-mxrv</th><th>R-mxrv − off</th><th>NLL gain on − off</th></tr></thead>
+<tbody>{trs}</tbody></table></div>
+<p class="muted">Every checkpoint of R-iyct and R-iyct3; R-k15 at every multiple of 10,000 and its last checkpoint (all of them are in the charts). All columns probed with DCM-3215 on the {A['n_puzzles']:,}-puzzle set; differences are paired, ± 95% interval, McNemar z in brackets; "–" where R-mxrv has no checkpoint at that step (a run's last, non-whole-thousand checkpoint).</p>"""
+
+
+def other_section():
+    head = "<h2>8 · Engram on other networks: R-iyct, R-iyct3, R-k15</h2>"
+    if not OTHER:
+        return head + "<p class=muted>Not probed yet.</p>"
+    hm = TEL["rmxrv"]["batch_hash"]
+    hash_text = "; ".join(f"{NAME[r]} {sum(TEL[r]['batch_hash'][k] == hm.get(k) for k in TEL[r]['batch_hash'])} of {len(TEL[r]['batch_hash'])}"
+                          for r in OTHER)
+    arch = "".join(f"<li><b>{NAME[r]}</b> ({R[r]['params']:,} parameters, last checkpoint {R[r]['final_step']:,}): {E(OTHER_ARCH[r])}</li>" for r in OTHER)
+    intro = f"""<p>These three runs add file-ray memory to networks other than R-mxrv's. Each starts from its own initial weights (no graft), trains under R-mxrv's run seed and parameters on R-mxrv's corpus with a 250× table learning rate from step 0, and was built and probed with DCM-3215-c2df6864 (their model files are format v15 with lineage schema 8, which earlier builds cannot read). Batch hashes equal to R-mxrv's at the same step: {hash_text}. The batches are R-mxrv's, but the network is not, so the three comparisons mean different things here:</p>
+<ul class="tight"><li><b>On − off</b> is still the exact test of the memory inside its own network.</li>
+<li><b>Off − R-mxrv</b> is this run's trunk against R-mxrv's network on the same batches: an architecture difference and whatever the memory did to the trunk, not separable from one run.</li>
+<li><b>On − R-mxrv</b> is the whole network with memory against the baseline.</li>
+<li><b>Same build.</b> R-mxrv's checkpoints at every whole-thousand step these runs reached were probed again with DCM-3215 (<code>PAIR_BUILD_FOR_RUN</code> in <code>probe_all.py</code>, as for POC-A), so every pElo and paired difference in this section is the networks', not the builds'.</li></ul>
+<ul class="tight">{arch}</ul>"""
+    body = other_windows_table() + other_checkpoint_table()
+    trios = "".join(f"<figure><h3>{NAME[r]}</h3>{other_trio('c-other-trio-' + r, r)}</figure>" for r in OTHER)
+    body += f"""<h3>Memory on, memory off and the baseline</h3>
+<p class="muted">Large-set pElo at every whole-thousand checkpoint (raw), memory on solid, memory off dashed, R-mxrv (white) at the same steps, all probed with DCM-3215.</p>
+<div class="grid2">{trios}</div>
+<div class="two"><figure><h3>Memory on minus memory off</h3>{rel_chart("c-other-rel", OTHER)}<figcaption>Same network, tables zeroed; shaded: paired 95% interval over the {A['n_puzzles']:,} puzzles.</figcaption></figure>
+<figure><h3>Against R-mxrv</h3>{other_vs_mxrv_chart("c-other-mx", OTHER)}<figcaption>Paired differences at the same step: memory on (solid, shaded 95% interval) and memory off (dashed) minus R-mxrv; R-mxrv is the zero line.</figcaption></figure></div>"""
+    if "k15" in OTHER:
+        k_row = set_row("k15")
+        if k_row:
+            drop = ", ".join(f"{SET_LABEL[b]} {f1(k_row['sets'][b]['intact_vs_drop']['d_pelo'])}" for b in K15_BRANCHES if b in k_row["sets"])
+            only = ", ".join(f"{SET_LABEL[b]} {f1(k_row['sets'][b]['only_vs_off']['d_pelo'])}" for b in K15_BRANCHES if b in k_row["sets"])
+            body += f"""<h3>R-k15: which branch carries it</h3>
+<p>At step {k_row['step']:,}, zeroing one branch costs: {drop} pElo (all memory: {f1(k_row['intact_vs_off']['d_pelo'])}); keeping only one branch gains, over memory off: {only}.</p>
+<div class="two"><figure><h3>R-k15: drop one branch</h3>{set_bars("c-k15-drop", ["k15"], K15_BRANCHES, "drop", "pElo lost when that branch's tables are zeroed (the other intact)")}<figcaption>Intact minus that branch zeroed, at the run's latest checkpoint with branch ablations and an R-mxrv pair; "all memory" is on − off, "memory on − R-mxrv" the run against the baseline (both DCM-3215).</figcaption></figure>
+<figure><h3>R-k15: keep only one branch</h3>{set_bars("c-k15-only", ["k15"], K15_BRANCHES, "only", "pElo over memory off with only that branch's tables")}<figcaption>That branch alone minus memory off, same checkpoint.</figcaption></figure></div>
+<figure><h3>R-k15: each branch over training</h3>{c_sets_time['k15']}<figcaption>pElo lost when one branch's tables are zeroed, every 10,000 steps and at the last checkpoint; gray: all memory off; black dashed: memory on − R-mxrv (R-mxrv's DCM-2701 record, as in section 3's charts).</figcaption></figure>"""
+        k_units = [("stem", "engram0"), ("block1", "engram1")]
+        body += f"""<div class="two"><figure><h3>R-k15: contribution per branch</h3>{branch_chart("c-k15-contrib", "k15", k_units, "contrib", "contribution ratio |α·v| / |h|", control_zero=True)}<figcaption>From the <code>[ENGRAM]</code> step lines; R-mxrv has no memory (0).</figcaption></figure>
+<figure><h3>R-k15: gate mean per branch</h3>{branch_chart("c-k15-gate", "k15", k_units, "gate_mean", "gate mean α")}</figure></div>"""
+    small = [r for r in OTHER if r != "k15"]
+    if small:
+        body += f"""<div class="two"><figure><h3>{" and ".join(NAME[r] for r in small)}: contribution of the memory</h3>{tele_chart("c-other-contrib", small, "contrib", "|α·v| / |h|", 4, control_zero=True)}<figcaption>From the <code>[ENGRAM]</code> step lines (every 1,000 steps); R-mxrv has no memory (0).</figcaption></figure>
+<figure><h3>{" and ".join(NAME[r] for r in small)}: gate mean</h3>{tele_chart("c-other-gate", small, "gate_mean", "gate mean α")}</figure></div>"""
+    body += f"""<div class="two"><figure><h3>Policy loss against R-mxrv</h3>{loss_chart("c-other-ploss", OTHER, "pLoss", "policy loss minus R-mxrv's (9-line mean)")}<figcaption>Same batch, same step; R-mxrv is the zero line. Largest 9-line mean: {loss_extent(OTHER, 'pLoss')}. A different network: this includes the architecture's own fit, not only the memory's.</figcaption></figure>
+<figure><h3>Value loss against R-mxrv</h3>{loss_chart("c-other-vloss", OTHER, "vLoss", "value loss minus R-mxrv's (9-line mean)")}<figcaption>Largest 9-line mean: {loss_extent(OTHER, 'vLoss')}.</figcaption></figure></div>"""
+    lat = [(r, f"{NAME[r]} (step {R[r]['latest_breakdown']['step']:,})", R[r]["latest_breakdown"]) for r in OTHER if R[r].get("latest_breakdown")]
+    if lat:
+        body += f"""<div class="two"><figure><h3>By puzzle rating, latest checkpoints</h3>{breakdown_bars("c-other-bins", lat, "rating_bins", A["rating_bins"], "solve rate at each run's latest controlled checkpoint, percentage points")}<figcaption>Memory on − off (solid) and memory on − R-mxrv (faint, DCM-3215). {cells_text(lat, 'rating_bins', A['rating_bins'])}.</figcaption></figure>
+<figure><h3>By theme, latest checkpoints</h3>{breakdown_bars("c-other-themes", lat, "themes", THEME_KEYS, "solve rate at each run's latest controlled checkpoint, percentage points", THEME_LABEL, 130)}<figcaption>{cells_text(lat, 'themes', THEME_KEYS)}.</figcaption></figure></div>"""
+    ae = [r for r in OTHER if ae_last(r)]
+    if ae:
+        body += "<p>Tables (<code>--analyze-engram</code>, rows in section 6.2): " + "; ".join(
+            f"{NAME[r]} at {ae_last(r)['step']:,}: {ae_range(r, 'moved_1pct', pct2)} of rows moved more than 1% in norm, median row drift {ae_range(r, 'drift_p50', lambda x: f'{x:.2g}')}, {ae_range(r, 'lookups_colliding', pct1)} of the sample's lookups in shared rows"
+            for r in ae) + ".</p>"
+    return head + intro + body
+
+
 # Headline wording follows the numbers: the best net lead against the trajectory drift of inert runs.
 _b = stats[best_net]["d_mx_late"]
 lead_vs_drift = "inside" if _b < 0.9 * drift2 else ("at the edge of" if _b <= 1.1 * drift2 else "beyond")
@@ -799,7 +965,7 @@ a {{ color:var(--accent) }}
 :focus-visible {{ outline:2px solid var(--accent); outline-offset:2px }}
 </style>
 <main>
-<div class="eyebrow">DCM · Engram memory · {len(ALL)} controlled runs · {A['n_puzzles']:,}-puzzle probe at every checkpoint</div>
+<div class="eyebrow">DCM · Engram memory · {len(ALL)} controlled runs{f" + {len(OTHER)} on other networks" if OTHER else ""} · {A['n_puzzles']:,}-puzzle probe at every checkpoint</div>
 <h1>Engram Series Report</h1>
 <p class="lede">{NUM[len(ALL)]} runs added an Engram memory branch to R-mxrv's network and trained it on exactly R-mxrv's batches. The directional-ray memories are genuinely used: switching them off costs {mag(min(ray_rel))} to {mag(max(ray_rel))} pElo over each run's last 10,000 steps, almost all of it from the file rays. But the trunk trained beside a useful memory comes out weaker by nearly as much as the memory adds, so the net gain over R-mxrv at the same step is small. The largest is {NAME[best_net]}'s: {f1(stats[best_net]['d_mx_all'])} pElo averaged over all its checkpoints and {f1(stats[best_net]['d_mx_late'])} over its last 10,000 steps, {lead_vs_drift} the ±{drift2:.0f} pElo that runs whose memory does nothing drift from R-mxrv (section 4). With one seed per configuration, that lead is not established.</p>
 
@@ -846,7 +1012,8 @@ a {{ color:var(--accent) }}
 <li><b>Training telemetry</b> (gate, contribution ratio, W_V norm, gradient share, row norms and usage, losses) comes from each run's session-log step lines ([ENGRAM], [REPLAY]) every 1,000 steps, parsed by <code>telemetry.py</code>.</li>
 <li><b>Themes and ratings.</b> Each puzzle carries the one theme it was sampled under (13 themes) and its Lichess rating; group bars are paired solve-rate differences, (b − c) / n with standard error √(b + c − (b − c)²/n) / n. Theme descriptions are Lichess's own (<code>lila/translation/source/puzzleTheme.xml</code>). Breakdowns are drawn at the shared steps and at each run's latest whole-thousand checkpoint that has both its own intact and memory-off records and an R-mxrv record from the same build.</li>
 <li><b>POC-A</b> was probed with its own build, DCM-2833-4af774d5, and R-mxrv's checkpoints at 420,000–430,000 were probed again with that build (<code>POC_A_PAIR_BUILD</code> in <code>probe_all.py</code>), so its pairs with R-mxrv are same-build too.</li>
-<li><b>Table drift and sharing</b> come from <code>--analyze-engram</code> (each output's JSON form records its build where one was written: 2896 for Early rays-tall at 89,000 and Rays-file at 58,000, 2917 for File every block; POC-A's with DCM-3204), which rebuilds the initial rows from each model's init seed.</li>
+<li><b>R-iyct, R-iyct3 and R-k15</b> (section 8) were probed with their own build, DCM-3215-c2df6864, and R-mxrv's checkpoints at every whole-thousand step they reached were probed again with it, so their pairs with R-mxrv are same-build. Their R-mxrv columns in the run tables (section 1 and 6) follow those tables' convention (R-mxrv's own DCM-2701 record); section 8 uses the DCM-3215 records throughout. R-k15's two branches are ablated per branch like File every block's.</li>
+<li><b>Table drift and sharing</b> come from <code>--analyze-engram</code> (each output's JSON form records its build where one was written: 2896 for Early rays-tall at 89,000 and Rays-file at 58,000, 2917 for File every block; POC-A's with DCM-3204; R-iyct's, R-iyct3's and R-k15's with DCM-3215, R-k15's every 10,000 steps), which rebuilds the initial rows from each model's init seed.</li>
 </ul>
 
 <h2>1 · Against R-mxrv: no clear gain</h2>
@@ -955,7 +1122,7 @@ a {{ color:var(--accent) }}
 </ul>
 <div class="tablebox"><table><thead><tr><th>Run</th><th>Step</th><th>Table LR</th><th>Tables × rows × width</th><th>Rows unchanged</th><th>Rows moved &gt;1%</th><th>Median row drift</th><th>Patterns in sample</th><th>Lookups in shared rows</th><th>W_V effective rank</th></tr></thead>
 <tbody>{analyzer_table()}</tbody></table></div>
-<p class="muted">Ranges are over a branch's heads. "Unchanged": rows bit-identical to their initial values. "Moved &gt;1%": rows whose norm changed by more than 1% of the initial norm. Row drift: ‖row − initial row‖ (absolute; rows start with norms of about 0.9 (POC), 1.4 (width 8) and 2.0 (width 16)). Patterns: distinct keys per head in the sample. W_V effective rank: entropy effective rank of the value projection, of its input width. Sources: <code>analyze-engram/*.txt</code> and <code>20261211-mxrv-file-every-block/network-analysis-20261219/engram-500k.txt</code>.</p>
+<p class="muted">Ranges are over a branch's heads. "Unchanged": rows bit-identical to their initial values. "Moved &gt;1%": rows whose norm changed by more than 1% of the initial norm. Row drift: ‖row − initial row‖ (absolute; rows start with norms of about 0.9 (POC), 1.4 (width 8) and 2.0 (width 16)). Patterns: distinct keys per head in the sample. W_V effective rank: entropy effective rank of the value projection, of its input width. R-iyct, R-iyct3 and R-k15 start from their own table inits (normal std 0.177; R-k15 std 0.5, width 128). Sources: <code>analyze-engram/*.txt</code>, <code>20261211-mxrv-file-every-block/network-analysis-20261219/engram-500k.txt</code> and <code>20261220-iyct-16x16-7x7-rayfile/network-analysis-20261220/engram-1k.txt</code>.</p>
 
 <h3>6.3 How loud the memory is</h3>
 <div class="two">
@@ -995,6 +1162,8 @@ a {{ color:var(--accent) }}
 
 {poc_a_section()}
 
+{other_section()}
+
 <h2>Conclusions</h2>
 <ol class="steps">
 <li><b>Ray memory is real but redundant at these sizes.</b> The trained networks rely on it for {mag(min(ray_rel))} to {mag(max(ray_rel))} pElo, and the same training without it reaches nearly the same strength. Across all checkpoints Rays is {f1(rr['d_mx_all'])} ± {rr['d_mx_sd']:.1f} (SD) pElo from R-mxrv, Rays-tall {f1(rt['d_mx_all'])} ± {rt['d_mx_sd']:.1f}, Early rays-tall {f1(er['d_mx_all'])} ± {er['d_mx_sd']:.1f}, Rays-file {f1(stats['rays-file']['d_mx_all'])} ± {stats['rays-file']['d_mx_sd']:.1f}, File every block {f1(stats['file-every-block']['d_mx_all'])} ± {stats['file-every-block']['d_mx_sd']:.1f}.</li>
@@ -1020,12 +1189,13 @@ a {{ color:var(--accent) }}
 <li>Step times in the logs (Engram runs 0.9–1.9 s per step against R-mxrv's ~0.55 s) were measured while several runs shared the GPU and are not a cost measurement.</li>
 <li>File every block was still training at the time of this report; its numbers end at step {R['file-every-block']['final_step']:,}. POC-A's resumed segment runs to 430,000; its section ends at its latest probed checkpoint ({R['poc-a']['final_step']:,}).</li>
 <li>Theme and rating breakdowns use one theme per puzzle (the theme the set was sampled under); themes hold {min(THEME_COUNT.values()):,}–{max(THEME_COUNT.values()):,} puzzles and rating groups {min(BIN_COUNT.values()):,}–{max(BIN_COUNT.values()):,}, so a group's interval is several times wider than the whole set's.</li>
+<li>R-iyct, R-iyct3 and R-k15 use networks other than R-mxrv's, so their comparison with R-mxrv mixes the memory with the architecture (section 8). R-iyct ends at step {R['iyct']['final_step'] if 'iyct' in R else '–'}, R-iyct3 at {R['iyct3']['final_step'] if 'iyct3' in R else '–'}; R-k15's numbers end at its latest probed checkpoint ({R['k15']['final_step'] if 'k15' in R else '–'}).</li>
 <li>Row-sharing figures count distinct patterns in a {AE_POSITIONS:,}-position sample; over the full corpus more patterns share each row.</li>
 </ul>
 
 <h2>Reproduce</h2>
 <ul class="tight">
-<li>Folder <code>experiments/20261209-engram-series-analysis/</code>. <code>probe_all.py</code> probes every checkpoint intact and ablated (each run with the frozen build it trained on; R-mxrv's paired records with <code>DCM-2896-036c2a81</code>), <code>ablate.py</code> writes the zeroed-table copies, <code>telemetry.py</code> reads the session logs, <code>analyze.py</code> computes the statistics, <code>report.py</code> writes this page.</li>
+<li>Folder <code>experiments/20261209-engram-series-analysis/</code>. <code>probe_all.py</code> probes every checkpoint intact and ablated (each run with the frozen build it trained on; R-mxrv's paired records with <code>DCM-2896-036c2a81</code>, with <code>DCM-2833-4af774d5</code> for POC-A and with <code>DCM-3215-c2df6864</code> for R-iyct, R-iyct3 and R-k15), <code>ablate.py</code> writes the zeroed-table copies, <code>telemetry.py</code> reads the session logs, <code>analyze.py</code> computes the statistics, <code>report.py</code> writes this page.</li>
 <li>Checks: the ablation method reproduces the earlier step-70,000 direction ablations of Rays exactly (pElo and NLL to every printed digit); every compact per-puzzle record re-derives its probe's pElo and NLL.</li>
 <li>Puzzle set: <code>lichess_probes_large.json</code>, fingerprint <code>7483846931880bf9…</code>. Corpus <code>20260704-215145-op24Gp</code>; run seed 7039237889981393104.</li>
 </ul>

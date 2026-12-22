@@ -33,6 +33,13 @@ RAY_SETS = [("rank", [0, 1, 2]), ("file", [3, 4, 5]), ("diagonal", [6, 7, 8]), (
 POC3_SETS = [("square", [0, 1, 2]), ("pawn", [3, 4, 5]), ("knight", [6, 7, 8])]
 # A run with one branch per residual block: its ablation units are whole branches (every table of engram<i>).
 BLOCK_BRANCHES = [(f"b{i}", f"engram{i}") for i in range(5)]
+# R-k15: two branches, engram0 after the stem and engram1 after its one block; ablated per branch like file-every-block.
+K15_BRANCHES = [("stem", "engram0"), ("block1", "engram1")]
+# A feature-set list whose units are whole branches (entries name a branch, not head indices).
+is_branch_units = lambda sets: isinstance(sets, list) and isinstance(sets[0][1], str)
+# The 2026-12-20 runs on networks other than R-mxrv's (R-mxrv's seed, parameters and batches; table LR 250x). Their
+# files are format v15 with lineage schema 8, which builds before DCM-3215 cannot read, so they are probed with it.
+OTHER_NET_BUILD = "DCM-3215-c2df6864"
 
 # run, checkpoint stem, build, feature sets (None = one set, no per-set ablation), legacy intact jsonl (or None)
 RUNS = [
@@ -59,6 +66,10 @@ RUNS = [
     # paired comparisons with R-mxrv's same-build records are the network's difference.
     ("file-every-block", "20261211-mxrv-file-every-block-step0-latest", "DCM-2896-036c2a81", BLOCK_BRANCHES,
      os.path.join(EXP, "20261211-mxrv-file-every-block", "large_probe.jsonl")),
+    # Engram on other networks (not grafts of R-mxrv's model). No legacy record: their intact probes live in summaries/.
+    ("iyct", "20261220-iyct-16x16-7x7-rayfile-step0-latest", OTHER_NET_BUILD, None, None),
+    ("iyct3", "20261220-iyct3-16x16-3x3-rayfile-step0-latest", OTHER_NET_BUILD, None, None),
+    ("k15", "20261220-k15-1x15x15-128-rayfile-step0-latest", OTHER_NET_BUILD, K15_BRANCHES, None),
     # Not an Engram run: R-mxrv at batch 1024, probed intact only, with its own build.
     ("rmxrv-b1024", "20261209-mxrv-b1024-latest", "DCM-2701-e5e79ab2", "plain",
      os.path.join(EXP, "20261209-mxrv-b1024", "large_probe.jsonl")),
@@ -73,26 +84,30 @@ BASELINE_PAIR_BUILD = "DCM-2896-036c2a81"
 POC_A_PAIR_STEPS = list(range(420000, 431000, 1000))
 POC_A_PAIR_BUILD = "DCM-2833-4af774d5"
 # The build each Engram run's R-mxrv pairs come from (one entry per run probed with a build other than the ray runs').
-PAIR_BUILD_FOR_RUN = {"poc-a": POC_A_PAIR_BUILD}
+# POC-A pairs at POC_A_PAIR_STEPS; every other run listed here pairs at each of its whole-thousand checkpoints.
+PAIR_BUILD_FOR_RUN = {"poc-a": POC_A_PAIR_BUILD, "iyct": OTHER_NET_BUILD, "iyct3": OTHER_NET_BUILD, "k15": OTHER_NET_BUILD}
 
 lock = threading.Lock()
-# POC-A's tables at every new checkpoint, for section 7: --analyze-engram (row drift from the rebuilt initial rows, row
-# sharing) with a frozen build that has it. One run per checkpoint, written once, never replaced.
+# Tables at checkpoints, for sections 6.2, 7 and 8: --analyze-engram (row drift from the rebuilt initial rows, row
+# sharing) with a frozen build that has it and reads the run's files. One run per checkpoint at every multiple of the
+# run's interval, written once, never replaced. run: (checkpoint stem, build, step interval).
 ANALYZER_BUILD = "DCM-3204-2a118779"
-ANALYZER_RUNS = {"poc-a": "20261204-engram-poc-a-latest"}
+ANALYZER_RUNS = {"poc-a": ("20261204-engram-poc-a-latest", ANALYZER_BUILD, 1000),
+                 "iyct3": ("20261220-iyct3-16x16-3x3-rayfile-step0-latest", OTHER_NET_BUILD, 1000),
+                 "k15": ("20261220-k15-1x15x15-128-rayfile-step0-latest", OTHER_NET_BUILD, 10000)}
 
 
 def analyze_engram_new():
     failures = 0
-    for run, stem in ANALYZER_RUNS.items():
+    for run, (stem, build, every) in ANALYZER_RUNS.items():
         for s, path in checkpoints(stem).items():
             out = os.path.join(X, "analyze-engram", f"ae-{run}-step{s}.txt")
-            if s % 1000 or os.path.exists(out):
+            if s % every or os.path.exists(out):
                 continue
             js = os.path.join(X, "analyze-engram", f"ae-{run}-step{s}.json")
             # --json-out writes only a new file: a JSON left by an earlier attempt whose text output failed is kept.
             with open(out + ".tmp", "w") as f:
-                p = subprocess.run([bin_of(ANALYZER_BUILD), "--analyze-engram", path] + ([] if os.path.exists(js) else ["--json-out", js]),
+                p = subprocess.run([bin_of(build), "--analyze-engram", path] + ([] if os.path.exists(js) else ["--json-out", js]),
                                    stdout=f, stderr=subprocess.PIPE, text=True, env={**os.environ, "LLVM_PROFILE_FILE": "/dev/null"})
             if p.returncode == 0:
                 os.replace(out + ".tmp", out)
@@ -150,6 +165,11 @@ def jobs():
             for s in POC_A_PAIR_STEPS:
                 if s in ck:
                     out.append((run, s, "intact", POC_A_PAIR_BUILD, ck[s], None, None))
+            for r in RUNS:
+                if r[0] in PAIR_BUILD_FOR_RUN and r[0] != "poc-a":
+                    for s in checkpoints(r[1]):
+                        if s % 1000 == 0 and s in ck:
+                            out.append((run, s, "intact", PAIR_BUILD_FOR_RUN[r[0]], ck[s], None, None))
             continue
         if sets == "plain":
             for s, path in ck.items():
@@ -158,7 +178,7 @@ def jobs():
         last = max(ck) if ck else None
         for s, path in ck.items():
             out.append((run, s, "intact", build, path, None, legacy if s not in have else None))
-            if sets is BLOCK_BRANCHES:
+            if is_branch_units(sets):
                 every = [b for _, b in sets]
                 out.append((run, s, "off", build, path, "branches=" + ",".join(every), None))
                 if s % 10000 == 0 or s == last:
@@ -243,8 +263,8 @@ def main():
         by[(j[0], j[2].split("-")[0])] = by.get((j[0], j[2].split("-")[0]), 0) + 1
     print(f"{len(js)} probes:", json.dumps({f"{k[0]}/{k[1]}": v for k, v in sorted(by.items())}), flush=True)
     if a.dry_run:
-        print("analyzer pending:", [f"{r} {s}" for r, st in ANALYZER_RUNS.items() for s in checkpoints(st)
-                                     if s % 1000 == 0 and not os.path.exists(os.path.join(X, "analyze-engram", f"ae-{r}-step{s}.txt"))])
+        print("analyzer pending:", [f"{r} {s}" for r, (st, _, every) in ANALYZER_RUNS.items() for s in checkpoints(st)
+                                     if s % every == 0 and not os.path.exists(os.path.join(X, "analyze-engram", f"ae-{r}-step{s}.txt"))])
         return
     failures = 0
     with cf.ThreadPoolExecutor(a.workers) as ex:
