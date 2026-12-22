@@ -3116,6 +3116,19 @@
           "elapsed_base_sec": 0.0,
           "wall_base_sec": 0.0,
           "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261222-032608.txt",
+          "label": "exact resume at 79,000 (segment 0 died at 79,520, disk full)",
+          "lineage_run_id": "D7D0543E-19FF-4EC8-A41F-F13C37331082",
+          "segment_id": "2780158C-1B3B-47D8-8721-B2AB23017159",
+          "model_id": "20261222-3367-rSjO",
+          "date": "20261222",
+          "cumstep_base": 79000,
+          "games_base": 7877057,
+          "elapsed_base_sec": 127059.45191717148,
+          "wall_base_sec": 164848.44049704075,
+          "device": "M5 Max"
         }
       ]
     }
