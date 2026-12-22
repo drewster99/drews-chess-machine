@@ -171,7 +171,11 @@ enum LichessBotJournal {
 /// (an `onWriteFailure`), never written through.
 ///
 /// Write failures are reported through `onWriteFailure` (an alarm), never
-/// dropped silently; the game keeps playing either way.
+/// dropped silently; the game keeps playing either way. Entries a failed
+/// append couldn't write are held in memory, in order, and written ahead of
+/// the next append's (or by `flushHeld`), so a full disk loses nothing
+/// that reaches the file before the app quits: the journal is the game's
+/// only copy until it is filed.
 final class LichessBotJournalWriter: LichessBotGameObserver {
     private let directory: LichessBotDataDirectory
     private let fileQueue: LichessBotFileQueue
@@ -183,6 +187,10 @@ final class LichessBotJournalWriter: LichessBotGameObserver {
     private let headerWritten = SyncBox<Set<String>>([])
     /// Games whose journal has been filed; nothing more is written for them.
     private let finalized = SyncBox<Set<String>>([])
+    /// Per game, the entries failed appends couldn't write, oldest first.
+    /// Changed only inside file-queue closures, so a held entry is always
+    /// written before any entry appended after it.
+    private let held = SyncBox<[String: [LichessBotJournalEntry]]>([:])
 
     init(
         directory: LichessBotDataDirectory,
@@ -236,17 +244,25 @@ final class LichessBotJournalWriter: LichessBotGameObserver {
         let url = try directory.validatedInProgressJournalURL(gameID: gameID)
         let headerWritten = self.headerWritten
         let finalized = self.finalized
+        let held = self.held
         let synchronization: LichessBotJSONLines.Synchronization = synchronize ? .fsync : .none
         try await fileQueue.run {
+            let heldEntries = held.value[gameID] ?? []
+            if entries.isEmpty && heldEntries.isEmpty {
+                // A flush with nothing held: no header-only journal.
+                return
+            }
             let fileExists = try FileSafety.existingItem(at: url) != nil
             let needsHeader = !headerWritten.value.contains(gameID)
             if !fileExists && (!needsHeader || finalized.value.contains(gameID)) {
                 // This launch wrote the journal, or has filed the game, and
                 // the file is gone: the game was filed. A late write must not
                 // start a fragment in InProgress/.
-                SessionLogger.shared.log("[LICHESS-BOT] game \(gameID): \(entries.count) late journal entr(ies) not written: the game is filed")
+                held.modify { $0[gameID] = nil }
+                SessionLogger.shared.log("[LICHESS-BOT] game \(gameID): \(entries.count + heldEntries.count) late journal entr(ies) not written (\(heldEntries.count) held after failed writes): the game is filed")
                 return
             }
+            let toWrite = heldEntries + entries
             let header = needsHeader
                 ? try LichessBotJSONLines.encodeLine(LichessBotJournalEntry(
                     at: Date(),
@@ -259,17 +275,36 @@ final class LichessBotJournalWriter: LichessBotGameObserver {
                     )
                 ))
                 : Data()
-            try LichessBotJSONLines.append(to: url, synchronization: synchronization, systemCalls: .system) { cut in
-                var data = header
-                if !cut.isEmpty {
-                    let note = "cut an unterminated final line of \(cut.count) bytes left by an interrupted write; base64 \(cut.base64EncodedString())"
-                    SessionLogger.shared.log("[ALARM] LICHESS-BOT game \(gameID) journal: \(note)")
-                    data.append(try LichessBotJSONLines.encodeLine(LichessBotJournalEntry(at: Date(), event: .anomaly(note))))
+            do {
+                try LichessBotJSONLines.append(to: url, synchronization: synchronization, systemCalls: .system) { cut in
+                    var data = header
+                    if !cut.isEmpty {
+                        let note = "cut an unterminated final line of \(cut.count) bytes left by an interrupted write; base64 \(cut.base64EncodedString())"
+                        SessionLogger.shared.log("[ALARM] LICHESS-BOT game \(gameID) journal: \(note)")
+                        data.append(try LichessBotJSONLines.encodeLine(LichessBotJournalEntry(at: Date(), event: .anomaly(note))))
+                    }
+                    for entry in toWrite {
+                        data.append(try LichessBotJSONLines.encodeLine(entry))
+                    }
+                    return data
                 }
-                for entry in entries {
-                    data.append(try LichessBotJSONLines.encodeLine(entry))
+            } catch let error as LichessBotJSONLines.WrittenButNotSynchronized {
+                // The lines are in the file: nothing to hold. Reported all
+                // the same, since a power loss could still lose them.
+                held.modify { $0[gameID] = nil }
+                if needsHeader {
+                    headerWritten.modify { $0.insert(gameID) }
                 }
-                return data
+                throw error
+            } catch {
+                // `append` undid the write: kept, in order, for the next
+                // append or flush.
+                held.modify { $0[gameID] = toWrite }
+                throw error
+            }
+            held.modify { $0[gameID] = nil }
+            if !heldEntries.isEmpty {
+                SessionLogger.shared.log("[LICHESS-BOT] game \(gameID): wrote \(heldEntries.count) journal entr(ies) held after failed writes")
             }
             // A failed append leaves `headerWritten` alone, so the next one
             // writes a header again (the failed one may have carried it).
@@ -277,6 +312,18 @@ final class LichessBotJournalWriter: LichessBotGameObserver {
                 headerWritten.modify { $0.insert(gameID) }
             }
         }
+    }
+
+    /// Write the entries failed appends left held for the game, synchronized.
+    /// Does nothing when none are held. Throws the write's error, leaving
+    /// them held.
+    func flushHeld(gameID: String) async throws {
+        try await append([], gameID: gameID, synchronize: true)
+    }
+
+    /// How many entries failed appends have left held for the game.
+    func heldEntryCount(gameID: String) -> Int {
+        held.value[gameID]?.count ?? 0
     }
 
     /// Record a request DCM made for a game, into that game's journal. A

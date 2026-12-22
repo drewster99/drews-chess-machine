@@ -554,11 +554,12 @@ final class LichessBotDataLayerTests: XCTestCase {
         XCTAssertEqual(inProgress, [])
     }
 
-    /// A game with no journal in InProgress/ and no filed record has nothing
-    /// to file: it is reported, never exported (an export alone can't make a
-    /// record), and never alarmed as "won't be retried until the bot next
-    /// goes online" — no later recovery would find it either.
-    func testAGameWithNoJournalAndNoRecordIsReportedWithoutAnExport() async throws {
+    /// A game with no journal in InProgress/ and no filed record (every
+    /// journal write failed) is filed from Lichess's export alone, once, and
+    /// never alarmed as "won't be retried until the bot next goes online".
+    /// (Owner decision 2026-12-22, after a full disk lost game 5jMvE92e this
+    /// way; it used to be reported as having nothing to file.)
+    func testAGameWithNoJournalAndNoRecordIsFiledFromItsExport() async throws {
         try directory.createDirectories()
         let time = LichessBotManualTime()
         let api = ScriptedExportAPI(time: time, responses: [
@@ -571,8 +572,8 @@ final class LichessBotDataLayerTests: XCTestCase {
         try await waitUntil("the game is no longer due", advancing: time) { await reconciler.dueGameIDs.isEmpty }
         run.cancel()
         await run.value
-        XCTAssertEqual(api.calls.value.count, 0)
-        XCTAssertEqual(finalizedCount(events), 0)
+        XCTAssertEqual(api.calls.value.count, 1)
+        XCTAssertEqual(finalizedCount(events), 1)
         XCTAssertEqual(quarantineEvents(events).map(\.gameID), [])
     }
 

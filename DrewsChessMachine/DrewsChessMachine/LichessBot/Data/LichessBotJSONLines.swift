@@ -153,8 +153,14 @@ extension LichessBotJSONLines {
     ///    one-byte read when the file ends cleanly.
     /// 4. The write. `O_APPEND` puts it at the file's end as of the write, so
     ///    it never lands in front of another writer's line, and a cut never
-    ///    leaves a hole of zeros.
-    /// 5. `synchronization`.
+    ///    leaves a hole of zeros. A write that fails (a full disk can take
+    ///    part of it) is undone by truncating the file back to its length
+    ///    before the write, under the same lock: an append lands whole or not
+    ///    at all, so a caller can write the same lines again without
+    ///    duplicating the part that made it.
+    /// 5. `synchronization`. A failure here leaves the lines in the file and
+    ///    throws `WrittenButNotSynchronized`, so a caller doesn't write them
+    ///    again.
     /// 6. Close, which releases the lock.
     ///
     /// The lock orders only writers that take it. A build from before it
@@ -186,17 +192,27 @@ extension LichessBotJSONLines {
             try FileSafety.waitForExclusiveLock(onOpenFile: handle.fileDescriptor, path: url.path)
             cutTail = try cutUnterminatedFinalLine(ofOpenFile: handle.fileDescriptor, path: url.path)
             let data = try compose(cutTail)
-            try systemCalls.write(data, handle)
-            switch synchronization {
-            case .none:
-                break
-            case .fsync:
-                try systemCalls.fsync(handle)
-            case .fullSync:
-                try systemCalls.fullSync(handle, url.path)
-                if opened.createdByThisCall {
-                    try systemCalls.fullSyncDirectory(url.deletingLastPathComponent())
+            let lengthBeforeWrite = try handle.seekToEnd()
+            do {
+                try systemCalls.write(data, handle)
+            } catch {
+                undoFailedWrite(handle, toLength: lengthBeforeWrite, url: url)
+                throw error
+            }
+            do {
+                switch synchronization {
+                case .none:
+                    break
+                case .fsync:
+                    try systemCalls.fsync(handle)
+                case .fullSync:
+                    try systemCalls.fullSync(handle, url.path)
+                    if opened.createdByThisCall {
+                        try systemCalls.fullSyncDirectory(url.deletingLastPathComponent())
+                    }
                 }
+            } catch {
+                throw WrittenButNotSynchronized(underlying: error)
             }
         } catch {
             closeAfterFailure(handle, url: url)
@@ -312,6 +328,30 @@ extension LichessBotJSONLines {
 
     /// Close a handle whose operation already failed. A close failure is
     /// logged, not thrown: the operation's own error is the one to report.
+    /// The lines were written but synchronizing the file failed: they are in
+    /// the file (in the kernel's cache), so writing them again would
+    /// duplicate them.
+    struct WrittenButNotSynchronized: LocalizedError {
+        let underlying: Error
+
+        var errorDescription: String? {
+            "written but not synchronized to disk: \(underlying.localizedDescription)"
+        }
+    }
+
+    /// Truncate the file back to its length before a failed write. Shrinking
+    /// needs no free space, so this works on the full disk that usually
+    /// caused the failure. If it fails anyway, the part written stays: a final
+    /// partial line is cut (and recorded) by the next append, but whole lines
+    /// before it remain and a caller writing the lines again duplicates them.
+    private static func undoFailedWrite(_ handle: FileHandle, toLength length: UInt64, url: URL) {
+        do {
+            try handle.truncate(atOffset: length)
+        } catch {
+            SessionLogger.shared.log("[ALARM] LICHESS-BOT undoing a failed write to \(url.lastPathComponent) failed: \(error.localizedDescription); the next append cuts any partial line")
+        }
+    }
+
     private static func closeAfterFailure(_ handle: FileHandle, url: URL) {
         do {
             try handle.close()

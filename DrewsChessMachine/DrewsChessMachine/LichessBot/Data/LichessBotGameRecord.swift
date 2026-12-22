@@ -304,7 +304,10 @@ enum LichessBotRecordBuilder {
             }
             let exportSANs = export.sanMoves
             let journalSANs = replay.pending.compactMap(\.san)
-            if journalSANs.count == replay.pending.count {
+            // A journal with no gameFull (its first lines were never written)
+            // has no position to replay from, even when it holds no moves.
+            let journalReplays = journalSANs.count == replay.pending.count && replay.firstFull != nil
+            if journalReplays {
                 // The export is authoritative. A journal that agrees with it
                 // up to its own end, and ends early (the app was down, or
                 // crashed before journaling the last lines), is extended
@@ -324,7 +327,18 @@ enum LichessBotRecordBuilder {
                     mismatches.append("moves differ from ply \(firstDifference): record has \(recordSANs.count), export has \(exportSANs.count)")
                 }
             } else {
-                mismatches.append("journal moves could not be fully replayed; export has \(exportSANs.count) moves")
+                // The export is authoritative and complete: its moves replace
+                // a list the journal can't replay (lines lost to failed
+                // writes), keeping each journal move's receive time and clock
+                // where the export agrees with it.
+                let journalMoveCount = replay.pending.count
+                if let failure = replay.replaceMovesWithExport(exportSANs, clocksCentiseconds: export.clocks, initialPosition: export.initialPosition, variant: export.variant) {
+                    mismatches.append("journal moves could not be fully replayed; export has \(exportSANs.count) moves, which could not be used either: \(failure)")
+                } else if journalMoveCount == 0 {
+                    mismatches.append("the journal holds no replayable moves; the export's \(exportSANs.count) move(s) were used")
+                } else {
+                    mismatches.append("journal moves could not be fully replayed; the export's \(exportSANs.count) move(s) were used")
+                }
             }
         } else if let journalFinish = replay.finish {
             status = journalFinish.status
@@ -792,6 +806,60 @@ enum LichessBotRecordBuilder {
                 ))
             }
             return nil
+        }
+
+        /// Replace the move list with the export's, replayed from the start.
+        /// For a journal whose moves can't be replayed: no gameFull, or a
+        /// token that doesn't replay. A move the journal received with the
+        /// same token at the same ply keeps its receive time and clocks.
+        /// Returns why the export couldn't be used, leaving the list as it
+        /// was; only a standard game from the standard start can be replayed.
+        mutating func replaceMovesWithExport(_ sans: [String], clocksCentiseconds: [Int]?, initialPosition: String, variant: String?) -> String? {
+            guard variant == nil || variant == LichessBotVariantKey.standard.rawValue else {
+                return "the export's variant is \(variant ?? "unknown")"
+            }
+            let fresh: LichessBotPositionTracker
+            do {
+                fresh = try LichessBotPositionTracker(initialFen: initialPosition)
+            } catch {
+                return "the export's start can't be replayed: \(error.localizedDescription)"
+            }
+            let journalMoves = Dictionary(pending.map { ($0.ply, $0) }, uniquingKeysWith: { _, last in last })
+            let saved = (tracker: tracker, replayable: replayable, pending: pending)
+            tracker = fresh
+            replayable = true
+            pending = []
+            if let failure = extendFromExport(sans, clocksCentiseconds: clocksCentiseconds) {
+                (tracker, replayable, pending) = saved
+                return failure
+            }
+            pending = pending.map { move in
+                guard let received = journalMoves[move.ply], Self.isSameMove(journalToken: received.uciAsGiven, as: move) else { return move }
+                // The journal's token, so our POST of it still matches.
+                return PendingMove(
+                    ply: move.ply,
+                    uciAsGiven: received.uciAsGiven,
+                    san: move.san,
+                    whiteClock: received.whiteClock ?? move.whiteClock,
+                    blackClock: received.blackClock ?? move.blackClock,
+                    receivedAt: received.receivedAt
+                )
+            }
+            return nil
+        }
+
+        /// King-to-rook castling tokens (plan E1) by the standard king move
+        /// they stand for.
+        private static let kingToRookCastlingTokens = ["e1h1": "e1g1", "e1a1": "e1c1", "e8h8": "e8g8", "e8a8": "e8c8"]
+
+        /// Whether the journal's token at a ply is the export's move there:
+        /// the same token, or the king-to-rook form of the same castle.
+        private static func isSameMove(journalToken: String, as move: PendingMove) -> Bool {
+            if journalToken == move.uciAsGiven {
+                return true
+            }
+            guard let san = move.san, san.hasPrefix("O-O") else { return false }
+            return kingToRookCastlingTokens[journalToken] == move.uciAsGiven
         }
 
         /// Turn the move list into record moves, now that our color is known

@@ -170,6 +170,31 @@ final class LichessBotRecordStore: Sendable {
         }
     }
 
+    /// Create the `InProgress/` journal of a game that has none (no entry
+    /// for it was ever written), holding a header and an anomaly saying so,
+    /// so `finalize` can file it from its export like any other game. Fails
+    /// if a journal exists by then: on the journal queue, behind any append
+    /// already queued, so one being written is never replaced.
+    func createJournalForGameWithoutOne(gameID: String) async throws {
+        let url = try directory.validatedInProgressJournalURL(gameID: gameID)
+        try await journalQueue.run {
+            if try FileSafety.existingItem(at: url) != nil {
+                throw CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: url.path, NSLocalizedDescriptionKey: "game \(gameID) has a journal after all"])
+            }
+            let now = Date()
+            let entries = [
+                LichessBotJournalEntry(at: now, event: .header(
+                    schemaVersion: LichessBotJournal.schemaVersion, gameID: gameID,
+                    build: BuildInfo.buildNumber, gitHash: BuildInfo.gitHash, resumed: false)),
+                LichessBotJournalEntry(at: now, event: .anomaly(
+                    "no journal entry was ever written for this game (every write failed, or the app quit holding them); the record is built from Lichess's export alone")),
+            ]
+            try LichessBotJSONLines.append(to: url, synchronization: .fsync, systemCalls: .system) { _ in
+                try entries.reduce(into: Data()) { $0.append(try LichessBotJSONLines.encodeLine($1)) }
+            }
+        }
+    }
+
     /// The journal's own finished status, if it recorded one.
     func journalFinishedStatus(gameID: String) async throws -> String? {
         let journal = try await readJournal(gameID: gameID)

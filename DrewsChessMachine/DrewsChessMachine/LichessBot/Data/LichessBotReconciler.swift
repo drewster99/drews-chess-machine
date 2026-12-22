@@ -28,9 +28,9 @@ enum LichessBotReconcilerEvent: Sendable {
     /// The game was already filed (by another path, or before this enqueue
     /// landed): nothing was done, and nothing needs doing.
     case alreadyFiled(gameID: String)
-    /// The game has no journal in `InProgress/` and no record: there is
-    /// nothing to file and nothing any later attempt could file. Dropped
-    /// from the queue.
+    /// The game has no journal in `InProgress/`, no record, and no export:
+    /// there is nothing to file and nothing any later attempt could file.
+    /// Dropped from the queue. (With an export, it is filed from that.)
     case nothingToFile(gameID: String, reason: String)
     case stopped(reason: String)
 }
@@ -238,16 +238,23 @@ actor LichessBotReconciler {
             quarantine(gameID, reason: "a record filed for it doesn't decode (\(path): \(error))")
             return nil
         case .missing:
-            items[gameID] = nil
-            onEvent(.nothingToFile(gameID: gameID, reason: "it has no journal in InProgress/ and no filed record"))
-            return nil
+            // No journal was ever written (every write failed, or the app
+            // quit holding its entries): Lichess's export is the only account
+            // of the game left, so it is filed from that alone when there is
+            // one (below).
+            break
         }
+        let journalMissing = filingState == .missing
         lastFetchAt = time.now()
         items[gameID]?.attempts += 1
         do {
             let export = try LichessBotGameExport.decode(try await api.exportGame(gameID: gameID))
             if export.status.isLive == true {
                 retry(gameID, reason: "export still says \(export.status.raw)", whenWindowEnds: .markUnreconciled)
+                return nil
+            }
+            if journalMissing {
+                await fileFromExportAlone(gameID, export: export)
                 return nil
             }
             await finalize(gameID, export: export, exportUnavailableReason: nil)
@@ -262,7 +269,12 @@ actor LichessBotReconciler {
                 return error.localizedDescription
             }
             if case .http(404, _) = error {
-                await handleMissingExport(gameID)
+                if journalMissing {
+                    items[gameID] = nil
+                    onEvent(.nothingToFile(gameID: gameID, reason: "it has no journal in InProgress/, no filed record, and Lichess has no export"))
+                } else {
+                    await handleMissingExport(gameID)
+                }
             } else {
                 retry(gameID, reason: error.localizedDescription, whenWindowEnds: .markUnreconciled)
             }
@@ -313,6 +325,26 @@ actor LichessBotReconciler {
             // (Lichess deletes those).
             retry(gameID, reason: "export not found", whenWindowEnds: .quarantine)
         }
+    }
+
+    /// File a game that has no journal from its terminal export: a journal
+    /// saying so is created in `InProgress/`, and the game is finalized from
+    /// it like any other, so the record lists the missing journal among its
+    /// anomalies and a journal is kept beside it. Checked for an owner first,
+    /// like `finalize`: a session may have started writing one meanwhile.
+    private func fileFromExportAlone(_ gameID: String, export: LichessBotGameExport) async {
+        if await hasLiveFilingOwner(gameID) {
+            items[gameID] = nil
+            return
+        }
+        do {
+            try await store.createJournalForGameWithoutOne(gameID: gameID)
+        } catch {
+            onEvent(.finalizeFailed(gameID: gameID, error: "creating a journal for the game, which had none: \(error.localizedDescription)"))
+            markUnreconciled(gameID, reason: "creating a journal for the game failed")
+            return
+        }
+        await finalize(gameID, export: export, exportUnavailableReason: nil)
     }
 
     private func finalize(_ gameID: String, export: LichessBotGameExport?, exportUnavailableReason: String?) async {

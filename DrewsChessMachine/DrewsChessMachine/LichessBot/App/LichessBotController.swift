@@ -545,6 +545,9 @@ final class LichessBotController {
     /// Games whose record and challenge log disagree about the origin,
     /// already logged (once per game per launch).
     @ObservationIgnored private var loggedOriginDisagreements: Set<String> = []
+    /// Games whose journal holds entries failed writes left in memory
+    /// (`LichessBotJournalWriter`), each with the task retrying them.
+    @ObservationIgnored private var heldJournalRetries: [String: Task<Void, Never>] = [:]
     private var nextAlarmID = 0
 
     // MARK: - Runtime
@@ -1275,6 +1278,51 @@ final class LichessBotController {
     /// reconciler leaves it alone until `fileAfterPostGameChat` hands it over.
     private func isAwaitingPostGameChat(_ gameID: String) -> Bool {
         gamesAwaitingPostGameChat.contains(gameID)
+    }
+
+    /// Delays between attempts to write a game's held journal entries: a
+    /// full disk is usually cleared by hand, so the wait grows to a minute.
+    private static let heldJournalRetryBackoff: [Duration] = [.seconds(5), .seconds(10), .seconds(20), .seconds(40), .seconds(60)]
+
+    /// Keep trying to write the journal entries failed writes left held for
+    /// a game, until they are written (by this task or by the game's next
+    /// append) or the runtime ends. The game counts as having a live filing
+    /// owner meanwhile, so it isn't filed from a journal missing them; once
+    /// they are written it is handed to the reconciler, which leaves it to
+    /// any other owner still holding it (a session, or the post-game chat).
+    private func retryHeldJournalEntries(_ gameID: String) {
+        guard heldJournalRetries[gameID] == nil, let journal = runtime?.journal else { return }
+        let generationAtStart = runtimeGeneration
+        heldJournalRetries[gameID] = Task {
+            var attempt = 0
+            while true {
+                let delay = Self.heldJournalRetryBackoff[min(attempt, Self.heldJournalRetryBackoff.count - 1)]
+                do {
+                    try await Task.sleep(for: delay)
+                } catch {
+                    break
+                }
+                guard runtimeGeneration == generationAtStart else { break }
+                let held = journal.heldEntryCount(gameID: gameID)
+                if held > 0 {
+                    do {
+                        try await journal.flushHeld(gameID: gameID)
+                    } catch {
+                        attempt += 1
+                        protocolLog.record(.game, "journal entries held after failed writes still can't be written (\(held) held): \(error.localizedDescription)", gameID: gameID)
+                        continue
+                    }
+                }
+                protocolLog.record(.game, "journal caught up: the entries held after failed writes are written", gameID: gameID)
+                if let reconciler = runtime?.reconciler {
+                    await reconciler.enqueue(gameID: gameID)
+                }
+                break
+            }
+            if runtimeGeneration == generationAtStart {
+                heldJournalRetries[gameID] = nil
+            }
+        }
     }
 
     private func schedulePostGameChatFetches(_ gameID: String) {
@@ -3718,6 +3766,12 @@ final class LichessBotController {
                 if await manager.hasSession(forGameID: gameID) {
                     return true
                 }
+                // Entries failed writes left in memory: filing now would file
+                // a journal missing them (`retryHeldJournalEntries` hands the
+                // game over once they are written).
+                if journal.heldEntryCount(gameID: gameID) > 0 {
+                    return true
+                }
                 return await isAwaitingPostGameChat(gameID)
             },
             onEvent: { event in continuation.yield(.reconciler(event)) }
@@ -3889,6 +3943,14 @@ final class LichessBotController {
         pendingChallenges = []
         // No send of this runtime can be matched to an echo any more.
         challengeLogRecorder.writeAllHeldEchoes()
+        for (gameID, retry) in heldJournalRetries {
+            retry.cancel()
+            let held = runtime.journal.heldEntryCount(gameID: gameID)
+            if held > 0 {
+                raiseAlarm("Game \(gameID): \(held) journal entr(ies) that failed writes left in memory are lost (the bot went offline before they could be written). Its record is built from Lichess's export where the journal falls short.")
+            }
+        }
+        heldJournalRetries = [:]
         clearChallengeQueue(reason: "offline: \(reason)")
         // Work tied to the old runtime checks its generation and leaves
         // these alone; they are reset here for the next runtime.
@@ -4213,6 +4275,7 @@ final class LichessBotController {
             handle(reconcilerEvent)
         case .journalWriteFailed(let gameID, let error):
             raiseAlarm("Journal write failed for game \(gameID): \(error)")
+            retryHeldJournalEntries(gameID)
         case .gameFinished(let gameID):
             if let reconciler = runtime?.reconciler {
                 if drainRequested || finishing != nil {
