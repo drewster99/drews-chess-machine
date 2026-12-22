@@ -3141,6 +3141,8 @@
   "excluded_segments": {
     "8136FF98-0199-4743-B202-E48CAD933865": "B-silu-ctl15: control fork that reproduces lrBsilu bit for bit through 22,030 (E-0020)",
     "B937F350-0468-44E7-AB87-43998AE8102E": "V-1 (lrBsilu-relcapV1): log-only rerun of lrBsilu 18,000-21,000, byte-identical (E-0024)",
-    "3C46BA6C-940B-4C07-AF2B-E201D8D5823F": "Rays first graft attempt at R-mxrv 609,000: 4 step lines, abandoned; Rays was restarted as its own run (rays, lineage 3B1D2CBF)"
+    "3C46BA6C-940B-4C07-AF2B-E201D8D5823F": "Rays first graft attempt at R-mxrv 609,000: 4 step lines, abandoned; Rays was restarted as its own run (rays, lineage 3B1D2CBF)",
+    "E8AD4BFF-F117-465D-A6E4-CC87237DB28D": "move-credit plumbing check: rerun of R-mxrv 500,000-501,000 on build 3234 with the credit at lambda 1, byte-identical (experiments/20261222-move-credit-signal)",
+    "906DAB6C-E1A2-42CD-83F1-A060EF09677A": "move-credit calibration: 400 steps from R-mxrv 500,000 at lambda 0.8 to set policy_loss_weight (experiments/20261222-move-credit-signal)"
   }
 }

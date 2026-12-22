@@ -57,3 +57,23 @@ python3 score_signals.py --data $OUT --network "R-mxrv 500,000" $OUT/a.jsonl 8,1
 Other networks: `20261201-mxrv-elite-unlik-latest-step990000`, and
 `20261220-k15-1x15x15-128-rayfile-step0-latest-step75000` with shards `30,36`.
 `moves.json.gz` holds the sampled moves with the referee's scores; `positions.json` is rebuilt by the first script.
+
+## Training check and arms (phases 2 and 3)
+
+The plan and the decision rule fixed in advance: `../../documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
+Every run here is an exact resume of R-mxrv's step-500,000 save, on R-mxrv's own batches, so R-mxrv's record is the control.
+
+| run | credit | λ | policy loss weight | steps | result |
+|---|---|---|---|---|---|
+| `plumb` | value change | 1 | 1 | 500,000 → 501,000 | byte-identical to R-mxrv at 501,000 |
+| `calib` | value change | 0.8 | 1 | 500,000 → 500,400 | mean weight per move 0.6749 (R-mxrv 0.8888) |
+| `lambda08` | value change | 0.8 | 1.317 | 500,000 → 550,000 | running first |
+| `uniform` | plain cross-entropy | – | 0.889 | 500,000 → 550,000 | after `lambda08` |
+
+```bash
+X=experiments/20261222-move-credit-signal             # build: frozen-build.txt
+DCM_ACCEPT_INEXACT=params $X/launch.sh plumb 1000
+python3 $X/check_against_rmxrv.py <its session log> <its step-501000 checkpoint>
+DCM_ACCEPT_INEXACT=params,move_credit $X/launch.sh calib 400
+$X/run_arms.sh lambda08 uniform                       # both arms, scored on the large set as they go
+```

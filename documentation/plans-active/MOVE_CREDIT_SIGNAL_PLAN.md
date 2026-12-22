@@ -1,7 +1,7 @@
 # Move-credit signal: judge a move by what happened next, not by who won
 
-**Status:** phases 1–4 approved by the owner on 2026-12-22 ("go ahead with changes and run alongside"); phase 1 is
-implemented. Phase 5 (self-play) still needs its own go-ahead.
+**Status:** phases 1–4 approved by the owner on 2026-12-22 ("go ahead with changes and run alongside"); phases 1
+and 2 are done and phase 3 is running. Phase 5 (self-play) still needs its own go-ahead.
 
 ## 1. The idea
 
@@ -134,6 +134,17 @@ been rechecked and independently reviewed. The full suite runs only when the own
 2. Read the mean weight per move for `value_change` and `uniform` at the start file, set each arm's
    `policy_loss_weight`, and commit the parameter files before launch.
 3. Measure the added time per step and update the estimate below.
+
+**Done 2026-12-22, build DCM-3234-1fde4239, beside R-k15:**
+
+- **Plumbing: pass, bit for bit.** Ten batch hashes (500,100 … 501,000) equal R-mxrv's, pLoss and vLoss equal at every
+  common step line, and all 142 tensors of the 501,000 checkpoint (weights, masters, velocity) are byte-identical to
+  R-mxrv's. The new build scores that checkpoint on the large set exactly as the old one did (pElo 1,676.697).
+- **Weights, frozen:** mean weight per move over 500,001 … 500,400 is 0.8888 today (8 batches, standard error 0.0008)
+  and 0.6749 at λ = 0.8 (13 batches, standard error 0.0030); `uniform` is 1 by definition. So `policy_loss_weight` is
+  **1.317** for λ = 0.8 and **0.889** for `uniform`; everything else in the two parameter files is R-mxrv's.
+- **Time beside R-k15:** 1.4 s per step at λ = 0.8, of which about 0.36 s is the feed-time values. That is about 20 h
+  for the λ arm and an estimated 15 h for `uniform`, one after the other (memory allows one arm beside R-k15).
 
 ## 6. Phase 3: the two arms
 
