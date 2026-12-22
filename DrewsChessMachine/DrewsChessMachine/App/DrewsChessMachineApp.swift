@@ -283,6 +283,10 @@ struct DrewsChessMachineApp: App {
         SaliencyCLI.handleIfRequested(rawArgs: rawArgs)
         HeadAgreementCLI.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: a match between two saved models (--play-match). Exits
+        // before SwiftUI / Metal GUI init.
+        PlayMatchCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: network-insight checkpoint history (NETWORK_INSIGHT_PLAN
         // phase 3): the frozen checkpoint list and the lineage's puzzle
         // history / failure atlas / dynamics on the LR cycle

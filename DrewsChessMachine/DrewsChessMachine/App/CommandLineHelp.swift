@@ -539,6 +539,16 @@ enum CommandLineHelp {
                                       from-square. --saliency-pilot: the gradient network over the whole
                                       set at the chunk given. Exit 160 usage, 161 input, 162 output, 163
                                       pass, 164 a check failed.
+      --play-match <model A> --match-against <model B> --match-openings-corpus <id or folder>
+          --match-out <new file.json> [--match-games 1000] [--match-opening-plies 8]
+          [--match-concurrency 200]
+                                      A plays B in this process, both networks batched: every opening
+                                      twice with the colors swapped, first-choice moves. The openings
+                                      are the first plies of the corpus's first games that reach different
+                                      positions, so equal arguments give equal openings. Reports A's score
+                                      and Elo with a 95% range taken over the opening pairs, results by
+                                      color, and every game's moves. Exit 236 usage, 237 input, 238
+                                      output, 239 match failed or voided by a GPU fault.
       --head-agreement <model> --head-agreement-out <new folder> [--ablation-set large|wide|200 |
           --probe-set-file <set.json>] [--ablation-chunk-positions <n>]
                                       A7 policy and value heads: policy calibration (top-1 probability

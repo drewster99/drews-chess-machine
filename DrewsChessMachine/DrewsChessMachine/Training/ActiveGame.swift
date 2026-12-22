@@ -390,6 +390,15 @@ final class ActiveGame: @unchecked Sendable {
         random.nextUnitDouble()
     }
 
+    /// Plays an opening chosen for the game, without asking either network.
+    /// The moves are in the engine's history but are not recorded plies, so
+    /// `totalPliesPlayed` — the temperature schedule's ply and the ply cap —
+    /// counts from the end of the opening.
+    func playOpening(_ moves: [ChessMove]) throws {
+        precondition(engine.moveHistory.isEmpty, "ActiveGame.playOpening: the game has already started")
+        for move in moves { try engine.applyMoveAndAdvance(move) }
+    }
+
     /// Swap which networks play which side for this slot's next game.
     /// Used by the arena's recycle path: when a slot finishes one game
     /// and pulls the next pending tournament game off the queue, the

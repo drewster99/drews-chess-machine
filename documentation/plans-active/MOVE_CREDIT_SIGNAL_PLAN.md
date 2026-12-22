@@ -169,9 +169,20 @@ checkpoints, three cycles). The first two cycles are reported but not judged, be
 already used for R-mxrv; health alarms. Plain cross-entropy should win at predicting human moves, since that is what it
 trains, so that number does not count for it.
 
-**Playing check:** if an arm wins, a 1,000-game match against R-mxrv's 550,000 checkpoint from varied openings through
-`--uci`. The standard error is about 10 Elo, so it catches a puzzle gain that does not carry over to play, not small
-differences.
+**Games at every checkpoint (owner decision 2026-12-22, replacing one match at the end):** each 1,000-step checkpoint of
+both arms plays 1,000 games against R-mxrv's checkpoint at the same step, recorded beside its puzzle score. The reason:
+at 509,000 the λ arm was 111 pElo ahead on puzzles and lost more centipawns per move on ordinary positions.
+
+- **The match (`--play-match`):** 500 openings, each played twice with the colors swapped, so an unbalanced opening
+  favors neither side. An opening is the first 8 plies of a held-out elite game (`20261108-100629-lahw9i`, October 2026,
+  never trained on): the first 500 games of the corpus that reach different positions. Every match uses the same 500.
+- **Each network plays its first choice,** as in the puzzles; the openings are the only source of variety.
+- **Error:** taken over opening pairs, because the two games of a pair are not independent. About 10 Elo per match.
+- **One match decides nothing.** The mean over the 30 judged checkpoints has a much smaller error. The matches share
+  their openings and neighboring checkpoints are alike, so the error is taken from the 500 openings' means, not from
+  30,000 independent games.
+- **Verdict:** both measures are reported. An arm wins only when it leads on puzzles (table above) and in games (its 95%
+  range over the judged checkpoints lies above 0). When they disagree, the owner decides with both in hand.
 
 ## 7. Phase 4: what each result means
 

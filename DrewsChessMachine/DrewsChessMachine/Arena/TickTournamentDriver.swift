@@ -13,11 +13,16 @@ enum TickTournamentDriverError: LocalizedError {
     /// in `SessionController+Arena.swift` can abort the arena cleanly
     /// and leave the rest of the session intact.
     case nilEvaluationBuffer(side: String)
+    /// A network's policy for a legal move was not a finite number, so the
+    /// move that was played means nothing (`stopsOnNonFinitePolicy`).
+    case nonFinitePolicy(side: String, gamePly: Int)
 
     var errorDescription: String? {
         switch self {
         case .nilEvaluationBuffer(let side):
             return "Arena \(side) network returned a nil baseAddress from evaluateBatched; aborting arena."
+        case .nonFinitePolicy(let side, let gamePly):
+            return "the \(side) network's policy was not finite at ply \(gamePly) of a game"
         }
     }
 }
@@ -95,6 +100,15 @@ enum TickTournamentDriverError: LocalizedError {
 /// For each game we know `aIsWhite` (== `gameIndex % 2 == 0`), so we
 /// can decode `result` into A-won / A-lost / draw and bucket by side.
 ///
+/// **Openings.** With `openings`, games `2k` and `2k + 1` both start with
+/// opening `k` (wrapping around when there are more games than twice the
+/// openings). Colors alternate by game index, so each opening is played once
+/// with each color. Without them every game starts from the starting position.
+///
+/// **Non-finite outputs.** The sampler plays the last legal move when a
+/// network's policy is not finite. With `stopsOnNonFinitePolicy` the
+/// tournament throws instead of counting such a game.
+///
 /// **GameWatcher live display is not wired here.** Arena's UX
 /// surfaces the per-game progress through `onGameCompleted` (chip
 /// + countdown), not a watcher board.
@@ -113,14 +127,17 @@ final class TickTournamentDriver: @unchecked Sendable {
         candidateNetwork: ChessMPSNetwork,
         championNetwork: ChessMPSNetwork,
         arenaSchedule: SamplingSchedule,
+        openings: [[ChessMove]]? = nil,
         games totalGames: Int,
         sprt sprtConfig: ArenaSPRT.SPRTConfig? = nil,
         concurrency: Int = 1,
+        stopsOnNonFinitePolicy: Bool = false,
         diversityTracker: GameDiversityTracker? = nil,
         isCancelled: (@Sendable () -> Bool)? = nil,
         onGameCompleted: (@Sendable (Int, Int, Int, Int) -> Void)? = nil,
         onGameRecorded: (@Sendable (TournamentGameRecord) -> Void)? = nil
     ) async throws -> TournamentStats {
+        precondition(openings?.isEmpty != true, "TickTournamentDriver: an empty list of openings")
         // In SPRT mode the sequential test owns the sample size, so
         // `totalGames` is ignored and there is nothing to short-circuit on.
         // Under the score threshold it is still the whole schedule.
@@ -234,6 +251,13 @@ final class TickTournamentDriver: @unchecked Sendable {
             return nextGameIndexToSpawn < totalGames
         }
 
+        /// The opening of a game: both games of a color-swapped pair get the
+        /// same one.
+        func playOpening(ofGame gameIndex: Int, in game: ActiveGame) throws {
+            guard let openings else { return }
+            try game.playOpening(openings[(gameIndex / 2) % openings.count])
+        }
+
         // Initial slot fan-out. Each slot's ActiveGame is initialized
         // with the right (whiteNetwork, blackNetwork) assignment for
         // its gameIndex.
@@ -262,6 +286,7 @@ final class TickTournamentDriver: @unchecked Sendable {
                 random: gameRandom
             )
             g.resetForNewGame(maxPliesCap: arenaCapPlies, schedule: arenaSchedule, random: gameRandom)
+            try playOpening(ofGame: i, in: g)
             games.append(g)
             gameIndices.append(i)
             aIsWhiteForSlot.append(candIsWhite)
@@ -289,7 +314,8 @@ final class TickTournamentDriver: @unchecked Sendable {
                 candIndices: &candIndices,
                 champIndices: &champIndices,
                 compactIdx: &compactIdx,
-                perSlotCandidateValues: &perSlotCandidateValues
+                perSlotCandidateValues: &perSlotCandidateValues,
+                stopsOnNonFinitePolicy: stopsOnNonFinitePolicy
             )
 
             // Game-end pass: serially walk slots; on completion,
@@ -400,6 +426,7 @@ final class TickTournamentDriver: @unchecked Sendable {
                         schedule: arenaSchedule,
                         random: randomStreams.generator(.arenaGame(arenaIndex: arenaIndex, gameIndex: nextIdx))
                     )
+                    try playOpening(ofGame: nextIdx, in: g)
                     gameIndices[i] = nextIdx
                     aIsWhiteForSlot[i] = candIsWhiteNext
                     // Clear the slot's candidate-value buffer for the
@@ -461,7 +488,8 @@ final class TickTournamentDriver: @unchecked Sendable {
         candIndices: inout [Int],
         champIndices: inout [Int],
         compactIdx: inout [Int],
-        perSlotCandidateValues: inout [[CandidateValueSample]]
+        perSlotCandidateValues: inout [[CandidateValueSample]],
+        stopsOnNonFinitePolicy: Bool
     ) async throws {
         let K = games.count
         // Encoding both arena networks expect (candidate is forked from the
@@ -602,8 +630,9 @@ final class TickTournamentDriver: @unchecked Sendable {
         // Snapshot the candidate value scalar + pre-apply ply for each
         // candidate-to-move slot, before the sample+apply pass mutates
         // engine state and increments `totalPliesPlayed`. The captured
-        // ply index is the ply about to be played — i.e., 0-indexed
-        // `totalPliesPlayed` pre-apply — and the value is
+        // ply index is the ply about to be played — the 0-indexed place
+        // of the move in the game's full history, a played opening
+        // included — and the value is
         // `p_win - p_loss` from the candidate's perspective
         // (side-to-move == candidate this ply).
         //
@@ -633,7 +662,7 @@ final class TickTournamentDriver: @unchecked Sendable {
             )
             pendingCandidateSamples.append(
                 (slot: slotIdx,
-                 ply: g.totalPliesPlayed,
+                 ply: g.engine.moveHistory.count,
                  value: scratches.candValueScratch[compact],
                  materialAdvantage: material.advantage,
                  totalMaterial: material.total)
@@ -648,6 +677,7 @@ final class TickTournamentDriver: @unchecked Sendable {
         let probsCarrier = ArenaPointerCarrier(pointer: scratches.samplerProbsScratch)
         let etaCarrier = ArenaPointerCarrier(pointer: scratches.samplerEtaScratch)
         let chosenProbCarrier = ArenaPointerCarrier(pointer: scratches.candChosenProbScratch)
+        let nonFinitePolicy = SyncBox<TickTournamentDriverError?>(nil)
         // Capture for closure
         let scratchCandCarrier = candCarrier
         let scratchChampCarrier = champCarrier
@@ -696,6 +726,14 @@ final class TickTournamentDriver: @unchecked Sendable {
                             etaScratch: etaSliceBuf
                         )
 
+                        // A NaN or +infinity among the legal logits makes the
+                        // whole softmax, and so the chosen move's probability,
+                        // NaN. (-infinity only rules its own move out.)
+                        if stopsOnNonFinitePolicy, !result.chosenProbability.isFinite {
+                            nonFinitePolicy.value = .nonFinitePolicy(
+                                side: isCand ? "candidate" : "champion", gamePly: g.engine.moveHistory.count)
+                        }
+
                         // Record the candidate's commitment to the move
                         // it just sampled — the post-temperature policy
                         // probability — so the post-tick assembly pass
@@ -739,6 +777,8 @@ final class TickTournamentDriver: @unchecked Sendable {
                 }
             }
         }
+
+        if let error = nonFinitePolicy.value { throw error }
 
         // Post-tick assembly: complete each candidate-to-move ply's
         // `CandidateValueSample` now that the apply pass has produced

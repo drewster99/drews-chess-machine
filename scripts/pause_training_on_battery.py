@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Pauses DCM training while the Mac runs on battery and continues it on AC power (owner order 2026-12-22).
 
-    nohup /usr/bin/python3 scripts/pause_training_on_battery.py </dev/null >/dev/null 2>&1 &
+    nohup /usr/bin/python3 scripts/pause_training_on_battery.py [--allow <out-model file name> ...] </dev/null >/dev/null 2>&1 &
+
+--allow names a run the owner said may train on battery, by its --out-model's file name; every other trainer still pauses.
 
 A pause freezes the trainer where it is (SIGSTOP) and SIGCONT continues it, so no step is lost, no save is made and no new
 lineage segment starts, however often the power changes. It covers every trainer process, including ones started while on
@@ -21,6 +23,7 @@ import datetime, fcntl, json, os, pathlib, re, signal, subprocess, sys, time
 FOLDER = pathlib.Path.home() / "Library/Application Support/DrewsChessMachine/OpsScripts"
 EXECUTABLE = "/MacOS/DrewsChessMachine"
 TRAINS = re.compile(r"\s--(replay-corpus|train-vs-uci|train)(\s|$)")
+OUT_MODEL = re.compile(r"--out-model .*?/([^/\s]+\.safetensors)(?:\s|$)")
 POLL_SECONDS = 10
 
 
@@ -48,7 +51,8 @@ def trainers():
 
 
 class Pauser:
-    def __init__(self, folder):
+    def __init__(self, folder, allowed=()):
+        self.allowed = set(allowed)
         self.state_path, self.log_path = folder / "pause_training_on_battery.json", folder / "pause_training_on_battery.log"
         self.paused = json.loads(self.state_path.read_text()) if self.state_path.exists() else {}
         self.power = None
@@ -68,9 +72,9 @@ class Pauser:
             self.power = power
         if power == "Battery Power":
             for pid, (start, stopped, command) in running.items():
-                if stopped:
+                name = OUT_MODEL.search(command)
+                if stopped or (name and name[1] in self.allowed):
                     continue
-                name = re.search(r"--out-model .*/(\S+)", command)
                 # Recorded before the signal: a crash in between leaves a record of a running trainer, which is harmless.
                 self.paused[str(pid)] = {"start": start, "since": time.time(), "name": name[1] if name else command[-80:]}
                 self.save()
@@ -88,13 +92,16 @@ class Pauser:
 
 
 def main():
+    flags, allowed = sys.argv[1::2], sys.argv[2::2]
+    if len(flags) != len(allowed) or set(flags) - {"--allow"}:
+        sys.exit(__doc__)
     lock = open(FOLDER / "pause_training_on_battery.lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         sys.exit("already running")
-    pauser = Pauser(FOLDER)
-    pauser.log(f"watching, pid {os.getpid()}")
+    pauser = Pauser(FOLDER, allowed)
+    pauser.log(f"watching, pid {os.getpid()}" + (f"; may train on battery: {', '.join(allowed)}" if allowed else ""))
     while True:
         try:
             pauser.tick(power_source(), trainers())
