@@ -36,6 +36,12 @@ tr.off{opacity:.4}
 .mini{font-size:12px;color:var(--mut);background:var(--card);border:1px solid var(--line);
  border-radius:8px;padding:5px 10px;cursor:pointer}
 .mini:hover{border-color:#c9c4ba}
+.zoombar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:-4px 0 12px;font-size:12.5px;color:var(--mut)}
+.zoombar input{width:84px;font:inherit;font-variant-numeric:tabular-nums;padding:4px 7px;border:1px solid var(--line);
+ border-radius:7px;background:var(--card);color:inherit}
+.zoombar .zst{font-variant-numeric:tabular-nums}
+.zoombar .zst.on{color:var(--accent);font-weight:600}
+.card canvas{cursor:crosshair;touch-action:none}
 .legend{display:flex;flex-wrap:wrap;gap:6px 8px;margin:4px 0 20px}
 .lg{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);
  border-radius:8px;padding:4px 10px;cursor:pointer;font-size:12.5px;user-select:none}
@@ -82,6 +88,11 @@ details{margin:8px 0}summary{cursor:pointer;color:var(--mut);font-size:12.5px;pa
  <div class=seg id=emaseg><button data-e=1>smoothed</button><button data-e=0>raw</button></div>
  <button class=mini id=all>all</button><button class=mini id=none>none</button>
  <span id=tsquick></span>
+</div>
+<div class=zoombar id=zoombar>
+ <span>x range</span><input id=zlo placeholder=from><span>to</span><input id=zhi placeholder=to>
+ <button class=mini id=zapply>zoom</button><button class=mini id=zreset>reset zoom</button>
+ <span class=zst id=zst></span>
 </div>
 <div class=legend id=legend></div>
 <div class=grid id=grid></div>
@@ -139,8 +150,21 @@ class Chart{
   card.innerHTML="<h3>"+metric.title+(metric.logy?" (log y)":"")+"</h3>";
   this.cv=document.createElement("canvas");card.appendChild(this.cv);
   document.getElementById("grid").appendChild(card);
-  this.cv.addEventListener("pointermove",e=>this.hover(e));
-  this.cv.addEventListener("pointerleave",()=>{tip.style.display="none";this.draw();});}
+  this.cv.addEventListener("pointerdown",e=>this.dragStart(e));
+  this.cv.addEventListener("pointermove",e=>{if(this.sel)this.dragMove(e);else this.hover(e);});
+  this.cv.addEventListener("pointerup",e=>this.dragEnd(e));
+  this.cv.addEventListener("pointercancel",()=>{this.sel=null;this.draw();});
+  this.cv.addEventListener("dblclick",()=>setZoom(null));
+  this.cv.addEventListener("pointerleave",()=>{if(this.sel)return;tip.style.display="none";this.draw();});}
+ xAt(mx){return this.x0+(mx-this.pad.l)/(this.W-this.pad.l-this.pad.r)*(this.x1-this.x0);}
+ clampPx(mx){return Math.max(this.pad.l,Math.min(this.W-this.pad.r,mx));}
+ dragStart(e){if(!this.ok||e.button!==0)return;const mx=e.clientX-this.cv.getBoundingClientRect().left;
+  if(mx<this.pad.l||mx>this.W-this.pad.r)return;
+  this.sel={a:mx,b:mx};this.cv.setPointerCapture(e.pointerId);tip.style.display="none";}
+ dragMove(e){this.sel.b=this.clampPx(e.clientX-this.cv.getBoundingClientRect().left);this.draw();}
+ dragEnd(e){if(!this.sel)return;const a=Math.min(this.sel.a,this.sel.b),b=Math.max(this.sel.a,this.sel.b);this.sel=null;
+  if(b-a<6){this.draw();return;}   // a click, not a drag
+  setZoom({lo:this.xAt(a),hi:this.xAt(b)});}
  layout(){const r=this.cv.getBoundingClientRect();this.W=r.width;this.H=r.height;
   this.cv.width=r.width*DPR;this.cv.height=r.height*DPR;
   const c=this.cv.getContext("2d");c.setTransform(DPR,0,0,DPR,0,0);this.c=c;
@@ -151,6 +175,12 @@ class Chart{
     if(this.m.logy){if(y>0)ys.push(Math.log10(y));}else ys.push(y);}}
   if(!xs.length){this.ok=false;return;}
   this.ok=true;this.x0=Math.min(...xs);this.x1=Math.max(...xs);
+  const z=activeZoom();
+  if(z){ /* zoomed: x is the chosen range; y fits only the points inside it */
+   this.x0=z.lo;this.x1=z.hi;ys=[];
+   for(const s of this.S)for(const[x,y]of s.pts){if(x<z.lo||x>z.hi)continue;
+    if(this.m.logy){if(y>0)ys.push(Math.log10(y));}else ys.push(y);}
+   if(!ys.length){this.ok=false;this.empty="no data in the zoomed range";return;}}
   this.y0=Math.min(...ys);this.y1=Math.max(...ys);
   if(this.x1==this.x0)this.x1=this.x0+1;let pd=(this.y1-this.y0)*0.06||1;this.y0-=pd;this.y1+=pd;}
  px(x){return this.pad.l+(x-this.x0)/(this.x1-this.x0)*(this.W-this.pad.l-this.pad.r);}
@@ -158,7 +188,7 @@ class Chart{
   return this.pad.t+(1-(y-this.y0)/(this.y1-this.y0))*(this.H-this.pad.t-this.pad.b);}
  draw(hx,hi){this.layout();this.bounds();const c=this.c;c.clearRect(0,0,this.W,this.H);
   const css=getComputedStyle(document.body),line=css.getPropertyValue("--line").trim(),mut=css.getPropertyValue("--mut").trim();
-  if(!this.ok){c.fillStyle=mut;c.font="12px sans-serif";c.fillText("no data for checked runs",this.pad.l,this.H/2);return;}
+  if(!this.ok){c.fillStyle=mut;c.font="12px sans-serif";c.fillText(this.empty||"no data for checked runs",this.pad.l,this.H/2);this.empty=null;return;}
   c.font="10px -apple-system,sans-serif";c.textBaseline="middle";
   const yt=this.m.logy?this._logTicks():ticksFor(this.y0,this.y1,5);
   c.strokeStyle=line;c.fillStyle=mut;c.textAlign="right";
@@ -167,6 +197,7 @@ class Chart{
    c.globalAlpha=1;c.fillText(fmtY(this.m.logy?Math.pow(10,t):t),this.pad.l-6,py);}
   c.textAlign="center";c.textBaseline="top";
   for(const t of ticksFor(this.x0,this.x1,6))c.fillText(fmtX(t),this.px(t),this.H-this.pad.b+5);
+  c.save();c.beginPath();c.rect(this.pad.l,this.pad.t-2,this.W-this.pad.l-this.pad.r,this.H-this.pad.t-this.pad.b+4);c.clip();
   for(const s of this.S){const col=s.run.color,pts=s.pts;
    c.setLineDash(s.run.type=="selfplay"?[2,2]:s.run.type=="vsuci"?[7,4]:[]);   // self-play dotted · vs-UCI dashed
    let alpha=1,lw=st.ema?1.8:1.4;
@@ -177,6 +208,10 @@ class Chart{
    pts.forEach((p,i)=>i?c.lineTo(this.px(p[0]),this.py(p[1])):c.moveTo(this.px(p[0]),this.py(p[1])));c.stroke();
    if(!st.ema&&!hi){c.fillStyle=col;pts.forEach(p=>{c.beginPath();c.arc(this.px(p[0]),this.py(p[1]),1.6,0,7);c.fill();});}
    c.globalAlpha=1;}
+  c.restore();
+  if(this.sel){const a=Math.min(this.sel.a,this.sel.b),b=Math.max(this.sel.a,this.sel.b);   // drag-to-zoom band
+   c.fillStyle=css.getPropertyValue("--accent").trim()||"#888";c.globalAlpha=.16;
+   c.fillRect(a,this.pad.t,b-a,this.H-this.pad.t-this.pad.b);c.globalAlpha=1;}
   if(hx!=null){c.strokeStyle=mut;c.globalAlpha=.7;c.lineWidth=1;c.beginPath();
    c.moveTo(hx,this.pad.t);c.lineTo(hx,this.H-this.pad.b);c.stroke();c.globalAlpha=1;}}
  _logTicks(){let a=[];for(let e=Math.floor(this.y0);e<=Math.ceil(this.y1);e++)a.push(e);return a;}
@@ -208,6 +243,28 @@ class Chart{
   this.draw(mx,{nearest,dim});}
 }
 const tip=document.getElementById("tip");
+/* ---- zoom: one x range shared by every chart, tied to the x axis it was chosen on ---- */
+let zoom=null;   // {x:"step"|"time"|"compute", lo, hi}; not saved, so a reload always opens unzoomed
+function activeZoom(){return zoom&&zoom.x==st.x?zoom:null;}
+function setZoom(z){zoom=z&&z.hi>z.lo?{x:st.x,lo:z.lo,hi:z.hi}:null;syncZoomUI();drawAll();}
+function parseX(t){t=(t||"").trim().toLowerCase().replace(/[,h ]/g,"");if(!t)return NaN;
+ let mul=1;if(st.x=="step"){if(t.endsWith("k")){mul=1e3;t=t.slice(0,-1);}else if(t.endsWith("m")){mul=1e6;t=t.slice(0,-1);}}
+ else if(t.endsWith("m"))t=t.slice(0,-1);
+ return parseFloat(t)*mul;}
+function syncZoomUI(){const z=activeZoom(),zs=document.getElementById("zst");
+ document.getElementById("zlo").value=z?fmtX(z.lo):"";document.getElementById("zhi").value=z?fmtX(z.hi):"";
+ const unit=st.x=="step"?"steps (e.g. 380k)":st.x=="time"?"hours":"M games";
+ document.getElementById("zlo").placeholder="from";document.getElementById("zhi").placeholder="to";
+ zs.classList.toggle("on",!!z);
+ zs.textContent=z?"zoomed to "+fmtX(z.lo)+" – "+fmtX(z.hi)+" · double-click a chart or Esc to reset"
+  :"drag across any chart to zoom, or type a range in "+unit;}
+function applyTypedZoom(){const lo=parseX(document.getElementById("zlo").value),hi=parseX(document.getElementById("zhi").value);
+ if(!(isFinite(lo)&&isFinite(hi)&&hi>lo)){document.getElementById("zst").textContent="enter two numbers, from < to";return;}
+ setZoom({lo,hi});}
+document.getElementById("zapply").onclick=applyTypedZoom;
+document.getElementById("zreset").onclick=()=>setZoom(null);
+["zlo","zhi"].forEach(id=>document.getElementById(id).addEventListener("keydown",e=>{if(e.key=="Enter")applyTypedZoom();}));
+document.addEventListener("keydown",e=>{if(e.key=="Escape"&&zoom)setZoom(null);});
 const charts=METRICS.map(m=>new Chart(m));
 function drawAll(){charts.forEach(c=>c.draw());}
 
@@ -231,7 +288,7 @@ const tsq=document.getElementById("tsquick");
 [...new Set(RUNS.map(r=>r.trainset))].forEach(ts=>{const b=document.createElement("button");
  b.className="mini";b.textContent="only "+ts;b.onclick=()=>{checked.clear();
   RUNS.filter(r=>r.trainset==ts).forEach(r=>checked.add(r.k));save();syncUI();drawAll();};tsq.appendChild(b);});
-document.querySelectorAll("#xseg button").forEach(b=>b.onclick=()=>{st.x=b.dataset.x;save();syncUI();drawAll();});
+document.querySelectorAll("#xseg button").forEach(b=>b.onclick=()=>{st.x=b.dataset.x;zoom=null;save();syncUI();syncZoomUI();drawAll();});
 document.querySelectorAll("#emaseg button").forEach(b=>b.onclick=()=>{st.ema=+b.dataset.e;save();syncUI();drawAll();});
 function applyType(tp){st.tp=tp;checked.clear();
  RUNS.forEach(r=>{if(tp=="all"||r.type==tp)checked.add(r.k);});save();syncUI();drawAll();}
@@ -255,6 +312,6 @@ RUNS.forEach(r=>{if(!r.n)return;const d=document.createElement("details");
   return "<td class=num>"+(v==null?"—":(typeof v=="number"?(Math.abs(v)>=100?v.toFixed(0):v.toFixed(3)):v))+"</td>";}).join("")+"</tr>";}
  h+="</tbody></table></div>";d.innerHTML=h;tw.appendChild(d);});
 
-syncUI();drawAll();
+syncUI();syncZoomUI();drawAll();
 let rt;addEventListener("resize",()=>{clearTimeout(rt);rt=setTimeout(drawAll,120);});
 </script>
