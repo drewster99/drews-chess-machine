@@ -169,6 +169,8 @@ def collect():
             "blocks": cfg.get("arch_blocks", ""), "heads": cfg.get("arch_heads", ""),
             "opponents": cfg.get("opponents", ""),
             "final_modelID": cfg.get("final_modelID", ""),
+            # Known issues and explanations recorded on the run's registry entry (one source: the registry).
+            "notes": cfg.get("notes", []),
             "n": len(s), "peak": peak, "steps": final_cum,
             "hrs": max([x for x in t if x is not None], default=0.0),
             "final_pElo": last("pElo"), "final_nll": last("nll"),
@@ -205,6 +207,20 @@ def render():
         return f"<span class=sw style='background:{c}'></span>"
 
     # ---- summary rows: Corpus cell = chip + plies·epochs, full detail on hover ----
+    def note_badge(r):
+        if not r["notes"]:
+            return ""
+        tip = html.escape(" | ".join(n["title"] for n in r["notes"]), quote=True)
+        return f" <a class=notebadge href='#note-{html.escape(r['k'])}' title=\"{tip}\">⚠ note</a>"
+
+    noterows = ""
+    for r in runs:
+        for n in r["notes"]:
+            onset = f"{n['from_step']:,}" if n.get("from_step") is not None else "—"
+            src = f"<div class=notesrc>source: {html.escape(n['source'])}</div>" if n.get("source") else ""
+            noterows += (f"<tr id='note-{html.escape(r['k'])}'><td class=run>{sw(r['color'])}{html.escape(r['k'])}</td>"
+                         f"<td>{html.escape(n['title'])}</td><td class=num>{onset}</td>"
+                         f"<td class=notetext>{html.escape(n['text'])}{src}</td></tr>")
     srows = ""
     for r in sorted(runs, key=lambda r: -(r["peak"] or 0)):
         peak = f"{r['peak']:.0f}" if r["peak"] else "—"
@@ -242,7 +258,7 @@ def render():
         live = " <span class=live title='this run is training right now'>● running</span>" if r["active"] else ""
         srows += (
             f"<tr data-k='{r['k']}'{' class=liverow' if r['active'] else ''}>"
-            f"<td class=run>{sw(r['color'])}{html.escape(r['k'])}{live}</td>"
+            f"<td class=run>{sw(r['color'])}{html.escape(r['k'])}{live}{note_badge(r)}</td>"
             f"{typecell}"
             f"{corpcell}"
             f"<td class=arch>{html.escape(r['stem'])}</td>"
@@ -270,7 +286,8 @@ def render():
             f"<td class=arch>{html.escape(c['note'])}</td></tr>")
 
     tpl = (_HTML.replace("__DATA__", data_json).replace("__SROWS__", srows)
-                .replace("__CORPROWS__", corprows))
+                .replace("__CORPROWS__", corprows)
+                .replace("__NOTEROWS__", noterows or "<tr><td colspan=4>no notes</td></tr>"))
     out = os.path.join(REPO_ROOT, "dcm_master.html")
     open(out, "w").write(tpl)
     print(f"wrote {out} ({len(tpl)//1024} KB, {len(runs)} runs)")
@@ -317,6 +334,10 @@ tr.off{opacity:.4}
 .mini{font-size:12px;color:var(--mut);background:var(--card);border:1px solid var(--line);
  border-radius:8px;padding:5px 10px;cursor:pointer}
 .mini:hover{border-color:#c9c4ba}
+.notebadge{font-size:10.5px;color:#c77d00;text-decoration:none;border:1px solid #c77d0066;border-radius:6px;padding:0 5px;margin-left:4px;white-space:nowrap}
+#notes td.notetext{max-width:900px;white-space:normal;line-height:1.45}
+#notes .notesrc{color:var(--mut);font-size:11px;margin-top:3px}
+#notes tr:target{outline:2px solid #c77d00}
 .zoombar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:-4px 0 12px;font-size:12.5px;color:var(--mut)}
 .zoombar input{width:84px;font:inherit;font-variant-numeric:tabular-nums;padding:4px 7px;border:1px solid var(--line);
  border-radius:7px;background:var(--card);color:inherit}
@@ -355,6 +376,11 @@ details{margin:8px 0}summary{cursor:pointer;color:var(--mut);font-size:12.5px;pa
 <th class=num data-s=hrs>hrs</th><th class=num data-s=peak>peak pElo</th>
 <th class=num data-s=final_pElo>final pElo</th><th class=num data-s=final_nll>final NLL</th>
 </tr></thead><tbody>__SROWS__</tbody></table></div>
+
+<h2>Run notes</h2>
+<p class=sub>Known issues and explanations recorded on each run's registry entry. Charts mark a note's starting step with a ▲ in the run's color (by-step axis), and the hover list flags the run with ⚠.</p>
+<div class=tblwrap><table id=notes><thead><tr><th>run</th><th>note</th><th class=num>from step</th><th>details</th></tr></thead>
+<tbody>__NOTEROWS__</tbody></table></div>
 
 <h2>Corpora</h2>
 <div class=tblwrap><table id=corpora><thead><tr>
@@ -424,6 +450,9 @@ function drawnSeries(run,key){let pts=rawSeries(run,key);
  if(st.ema&&pts.length>3){let e=ema(pts.map(p=>p[1]),10);return pts.map((p,i)=>[p[0],e[i]]);}
  return pts;}
 
+/* notes on this run that apply to a chart's metric (a note without `metrics` applies to every chart) */
+function noteFor(run,key){return (run.notes||[]).filter(n=>!n.metrics||n.metrics.includes(key));}
+
 /* ---- chart ---- */
 class Chart{
  constructor(metric){this.m=metric;
@@ -490,6 +519,11 @@ class Chart{
    if(!st.ema&&!hi){c.fillStyle=col;pts.forEach(p=>{c.beginPath();c.arc(this.px(p[0]),this.py(p[1]),1.6,0,7);c.fill();});}
    c.globalAlpha=1;}
   c.restore();
+  if(st.x=="step"){   // ▲ at a note's starting step, in the run's color
+   for(const s of this.S)for(const n of noteFor(s.run,this.m.key)){
+    if(n.from_step==null||n.from_step<this.x0||n.from_step>this.x1)continue;
+    const x=this.px(n.from_step),y=this.H-this.pad.b;c.fillStyle=s.run.color;c.globalAlpha=hi&&hi.nearest!==s.run.k?.35:1;
+    c.beginPath();c.moveTo(x,y-7);c.lineTo(x-4.5,y);c.lineTo(x+4.5,y);c.closePath();c.fill();c.globalAlpha=1;}}
   if(this.sel){const a=Math.min(this.sel.a,this.sel.b),b=Math.max(this.sel.a,this.sel.b);   // drag-to-zoom band
    c.fillStyle=css.getPropertyValue("--accent").trim()||"#888";c.globalAlpha=.16;
    c.fillRect(a,this.pad.t,b-a,this.H-this.pad.t-this.pad.b);c.globalAlpha=1;}
@@ -513,7 +547,7 @@ class Chart{
    "<div class=rows style='grid-template-rows:repeat("+Math.max(1,Math.ceil(items.length/Math.max(1,Math.ceil(items.length*18.5/(innerHeight*0.82)))))+",auto)'>"+
    items.map(it=>{const on=it.run.k===nearest,cls=on?"hi":(it.ended?"dim":"");
     return "<div class='r "+cls+"'><span><span class=sw style='display:inline-block;background:"+it.run.color+
-     ";border-radius:2px;margin-right:5px'></span>"+it.run.k+(it.ended?"<span class=fin>final</span>":"")+
+     ";border-radius:2px;margin-right:5px'></span>"+it.run.k+(noteFor(it.run,this.m.key).length?" <span style='color:#e8a33c'>⚠</span>":"")+(it.ended?"<span class=fin>final</span>":"")+
      "</span><b>"+fmtY(it.val)+"</b></div>";}).join("")+"</div>";
   tip.style.display="block";
   let tx=ev.clientX+14,ty=ev.clientY+14;
@@ -562,7 +596,7 @@ function syncUI(){
  document.querySelectorAll("#typeseg button").forEach(b=>b.classList.toggle("on",b.dataset.tp==st.tp));}
 function toggle(k){checked.has(k)?checked.delete(k):checked.add(k);save();syncUI();drawAll();}
 document.querySelectorAll("#summary tbody tr").forEach(tr=>tr.onclick=e=>{
- if(e.target.closest(".chip"))return; toggle(tr.dataset.k);});
+ if(e.target.closest(".chip")||e.target.closest(".notebadge"))return; toggle(tr.dataset.k);});
 document.getElementById("all").onclick=()=>{RUNS.forEach(r=>checked.add(r.k));save();syncUI();drawAll();};
 document.getElementById("none").onclick=()=>{checked.clear();save();syncUI();drawAll();};
 const tsq=document.getElementById("tsquick");

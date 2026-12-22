@@ -419,7 +419,19 @@
    "arch_stem": "basic30 → stem 7×7→128",
    "arch_blocks": "v4 pre · 5×[7×7 conv, SE+/4, clean_add, ReZero]",
    "arch_heads": "policy intermediate_conv · value WDL(16→FC128)",
-   "note": "ARCH Exp 1 (experiments/20260601-5block-7x7-rezero-se): the kept chain only, step 1 -> 467,099 (final manual save 20260607-015807, champion bzw3-31, trainer bzw3-32). Five abandoned re-resume branches are excluded (excluded_logs) and each kept launch is cut at the step the next kept launch resumed from (log_kept_to), including log 20260606-002811's abandoned 465,670-470,822 tail. The Exp 6 resume of the 382,635 save (2026-06-11/12) is a separate branch on the same step axis and is tracked as run bzw3e6; the four dropout A/B forks that load the Exp 6 champion are not part of this lineage. pElo/nll are the in-app WIDE probe on the June 2026 recording builds' scale; endpoint_pElo is a later-binary re-probe of the 467,099 trainer and is on a different scale."
+   "note": "ARCH Exp 1 (experiments/20260601-5block-7x7-rezero-se): the kept chain only, step 1 -> 467,099 (final manual save 20260607-015807, champion bzw3-31, trainer bzw3-32). Five abandoned re-resume branches are excluded (excluded_logs) and each kept launch is cut at the step the next kept launch resumed from (log_kept_to), including log 20260606-002811's abandoned 465,670-470,822 tail. The Exp 6 resume of the 382,635 save (2026-06-11/12) is a separate branch on the same step axis and is tracked as run bzw3e6; the four dropout A/B forks that load the Exp 6 champion are not part of this lineage. pElo/nll are the in-app WIDE probe on the June 2026 recording builds' scale; endpoint_pElo is a later-binary re-probe of the 467,099 trainer and is on a different scale.",
+   "notes": [
+    {
+     "title": "bf16 value-head offset: value loss and gNorm rise",
+     "metrics": [
+      "vLoss",
+      "loss",
+      "gNorm"
+     ],
+     "text": "bf16 value-head shared offset (fixed in da15920, 2026-09-30). The value head's three W/D/L logits drifted upward together (a shift softmax cannot see, so the loss never pulled it back; bf16 targets summed to 1.000854 and the fc2 bias had no weight decay). Near 512 bf16 resolves only every 2nd-4th unit, so the W/D/L differences round away: ties, wrong predictions, rising and spiky value loss. Every run trained after the fix stays flat. Survey: bzw3-31 @467k BAD, shared logit +275, bf16 ties 100%, value CE +0.082.",
+     "source": "documentation/research/bf16-head-offset/results/final_table.txt"
+    }
+   ]
   },
   "bzw3e6": {
    "label": "bzw3 Exp 6 — 8.45M (2 promo, 22h, branch from 382,635)",
@@ -473,7 +485,19 @@
    "arch_stem": "basic30 → stem 7×7→64",
    "arch_blocks": "v5 pre · 2×[15×15+15×15 @64, SE+/4, clean_add, ReZero(0.5), out:layer_norm]",
    "arch_heads": "policy intermediate_conv · value WDL(16→FC64)",
-   "note": "Run 1 of the Ejp0 self-play fork (session orSA), 2026-08-06 21:53 → 2026-08-08 17:40, ENDED by user after a 27-arena parity stall (arenas #117-#143 after the last promotion, #116). Seeded from the qeu8 corpus-replay checkpoint meta 1300000 (pElo 1731). lr-cycling and momentum-cycling OFF in segments 0-2, ON from 13:15:36 on 08-07 in segment 3 (first `·cyc` [STATS] at step 44,658, before the first promotion; 1,669 of segment 3's 1,796 [STATS] lines). Segments 0-2 each restarted the step counter from 1 (concatenated); segment 3 resumed segment 2's 44,113 periodic save (20260807-151717), so segment 2's 44,113-59,717 tail is an abandoned branch and is cut (log_kept_to). The by-STEP axis is the authoritative one. pElo/nll here are the in-app WIDE (4,435-pos) lichess probe on the recording build's scale; the narrow 200-pos probe in the same logs reads ~60-120 HIGHER and is not what is tracked. The probe scores argmax top-1 and is blind to policy diffuseness, so it can disagree with the sampled arena by construction (established 2026-08-07: soft self-play sampling diffuses the trainer's policy, the arena samples that policy, and the argmax probe cannot see the difference)."
+   "note": "Run 1 of the Ejp0 self-play fork (session orSA), 2026-08-06 21:53 → 2026-08-08 17:40, ENDED by user after a 27-arena parity stall (arenas #117-#143 after the last promotion, #116). Seeded from the qeu8 corpus-replay checkpoint meta 1300000 (pElo 1731). lr-cycling and momentum-cycling OFF in segments 0-2, ON from 13:15:36 on 08-07 in segment 3 (first `·cyc` [STATS] at step 44,658, before the first promotion; 1,669 of segment 3's 1,796 [STATS] lines). Segments 0-2 each restarted the step counter from 1 (concatenated); segment 3 resumed segment 2's 44,113 periodic save (20260807-151717), so segment 2's 44,113-59,717 tail is an abandoned branch and is cut (log_kept_to). The by-STEP axis is the authoritative one. pElo/nll here are the in-app WIDE (4,435-pos) lichess probe on the recording build's scale; the narrow 200-pos probe in the same logs reads ~60-120 HIGHER and is not what is tracked. The probe scores argmax top-1 and is blind to policy diffuseness, so it can disagree with the sampled arena by construction (established 2026-08-07: soft self-play sampling diffuses the trainer's policy, the arena samples that policy, and the argmax probe cannot see the difference).",
+   "notes": [
+    {
+     "title": "bf16 value-head offset: value loss and gNorm rise",
+     "metrics": [
+      "vLoss",
+      "loss",
+      "gNorm"
+     ],
+     "text": "bf16 value-head shared offset (fixed in da15920, 2026-09-30). The value head's three W/D/L logits drifted upward together (a shift softmax cannot see, so the loss never pulled it back; bf16 targets summed to 1.000854 and the fc2 bias had no weight decay). Near 512 bf16 resolves only every 2nd-4th unit, so the W/D/L differences round away: ties, wrong predictions, rising and spiky value loss. Every run trained after the fix stays flat. Same lineage as Ejp0: its starting weights already carried the offset (Ejp0 @2.6k and @21k BAD, ties 88%).",
+     "source": "documentation/research/bf16-head-offset/results/final_table.txt"
+    }
+   ]
   },
   "Ejp0": {
    "label": "Ejp0 run2 — 3.93M (67 promo, 237h, ended 09-17)",
@@ -504,7 +528,19 @@
    "arch_stem": "basic30 → stem 7×7→64",
    "arch_blocks": "v5 pre · 2×[15×15+15×15 @64, SE+/4, clean_add, ReZero(0.5), out:layer_norm]",
    "arch_heads": "policy intermediate_conv · value WDL(16→FC64)",
-   "note": "Run 2 of the Ejp0 self-play fork (session sjIy), 2026-08-08 17:40 → 2026-08-30 14:11, STOPPED by user (Stop button, paused for a macOS update), then RESUMED once on 2026-09-17 17:02 → 19:02 (build 2105, still the near-greedy τ 0.2→0.01) from the 08-30 13:59 post-promotion save of Ejp0-66 at step 1,183,795 (the 08-30 log's 1,183,795-1,184,817 tail is cut). That resume ran arenas #929-#935 and promoted once (#930, +21, step 1,186,322 → champion Ejp0-67, saved as 20260917-223317-…-sjIy-promote); it ended at step 1,192,765 with trainer Ejp0-68. 67 promotions, but only the first 41 (through step ~959,500) were measured under the arena schedule τ 0.6→0.2 with 399-400/400-unique arenas: at 2026-08-28 19:12 both self-play and arena τ were set to 0.2→0.01, arena game diversity fell to as low as 64/400 unique, and the remaining 26 promotions (Ejp0-42..-66 in ~43h to 08-30, plus Ejp0-67 on 09-17) were scored by that degraded instrument. Started as a FRESH fork from the same qeu8 meta-1300000 seed as run1 — NOT a continuation of run1, which is why the two are separate runs here. Both runs used lr + momentum cycling (run 1 from its segment 3 on), so cycling is not what separates them. Segments 1-3 are resumes (step counter continues), so the cumulative step axis is exact; each earlier launch is cut at the step the next one resumed from (log_kept_to). pElo/nll here are the in-app WIDE (4,435-pos) lichess probe on the recording build's scale; the narrow 200-pos probe in the same logs reads ~60-120 HIGHER and is not what is tracked. The probe scores argmax top-1 and is blind to policy diffuseness, so it can disagree with the sampled arena by construction (established 2026-08-07: soft self-play sampling diffuses the trainer's policy, the arena samples that policy, and the argmax probe cannot see the difference)."
+   "note": "Run 2 of the Ejp0 self-play fork (session sjIy), 2026-08-08 17:40 → 2026-08-30 14:11, STOPPED by user (Stop button, paused for a macOS update), then RESUMED once on 2026-09-17 17:02 → 19:02 (build 2105, still the near-greedy τ 0.2→0.01) from the 08-30 13:59 post-promotion save of Ejp0-66 at step 1,183,795 (the 08-30 log's 1,183,795-1,184,817 tail is cut). That resume ran arenas #929-#935 and promoted once (#930, +21, step 1,186,322 → champion Ejp0-67, saved as 20260917-223317-…-sjIy-promote); it ended at step 1,192,765 with trainer Ejp0-68. 67 promotions, but only the first 41 (through step ~959,500) were measured under the arena schedule τ 0.6→0.2 with 399-400/400-unique arenas: at 2026-08-28 19:12 both self-play and arena τ were set to 0.2→0.01, arena game diversity fell to as low as 64/400 unique, and the remaining 26 promotions (Ejp0-42..-66 in ~43h to 08-30, plus Ejp0-67 on 09-17) were scored by that degraded instrument. Started as a FRESH fork from the same qeu8 meta-1300000 seed as run1 — NOT a continuation of run1, which is why the two are separate runs here. Both runs used lr + momentum cycling (run 1 from its segment 3 on), so cycling is not what separates them. Segments 1-3 are resumes (step counter continues), so the cumulative step axis is exact; each earlier launch is cut at the step the next one resumed from (log_kept_to). pElo/nll here are the in-app WIDE (4,435-pos) lichess probe on the recording build's scale; the narrow 200-pos probe in the same logs reads ~60-120 HIGHER and is not what is tracked. The probe scores argmax top-1 and is blind to policy diffuseness, so it can disagree with the sampled arena by construction (established 2026-08-07: soft self-play sampling diffuses the trainer's policy, the arena samples that policy, and the argmax probe cannot see the difference).",
+   "notes": [
+    {
+     "title": "bf16 value-head offset: value loss and gNorm rise",
+     "metrics": [
+      "vLoss",
+      "loss",
+      "gNorm"
+     ],
+     "text": "bf16 value-head shared offset (fixed in da15920, 2026-09-30). The value head's three W/D/L logits drifted upward together (a shift softmax cannot see, so the loss never pulled it back; bf16 targets summed to 1.000854 and the fc2 bias had no weight decay). Near 512 bf16 resolves only every 2nd-4th unit, so the W/D/L differences round away: ties, wrong predictions, rising and spiky value loss. Every run trained after the fix stays flat. Survey: Ejp0 checkpoints BAD from 2.6k to 1.397M (shared logit +513, ties 59-88%, value CE +0.19 to +0.46); the policy head was degraded too (legal logits far below zero, top-2 ties).",
+     "source": "documentation/research/bf16-head-offset/results/final_table.txt"
+    }
+   ]
   },
   "AgG3": {
    "label": "AgG3 — 12.20M GUI self-play, SiLU 3-blk 11×11 (4 promo, 2.3h)",

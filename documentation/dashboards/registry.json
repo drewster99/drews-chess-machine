@@ -473,7 +473,20 @@
           }
         }
       ],
-      "trainset": "std-2026-05"
+      "trainset": "std-2026-05",
+      "notes": [
+        {
+          "title": "bf16 value-head offset: value loss and gNorm rise",
+          "metrics": [
+            "vLoss",
+            "loss",
+            "gNorm"
+          ],
+          "text": "bf16 value-head shared offset (fixed in da15920, 2026-09-30). The value head's three W/D/L logits drifted upward together (a shift softmax cannot see, so the loss never pulled it back; bf16 targets summed to 1.000854 and the fc2 bias had no weight decay). Near 512 bf16 resolves only every 2nd-4th unit, so the W/D/L differences round away: ties, wrong predictions, rising and spiky value loss. Every run trained after the fix stays flat. vLoss from 0.78 to a 2.81 peak at 301k. Survey: Dg5v @268k BAD, shared logit +504, bf16 ties 61%, value CE +0.081. gNorm tracks it (correlation with vLoss 0.76; 2x its 20-50k level from 33k, peak 14.4). The wrong value predictions give large value-loss gradients, which dominate the global gradient norm.",
+          "source": "documentation/research/bf16-head-offset/results/final_table.txt",
+          "from_step": 95000
+        }
+      ]
     },
     "mini2b": {
       "label": "mini2b — 2.25M, 2-block",
@@ -518,7 +531,20 @@
           "enum_stem": "20260629-mini2b-3MIV-resume3"
         }
       ],
-      "trainset": "std-2026-05"
+      "trainset": "std-2026-05",
+      "notes": [
+        {
+          "title": "bf16 value-head offset: value loss and gNorm rise",
+          "metrics": [
+            "vLoss",
+            "loss",
+            "gNorm"
+          ],
+          "text": "bf16 value-head shared offset (fixed in da15920, 2026-09-30). The value head's three W/D/L logits drifted upward together (a shift softmax cannot see, so the loss never pulled it back; bf16 targets summed to 1.000854 and the fc2 bias had no weight decay). Near 512 bf16 resolves only every 2nd-4th unit, so the W/D/L differences round away: ties, wrong predictions, rising and spiky value loss. Every run trained after the fix stays flat. Milder: vLoss from 0.79 to 1.04 at 79k. Survey: znR7 @114k degraded (ties 45%, value CE +0.017). gNorm tracks it (correlation 0.83; 2x from 30k, peak 7.9 at 79k). The wrong value predictions give large value-loss gradients, which dominate the global gradient norm.",
+          "source": "documentation/research/bf16-head-offset/results/final_table.txt",
+          "from_step": 79000
+        }
+      ]
     },
     "coxw": {
       "label": "coxw — 1.86M, 1-block",
@@ -548,7 +574,20 @@
           "_elapsed_base_note": "cumstep_base is 55,550: the resume's start model 20260629-mini1b-Coxw-replay-latest (model_id 20260629-6-yqMI) has training_step 55,550. elapsed_base_sec is seg 0's elapsed at its last mark (cum 55,000); the 550 steps after it are not in it because seg 0's log is gone, so the time they took is unmeasured and is not modeled."
         }
       ],
-      "trainset": "std-2026-05"
+      "trainset": "std-2026-05",
+      "notes": [
+        {
+          "title": "bf16 value-head offset: value loss and gNorm rise",
+          "metrics": [
+            "vLoss",
+            "loss",
+            "gNorm"
+          ],
+          "text": "bf16 value-head shared offset (fixed in da15920, 2026-09-30). The value head's three W/D/L logits drifted upward together (a shift softmax cannot see, so the loss never pulled it back; bf16 targets summed to 1.000854 and the fc2 bias had no weight decay). Near 512 bf16 resolves only every 2nd-4th unit, so the W/D/L differences round away: ties, wrong predictions, rising and spiky value loss. Every run trained after the fix stays flat. vLoss from 0.79 to a 1.76 peak at 175k. Survey: yqMI @56k degraded (ties 17%), avoB @277k BAD (+521, ties 95%, value CE +0.106). gNorm tracks it (correlation 0.83; 2x from 30k, peak 14.3 at 175k). The wrong value predictions give large value-loss gradients, which dominate the global gradient norm.",
+          "source": "documentation/research/bf16-head-offset/results/final_table.txt",
+          "from_step": 61000
+        }
+      ]
     },
     "ykkk": {
       "label": "ykkk — 0.24M, 2-block (SE)",
@@ -585,7 +624,20 @@
           "enum_stem": "20260630-mini-YkKk-resume2"
         }
       ],
-      "trainset": "std-2026-05"
+      "trainset": "std-2026-05",
+      "notes": [
+        {
+          "title": "bf16 value-head offset: value loss and gNorm rise",
+          "metrics": [
+            "vLoss",
+            "loss",
+            "gNorm"
+          ],
+          "text": "bf16 value-head shared offset (fixed in da15920, 2026-09-30). The value head's three W/D/L logits drifted upward together (a shift softmax cannot see, so the loss never pulled it back; bf16 targets summed to 1.000854 and the fc2 bias had no weight decay). Near 512 bf16 resolves only every 2nd-4th unit, so the W/D/L differences round away: ties, wrong predictions, rising and spiky value loss. Every run trained after the fix stays flat. Milder: vLoss from 0.79 to 1.07 at 360k. Survey: amlg @251k degraded (ties 43%, value CE +0.023). gNorm tracks it (correlation 0.90; 2x from 207k, peak 7.0). The wrong value predictions give large value-loss gradients, which dominate the global gradient norm.",
+          "source": "documentation/research/bf16-head-offset/results/final_table.txt",
+          "from_step": 223000
+        }
+      ]
     },
     "t97x": {
       "label": "t97x — 1.70M, 2-block 9×9 (SE, GELU, no-ReZero)",
@@ -664,7 +716,20 @@
           "_base_note": "start model 20260701-nT8Y-resume3-replay-latest (model_id 20260707-1-cslu) has training_step 140,000 (its last save), so base = 151,662 + 140,000; elapsed base = resume3's clamped training time to 140,000 (49,885.2 s) on top of resume3's base."
         }
       ],
-      "trainset": "std-2026-05"
+      "trainset": "std-2026-05",
+      "notes": [
+        {
+          "title": "bf16 value-head offset: value loss and gNorm rise",
+          "metrics": [
+            "vLoss",
+            "loss",
+            "gNorm"
+          ],
+          "text": "bf16 value-head shared offset (fixed in da15920, 2026-09-30). The value head's three W/D/L logits drifted upward together (a shift softmax cannot see, so the loss never pulled it back; bf16 targets summed to 1.000854 and the fc2 bias had no weight decay). Near 512 bf16 resolves only every 2nd-4th unit, so the W/D/L differences round away: ties, wrong predictions, rising and spiky value loss. Every run trained after the fix stays flat. Milder: vLoss from 0.79 to 1.02 at 174k. Survey: cslu @140k degraded (ties 22%); kEiZ @21k BAD (+236 offset, ties 38%). gNorm tracks it (correlation 0.81; 2x from 82k, peak 5.4). The wrong value predictions give large value-loss gradients, which dominate the global gradient norm.",
+          "source": "documentation/research/bf16-head-offset/results/final_table.txt",
+          "from_step": 92000
+        }
+      ]
     },
     "b9x16se": {
       "label": "b9x16se — 1.19M, 9-block 15×15 @16, 9×9 stem, +SE",
@@ -730,7 +795,20 @@
           "enum_stem": "20260702-Qeu8-resume3"
         }
       ],
-      "trainset": "std-2026-05"
+      "trainset": "std-2026-05",
+      "notes": [
+        {
+          "title": "bf16 value-head offset: value loss and gNorm rise",
+          "metrics": [
+            "vLoss",
+            "loss",
+            "gNorm"
+          ],
+          "text": "bf16 value-head shared offset (fixed in da15920, 2026-09-30). The value head's three W/D/L logits drifted upward together (a shift softmax cannot see, so the loss never pulled it back; bf16 targets summed to 1.000854 and the fc2 bias had no weight decay). Near 512 bf16 resolves only every 2nd-4th unit, so the W/D/L differences round away: ties, wrong predictions, rising and spiky value loss. Every run trained after the fix stays flat. vLoss from 0.78 to a 2.28 peak at 1.55M. Survey: GLu5 @41k fine (ties 8%), Lnji @67.5k degraded (33%), sFzi @88k BAD (+559, 70%), lTiK @220k and NYAZ @758k BAD (+687, 79%). gNorm tracks it (correlation 0.87; 2x from 93k, peak 13.6). The wrong value predictions give large value-loss gradients, which dominate the global gradient norm.",
+          "source": "documentation/research/bf16-head-offset/results/final_table.txt",
+          "from_step": 122000
+        }
+      ]
     },
     "qeu8b1128": {
       "label": "qeu8-1blk — 7.75M, wide-shallow 1-block 15×15 @128, 7×7 stem",
@@ -752,7 +830,20 @@
           "enum_stem": "20260711-qeu8-1blk128-std"
         }
       ],
-      "trainset": "std-2026-05"
+      "trainset": "std-2026-05",
+      "notes": [
+        {
+          "title": "bf16 value-head offset: value loss and gNorm rise",
+          "metrics": [
+            "vLoss",
+            "loss",
+            "gNorm"
+          ],
+          "text": "bf16 value-head shared offset (fixed in da15920, 2026-09-30). The value head's three W/D/L logits drifted upward together (a shift softmax cannot see, so the loss never pulled it back; bf16 targets summed to 1.000854 and the fc2 bias had no weight decay). Near 512 bf16 resolves only every 2nd-4th unit, so the W/D/L differences round away: ties, wrong predictions, rising and spiky value loss. Every run trained after the fix stays flat. vLoss from 0.78 to a 1.99 peak at 99k. Survey: pycz @120k (this run's end) BAD, shared logit +513, ties 75%, value CE +0.213. gNorm tracks it (correlation 0.90; 2x from 56k, peak 16.1 at 74k). The wrong value predictions give large value-loss gradients, which dominate the global gradient norm.",
+          "source": "documentation/research/bf16-head-offset/results/final_table.txt",
+          "from_step": 57000
+        }
+      ]
     },
     "se_zb1": {
       "label": "SE zero-β seed1 — scale+bias β0 — 5.21M (3-blk 7×7 @128, bf16)",
