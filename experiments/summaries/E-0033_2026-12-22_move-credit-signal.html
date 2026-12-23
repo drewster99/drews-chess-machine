@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dcm-id" content="E-0033">
+<meta name="dcm-date" content="2026-12-22">
+<meta name="dcm-title" content="Judging moves by what happened next vs plain cross-entropy vs the game result">
+<meta name="dcm-status" content="complete">
+<meta name="dcm-tags" content="loss, policy-head, stockfish, basic25">
+<meta name="dcm-takeaway" content="Forked from R-mxrv at 500,000 on identical batches, plain cross-entropy played 55 Elo stronger than the game-result policy loss while solving puzzles 21 pElo worse, and λ-return credit solved puzzles 165 pElo better while playing 21 Elo weaker — so large-set puzzle pElo alone must not choose a loss; play the games.">
+<meta name="dcm-related" content="E-0032, E-0030">
+<meta name="dcm-superseded-by" content="">
+<title>E-0033 · Judging moves by what happened next vs plain cross-entropy vs the game result</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav class="dcm-nav"></nav>
+<header class="exp">
+<div class="exp-id"><span>E-0033</span><span>2026-12-22</span><span class="status complete">complete</span></div>
+<h1>Judging moves by what happened next vs plain cross-entropy vs the game result</h1>
+<div class="tags"><span class="tag">loss</span><span class="tag">policy-head</span><span class="tag">stockfish</span><span class="tag">basic25</span></div>
+</header>
+
+<section>
+<h2>Question</h2>
+<p>The policy loss pushes each played move up or down by the game's final result minus the value head's estimate before the move, so good moves in a lost game are pushed down. Two alternatives: judge the move by how the network's own value estimate changes over the following plies (λ-return credit, λ 0.8), or do not judge at all and learn every played move equally (plain cross-entropy). Does either make a stronger network than today's loss?</p>
+</section>
+
+<section>
+<h2>Setup</h2>
+<dl class="setup">
+<dt>Runs / models</dt><dd>Control: R-mxrv (E-0032), 5 blocks of 3×3 at 128 channels, 1,788,975 parameters. Two arms resume its trainer-step 500,000 save and train to 550,000: <code>lambda08</code> (<code>20261222-5284-B5xD</code>, <code>policy_move_credit</code> 1, policy loss weight 1.317) and <code>uniform</code> (<code>20261223-4033-21to</code>, <code>policy_move_credit</code> 2, weight 0.889). The weights were set so that all three start with the same mean policy weight per move; the λ arm's then averaged 0.82 against 0.89. The value head trains on the game result in all three.</dd>
+<dt>Build</dt><dd>Training: 3234 (<code>1fde4239</code>). Matches: 3240 (<code>f4e179df</code>).</dd>
+<dt>Data</dt><dd>Elite corpus <code>20260704-215145-op24Gp</code>, the same batches in all three (batch hashes equal at every 100 steps through 550,000). Puzzles: lichess-large (90,378). Openings and held-out positions: elite games of October 2026, never trained on.</dd>
+<dt>Method</dt><dd>Every 1,000-step checkpoint is scored on the puzzles and plays 1,000 games against R-mxrv's checkpoint at the same step: 500 openings, each twice with colors swapped, first-choice moves. Judged over 521,000 to 550,000, fixed in advance. Stockfish only measures; it never trains.</dd>
+</dl>
+</section>
+
+<section>
+<h2>Findings</h2>
+<div class="tablebox"><table>
+<caption>Against R-mxrv over the 30 judged checkpoints (95% ranges over openings or positions)</caption>
+<thead><tr><th>measure</th><th class="n">λ-return 0.8</th><th class="n">plain cross-entropy</th></tr></thead>
+<tbody>
+<tr><td>large-set pElo</td><td class="n">+165.4</td><td class="n">−21.5</td></tr>
+<tr><td>30,000 games, score</td><td class="n">47.0%</td><td class="n">57.8%</td></tr>
+<tr><td>30,000 games, Elo</td><td class="n">−21 (−25 to −17)</td><td class="n">+55 (+52 to +58)</td></tr>
+<tr><td>Stockfish: centipawns lost per move, each capped at 2,000, six checkpoints (R-mxrv 69.7)</td><td class="n">+2.8 (−2.2 to +7.5)</td><td class="n">−10.8 (−15.9 to −6.0)</td></tr>
+<tr><td>Stockfish: moves losing 300 centipawns or more (R-mxrv 5.4%)</td><td class="n">+0.6 points</td><td class="n">−0.8 points</td></tr>
+</tbody></table></div>
+<p>Against each other at the same 30 steps, plain cross-entropy scored 61.8% over 30,000 games: +83 Elo (+79 to +87).</p>
+<figure class="chart">
+<script type="application/json">{"x": {"label": "trainer step"}, "y": {"label": "large-set pElo minus R-mxrv's"}, "series": [{"name": "\u03bb-return 0.8", "points": [[501000, 108.5], [502000, 118.5], [503000, 109.5], [504000, 163.2], [505000, 75.6], [506000, 54.2], [507000, 97.3], [508000, 139.4], [509000, 134.9], [510000, 158.2], [511000, 142.0], [512000, 152.8], [513000, 130.9], [514000, 145.5], [515000, 164.4], [516000, 173.6], [517000, 113.3], [518000, 158.7], [519000, 135.4], [520000, 168.6], [521000, 188.6], [522000, 134.9], [523000, 159.7], [524000, 169.8], [525000, 148.9], [526000, 119.6], [527000, 124.3], [528000, 145.4], [529000, 158.1], [530000, 170.2], [531000, 175.9], [532000, 169.9], [533000, 176.0], [534000, 211.7], [535000, 156.7], [536000, 161.5], [537000, 102.7], [538000, 202.0], [539000, 165.0], [540000, 191.8], [541000, 173.7], [542000, 172.3], [543000, 155.3], [544000, 208.7], [545000, 212.1], [546000, 136.3], [547000, 163.2], [548000, 200.3], [549000, 157.5], [550000, 148.9]]}, {"name": "plain cross-entropy", "points": [[501000, -44.7], [502000, -48.0], [503000, -45.4], [504000, 32.8], [505000, -74.6], [506000, -33.4], [507000, -42.8], [508000, 1.4], [509000, 0.0], [510000, -35.1], [511000, -22.4], [512000, -36.2], [513000, -44.8], [514000, 4.5], [515000, 36.1], [516000, -6.4], [517000, -42.0], [518000, 9.8], [519000, -42.1], [520000, -34.7], [521000, -42.0], [522000, -73.4], [523000, -20.5], [524000, 17.6], [525000, -27.2], [526000, -38.6], [527000, -37.0], [528000, -41.0], [529000, 7.7], [530000, -33.1], [531000, -43.9], [532000, -53.7], [533000, -25.0], [534000, 10.0], [535000, 10.1], [536000, -34.6], [537000, 72.4], [538000, -12.2], [539000, -31.4], [540000, 2.0], [541000, -25.1], [542000, -51.6], [543000, -38.3], [544000, 6.9], [545000, 8.2], [546000, -27.2], [547000, -39.7], [548000, 1.0], [549000, -38.9], [550000, -45.1]]}]}</script>
+<figcaption>Puzzles: difference from R-mxrv at the same step. The λ arm leads at every checkpoint.</figcaption>
+</figure>
+<figure class="chart">
+<script type="application/json">{"x": {"label": "trainer step"}, "y": {"label": "Elo against R-mxrv, 1,000 games"}, "series": [{"name": "\u03bb-return 0.8", "points": [[501000, -32.8], [502000, -18.1], [503000, -64.7], [504000, -27.5], [505000, -41.2], [506000, -50.0], [507000, -60.7], [508000, -4.5], [509000, -27.2], [510000, -18.4], [511000, -10.4], [512000, -13.6], [513000, -43.0], [514000, -15.6], [515000, -90.2], [516000, -46.5], [517000, 1.7], [518000, -4.5], [519000, -9.4], [520000, -23.3], [521000, -21.6], [522000, -11.1], [523000, -22.3], [524000, -17.0], [525000, -20.2], [526000, -26.8], [527000, -4.5], [528000, -13.6], [529000, -23.7], [530000, -7.6], [531000, 2.1], [532000, -27.2], [533000, 4.5], [534000, -16.3], [535000, -45.4], [536000, -19.5], [537000, -22.3], [538000, -37.7], [539000, -4.2], [540000, -11.8], [541000, -5.6], [542000, -14.6], [543000, -2.4], [544000, -24.0], [545000, -38.7], [546000, -44.7], [547000, -17.4], [548000, -74.8], [549000, -25.4], [550000, -38.7]]}, {"name": "plain cross-entropy", "points": [[501000, 6.3], [502000, 23.3], [503000, 20.5], [504000, 20.2], [505000, 30.7], [506000, 58.9], [507000, 32.8], [508000, 39.8], [509000, 30.0], [510000, 50.7], [511000, 39.8], [512000, 31.4], [513000, 43.7], [514000, 38.0], [515000, 63.6], [516000, 68.6], [517000, 61.8], [518000, 76.2], [519000, 45.4], [520000, 27.5], [521000, 36.6], [522000, 41.9], [523000, 53.6], [524000, 52.5], [525000, 62.5], [526000, 73.0], [527000, 77.7], [528000, 43.3], [529000, 49.0], [530000, 49.7], [531000, 31.0], [532000, 37.7], [533000, 47.5], [534000, 71.2], [535000, 54.6], [536000, 74.4], [537000, 68.6], [538000, 62.2], [539000, 50.7], [540000, 40.8], [541000, 61.4], [542000, 46.1], [543000, 39.4], [544000, 43.0], [545000, 66.1], [546000, 72.6], [547000, 55.4], [548000, 65.0], [549000, 57.9], [550000, 65.7]]}]}</script>
+<figcaption>Games: Elo against R-mxrv at the same step. The order is reversed; one match has a 95% range of about ±20 Elo.</figcaption>
+</figure>
+</section>
+
+<section>
+<h2>Interpretation</h2>
+<p>The rule fixed in advance required an arm to lead on both puzzles and games, and neither does, so the choice is the owner's. Games and Stockfish's grades of ordinary positions agree with each other and disagree with the puzzles. A likely reason: a puzzle almost always holds a winning tactic, and an ordinary position often does not. Limits: one seed, one architecture, a fork from a trained network, first-choice moves, and openings from elite games. Nothing here is about self-play, where plain cross-entropy would teach the network to copy itself.</p>
+</section>
+
+<section>
+<h2>Takeaway</h2>
+<p class="takeaway">Forked from R-mxrv at 500,000 on identical batches, plain cross-entropy played 55 Elo stronger than the game-result policy loss while solving puzzles 21 pElo worse, and λ-return credit solved puzzles 165 pElo better while playing 21 Elo weaker — so large-set puzzle pElo alone must not choose a loss; play the games.</p>
+</section>
+
+<section>
+<h2>Artifacts</h2>
+<ul class="artifacts">
+<li><a href="../20261222-move-credit-signal/README.md">experiments/20261222-move-credit-signal/</a> — the signal measurement, both arms, every match and puzzle score, scripts, commands to reproduce.</li>
+<li><a href="../../documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md">MOVE_CREDIT_SIGNAL_PLAN.md</a> — the idea, the design and the decision rule.</li>
+</ul>
+</section>
+
+<section>
+<h2>Related</h2>
+<div id="related"></div>
+</section>
+<nav class="dcm-nav"></nav>
+</main>
+<script src="experiments.js"></script>
+<script src="summaries.js"></script>
+</body>
+</html>

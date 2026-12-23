@@ -1,7 +1,7 @@
 # 2026-12-22 — Which signal says a move was good or bad?
 
-**Status (2026-12-23):** the signal measurement is done; of the two training arms, `lambda08` has finished and `uniform`
-is training. Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
+**Status (2026-12-23):** the signal measurement and both training arms are done; the decision is the owner's (see "Both arms
+finished"). Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
 
 ## Question
 
@@ -69,7 +69,7 @@ Every run here is an exact resume of R-mxrv's step-500,000 save, on R-mxrv's own
 | `plumb` | value change | 1 | 1 | 500,000 → 501,000 | byte-identical to R-mxrv at 501,000 |
 | `calib` | value change | 0.8 | 1 | 500,000 → 500,400 | mean weight per move 0.6749 (R-mxrv 0.8888) |
 | `lambda08` | value change | 0.8 | 1.317 | 500,000 → 550,000 | **finished 2026-12-23 02:23:** +165 pElo on puzzles, −21 Elo in games against R-mxrv |
-| `uniform` | plain cross-entropy | – | 0.889 | 500,000 → 550,000 | training since 2026-12-23 05:15 |
+| `uniform` | plain cross-entropy | – | 0.889 | 500,000 → 550,000 | **finished 2026-12-23 14:54:** −21 pElo on puzzles, +55 Elo in games against R-mxrv |
 
 ```bash
 X=experiments/20261222-move-credit-signal             # build: frozen-build.txt
@@ -189,3 +189,91 @@ Over the 30 checkpoints that count (521,000 to 550,000), against R-mxrv at the s
 
 **Why `uniform` started three hours late:** the battery pause of 2026-12-22 made zsh report status 145 for a trainer that
 later finished cleanly, and `run_arms.sh` took it for a failure. It now reads the arm's own results instead.
+
+### Both arms finished: plain cross-entropy is the strongest player, λ the best puzzle solver (2026-12-23)
+
+All three networks start from R-mxrv's 500,000 save and train on the same batches (`uniform`'s batch hashes also equal
+R-mxrv's at every 100 steps through 550,000; no GPU fault, no alarm). Judged checkpoints, 521,000 to 550,000:
+
+| | R-mxrv | lambda08 | uniform |
+|---|---|---|---|
+| large-set pElo, mean of 30 | 1628.9 | 1794.2 (**+165.4**) | 1607.4 (**−21.5**) |
+| large-set first choice right | 51.5% | 59.3% | 50.5% |
+| large-set right move in the first five | 87.6% | 92.0% | 86.8% |
+| large-set policy loss (NLL, lower is better) | 1.698 | 1.410 | 1.645 |
+| 30,000 games against R-mxrv | | 47.0%, **−21 Elo** (−25 to −17) | 57.8%, **+55 Elo** (+52 to +58) |
+| matches scored above 50% | | 2 of 30 | 30 of 30 |
+
+**Played against each other** (`play_arms.py`, same openings, 30 matches): `uniform` won 14,705, drew 7,653, lost 7,642:
+61.8%, **+83 Elo** (+79 to +87), above 50% in all 30.
+
+**Ordinary positions, graded by Stockfish** (`measure_late.sh`: 2,000 held-out positions, depth 14, mean of 525,000, 530,000,
+… 550,000; differences from R-mxrv, 95% interval over positions):
+
+| | R-mxrv | lambda08 | uniform |
+|---|---|---|---|
+| mean loss against Stockfish's best, each capped at 2,000 cp | 69.7 cp | +2.8 (−2.2 to +7.5) | **−10.8** (−15.9 to −6.0) |
+| chose Stockfish's best | 45.7% | −1.8 points (−2.9 to −0.7) | +1.0 (+0.2 to +1.8) |
+| loses 300 cp or more | 5.4% | +0.6 points (+0.2 to +1.1) | −0.8 (−1.2 to −0.4) |
+
+**2,000 held-out elite games** (205,186 positions, `eval_heldout.jsonl`, same six checkpoints):
+
+| | R-mxrv | lambda08 | uniform |
+|---|---|---|---|
+| loss on the win/draw/loss result | 0.949 | 0.968 | 0.946 |
+| predicts the move played | 45.4% | 43.0% | 47.8% |
+| policy loss (NLL) | 1.783 | 1.819 | 1.633 |
+
+- **The plan's rule names no winner.** An arm had to lead on both puzzles (by 10 pElo or more) and games. `lambda08` leads only on
+  puzzles, `uniform` only in games, so the owner decides.
+- **Games and Stockfish agree with each other and not with the puzzles.** Large-set pElo did not rank these three networks by
+  playing strength: the best puzzle solver is the weakest player. A likely reason: a puzzle almost always holds a winning tactic, and an
+  ordinary position often does not.
+- **Predicting the played move does not count for `uniform`:** that is exactly what it trains on.
+- **Policy weight:** the loss weights were set to give equal mean weight per move at the start. `lambda08`'s then averaged
+  0.82 over the judged steps against `uniform`'s 0.89, so it trained its policy about 7% more weakly. R-mxrv's build did not
+  log its own.
+- **Limits:** one seed, one architecture, a fork from a trained network. Games are first-choice moves from 500 elite openings.
+  Before this loss becomes the default, the plan asks for one run from step 0. It says nothing about self-play, where plain
+  cross-entropy would teach the network to copy itself.
+
+| step | puzzles: R-mxrv | uniform | difference | games: won / drawn / lost | score | Elo | 95% range |
+|---|---|---|---|---|---|---|---|
+| 521,000 | 1641 | 1599 | -42 | 395 / 315 / 290 | 55.2% | +37 | +18 to +55 |
+| 522,000 | 1700 | 1626 | -73 | 390 / 340 / 270 | 56.0% | +42 | +24 to +60 |
+| 523,000 | 1662 | 1641 | -20 | 420 / 313 / 267 | 57.6% | +54 | +37 to +71 |
+| 524,000 | 1589 | 1606 | +18 | 409 / 332 / 259 | 57.5% | +53 | +35 to +71 |
+| 525,000 | 1624 | 1597 | -27 | 430 / 318 / 252 | 58.9% | +63 | +44 to +81 |
+| 526,000 | 1600 | 1561 | -39 | 455 / 297 / 248 | 60.4% | +73 | +55 to +91 |
+| 527,000 | 1633 | 1596 | -37 | 466 / 288 / 246 | 61.0% | +78 | +59 to +97 |
+| 528,000 | 1619 | 1578 | -41 | 399 / 326 / 275 | 56.2% | +43 | +26 to +61 |
+| 529,000 | 1621 | 1629 | +8 | 414 / 312 / 274 | 57.0% | +49 | +32 to +67 |
+| 530,000 | 1646 | 1613 | -33 | 405 / 332 / 263 | 57.1% | +50 | +32 to +68 |
+| 531,000 | 1664 | 1620 | -44 | 396 / 297 / 307 | 54.4% | +31 | +14 to +49 |
+| 532,000 | 1669 | 1615 | -54 | 382 / 344 / 274 | 55.4% | +38 | +20 to +55 |
+| 533,000 | 1647 | 1622 | -25 | 391 / 354 / 255 | 56.8% | +48 | +30 to +65 |
+| 534,000 | 1627 | 1637 | +10 | 471 / 260 / 269 | 60.1% | +71 | +53 to +89 |
+| 535,000 | 1592 | 1602 | +10 | 422 / 312 / 266 | 57.8% | +55 | +37 to +72 |
+| 536,000 | 1606 | 1571 | -35 | 443 / 325 / 232 | 60.6% | +74 | +57 to +92 |
+| 537,000 | 1582 | 1655 | +72 | 454 / 287 / 259 | 59.8% | +69 | +51 to +87 |
+| 538,000 | 1627 | 1614 | -12 | 423 / 331 / 246 | 58.9% | +62 | +44 to +80 |
+| 539,000 | 1631 | 1600 | -31 | 427 / 291 / 282 | 57.2% | +51 | +32 to +70 |
+| 540,000 | 1627 | 1629 | +2 | 404 / 309 / 287 | 55.9% | +41 | +23 to +59 |
+| 541,000 | 1662 | 1637 | -25 | 410 / 355 / 235 | 58.8% | +61 | +44 to +79 |
+| 542,000 | 1674 | 1622 | -52 | 405 / 322 / 273 | 56.6% | +46 | +28 to +65 |
+| 543,000 | 1649 | 1610 | -38 | 386 / 341 / 273 | 55.6% | +39 | +23 to +56 |
+| 544,000 | 1600 | 1607 | +7 | 386 / 351 / 263 | 56.1% | +43 | +26 to +61 |
+| 545,000 | 1524 | 1532 | +8 | 438 / 312 / 250 | 59.4% | +66 | +48 to +84 |
+| 546,000 | 1589 | 1562 | -27 | 456 / 294 / 250 | 60.3% | +73 | +55 to +91 |
+| 547,000 | 1616 | 1576 | -40 | 458 / 242 / 300 | 57.9% | +55 | +37 to +74 |
+| 548,000 | 1624 | 1625 | +1 | 436 / 313 / 251 | 59.2% | +65 | +47 to +83 |
+| 549,000 | 1652 | 1613 | -39 | 422 / 321 / 257 | 58.2% | +58 | +40 to +76 |
+| 550,000 | 1673 | 1627 | -45 | 438 / 311 / 251 | 59.4% | +66 | +48 to +84 |
+| all 30 | | | -21 | 12631 / 9445 / 7924 | 57.8% | +55 | +52 to +58 |
+
+```bash
+$X/run_arms.sh uniform                                 # the arm, scored as it goes
+python3 match_table.py uniform 521000 550000           # the table above
+python3 play_arms.py                                   # uniform against lambda08, about 4 minutes
+./measure_late.sh <new folder>                         # held-out loss and Stockfish grades, about 3 minutes
+```

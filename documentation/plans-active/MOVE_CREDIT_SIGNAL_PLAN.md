@@ -1,7 +1,10 @@
 # Move-credit signal: judge a move by what happened next, not by who won
 
 **Status:** phases 1–4 approved by the owner on 2026-12-22 ("go ahead with changes and run alongside"); phases 1
-and 2 are done and phase 3 is running. Phase 5 (self-play) still needs its own go-ahead.
+to 3 are done. **Phase 3 result (2026-12-23):** against R-mxrv over 521,000 to 550,000, λ = 0.8 is +165 pElo on puzzles and
+−21 Elo in games; plain cross-entropy is −21 pElo and +55 Elo, and beats λ by 83 Elo head to head. No arm leads on both, so
+by section 6 the owner decides. Details: `experiments/20261222-move-credit-signal/README.md`. Phase 5 (self-play) still
+needs its own go-ahead.
 
 ## 1. The idea
 
@@ -227,4 +230,4 @@ Answered by the owner on 2026-12-22:
 2. **GPU time for phase 3:** beside the current R-k15 run.
 3. **Stockfish:** always allowed to measure how DCM is doing, never to change training in any way.
 
-Open: **phase 5 (self-play)**, after phase 4's result.
+Open: **which loss corpus replay uses from here** (phase 3's two measures disagree), and **phase 5 (self-play)**.

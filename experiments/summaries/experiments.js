@@ -608,5 +608,24 @@ window.DCM_EXPERIMENTS = [
    "E-0031"
   ],
   "supersededBy": null
+ },
+ {
+  "id": "E-0033",
+  "date": "2026-12-22",
+  "file": "E-0033_2026-12-22_move-credit-signal.html",
+  "title": "Judging moves by what happened next vs plain cross-entropy vs the game result",
+  "status": "complete",
+  "tags": [
+   "loss",
+   "policy-head",
+   "stockfish",
+   "basic25"
+  ],
+  "takeaway": "Forked from R-mxrv at 500,000 on identical batches, plain cross-entropy played 55 Elo stronger than the game-result policy loss while solving puzzles 21 pElo worse, and λ-return credit solved puzzles 165 pElo better while playing 21 Elo weaker — so large-set puzzle pElo alone must not choose a loss; play the games.",
+  "related": [
+   "E-0032",
+   "E-0030"
+  ],
+  "supersededBy": null
  }
 ];

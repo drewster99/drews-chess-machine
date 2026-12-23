@@ -1,0 +1,24 @@
+[REPLAY] starting offline corpus replay over 1 corpus path(s)
+[REPLAY] start-model: 20261201-mxrv-elite-unlik-latest-step498000.safetensors modelID=20261205-103-hWOT encoding=basic25 policy_tail=fp32_from_pre_bn
+[REPLAY-ARCH] (start-model) in basic25(25) -> stem 128 (5x5) . 5x[3x3+3x3 @128, no-SE, silu/pre, clean_add, no-ReZero, out:layer_norm, drop*1] . act silu . policy intermediate_conv(4864) . value WDL(24->FC128) . bfloat16 policy-tail fp32_from_pre_bn . 1,788,975 params
+[REPLAY-HPARAMS] lr=0.002 batch=4096 wd=0.0003 momentum=0.9 gradClip=15 entropyBonus=0 drawPenalty=0 policyW=1 valueW=1 illegalW=1 pLabelSmooth=0.1 pLabelSmoothMode=fixed_total pLabelSmoothPerMove=0.0033 pLabelSmoothPerMoveCap=0.5 vLabelSmooth=0.013 dropout=0 lrWarmup=1000 bufCap=1000000 replayRatio=0.48 minPrefill=500000 negAdvLoss=unlikelihood moveCredit=game_result sqrtBatchLR=off engramTableLRx=1 engramTableDecay=off engramValueProjDecay=on engramKeyProjDecay=on batchStats=10 klProbe=100 relClip=clip/k3/N1000/W100/floor0.75 stepLineSec=180 sampling=(maxPerGame=10 maxDrawPct=100 targetLen=999 stratify=off applied=on)
+[GRAD-CLIP] config mode=clip k=3 N=1000 W=100 floor=0.75 hardMax=15
+[REPLAY] trainer-model output: /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261222-mxrv-recheck498-latest.safetensors (new file)
+[REPLAY] enumerated checkpoints: /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261222-mxrv-recheck498-latest-step499000.safetensors and siblings (never overwritten)
+[REPLAY] corpus 20260704-215145-op24Gp: 42 sealed shard(s)
+[RESUME-DIFF] training_health_action_engram_gradient_dominance: parent=absent this_run=0 (this run only: an operational setting the parent's snapshot predates)
+[RESUME-DIFF] training_health_action_engram_index_anomaly: parent=absent this_run=0 (this run only: an operational setting the parent's snapshot predates)
+[RESUME-DIFF] training_health_action_engram_memory_dominant: parent=absent this_run=0 (this run only: an operational setting the parent's snapshot predates)
+[RESUME-DIFF] training_health_action_engram_memory_ignored: parent=absent this_run=0 (this run only: an operational setting the parent's snapshot predates)
+[RESUME-DIFF] training_health_action_engram_table_runaway: parent=absent this_run=0 (this run only: an operational setting the parent's snapshot predates)
+[RESUME] build changed (2701 e5e79ab2 → 3234 1fde4239), behavior fingerprint matches
+[RESUME] EXACT
+[PARAM] random_seed_mode and random_seed=0 not used: an exact resume keeps the run's seed
+[REPLAY] building network + trainer (encoding=basic25)
+[NUMERICS] policy_tail_precision=fp32_from_pre_bn source=architecture
+[RESUME] rng: sampler=restored
+[RESUME] rng: dropout stream=restored
+[REPLAY] start-model trainer state restored exactly (fp32 masters, velocity, trainerStep=498000) + feeder net (base tensors=85)
+[REPLAY-CYCLE] lr=^10000st cnt=0 inv=false mom=off momFollow=off kf=[0:2.00e-02/2.00e-03 m0.900/0.900] origin=trainerStep 498000 cycleStep 497000 cycleLR=9.0269e-03 cycleMom=static (exact resume of 20261205-103-hWOT)
+[REPLAY] step lines: every 50 trainer steps through 1000, every 1000, and the first diagnostics step ≥ 180 s after the previous line; saves at trainer-step multiples of 1000 (next: 499000)
+[RUN] path=replay run=5D17A5D6-0557-4563-904B-F9E4FBF8CE11 seg=5 (exact resume of 20261205-103-hWOT sha=a0a59981d91c) build=3234 git=1fde4239 dirty=false git_diff=none device="Apple M5 Max" vm=false os="Version 27.2.1 (Build 26B131)" seed=7039237889981393104 mode=resumed(drawn) derivation=v1 params_sha=3b2e3f530676 policy_tail=fp32_from_pre_bn engram=off cum_step=498000 cum_games=48967506 cum_train_sec=329160.28412401676 argv="/Users/andrew/Library/Application Support/DrewsChessMachine/FrozenBuilds/DCM-3234-1fde4239.app/Contents/MacOS/DrewsChessMachine --replay-corpus 20260704-215145-op24Gp --start-model /Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step498000.safetensors --resume-exact --parameters /Users/andrew/cursor/drews-chess-machine/experiment
