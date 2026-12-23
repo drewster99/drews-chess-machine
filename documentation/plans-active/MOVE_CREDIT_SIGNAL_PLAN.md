@@ -3,8 +3,10 @@
 **Status:** phases 1–4 approved by the owner on 2026-12-22 ("go ahead with changes and run alongside"); phases 1
 to 3 are done. **Phase 3 result (2026-12-23):** against R-mxrv over 521,000 to 550,000, λ = 0.8 is +165 pElo on puzzles and
 −21 Elo in games; plain cross-entropy is −21 pElo and +55 Elo, and beats λ by 83 Elo head to head. No arm leads on both, so
-by section 6 the owner decides. Details: `experiments/20261222-move-credit-signal/README.md`. Phase 5 (self-play) still
-needs its own go-ahead.
+by section 6 the owner decides. Details: `experiments/20261222-move-credit-signal/README.md`. **Follow-up arm (owner, 2026-12-23):** `lambda09`,
+λ = 0.9 with R-mxrv's own `policy_loss_weight` of 1 instead of the matched 1.317, 500,000 to 550,000, judged as the others
+were, with 10,000 games per checkpoint. It changes two things from `lambda08`, so a difference between the two cannot be
+assigned to either. Phase 5 (self-play) still needs its own go-ahead.
 
 ## 1. The idea
 

@@ -78,6 +78,13 @@
       "order": "Owner 2026-12-22: \"go ahead with changes and run alongside\" (move-credit plan, phase 3, second arm): R-mxrv fork from 500,000 with plain cross-entropy (policy_move_credit 2). Started 2026-12-23 05:15 by run_arms.sh. Finished 2026-12-23 14:54 at the step limit, 550,000 (results-uniform.json: step_limit_reached).",
       "launcher": "experiments/20261222-move-credit-signal/run_arms.sh",
       "on_target": "Stops by itself at its step limit; then the phase 3 verdict: puzzles and games over 521,000-550,000 for both arms, write-up, report."
+    },
+    "mxrv_lambda09": {
+      "state": "run",
+      "target_step": 550000,
+      "order": "Owner 2026-12-23: \"start another fork like lambda but with a couple changes\": no 1.317 policy weight (R-mxrv's 1) and \"lambda 0.9 instead of 0.8\". R-mxrv fork from 500,000. Started 2026-12-23 16:09 by run_arms.sh.",
+      "launcher": "experiments/20261222-move-credit-signal/run_arms.sh",
+      "on_target": "Stops by itself at its step limit; then puzzles and games over 521,000-550,000 against R-mxrv, lambda08 and uniform, write-up, report."
     }
   }
 }

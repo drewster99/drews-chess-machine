@@ -1,7 +1,7 @@
 # 2026-12-22 — Which signal says a move was good or bad?
 
 **Status (2026-12-23):** the signal measurement and both training arms are done; the decision is the owner's (see "Both arms
-finished"). Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
+finished"). A follow-up arm, `lambda09`, is training. Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
 
 ## Question
 
@@ -70,6 +70,7 @@ Every run here is an exact resume of R-mxrv's step-500,000 save, on R-mxrv's own
 | `calib` | value change | 0.8 | 1 | 500,000 → 500,400 | mean weight per move 0.6749 (R-mxrv 0.8888) |
 | `lambda08` | value change | 0.8 | 1.317 | 500,000 → 550,000 | **finished 2026-12-23 02:23:** +165 pElo on puzzles, −21 Elo in games against R-mxrv |
 | `uniform` | plain cross-entropy | – | 0.889 | 500,000 → 550,000 | **finished 2026-12-23 14:54:** −21 pElo on puzzles, +55 Elo in games against R-mxrv |
+| `lambda09` | value change | 0.9 | 1 (R-mxrv's own) | 500,000 → 550,000 | training since 2026-12-23 16:09; 10,000 games at every checkpoint (`play_matches.py --games 10000 lambda09`) |
 
 ```bash
 X=experiments/20261222-move-credit-signal             # build: frozen-build.txt
