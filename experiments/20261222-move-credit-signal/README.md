@@ -207,6 +207,14 @@ R-mxrv's at every 100 steps through 550,000; no GPU fault, no alarm). Judged che
 **Played against each other** (`play_arms.py`, same openings, 30 matches): `uniform` won 14,705, drew 7,653, lost 7,642:
 61.8%, **+83 Elo** (+79 to +87), above 50% in all 30.
 
+**10,000 games at 550,000** (5,000 openings, `--match-games 10000`, 14 s each, `matches-step550000-10000games.jsonl`):
+
+| | won / drawn / lost | score | Elo | 95% range |
+|---|---|---|---|---|
+| lambda08 against R-mxrv | 3,672 / 2,235 / 4,093 | 47.9% | −15 | −21 to −9 |
+| uniform against R-mxrv | 4,308 / 3,073 / 2,619 | 58.4% | +59 | +53 to +65 |
+| uniform against lambda08 | 4,590 / 2,551 / 2,859 | 58.7% | +61 | +55 to +67 |
+
 **Ordinary positions, graded by Stockfish** (`measure_late.sh`: 2,000 held-out positions, depth 14, mean of 525,000, 530,000,
 … 550,000; differences from R-mxrv, 95% interval over positions):
 
