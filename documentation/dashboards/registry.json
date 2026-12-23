@@ -3159,6 +3159,34 @@
           "device": "M5 Max"
         }
       ]
+    },
+    "mxrv_uniform": {
+      "label": "mxrv_uniform — R-mxrv fork @500,000, plain cross-entropy policy — 1.79M",
+      "color": "#1b7837",
+      "n_blocks": 5,
+      "params": 1788975,
+      "arch_summary": "Move-credit control arm: resume of R-mxrv at 500,000 on R-mxrv's own batches; policy_move_credit = uniform (plain cross-entropy: every played move weighted the same, none pushed down), policy_loss_weight 0.889; everything else R-mxrv's. Shares R-mxrv's step axis; R-mxrv is the control. Build 3234, to 550,000. Plan: documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md.",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261222-mxrv-uniform-latest.safetensors",
+      "frozen_glob": "20261222-mxrv-uniform-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261223-051538.txt",
+          "label": "fork of R-mxrv at 500,000 (plain cross-entropy)",
+          "lineage_run_id": "5D17A5D6-0557-4563-904B-F9E4FBF8CE11",
+          "segment_id": "C25C072E-DE1B-418C-97D7-A712C8267722",
+          "model_id": "20261223-4033-21to",
+          "date": "20261223",
+          "cumstep_base": 500000,
+          "games_base": 49168974,
+          "elapsed_base_sec": 333476.24128878117,
+          "wall_base_sec": 368782.8894790411,
+          "device": "M5 Max"
+        }
+      ]
     }
   },
   "excluded_lineage_runs": {

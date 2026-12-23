@@ -101,3 +101,5 @@
 20261222-mxrv-lambda08-latest-step550000.safetensors: large-set pElo 1821.5, NLL 1.3670
 2026-12-23 02:23:50 lambda08: trainer exit 145
 2026-12-23 05:15:38 uniform: start
+[PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
+20261222-mxrv-uniform-latest-step501000.safetensors: large-set pElo 1632.0, NLL 1.5868
