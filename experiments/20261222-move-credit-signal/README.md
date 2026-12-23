@@ -1,6 +1,7 @@
 # 2026-12-22 — Which signal says a move was good or bad?
 
-**Status:** measurement done; no training was run. Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
+**Status (2026-12-23):** the signal measurement is done; of the two training arms, `lambda08` has finished and `uniform`
+is training. Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
 
 ## Question
 
@@ -67,8 +68,8 @@ Every run here is an exact resume of R-mxrv's step-500,000 save, on R-mxrv's own
 |---|---|---|---|---|---|
 | `plumb` | value change | 1 | 1 | 500,000 → 501,000 | byte-identical to R-mxrv at 501,000 |
 | `calib` | value change | 0.8 | 1 | 500,000 → 500,400 | mean weight per move 0.6749 (R-mxrv 0.8888) |
-| `lambda08` | value change | 0.8 | 1.317 | 500,000 → 550,000 | running first |
-| `uniform` | plain cross-entropy | – | 0.889 | 500,000 → 550,000 | after `lambda08` |
+| `lambda08` | value change | 0.8 | 1.317 | 500,000 → 550,000 | **finished 2026-12-23 02:23:** +165 pElo on puzzles, −21 Elo in games against R-mxrv |
+| `uniform` | plain cross-entropy | – | 0.889 | 500,000 → 550,000 | training since 2026-12-23 05:15 |
 
 ```bash
 X=experiments/20261222-move-credit-signal             # build: frozen-build.txt
@@ -132,3 +133,59 @@ Checks of the match itself, on the same build and openings:
 python3 play_matches.py lambda08 uniform --follow      # build: match-build.txt; one line per match in matches-<run>.jsonl
 python3 match_table.py lambda08 501000 509000          # the table above
 ```
+
+### lambda08 finished: far better at puzzles, slightly weaker in games (2026-12-23)
+
+Over the 30 checkpoints that count (521,000 to 550,000), against R-mxrv at the same steps and on the same batches
+(`[BATCH-HASH]` identical at every common line from 500,100 through 550,000):
+
+| | R-mxrv | lambda08 | difference |
+|---|---|---|---|
+| large-set pElo, mean | 1628.9 | 1794.2 | **+165.4** (every checkpoint ahead, +103 to +212) |
+| large-set first choice right | | | +7.8 points |
+| 30,000 games | | 10,926 won / 6,335 drawn / 12,739 lost | **47.0%, −21 Elo** (95% range −25 to −17) |
+
+- **The two measures disagree.** By the rule fixed in the plan, `lambda08` does not win: it leads on puzzles and loses in
+  games, so the decision is the owner's, with `uniform`'s results beside it.
+- **The gap in games did not close:** −30 Elo over 501,000–520,000, then −17, −18 and −28 over each following 10,000 steps.
+  Its match score was below 50% at 47 of 50 checkpoints.
+- **The puzzle lead does not predict the games:** across the 50 checkpoints the two correlate at 0.14.
+- **Limits:** both networks play their first choice, from 500 openings of elite games, against one opponent. Nothing here
+  about play with sampled moves, about other opponents, or about self-play training.
+
+| step | puzzles: R-mxrv | lambda08 | difference | games: won / drawn / lost | score | Elo | 95% range |
+|---|---|---|---|---|---|---|---|
+| 521,000 | 1641 | 1829 | +189 | 345 / 248 / 407 | 46.9% | -22 | -40 to -3 |
+| 522,000 | 1700 | 1835 | +135 | 387 / 194 / 419 | 48.4% | -11 | -31 to +9 |
+| 523,000 | 1662 | 1822 | +160 | 363 / 210 / 427 | 46.8% | -22 | -41 to -3 |
+| 524,000 | 1589 | 1758 | +170 | 385 / 181 / 434 | 47.5% | -17 | -37 to +3 |
+| 525,000 | 1624 | 1773 | +149 | 350 / 242 / 408 | 47.1% | -20 | -38 to -2 |
+| 526,000 | 1600 | 1719 | +120 | 353 / 217 / 430 | 46.2% | -27 | -45 to -8 |
+| 527,000 | 1633 | 1757 | +124 | 411 / 165 / 424 | 49.4% | -5 | -24 to +15 |
+| 528,000 | 1619 | 1765 | +145 | 372 / 217 / 411 | 48.0% | -14 | -32 to +5 |
+| 529,000 | 1621 | 1779 | +158 | 367 / 198 / 435 | 46.6% | -24 | -42 to -5 |
+| 530,000 | 1646 | 1816 | +170 | 377 / 224 / 399 | 48.9% | -8 | -27 to +12 |
+| 531,000 | 1664 | 1840 | +176 | 393 / 220 / 387 | 50.3% | +2 | -17 to +21 |
+| 532,000 | 1669 | 1839 | +170 | 355 / 212 / 433 | 46.1% | -27 | -46 to -8 |
+| 533,000 | 1647 | 1823 | +176 | 391 / 231 / 378 | 50.6% | +5 | -15 to +24 |
+| 534,000 | 1627 | 1838 | +212 | 387 / 179 / 434 | 47.6% | -16 | -36 to +3 |
+| 535,000 | 1592 | 1748 | +157 | 325 / 220 / 455 | 43.5% | -45 | -65 to -26 |
+| 536,000 | 1606 | 1767 | +161 | 354 / 236 / 410 | 47.2% | -19 | -38 to -1 |
+| 537,000 | 1582 | 1685 | +103 | 379 / 178 / 443 | 46.8% | -22 | -42 to -2 |
+| 538,000 | 1627 | 1829 | +202 | 325 / 242 / 433 | 44.6% | -38 | -57 to -18 |
+| 539,000 | 1631 | 1796 | +165 | 394 / 200 / 406 | 49.4% | -4 | -23 to +15 |
+| 540,000 | 1627 | 1818 | +192 | 382 / 202 / 416 | 48.3% | -12 | -31 to +7 |
+| 541,000 | 1662 | 1835 | +174 | 382 / 220 / 398 | 49.2% | -6 | -25 to +14 |
+| 542,000 | 1674 | 1846 | +172 | 379 / 200 / 421 | 47.9% | -15 | -33 to +4 |
+| 543,000 | 1649 | 1804 | +155 | 398 / 197 / 405 | 49.6% | -2 | -21 to +17 |
+| 544,000 | 1600 | 1809 | +209 | 355 / 221 / 424 | 46.6% | -24 | -43 to -5 |
+| 545,000 | 1524 | 1736 | +212 | 348 / 193 / 459 | 44.5% | -39 | -58 to -20 |
+| 546,000 | 1589 | 1726 | +136 | 320 / 232 / 448 | 43.6% | -45 | -64 to -26 |
+| 547,000 | 1616 | 1779 | +163 | 381 / 188 / 431 | 47.5% | -17 | -37 to +2 |
+| 548,000 | 1624 | 1824 | +200 | 296 / 196 / 508 | 39.4% | -75 | -94 to -56 |
+| 549,000 | 1652 | 1810 | +158 | 343 / 241 / 416 | 46.4% | -25 | -44 to -6 |
+| 550,000 | 1673 | 1821 | +149 | 329 / 231 / 440 | 44.5% | -39 | -58 to -19 |
+| all 30 | | | +165 | 10926 / 6335 / 12739 | 47.0% | -21 | -25 to -17 |
+
+**Why `uniform` started three hours late:** the battery pause of 2026-12-22 made zsh report status 145 for a trainer that
+later finished cleanly, and `run_arms.sh` took it for a failure. It now reads the arm's own results instead.

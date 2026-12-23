@@ -66,11 +66,18 @@
       "on_target": "Stops by itself at its step limit; then start queued R-iyct3 (launch-seg1.sh); write-up, report, push-notify. (Not reached: stopped by the owner at 93,208, so queued R-iyct3 was not started.)"
     },
     "mxrv_lambda08": {
-      "state": "run",
+      "state": "stopped",
       "target_step": 550000,
-      "order": "Owner 2026-12-22: \"go ahead with changes and run alongside\" (move-credit plan, phase 3): R-mxrv fork from 500,000 judged by value change at lambda 0.8, beside R-k15; run_arms.sh starts mxrv_uniform when this ends cleanly.",
+      "order": "Owner 2026-12-22: \"go ahead with changes and run alongside\" (move-credit plan, phase 3): R-mxrv fork from 500,000 judged by value change at lambda 0.8, beside R-k15; run_arms.sh starts mxrv_uniform when this ends cleanly. Finished 2026-12-23 02:23 at the step limit, 550,000 (results-lambda08.json: step_limit_reached).",
       "launcher": "experiments/20261222-move-credit-signal/run_arms.sh",
       "on_target": "Stops by itself at its step limit; the runner then starts the plain cross-entropy arm. Verdict only after both: mean large-set pElo over 521,000-550,000."
+    },
+    "mxrv_uniform": {
+      "state": "run",
+      "target_step": 550000,
+      "order": "Owner 2026-12-22: \"go ahead with changes and run alongside\" (move-credit plan, phase 3, second arm): R-mxrv fork from 500,000 with plain cross-entropy (policy_move_credit 2). Started 2026-12-23 05:15 by run_arms.sh.",
+      "launcher": "experiments/20261222-move-credit-signal/run_arms.sh",
+      "on_target": "Stops by itself at its step limit; then the phase 3 verdict: puzzles and games over 521,000-550,000 for both arms, write-up, report."
     }
   }
 }
