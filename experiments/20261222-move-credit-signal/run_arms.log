@@ -225,3 +225,5 @@
 20261222-mxrv-lambda09-latest-step510000.safetensors: large-set pElo 1801.3, NLL 1.4288
 2026-12-23 18:34:13 lambda09: trainer ended early, stopping here
 2026-12-23 18:34:13 lambda095: start
+[PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
+20261222-mxrv-lambda095-latest-step501000.safetensors: large-set pElo 1738.3, NLL 1.5159
