@@ -27,6 +27,9 @@ enum DCMStream: Sendable, Equatable {
     case arenaGame(arenaIndex: Int, gameIndex: Int)
     /// One train-vs-UCI game, by its game serial.
     case trainVsUciGame(serial: Int)
+    /// One engine-match game (`--play-engines`): the opponent's index in the
+    /// match's engine list and the game's index against that opponent.
+    case engineMatchGame(opponentIndex: Int, gameIndex: Int)
     /// One probe invocation, by probe name and the trainer step it ran at.
     case probe(name: String, trainerStep: Int)
     /// The order of one corpus epoch (reserved: replay reads in file order today).
@@ -57,6 +60,8 @@ enum DCMStream: Sendable, Equatable {
             return "arena.\(arenaIndex).game.\(gameIndex)"
         case let .trainVsUciGame(serial):
             return "vsuci.game.\(serial)"
+        case let .engineMatchGame(opponentIndex, gameIndex):
+            return "engines.\(opponentIndex).game.\(gameIndex)"
         case let .probe(name, trainerStep):
             return "probe.\(name).\(trainerStep)"
         case let .corpusOrder(epoch):

@@ -141,7 +141,8 @@ enum PlayMatchCLI {
         let code: ExitCode
     }
 
-    private struct Player: Sendable {
+    /// A saved model and its identity, as a match records it.
+    struct Player: Sendable {
         let url: URL
         let file: ModelCheckpointFile
         let identity: AblationRunFolder.ModelIdentity
@@ -277,20 +278,20 @@ enum PlayMatchCLI {
                    ArenaEloStats.formatEloSigned(result.eloLow), ArenaEloStats.formatEloSigned(result.eloHigh), seconds))
     }
 
-    private static func describe(_ temperature: Temperature) -> String {
+    static func describe(_ temperature: Temperature) -> String {
         "\(temperature.start) - \(temperature.decayPerPly)/ply, floor \(temperature.floor)"
     }
 
-    private static func jsonObject(_ schedule: SamplingSchedule) -> [String: Any] {
+    static func jsonObject(_ schedule: SamplingSchedule) -> [String: Any] {
         ["start": schedule.startTau, "decay_per_ply": schedule.decayPerPly, "floor": schedule.floorTau]
     }
 
-    private static func player(at url: URL) throws -> Player {
+    static func player(at url: URL) throws -> Player {
         let (file, identity) = try AblationRunFolder.loadModel(at: url)
         return Player(url: url, file: file, identity: identity)
     }
 
-    private static func network(for player: Player) async throws -> ChessMPSNetwork {
+    static func network(for player: Player) async throws -> ChessMPSNetwork {
         let network = try ChessMPSNetwork(.overwrittenByLoad, arch: player.file.architecture)
         let baseCount = network.network.trainableVariables.count + network.network.bnRunningStatsVariables.count
         try await network.network.loadWeights(Array(player.file.weights.prefix(baseCount)))
@@ -314,7 +315,7 @@ enum PlayMatchCLI {
         ]
     }
 
-    private static func endedBy(_ result: GameResult) -> String {
+    static func endedBy(_ result: GameResult) -> String {
         switch result {
         case .checkmate: return "checkmate"
         case .stalemate: return "stalemate_or_ply_cap"

@@ -1,0 +1,9 @@
+# The fixed engine ladder (ENGINE_LADDER_PLAN.md). Changing a line makes a new ladder (new ledger file):
+# ratings from different ladders are not comparable.
+# Stockfish dev-20260529-b1053e60, one thread, at fixed node counts (the anchor, rated 0, is the first line).
+cmd=/Users/andrew/bin/stockfish;n=2;go=nodes 100;Threads=1;Hash=16
+cmd=/Users/andrew/bin/stockfish;n=2;go=nodes 300;Threads=1;Hash=16
+cmd=/Users/andrew/bin/stockfish;n=2;go=nodes 1000;Threads=1;Hash=16
+cmd=/Users/andrew/bin/stockfish;n=2;go=nodes 3000;Threads=1;Hash=16
+# lc0 v0.32.1 (Homebrew) with its bundled network 42850, Metal, network only (1 node).
+cmd=/opt/homebrew/bin/lc0;n=2;go=nodes 1

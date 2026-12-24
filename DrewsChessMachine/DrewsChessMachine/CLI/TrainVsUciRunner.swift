@@ -25,6 +25,69 @@ struct TrainVsUciOpponentSpec: Sendable {
     let kind: String
 }
 
+extension TrainVsUciOpponentSpec {
+    struct ParseError: Error, LocalizedError, Equatable {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    /// One engine spec, `cmd=/path;n=3;go=nodes 1;UCI_Elo=1400`: `cmd`
+    /// required, `n` instances (1 by default), `go` the limit sent every move
+    /// (`depth 1` by default); any other `key=value` is a UCI option, applied
+    /// in order. Read by `--train-vs-uci` and `--play-engines`; `flag` names
+    /// the command in errors.
+    static func parse(_ spec: String, flag: String) throws -> TrainVsUciOpponentSpec {
+        var command: String?
+        var count = 1
+        var goLimit = "depth 1"
+        var options: [UCIArbiter.Option] = []
+        for rawField in spec.split(separator: ";") {
+            let field = rawField.trimmingCharacters(in: .whitespaces)
+            if field.isEmpty { continue }
+            guard let eq = field.firstIndex(of: "=") else {
+                throw ParseError(message: "\(flag) field '\(field)' is not key=value")
+            }
+            let key = String(field[..<eq]).trimmingCharacters(in: .whitespaces)
+            let value = String(field[field.index(after: eq)...]).trimmingCharacters(in: .whitespaces)
+            switch key.lowercased() {
+            case "cmd": command = value
+            case "n":
+                guard let n = Int(value), n >= 1 else {
+                    throw ParseError(message: "\(flag) n= expects a positive integer, got '\(value)'")
+                }
+                count = n
+            case "go": goLimit = value
+            default: options.append(UCIArbiter.Option(name: key, value: value))
+            }
+        }
+        guard let command, !command.isEmpty else {
+            throw ParseError(message: "\(flag) spec '\(spec)' is missing required cmd=<path>")
+        }
+        let kind = URL(fileURLWithPath: (command as NSString).expandingTildeInPath)
+            .deletingPathExtension().lastPathComponent
+        return TrainVsUciOpponentSpec(command: command, count: count, goLimit: goLimit, options: options, kind: kind)
+    }
+
+    /// The specs with repeated kind labels made unique — two specs may name
+    /// the same executable (one stockfish pool at UCI_Elo=1400, another at
+    /// 1800), and without this both would merge in per-kind stats and their
+    /// instance labels (`stockfish#1`…) would collide. A repeat gets the
+    /// first `base-N` suffix not already taken, probing past any that collide
+    /// with another spec's real basename (`stockfish`, an actual
+    /// `stockfish-2`, then another `stockfish` becomes `stockfish-3`).
+    static func disambiguatingKinds(_ specs: [TrainVsUciOpponentSpec]) -> [TrainVsUciOpponentSpec] {
+        var usedKinds = Set<String>()
+        return specs.map { spec in
+            var kind = spec.kind
+            var n = 2
+            while usedKinds.contains(kind) { kind = "\(spec.kind)-\(n)"; n += 1 }
+            usedKinds.insert(kind)
+            return TrainVsUciOpponentSpec(command: spec.command, count: spec.count, goLimit: spec.goLimit,
+                                          options: spec.options, kind: kind)
+        }
+    }
+}
+
 /// Configuration for one `--train-vs-uci` run.
 struct TrainVsUciConfig: Sendable {
     var opponents: [TrainVsUciOpponentSpec]

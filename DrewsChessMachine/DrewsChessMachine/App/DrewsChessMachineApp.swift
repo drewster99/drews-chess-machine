@@ -287,6 +287,9 @@ struct DrewsChessMachineApp: App {
         // before SwiftUI / Metal GUI init.
         PlayMatchCLI.handleIfRequested(rawArgs: rawArgs)
 
+        // Pre-flight: a saved model against fixed UCI engines (--play-engines).
+        PlayEnginesCLI.handleIfRequested(rawArgs: rawArgs)
+
         // Pre-flight: network-insight checkpoint history (NETWORK_INSIGHT_PLAN
         // phase 3): the frozen checkpoint list and the lineage's puzzle
         // history / failure atlas / dynamics on the LR cycle
@@ -1526,62 +1529,13 @@ struct DrewsChessMachineApp: App {
         }
 
         // Parse each opponent spec: "cmd=/path;n=3;go=nodes 1;UCI_Elo=1400".
-        func parseOpponent(_ s: String) -> TrainVsUciOpponentSpec {
-            var command: String? = nil
-            var count = 1
-            var goLimit = "depth 1"
-            var options: [UCIArbiter.Option] = []
-            for rawField in s.split(separator: ";") {
-                let field = rawField.trimmingCharacters(in: .whitespaces)
-                if field.isEmpty { continue }
-                guard let eq = field.firstIndex(of: "=") else {
-                    FileHandle.standardError.write(Data("error: --train-vs-uci field '\(field)' is not key=value\n".utf8))
-                    Darwin.exit(2)
-                }
-                let key = String(field[..<eq]).trimmingCharacters(in: .whitespaces)
-                let value = String(field[field.index(after: eq)...]).trimmingCharacters(in: .whitespaces)
-                switch key.lowercased() {
-                case "cmd": command = value
-                case "n":
-                    guard let n = Int(value), n >= 1 else {
-                        FileHandle.standardError.write(Data("error: --train-vs-uci n= expects a positive integer, got '\(value)'\n".utf8))
-                        Darwin.exit(2)
-                    }
-                    count = n
-                case "go": goLimit = value
-                default: options.append(UCIArbiter.Option(name: key, value: value))
-                }
-            }
-            guard let command, !command.isEmpty else {
-                FileHandle.standardError.write(Data("error: --train-vs-uci spec '\(s)' is missing required cmd=<path>\n".utf8))
-                Darwin.exit(2)
-            }
-            let kind = URL(fileURLWithPath: (command as NSString).expandingTildeInPath)
-                .deletingPathExtension().lastPathComponent
-            return TrainVsUciOpponentSpec(command: command, count: count, goLimit: goLimit, options: options, kind: kind)
-        }
-        var opponents = opponentSpecStrings.map(parseOpponent)
-        // Disambiguate duplicate kind labels — two specs may name the same
-        // executable (e.g. one stockfish pool at UCI_Elo=1400 and another at
-        // 1800). Without this, both pools would merge in the per-kind stats
-        // and their instance labels (`stockfish#1`…) would collide. A repeat
-        // gets the first `base-N` suffix that isn't already taken — probing
-        // past any that collide with another spec's real basename (e.g.
-        // `stockfish`, an actual `stockfish-2`, then another `stockfish`
-        // becomes `stockfish-3`, not a second `stockfish-2`).
-        var usedKinds = Set<String>()
-        for i in opponents.indices {
-            let base = opponents[i].kind
-            var kind = base
-            var n = 2
-            while usedKinds.contains(kind) { kind = "\(base)-\(n)"; n += 1 }
-            usedKinds.insert(kind)
-            if kind != base {
-                let o = opponents[i]
-                opponents[i] = TrainVsUciOpponentSpec(
-                    command: o.command, count: o.count, goLimit: o.goLimit,
-                    options: o.options, kind: kind)
-            }
+        let opponents: [TrainVsUciOpponentSpec]
+        do {
+            opponents = TrainVsUciOpponentSpec.disambiguatingKinds(
+                try opponentSpecStrings.map { try TrainVsUciOpponentSpec.parse($0, flag: "--train-vs-uci") })
+        } catch {
+            FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
+            Darwin.exit(2)
         }
 
         // Snapshot training parameters on the main actor (mirrors the
