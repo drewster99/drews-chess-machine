@@ -92,6 +92,13 @@
       "order": "Owner 2026-12-23: \"stop the run and restart from the 500k fork with 0.95\" (lambda09 stopped). R-mxrv fork from 500,000, policy_loss_weight 1, lambda 0.95. Started 2026-12-23 18:34 by run_arms.sh. Finished 2026-12-24 05:34 at the step limit, 550,000 (results-lambda095.json: step_limit_reached).",
       "launcher": "experiments/20261222-move-credit-signal/run_arms.sh",
       "on_target": "Stops by itself at its step limit; then puzzles and games over 521,000-550,000 against R-mxrv, lambda08 and uniform, and over 501,000-510,000 against lambda09, write-up, report."
+    },
+    "mxrv_ce_from_init": {
+      "state": "run",
+      "target_step": 100000,
+      "order": "Owner 2026-12-24: \"yes but start from mxrv's init\" (plain cross-entropy from step 0 to 100,000). Starts from R-mxrv's saved untrained model with R-mxrv's seed; policy_move_credit 2, policy_loss_weight 1, everything else R-mxrv's. Started 2026-12-24 07:43 by run_ce_from_init.sh.",
+      "launcher": "experiments/20261222-move-credit-signal/run_ce_from_init.sh",
+      "on_target": "Stops by itself at its step limit; then puzzles and games against R-mxrv at the same steps, write-up, report."
     }
   }
 }

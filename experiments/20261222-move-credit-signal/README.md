@@ -2,7 +2,8 @@
 
 **Status (2026-12-23):** the signal measurement and both training arms are done; the decision is the owner's (see "Both arms
 finished"). Follow-up arms: `lambda09`, stopped by the owner at 510,463, and `lambda095`, finished
-2026-12-24: ahead of R-mxrv on both measures, by little in games (last section). Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
+2026-12-24: ahead of R-mxrv on both measures, by little in games (section "lambda095 finished"). **Running since 2026-12-24 07:43:** `ce-from-init`, plain
+cross-entropy from trainer step 0 to 100,000 (last section). Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
 
 ## Question
 
@@ -73,6 +74,7 @@ Every run here is an exact resume of R-mxrv's step-500,000 save, on R-mxrv's own
 | `uniform` | plain cross-entropy | – | 0.889 | 500,000 → 550,000 | **finished 2026-12-23 14:54:** −21 pElo on puzzles, +55 Elo in games against R-mxrv |
 | `lambda09` | value change | 0.9 | 1 (R-mxrv's own) | 500,000 → 550,000 | **stopped by the owner 2026-12-23 18:34 at 510,463** (clean save): +105 pElo on puzzles, −7 Elo (−9 to −6) in games against R-mxrv over its 10 checkpoints, 10,000 games each; `lambda08` over the same steps: +116, −34 |
 | `lambda095` | value change | 0.95 | 1 (R-mxrv's own) | 500,000 → 550,000 | **finished 2026-12-24 05:34:** +105 pElo on puzzles, +5 Elo (+4 to +6) in games against R-mxrv, 10,000 games at every checkpoint. Differs from `lambda09` only in λ; over their 10 common checkpoints (501,000–510,000): −28 pElo and about +6 Elo (+3 to +8) against `lambda09` |
+| `ce-from-init` | plain cross-entropy | – | 1 (R-mxrv's own) | 0 → 100,000 | **running since 2026-12-24 07:43**, from R-mxrv's saved untrained model (last section) |
 
 ```bash
 X=experiments/20261222-move-credit-signal             # build: frozen-build.txt
@@ -394,4 +396,20 @@ python3 match_table.py lambda095 521000 550000         # the table above
 ./measure_late.sh <new folder> lambda095
 python3 play_tau_matches.py DCM-3245-87a823ab --pairs lambda095-vs-rmxrv,uniform-vs-lambda095,lambda095-vs-lambda08 \
   --levels flat0.5,bot0.11,selfplay0.2
+```
+
+### Plain cross-entropy from R-mxrv's untrained start (running since 2026-12-24)
+
+- **Question:** does plain cross-entropy also beat R-mxrv's loss when it trains from step 0? The arms above all started from a trained network. The plan (section 7) asks for this before a loss becomes the default for corpus replay.
+- **Owner, 2026-12-24:** "yes but start from mxrv's init".
+- **Start:** the saved untrained model R-mxrv started from, `20261201-041023-20261201-3-MxRV-manual.safetensors` (weights hash `b9aa0b9816a2`, the one in R-mxrv's own log).
+- **Same as R-mxrv:** run seed (7039237889981393104), corpus, learning-rate cycle and every parameter except `policy_move_credit` = 2. The batches are checked against R-mxrv's `[BATCH-HASH]` lines.
+- **Policy loss weight 1, not the 0.889 of `uniform`:** 0.889 matched R-mxrv's mean weight at step 501,000 and says nothing about step 0, and the owner asked for no such factor on 2026-12-23. The policy loss may therefore weigh somewhat more than in R-mxrv; R-mxrv's early mean weight was not logged.
+- **Control:** R-mxrv's own checkpoints at 1,000 to 100,000, all scored on the large puzzle set (1,404.9 pElo at 100,000).
+- **Judged:** puzzles at every checkpoint, and games against R-mxrv at the same step.
+- **Build:** DCM-3234 (R-mxrv: DCM-2701). Build 3234 reproduced R-mxrv's 499,000 and 500,000 checkpoints when resumed from 498,000.
+
+```bash
+python3 make_parameters.py ce-from-init 2 0.8 1.0
+nohup ./run_ce_from_init.sh </dev/null > run_ce_from_init.log 2>&1 &
 ```

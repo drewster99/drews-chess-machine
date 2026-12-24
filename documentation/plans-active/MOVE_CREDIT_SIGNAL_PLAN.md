@@ -9,7 +9,9 @@ were, with 10,000 games per checkpoint. It changes two things from `lambda08`, s
 assigned to either. The owner stopped it at 510,463 (2026-12-23 18:34) for `lambda095`: λ = 0.95, everything else as `lambda09`,
 500,000 to 550,000, so the two differ only in λ (common checkpoints: 501,000 to 510,000). **`lambda095` finished 2026-12-24:**
 +105 pElo and +5 Elo (+4 to +6) against R-mxrv, the only arm ahead on both; plain cross-entropy still beats it by 51 Elo head to
-head at 550,000. The owner has not yet chosen the loss for corpus replay. Phase 5 (self-play) still needs its own go-ahead.
+head at 550,000. **From step 0 (owner, 2026-12-24: "yes but start from mxrv's init"):** `ce-from-init`, plain
+cross-entropy from R-mxrv's saved untrained model to 100,000, started 2026-12-24 07:43; R-mxrv's own first 100,000 steps are the
+control. The owner has not yet chosen the loss for corpus replay. Phase 5 (self-play) still needs its own go-ahead.
 
 ## 1. The idea
 
