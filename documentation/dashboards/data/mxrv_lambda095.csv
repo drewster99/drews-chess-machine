@@ -1,0 +1,2 @@
+cum_step,meta_step,segment,elapsed_train_sec,wallclock_iso,ms_per_step,pElo,nll,loss,pLoss,vLoss,legalMass,pIllM,bn1Mean,gNorm,sae2,eff_alpha,pLogit_mean,pLogit_peak,frozen_file,note,wall_sec,games_fed,probe_build,train_step_sec
+501000,1000,0,334206.0,2026-12-23T18:46:47,587.2,1757.04,1.5596,1.6363,0.7722,0.8628,0.9986,0.0014,0.5076,0.824,,,18.81,25.350738525390625,20261222-mxrv-lambda095-latest-step501000.safetensors,,369512.7,49269164,DCM-3234-1fde4239.app@sha256:50e8b082f377,334073.16
