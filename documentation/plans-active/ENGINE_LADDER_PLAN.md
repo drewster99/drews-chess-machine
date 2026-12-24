@@ -33,10 +33,14 @@ checkpoint a rating on one absolute scale, comparable across runs and over time,
   only when no other `--play-match`/`--play-engines` runs, checks the trainer log for `[GPU-ERR]`, keeps a ledger, writes
   a PGN of every game and rates everything with Ordo (`ordo`) on one scale.
 
-## Ladder (first pass; adjust so some opponents score near 50% against DCM)
+## Ladder
 
-Stockfish (Homebrew), Threads 1, Hash 16, at `nodes` 100 / 300 / 1,000 / 3,000; lc0 0.32.1 bundled network at `nodes 1`.
-Ratings are relative to the ladder until anchored; the ladder's own strength is whatever it is, held fixed.
+First pass (Stockfish at 100 / 300 / 1,000 / 3,000 nodes, lc0 at 1 node) was far too strong: lambda08 at 550,000
+scored 0-15% (smoke match, 20 games each). A probe (100 games each) found Stockfish at 1, 3, 10 and 30 nodes plays
+exactly as at depth 1 (12.5-15.5%), while Skill Level grades it: at 1,000 nodes, Skill 2 37.5%, 4 25%, 6 14.5%, 8 12.5%;
+Skill 0 at 100 nodes 73.5%. The ladder (`experiments/20261223-engine-ladder/ladder.txt`): Stockfish depth 1 at full
+strength (anchor, rated 0, deterministic); Skill 0 at 100 nodes; Skill 0, 2, 4 at 1,000 nodes; lc0 at 1 node (a
+policy-only reference). 1,000 games per opponent per checkpoint (about 5 minutes).
 
 ## Validation
 

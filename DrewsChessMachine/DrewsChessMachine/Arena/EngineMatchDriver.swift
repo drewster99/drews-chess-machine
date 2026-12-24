@@ -142,39 +142,29 @@ final class EngineMatchDriver: @unchecked Sendable {
         for (o, opponent) in opponents.enumerated() {
             for arbiter in opponent.instances { flat.append((o, arbiter)) }
         }
-        let outcomes = await withTaskGroup(of: (Int, Result<UCIArbiter.EngineIdentity, any Error>).self) { group in
-            for (i, entry) in flat.enumerated() {
-                group.addTask {
-                    do {
-                        try await entry.arbiter.launch()
-                        return (i, .success(try await entry.arbiter.handshake()))
-                    } catch {
-                        return (i, .failure(error))
+        var instanceIdentities = [UCIArbiter.EngineIdentity?](repeating: nil, count: flat.count)
+        do {
+            try await withThrowingTaskGroup(of: (Int, UCIArbiter.EngineIdentity).self) { group in
+                for (i, entry) in flat.enumerated() {
+                    let label = opponents[entry.opponent].label
+                    group.addTask {
+                        do {
+                            try await entry.arbiter.launch()
+                            return (i, try await entry.arbiter.handshake())
+                        } catch {
+                            throw DriverError.engineFailedToStart(label: label, message: error.localizedDescription)
+                        }
                     }
                 }
+                for try await (i, identity) in group { instanceIdentities[i] = identity }
             }
-            var all = [Result<UCIArbiter.EngineIdentity, any Error>?](repeating: nil, count: flat.count)
-            for await (i, outcome) in group { all[i] = outcome }
-            return all
+        } catch {
+            for entry in flat { await entry.arbiter.shutdown() }
+            throw error
         }
         var identities = [UCIArbiter.EngineIdentity?](repeating: nil, count: opponents.count)
-        var firstFailure: DriverError?
-        for (i, outcome) in outcomes.enumerated() {
-            let opponent = flat[i].opponent
-            switch outcome {
-            case .success(let identity)?:
-                if identities[opponent] == nil { identities[opponent] = identity }
-            case .failure(let error)?:
-                if firstFailure == nil {
-                    firstFailure = .engineFailedToStart(label: opponents[opponent].label, message: error.localizedDescription)
-                }
-            case nil:
-                firstFailure = firstFailure ?? .engineFailedToStart(label: opponents[opponent].label, message: "no launch result")
-            }
-        }
-        if let firstFailure {
-            for entry in flat { await entry.arbiter.shutdown() }
-            throw firstFailure
+        for (i, identity) in instanceIdentities.enumerated() where identities[flat[i].opponent] == nil {
+            identities[flat[i].opponent] = identity
         }
         slots = flat.enumerated().map { i, entry in
             EngineSlot(index: i, opponentIndex: entry.opponent, arbiter: entry.arbiter, network: network,

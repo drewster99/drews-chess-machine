@@ -2,7 +2,7 @@
 """Plays checkpoints against the fixed engine ladder (--play-engines) and rates everything on one scale with Ordo.
 
     run_ladder.py <frozen build name, e.g. DCM-3252-abcdef12> [--arms uniform,lambda08,...] [--steps 510000,550000]
-                  [--games 200] [--ladder ladder.txt] [--rate-only]
+                  [--games 1000] [--ladder ladder.txt] [--rate-only]
 
 Plan: documentation/plans-active/ENGINE_LADDER_PLAN.md. Each (arm, step) plays --games games against every engine in
 the ladder file (held-out openings, colors swapped, first choice). One line per match is appended to ledger.jsonl (the
@@ -12,7 +12,8 @@ Matches/engines/). A match already in the ledger is skipped. Matches run one at 
 [GPU-ERR], and one stops the script, as does a failed match.
 
 After the matches, games.pgn is written from every match file of the ledger and Ordo rates all players
-(ratings.txt, ratings.csv), anchored at 0 on the ladder's first engine.
+(ratings.txt, ratings.csv), anchored at 0 on the ladder's first engine. Engines are named by executable, go limit
+and options (Threads and Hash left out).
 """
 import hashlib
 import json
@@ -100,21 +101,31 @@ def play(binary, arm, step, games, ladder, ladder_id, ledger, done):
     print(f"{name:18} " + " | ".join(cells) + f"  {match['seconds']:.0f} s", flush=True)
 
 
+def engine_name(opponent):
+    """The rating name of a ladder engine: executable, go limit and every option but Threads and Hash."""
+    options = [f"{o['name']} {o['value']}" for o in opponent["options"] if o["name"] not in ("Threads", "Hash")]
+    return " ".join([pathlib.Path(opponent["command"]).stem, opponent["go"], *options])
+
+
 def rate(ledger, ladder_labels):
     entries = [json.loads(line) for line in ledger.read_text().splitlines()] if ledger.exists() else []
     if not entries:
         return
     pgn = []
+    anchor = None
     for entry in entries:
         match = json.loads(pathlib.Path(entry["file"]).read_text())
         for opponent in match["opponents"]:
             for game in opponent["game_records"]:
-                white, black = (entry["player"], opponent["label"]) if game["a_is_white"] else (opponent["label"], entry["player"])
+                engine = engine_name(opponent)
+                if opponent["label"] == ladder_labels[0]:
+                    anchor = engine
+                white, black = (entry["player"], engine) if game["a_is_white"] else (engine, entry["player"])
                 score = game["a_score"] if game["a_is_white"] else 1 - game["a_score"]
                 result = {1: "1-0", 0: "0-1"}.get(score, "1/2-1/2")
                 pgn.append(f'[White "{white}"]\n[Black "{black}"]\n[Result "{result}"]\n\n{result}\n')
     (here / "games.pgn").write_text("\n".join(pgn))
-    subprocess.run([ORDO, "-q", "-p", here / "games.pgn", "-a", "0", "-A", ladder_labels[0], "-W", "-D", "-s", "200",
+    subprocess.run([ORDO, "-q", "-p", here / "games.pgn", "-a", "0", "-A", anchor, "-W", "-D", "-s", "200",
                     "-o", here / "ratings.txt", "-c", here / "ratings.csv"], check=True)
     print((here / "ratings.txt").read_text())
 
@@ -123,22 +134,25 @@ def main():
     args = sys.argv[1:]
     arms = option(args, "--arms", "uniform,lambda08,lambda09,lambda095,rmxrv").split(",")
     steps = [int(s) for s in option(args, "--steps", ",".join(map(str, LAMBDA_STEPS))).split(",")]
-    games = int(option(args, "--games", "200"))
+    games = int(option(args, "--games", "1000"))
     ladder = pathlib.Path(option(args, "--ladder", str(here / "ladder.txt"))).resolve()
     rate_only = "--rate-only" in args
     if rate_only:
         args.remove("--rate-only")
     ladder_text = ladder.read_text()
     ladder_id = hashlib.sha256(ladder_text.encode()).hexdigest()[:8]
-    # The labels --play-engines gives: "<executable> <go limit>" (repeats are not expected in a ladder file).
-    labels = []
+    labels = []  # the labels --play-engines gives, in ladder order
     for line in ladder_text.splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        fields = dict(f.split("=", 1) for f in line.split(";") if f.strip())
-        labels.append(f"{pathlib.Path(fields['cmd']).stem} {fields.get('go', 'depth 1')}")
-    assert len(set(labels)) == len(labels), labels
+        fields = [f.split("=", 1) for f in line.split(";") if f.strip()]
+        keys = {k.strip().lower(): v.strip() for k, v in fields}
+        base = f"{pathlib.Path(keys['cmd']).stem} {keys.get('go', 'depth 1')}"
+        label, n = base, 2
+        while label in labels:
+            label, n = f"{base} #{n}", n + 1
+        labels.append(label)
     ledger = here / f"ledger-{ladder_id}.jsonl"
     if not rate_only:
         binary = support / "FrozenBuilds" / f"{args[0]}.app" / "Contents/MacOS/DrewsChessMachine"

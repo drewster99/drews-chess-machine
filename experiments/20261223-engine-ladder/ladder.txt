@@ -1,9 +1,12 @@
-# The fixed engine ladder (ENGINE_LADDER_PLAN.md). Changing a line makes a new ladder (new ledger file):
-# ratings from different ladders are not comparable.
-# Stockfish dev-20260529-b1053e60, one thread, at fixed node counts (the anchor, rated 0, is the first line).
-cmd=/Users/andrew/bin/stockfish;n=2;go=nodes 100;Threads=1;Hash=16
-cmd=/Users/andrew/bin/stockfish;n=2;go=nodes 300;Threads=1;Hash=16
-cmd=/Users/andrew/bin/stockfish;n=2;go=nodes 1000;Threads=1;Hash=16
-cmd=/Users/andrew/bin/stockfish;n=2;go=nodes 3000;Threads=1;Hash=16
-# lc0 v0.32.1 (Homebrew) with its bundled network 42850, Metal, network only (1 node).
+# The fixed engine ladder (ENGINE_LADDER_PLAN.md). Changing a line makes a new ladder (new ledger file): ratings from
+# different ladders are not comparable. Rungs chosen 2026-12-23 from a probe with lambda08 at 550,000 (100 games each):
+# Stockfish at 1, 3, 10 or 30 nodes plays exactly as at depth 1 (the same 15%), so strength is graded by Skill Level.
+# Stockfish dev-20260529-b1053e60, one thread. The first line is the anchor (rated 0): full strength at depth 1,
+# deterministic. Skill Level draws its weakened moves at random, so those rungs are fixed in strength, not in games.
+cmd=/Users/andrew/bin/stockfish;n=2;go=depth 1;Threads=1;Hash=16
+cmd=/Users/andrew/bin/stockfish;n=2;go=nodes 100;Threads=1;Hash=16;Skill Level=0
+cmd=/Users/andrew/bin/stockfish;n=2;go=nodes 1000;Threads=1;Hash=16;Skill Level=0
+cmd=/Users/andrew/bin/stockfish;n=2;go=nodes 1000;Threads=1;Hash=16;Skill Level=2
+cmd=/Users/andrew/bin/stockfish;n=2;go=nodes 1000;Threads=1;Hash=16;Skill Level=4
+# lc0 v0.32.1 (Homebrew) with its bundled network 42850, Metal, network only (1 node): a policy-only reference.
 cmd=/opt/homebrew/bin/lc0;n=2;go=nodes 1
