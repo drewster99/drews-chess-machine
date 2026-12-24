@@ -611,6 +611,47 @@
    },
    "probe_from_log": true,
    "note": "R-fixedlr (experiments/20261008-zlra-selfplay-lr): GUI self-play from the zlra start file (model 20261008-4-Ew5t, lineage A2599216), LR 0.01 / momentum 0.90 fixed; champion line 20261008-7-peGM. Six kept launches: 10-08 (build 2440) to the 10-10 SIGUSR2 save; 10-10 11:34 (build 2491) halted by the 21:15 GPU reset at 70,283 (cut at 66,602, the save the next launch resumed from); 10-10 22:44 (build 2501) to the 10-12 manual save; 10-12 16:19 (build 2523) cut at its 87,218 promote save; 10-24 02:39 (build 2590) from 87,218 to the 109,210 SIGUSR2 save; 11-02 10:17 (build 2590) to 286,235 (manual save 2026-11-05 19:06), stopped by the owner. Every resume NOT EXACT only in the replay buffer. pElo/NLL: the in-app wide probe ticks."
+  },
+  "mQl9": {
+   "label": "mQl9 — 8.46M GUI self-play, 5-block 7×7 (7 promo, 77h)",
+   "color": "#a9a9a9",
+   "type": "selfplay",
+   "trainset": "self-play",
+   "params": 8464180,
+   "base_modelID": "20260618-3-mQl9",
+   "final_modelID": "20260618-3-mQl9-8",
+   "promotions": 7,
+   "arch_summary": "self-play trainer 20260618-3-mQl9-8 · 8,464,180 params",
+   "arch_stem": "basic30 → stem 7×7→128",
+   "arch_blocks": "v4 pre · 5×[7×7+7×7 @128, SE+/4, ReLU/pre, clean_add, ReZero 0.447]",
+   "arch_heads": "policy intermediate_conv (4864) · value WDL(16→FC128) · skip stem→[policy,value] concat",
+   "logs": [
+    "dcm_log_20260618-161231.txt"
+   ],
+   "excluded_logs": {
+    "dcm_log_20260621-213751.txt": "a 7-minute side launch that loaded the earlier 20260621-004247 periodic save (step 22,360) and ran to 22,467; the kept chain is the 2026-06-18 launch, which continued to 28,719"
+   },
+   "probe_from_log": true,
+   "note": "GUI self-play, build 1951 (git dbf6ee5), 2026-06-18 16:12 → 2026-06-21 21:36 (one launch, 28,719 steps, 548 arenas, 7 promotions; champion mQl9-7, trainer mQl9-8). The only surviving save is the periodic session 20260622-013526-20260618-4-gBnD-periodic (step 28,148), recovered from the Mac mini Bruce on 2026-12-23. pElo/NLL: the in-app wide probe ticks from the log. Re-probe of the saved trainer on the wide set with DCM-3234: pElo 590.8, NLL 4.304 (the log's ticks at 28,100–28,150 read 684–687 on the recording build 1951's scale)."
+  },
+  "zEFi": {
+   "label": "zEFi — 0.37M GUI self-play, 10-block 3×3 @32 (3 promo, 27h)",
+   "color": "#ff6f61",
+   "type": "selfplay",
+   "trainset": "self-play",
+   "params": 373881,
+   "base_modelID": "20260623-1-zEFi",
+   "final_modelID": "20260623-1-zEFi-4",
+   "promotions": 3,
+   "arch_summary": "self-play trainer 20260623-1-zEFi-4 · 373,881 params",
+   "arch_stem": "basic30 → stem 5×5→32",
+   "arch_blocks": "v4 pre · 10×[3×3+3×3 @32, SE+/2, ReLU/pre, clean_add, ReZero 0.316]",
+   "arch_heads": "policy intermediate_conv (4864) · value WDL(16→FC128)",
+   "logs": [
+    "dcm_log_20260623-101343.txt"
+   ],
+   "probe_from_log": true,
+   "note": "GUI self-play, build 1958 (git 5a93c54), 2026-06-23 10:13 → 2026-06-24 13:05 (one launch, 150,687 steps, 256 arenas, 3 promotions; champion zEFi-3, trainer zEFi-4). The only surviving save is the periodic session 20260624-174350-20260623-2-8Tra-periodic (step 147,486), recovered from the Mac mini Bruce on 2026-12-23. pElo/NLL: the in-app wide probe ticks from the log. Re-probe of the saved trainer on the wide set with DCM-3234: pElo 339.3, NLL 15.786. The log's ticks near the save swing 413–613 within 1,000 steps, and mQl9's re-probe also reads about 95 below its log ticks (build 1958/1951 recording scale vs 3234), so the endpoint is noisy and on a different scale."
   }
  }
 }
