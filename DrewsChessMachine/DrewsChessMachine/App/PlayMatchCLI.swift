@@ -2,14 +2,19 @@ import Foundation
 import os
 
 /// `--play-match <model A> --match-against <model B> --match-openings-corpus <id or folder>
-/// --match-out <new file.json> [--match-games 1000] [--match-opening-plies 8] [--match-concurrency 200]`:
+/// --match-out <new file.json> [--match-games 1000] [--match-opening-plies 8] [--match-concurrency 200]
+/// [--match-tau <start>,<decay per ply>,<floor>]`:
 /// a match between two saved models, played by the arena's own driver
 /// (`TickTournamentDriver`), for measuring checkpoints outside a GUI session.
 ///
 /// Every opening is played twice with the colors swapped (`MatchOpenings`,
-/// `PairedMatchResult`), and each network plays its first choice
+/// `PairedMatchResult`). By default each network plays its first choice
 /// (`firstChoice`), so the openings are the only source of variety and a
-/// repeated match plays the same games up to GPU rounding.
+/// repeated match plays the same games up to GPU rounding. `--match-tau`
+/// instead samples both sides' moves from the same temperature schedule, to
+/// measure play as it is sampled (the ply the schedule sees counts from the
+/// first move after the opening). The seed is fixed, so a repeated match at
+/// the same temperature draws the same games and is not new evidence.
 ///
 /// The match reads model files and a corpus and writes one new file. A GPU
 /// fault while it was played voids it: a discarded command buffer can change
@@ -25,6 +30,7 @@ enum PlayMatchCLI {
     static let gamesFlag = "--match-games"
     static let openingPliesFlag = "--match-opening-plies"
     static let concurrencyFlag = "--match-concurrency"
+    static let temperatureFlag = "--match-tau"
 
     static let schema = 1
     static let defaultGames = 1000
@@ -38,7 +44,35 @@ enum PlayMatchCLI {
     /// Cold enough that only moves within about a thousandth of a logit share
     /// probability: the sampler has no zero temperature, and `SamplingSchedule.argmax` still draws between
     /// moves a few hundredths apart, which only adds noise to a measurement.
-    static let firstChoice = SamplingSchedule(startTau: 0.0001, decayPerPly: 0, floorTau: 0.0001)
+    static let firstChoiceTemperature = Temperature(start: 0.0001, decayPerPly: 0, floor: 0.0001)
+    static let firstChoice = firstChoiceTemperature.schedule
+
+    /// One temperature schedule for both sides of a match: `start` on the first
+    /// move after the opening, lowered by `decayPerPly` each ply, never below
+    /// `floor`. No Dirichlet noise: a match measures play, not exploration.
+    struct Temperature: Equatable {
+        let start: Float
+        let decayPerPly: Float
+        let floor: Float
+
+        var schedule: SamplingSchedule { SamplingSchedule(startTau: start, decayPerPly: decayPerPly, floorTau: floor) }
+
+        /// `<start>,<decay per ply>,<floor>`: start and floor positive and
+        /// finite, start at least the floor, decay finite and not negative.
+        static func parse(_ raw: String, flag: String) throws -> Temperature {
+            let parts = raw.split(separator: ",", omittingEmptySubsequences: false)
+                .map { Float($0.trimmingCharacters(in: .whitespaces)) }
+            guard parts.count == 3, let start = parts[0], let decay = parts[1], let floor = parts[2] else {
+                throw InsightCLIArguments.UsageError(
+                    message: "\(flag) takes <start>,<decay per ply>,<floor> as three numbers, got '\(raw)'")
+            }
+            guard start.isFinite, decay.isFinite, floor.isFinite, floor > 0, start >= floor, decay >= 0 else {
+                throw InsightCLIArguments.UsageError(
+                    message: "\(flag) needs a floor above 0, a start at least the floor and a decay of 0 or more, got '\(raw)'")
+            }
+            return Temperature(start: start, decayPerPly: decay, floor: floor)
+        }
+    }
 
     private enum ExitCode: Int32 {
         case usage = 236
@@ -55,13 +89,15 @@ enum PlayMatchCLI {
         let games: Int
         let openingPlies: Int
         let concurrency: Int
+        let temperature: Temperature
 
         var openings: Int { games / 2 }
 
         static func parse(_ rawArgs: [String]) throws -> Options {
             let arguments = try InsightCLIArguments(
                 rawArgs, command: flag,
-                valueFlags: [flag, againstFlag, corpusFlag, outFlag, gamesFlag, openingPliesFlag, concurrencyFlag])
+                valueFlags: [flag, againstFlag, corpusFlag, outFlag, gamesFlag, openingPliesFlag, concurrencyFlag,
+                             temperatureFlag])
             let games = try arguments.positiveInt(gamesFlag, defaultValue: defaultGames)
             guard games >= 4, games.isMultiple(of: 2) else {
                 throw InsightCLIArguments.UsageError(
@@ -71,7 +107,9 @@ enum PlayMatchCLI {
                 modelA: try arguments.url(flag), modelB: try arguments.url(againstFlag),
                 corpus: try arguments.required(corpusFlag), out: try arguments.url(outFlag), games: games,
                 openingPlies: try arguments.positiveInt(openingPliesFlag, defaultValue: defaultOpeningPlies),
-                concurrency: try arguments.positiveInt(concurrencyFlag, defaultValue: defaultConcurrency))
+                concurrency: try arguments.positiveInt(concurrencyFlag, defaultValue: defaultConcurrency),
+                temperature: try arguments.values[temperatureFlag].map { try Temperature.parse($0, flag: temperatureFlag) }
+                    ?? firstChoiceTemperature)
         }
     }
 
@@ -169,13 +207,14 @@ enum PlayMatchCLI {
 
     private static func play(_ options: Options, a: Player, b: Player, openings: MatchOpenings, corpusID: String) async throws {
         say("A \(options.modelA.lastPathComponent) against B \(options.modelB.lastPathComponent): \(options.games) games, "
-            + "\(options.openings) openings of \(options.openingPlies) plies from \(corpusID), sha256=\(openings.fingerprint.prefix(12))")
+            + "\(options.openings) openings of \(options.openingPlies) plies from \(corpusID), sha256=\(openings.fingerprint.prefix(12)), "
+            + "tau \(options.temperature.start) - \(options.temperature.decayPerPly)/ply, floor \(options.temperature.floor)")
 
         let faults = GPUFaultWatch.startForRun()
         let networkA = try await network(for: a)
         let networkB = try await network(for: b)
         let records = OSAllocatedUnfairLock(initialState: [TournamentGameRecord]())
-        let schedule = firstChoice
+        let schedule = options.temperature.schedule
         let started = Date()
         let stats = try await TickTournamentDriver().run(
             randomStreams: DCMRandomStreams(masterSeed: masterSeed), arenaIndex: 0,
