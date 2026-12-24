@@ -3,6 +3,7 @@
 the first-choice verdict in matches-step550000-10000games.jsonl.
 
     play_tau_matches.py <frozen build name, e.g. DCM-3245-87a823ab> [--step 510000] [--pairs a-vs-b,...] [--levels name,...]
+(SIDE_LEVELS run only when named in --levels.)
 
 --step plays another trainer step (default 550,000; ledger matches-tau-step<step>.jsonl); --pairs and --levels pick a
 subset of the pairs (arm names from STEMS) and levels.
@@ -36,6 +37,11 @@ LEVELS = [
     ("bot0.11", "0.11", "0.02", "0.01"),      # the Lichess bot's default schedule
     ("selfplay0.2", "0.2", "0.02", "0.02"),   # the self-play schedule the other session named
     ("first", "0.0001", "0", "0.0001"),       # repeat of the default: must reproduce the build-3240 result
+]
+# One side hot, the other at first choice (--match-tau-a/-b, build 3249+): (name, A's schedule, B's schedule). With a
+# network against itself (e.g. rmxrv-vs-rmxrv) it measures what sampling alone costs that network.
+SIDE_LEVELS = [
+    ("a0.5-bfirst", "0.5,0,0.5", "0.0001,0,0.0001"),
 ]
 
 
@@ -72,7 +78,10 @@ def main():
     step = int(option(args, "--step") or STEP)
     pairs = [tuple(p.split("-vs-")) for p in option(args, "--pairs").split(",")] if "--pairs" in args else PAIRS
     wanted = option(args, "--levels")
-    levels = [l for l in LEVELS if wanted is None or l[0] in wanted.split(",")]
+    levels = [(name, ["--match-tau", f"{start},{decay},{floor}"]) for name, start, decay, floor in LEVELS
+              if wanted is None or name in wanted.split(",")]
+    levels += [(name, ["--match-tau-a", a, "--match-tau-b", b]) for name, a, b in SIDE_LEVELS
+               if wanted is not None and name in wanted.split(",")]
     build = args[0]
     ledger = here / f"matches-tau-step{step}.jsonl"
     models = {arm: f"{stem}-latest-step{step}.safetensors" for arm, stem in STEMS.items()}
@@ -81,7 +90,7 @@ def main():
     binary = support / "FrozenBuilds" / f"{build}.app" / "Contents/MacOS/DrewsChessMachine"
     assert binary.exists(), binary
     done = played(ledger)
-    for level, start, decay, floor in levels:
+    for level, temperature_flags in levels:
         for a, b in pairs:
             pair = f"{a}-vs-{b}"
             if (pair, level) in done:
@@ -95,7 +104,7 @@ def main():
             before = set(logs.glob("dcm_log_*.txt"))
             if not out.exists():
                 subprocess.run([binary, "--play-match", support / "Models" / models[a], "--match-against", support / "Models" / models[b],
-                                "--match-openings-corpus", OPENINGS, "--match-games", str(GAMES), "--match-tau", f"{start},{decay},{floor}",
+                                "--match-openings-corpus", OPENINGS, "--match-games", str(GAMES), *temperature_flags,
                                 "--match-out", out], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                env={"HOME": str(pathlib.Path.home()), "LLVM_PROFILE_FILE": "/dev/null"})
             errors = gpu_errors(TRAINER_LOG, trainer_size)
