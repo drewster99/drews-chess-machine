@@ -2,7 +2,10 @@
 """Plays the step-550,000 pairs at sampled temperatures (--play-match --match-tau), to see whether sampling changes
 the first-choice verdict in matches-step550000-10000games.jsonl.
 
-    play_tau_matches.py <frozen build name, e.g. DCM-3245-87a823ab>
+    play_tau_matches.py <frozen build name, e.g. DCM-3245-87a823ab> [--step 510000] [--pairs a-vs-b,...] [--levels name,...]
+
+--step plays another trainer step (default 550,000; ledger matches-tau-step<step>.jsonl); --pairs and --levels pick a
+subset of the pairs (arm names from STEMS) and levels.
 
 Every pair is played at every level, 10,000 games (5,000 held-out openings, colors swapped), both sides at the same
 schedule. One line per match is appended to matches-tau-step550000.jsonl: the app's summary without the games (the
@@ -24,12 +27,8 @@ TRAINER_LOG = logs / "dcm_log_20261223-183413.txt"  # mxrv_lambda095
 OPENINGS = "20261108-100629-lahw9i"  # held-out elite games, October 2026
 GAMES = 10_000
 STEP = 550_000
-LEDGER = here / "matches-tau-step550000.jsonl"
-MODELS = {
-    "uniform": f"20261222-mxrv-uniform-latest-step{STEP}.safetensors",
-    "lambda08": f"20261222-mxrv-lambda08-latest-step{STEP}.safetensors",
-    "rmxrv": f"20261201-mxrv-elite-unlik-latest-step{STEP}.safetensors",
-}
+STEMS = {"uniform": "20261222-mxrv-uniform", "lambda08": "20261222-mxrv-lambda08", "lambda09": "20261222-mxrv-lambda09",
+         "lambda095": "20261222-mxrv-lambda095", "rmxrv": "20261201-mxrv-elite-unlik"}
 PAIRS = [("uniform", "rmxrv"), ("lambda08", "rmxrv"), ("uniform", "lambda08")]
 # (name, start, decay per ply, floor); the ply counts from the first move after the 8-ply opening.
 LEVELS = [
@@ -53,31 +52,49 @@ def gpu_errors(path, start_size):
         return [line for line in f.read().decode(errors="replace").splitlines() if "[GPU-ERR]" in line]
 
 
-def played():
-    if not LEDGER.exists():
+def option(args, flag):
+    if flag not in args:
+        return None
+    i = args.index(flag)
+    value = args[i + 1]
+    del args[i:i + 2]
+    return value
+
+
+def played(ledger):
+    if not ledger.exists():
         return set()
-    return {(m["pair"], m["level"]) for m in map(json.loads, LEDGER.read_text().splitlines())}
+    return {(m["pair"], m["level"]) for m in map(json.loads, ledger.read_text().splitlines())}
 
 
 def main():
-    build = sys.argv[1]
+    args = sys.argv[1:]
+    step = int(option(args, "--step") or STEP)
+    pairs = [tuple(p.split("-vs-")) for p in option(args, "--pairs").split(",")] if "--pairs" in args else PAIRS
+    wanted = option(args, "--levels")
+    levels = [l for l in LEVELS if wanted is None or l[0] in wanted.split(",")]
+    build = args[0]
+    ledger = here / f"matches-tau-step{step}.jsonl"
+    models = {arm: f"{stem}-latest-step{step}.safetensors" for arm, stem in STEMS.items()}
+    for a, b in pairs:
+        assert (support / "Models" / models[a]).exists() and (support / "Models" / models[b]).exists(), (a, b, step)
     binary = support / "FrozenBuilds" / f"{build}.app" / "Contents/MacOS/DrewsChessMachine"
     assert binary.exists(), binary
-    done = played()
-    for level, start, decay, floor in LEVELS:
-        for a, b in PAIRS:
+    done = played(ledger)
+    for level, start, decay, floor in levels:
+        for a, b in pairs:
             pair = f"{a}-vs-{b}"
             if (pair, level) in done:
                 continue
-            if level == "first" and pair != "uniform-vs-rmxrv":
+            if level == "first" and step == STEP and pair != "uniform-vs-rmxrv":
                 continue  # one repeat shows whether the default changed
             while others_running():
                 time.sleep(5)
-            out = support / "Matches" / f"tau-{level}-mxrv-{pair}-step{STEP}.json"
+            out = support / "Matches" / f"tau-{level}-mxrv-{pair}-step{step}.json"
             trainer_size = TRAINER_LOG.stat().st_size if TRAINER_LOG.exists() else 0
             before = set(logs.glob("dcm_log_*.txt"))
             if not out.exists():
-                subprocess.run([binary, "--play-match", support / "Models" / MODELS[a], "--match-against", support / "Models" / MODELS[b],
+                subprocess.run([binary, "--play-match", support / "Models" / models[a], "--match-against", support / "Models" / models[b],
                                 "--match-openings-corpus", OPENINGS, "--match-games", str(GAMES), "--match-tau", f"{start},{decay},{floor}",
                                 "--match-out", out], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                env={"HOME": str(pathlib.Path.home()), "LLVM_PROFILE_FILE": "/dev/null"})
@@ -90,7 +107,7 @@ def main():
             match.pop("game_records")
             match.pop("pair_scores")
             match["pair"], match["level"] = pair, level
-            with LEDGER.open("a") as f:
+            with ledger.open("a") as f:
                 f.write(json.dumps(match) + "\n")
             elo = "none" if match["elo"] is None else f"{match['elo']:+.1f} [{match['elo_low']:+.1f}, {match['elo_high']:+.1f}]"
             print(f"{level:12} {pair:22} {match['wins']}/{match['draws']}/{match['losses']} score {match['score']:.4f} "
