@@ -3217,7 +3217,7 @@
       ]
     },
     "mxrv_lambda095": {
-      "label": "mxrv_lambda09 — R-mxrv fork @500,000, policy judged by value change (λ = 0.95, policy weight 1) — 1.79M",
+      "label": "mxrv_lambda095 — R-mxrv fork @500,000, policy judged by value change (λ = 0.95, policy weight 1) — 1.79M",
       "color": "#2166ac",
       "n_blocks": 5,
       "params": 1788975,
