@@ -3243,6 +3243,34 @@
           "device": "M5 Max"
         }
       ]
+    },
+    "mxrv_ce_from_init": {
+      "label": "mxrv_ce_from_init — R-mxrv from its untrained model with plain cross-entropy (every move credited alike) — 1.79M",
+      "color": "#762a83",
+      "n_blocks": 5,
+      "params": 1788975,
+      "arch_summary": "Move-credit control from step 0: R-mxrv's saved untrained model 20261201-3-MxRV with R-mxrv's seed and batches; policy_move_credit 2 (uniform: plain cross-entropy), policy_loss_weight 1; everything else R-mxrv's. Shares R-mxrv's step axis; R-mxrv is the control. Build 3234, to 100,000. Plan: documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md.",
+      "arch_stem": "basic25 → stem 5×5→128",
+      "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
+      "out_model": "20261222-mxrv-ce-from-init-latest.safetensors",
+      "frozen_glob": "20261222-mxrv-ce-from-init-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20261224-074311.txt",
+          "label": "fresh start from R-mxrv's untrained model (plain cross-entropy)",
+          "lineage_run_id": "72090FA2-0812-45E5-B56C-3D8529B214FD",
+          "segment_id": "7AD5532D-A713-4FFA-8AF7-5E89CEC259C8",
+          "model_id": "20261224-2-DNIq",
+          "date": "20261224",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
     }
   },
   "excluded_lineage_runs": {
