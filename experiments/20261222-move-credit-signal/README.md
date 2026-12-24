@@ -217,6 +217,22 @@ R-mxrv's at every 100 steps through 550,000; no GPU fault, no alarm). Judged che
 | uniform against R-mxrv | 4,308 / 3,073 / 2,619 | 58.4% | +59 | +53 to +65 |
 | uniform against lambda08 | 4,590 / 2,551 / 2,859 | 58.7% | +61 | +55 to +67 |
 
+**The same matches with sampled moves** (`play_tau_matches.py`, build 3245 with `--match-tau`, `matches-tau-step550000.jsonl`;
+10,000 games each, both sides at the same temperature, counted from the end of the opening; Elo with its 95% range):
+
+| temperature | uniform against R-mxrv | lambda08 against R-mxrv | uniform against lambda08 |
+|---|---|---|---|
+| first choice (table above) | +59 (+53 to +65) | −15 (−21 to −9) | +61 (+55 to +67) |
+| 0.11 → 0.01, 0.02 per ply (Lichess bot) | +56 (+50 to +62) | −9 (−15 to −3) | +64 (+58 to +70) |
+| 0.2 → 0.02, 0.02 per ply (self-play, without its noise) | +52 (+46 to +57) | −8 (−14 to −2) | +65 (+59 to +71) |
+| flat 0.5 | **+203** (+196 to +210) | **+48** (+42 to +55) | **+139** (+132 to +146) |
+
+- At the temperatures the project uses, the order is the same as with first-choice moves.
+- At a flat 0.5, `lambda08` moves ahead of R-mxrv and `uniform`'s lead more than triples. A likely reason, not tested: the same
+  temperature makes a spread-out policy play more of its weaker moves. Mean policy entropy on the training batches over
+  521,000 to 550,000: R-mxrv 2.23, `lambda08` 2.11, `uniform` 1.79 nats, the same order as the gains.
+- The first-choice match uniform against R-mxrv, repeated on build 3245, gave the same 4,308 / 3,073 / 2,619.
+
 **Ordinary positions, graded by Stockfish** (`measure_late.sh`: 2,000 held-out positions, depth 14, mean of 525,000, 530,000,
 … 550,000; differences from R-mxrv, 95% interval over positions):
 
