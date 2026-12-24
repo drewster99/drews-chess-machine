@@ -11,17 +11,21 @@ Ordo read (headers only). The full match files (with moves) are in
 
 Ordo rating (± is the 95% error relative to the anchor). R-mxrv's step-500,000 file is every arm's start.
 
+<!-- table -->
 | step | uniform | lambda08 | lambda09 | lambda095 | R-mxrv |
 |---:|---:|---:|---:|---:|---:|
-| 500,000 | | | | | -238.8 ± 11.2 |
-| 510,000 | -214.7 ± 11.9 | -283.8 ± 12.0 | -265.1 ± 11.2 | -261.6 ± 12.4 | -248.5 ± 11.2 |
-| 520,000 | -213.7 ± 10.9 | -290.1 ± 9.9 | | -261.9 ± 10.6 | -257.0 ± 10.7 |
-| 530,000 | -205.9 ± 10.6 | -267.7 ± 10.4 | | | -265.0 ± 10.4 |
-| 540,000 | -203.5 ± 10.3 | -276.5 ± 12.1 | | | -261.2 ± 11.2 |
-| 550,000 | -188.6 ± 10.8 | -275.7 ± 10.6 | | | -248.7 ± 11.2 |
+| 500,000 |  |  |  |  | -237.5 ± 11.1 |
+| 510,000 | -213.5 ± 11.2 | -282.5 ± 11.4 | -263.8 ± 11.5 | -260.4 ± 10.7 | -247.2 ± 11.6 |
+| 520,000 | -212.4 ± 10.5 | -288.9 ± 11.0 |  | -260.6 ± 11.6 | -255.7 ± 11.0 |
+| 530,000 | -204.7 ± 10.2 | -266.5 ± 11.0 |  | -265.0 ± 11.5 | -263.7 ± 11.3 |
+| 540,000 | -202.3 ± 10.7 | -275.3 ± 11.5 |  |  | -259.9 ± 11.3 |
+| 550,000 | -187.3 ± 11.4 | -274.4 ± 11.4 |  |  | -247.5 ± 10.6 |
 
-Engines: lc0 nodes 1 +341.3; Stockfish depth 1 0; Stockfish 1,000 nodes Skill 4 -29.8, Skill 2 -209.2, Skill 0
--470.2; Stockfish 100 nodes Skill 0 -444.0. White advantage 9.5, draw rate 18.6%.
+Engines: lc0 nodes 1 +344.7; stockfish depth 1 +0.0; stockfish nodes 1000 Skill Level 4 -28.4; stockfish nodes 1000 Skill Level 2 -207.8; stockfish nodes 100 Skill Level 0 -442.8; stockfish nodes 1000 Skill Level 0 -468.5.
+<!-- /table -->
+
+White advantage about 9.5, draw rate about 18.6% (Ordo). The table is written by `table.py` from `ratings.csv`; Ordo
+refits all ratings when a player is added, so earlier values move by a point or two.
 
 Reading: the same order as the paired matches (uniform > R-mxrv > lambda08). Uniform gains about 25 from 510,000 to
 550,000; R-mxrv and lambda08 do not improve on R-mxrv's own 500,000 file. Skill 0 at 1,000 nodes is weaker than
