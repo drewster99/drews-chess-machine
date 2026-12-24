@@ -1,0 +1,58 @@
+rmxrv@500000       stockfish depth 1 19.4% | stockfish nodes 100 75.7% | stockfish nodes 1000 79.2% | stockfish nodes 1000 #2 47.9% | stockfish nodes 1000 #3 22.7% | lc0 nodes 1 3.4%  258 s
+uniform@510000     stockfish depth 1 22.5% | stockfish nodes 100 79.2% | stockfish nodes 1000 80.5% | stockfish nodes 1000 #2 50.3% | stockfish nodes 1000 #3 25.9% | lc0 nodes 1 3.1%  274 s
+lambda08@510000    stockfish depth 1 15.0% | stockfish nodes 100 72.9% | stockfish nodes 1000 75.5% | stockfish nodes 1000 #2 39.6% | stockfish nodes 1000 #3 18.1% | lc0 nodes 1 2.5%  230 s
+lambda09@510000    stockfish depth 1 17.9% | stockfish nodes 100 74.1% | stockfish nodes 1000 77.1% | stockfish nodes 1000 #2 41.5% | stockfish nodes 1000 #3 20.5% | lc0 nodes 1 2.7%  240 s
+lambda095@510000   stockfish depth 1 19.8% | stockfish nodes 100 75.5% | stockfish nodes 1000 76.4% | stockfish nodes 1000 #2 40.6% | stockfish nodes 1000 #3 19.6% | lc0 nodes 1 3.8%  247 s
+rmxrv@510000       stockfish depth 1 19.9% | stockfish nodes 100 75.0% | stockfish nodes 1000 77.8% | stockfish nodes 1000 #2 44.3% | stockfish nodes 1000 #3 22.6% | lc0 nodes 1 3.4%  258 s
+uniform@520000     stockfish depth 1 21.2% | stockfish nodes 100 79.0% | stockfish nodes 1000 80.8% | stockfish nodes 1000 #2 50.2% | stockfish nodes 1000 #3 26.6% | lc0 nodes 1 4.4%  270 s
+lambda08@520000    stockfish depth 1 17.9% | stockfish nodes 100 70.5% | stockfish nodes 1000 74.8% | stockfish nodes 1000 #2 36.3% | stockfish nodes 1000 #3 18.3% | lc0 nodes 1 2.3%  230 s
+skip lambda09@520000: no checkpoint
+lambda095@520000   stockfish depth 1 17.3% | stockfish nodes 100 75.4% | stockfish nodes 1000 75.2% | stockfish nodes 1000 #2 45.3% | stockfish nodes 1000 #3 19.4% | lc0 nodes 1 2.9%  254 s
+rmxrv@520000       stockfish depth 1 16.6% | stockfish nodes 100 74.0% | stockfish nodes 1000 77.0% | stockfish nodes 1000 #2 45.4% | stockfish nodes 1000 #3 22.3% | lc0 nodes 1 2.9%  257 s
+uniform@530000     stockfish depth 1 22.7% | stockfish nodes 100 79.3% | stockfish nodes 1000 81.9% | stockfish nodes 1000 #2 48.3% | stockfish nodes 1000 #3 30.0% | lc0 nodes 1 4.2%  276 s
+lambda08@530000    stockfish depth 1 21.1% | stockfish nodes 100 72.9% | stockfish nodes 1000 77.4% | stockfish nodes 1000 #2 38.3% | stockfish nodes 1000 #3 19.8% | lc0 nodes 1 2.9%  236 s
+skip lambda09@530000: no checkpoint
+skip lambda095@530000: no checkpoint
+rmxrv@530000       stockfish depth 1 18.2% | stockfish nodes 100 73.4% | stockfish nodes 1000 76.8% | stockfish nodes 1000 #2 40.0% | stockfish nodes 1000 #3 21.6% | lc0 nodes 1 3.8%  254 s
+uniform@540000     stockfish depth 1 23.2% | stockfish nodes 100 79.1% | stockfish nodes 1000 81.8% | stockfish nodes 1000 #2 52.2% | stockfish nodes 1000 #3 26.4% | lc0 nodes 1 5.1%  266 s
+lambda08@540000    stockfish depth 1 19.1% | stockfish nodes 100 73.7% | stockfish nodes 1000 74.5% | stockfish nodes 1000 #2 39.6% | stockfish nodes 1000 #3 18.3% | lc0 nodes 1 2.3%  237 s
+skip lambda09@540000: no checkpoint
+skip lambda095@540000: no checkpoint
+rmxrv@540000       stockfish depth 1 17.7% | stockfish nodes 100 71.8% | stockfish nodes 1000 76.0% | stockfish nodes 1000 #2 46.7% | stockfish nodes 1000 #3 20.4% | lc0 nodes 1 3.4%  263 s
+uniform@550000     stockfish depth 1 24.9% | stockfish nodes 100 80.5% | stockfish nodes 1000 82.7% | stockfish nodes 1000 #2 53.3% | stockfish nodes 1000 #3 29.9% | lc0 nodes 1 4.9%  270 s
+lambda08@550000    stockfish depth 1 18.8% | stockfish nodes 100 71.9% | stockfish nodes 1000 74.7% | stockfish nodes 1000 #2 40.7% | stockfish nodes 1000 #3 19.3% | lc0 nodes 1 2.7%  239 s
+skip lambda09@550000: no checkpoint
+skip lambda095@550000: no checkpoint
+rmxrv@550000       stockfish depth 1 19.3% | stockfish nodes 100 73.8% | stockfish nodes 1000 78.4% | stockfish nodes 1000 #2 43.0% | stockfish nodes 1000 #3 24.6% | lc0 nodes 1 3.7%  261 s
+
+   # PLAYER                                :  RATING  ERROR   POINTS  PLAYED   (%)
+   1 lc0 nodes 1                           :   341.3   10.9  18358.0   19000    97
+   2 stockfish depth 1                     :     0.0   ----  15274.0   19000    80
+   3 stockfish nodes 1000 Skill Level 4    :   -29.8    8.0  14740.5   19000    78
+   4 uniform@550000                        :  -188.6   10.8   2762.0    6000    46
+   5 uniform@540000                        :  -203.5   10.3   2678.5    6000    45
+   6 uniform@530000                        :  -205.9   10.6   2665.0    6000    44
+   7 stockfish nodes 1000 Skill Level 2    :  -209.2    6.7  10564.0   19000    56
+   8 uniform@520000                        :  -213.7   10.9   2622.0    6000    44
+   9 uniform@510000                        :  -214.7   11.9   2616.0    6000    44
+  10 rmxrv@500000                          :  -238.8   11.2   2482.5    6000    41
+  11 rmxrv@510000                          :  -248.5   11.2   2429.0    6000    40
+  12 rmxrv@550000                          :  -248.7   11.2   2427.5    6000    40
+  13 rmxrv@520000                          :  -257.0   10.7   2382.0    6000    40
+  14 rmxrv@540000                          :  -261.2   11.2   2359.0    6000    39
+  15 lambda095@510000                      :  -261.6   12.4   2356.5    6000    39
+  16 lambda095@520000                      :  -261.9   10.6   2355.0    6000    39
+  17 rmxrv@530000                          :  -265.0   10.4   2338.0    6000    39
+  18 lambda09@510000                       :  -265.1   11.2   2337.5    6000    39
+  19 lambda08@530000                       :  -267.7   10.4   2323.0    6000    39
+  20 lambda08@550000                       :  -275.7   10.6   2279.5    6000    38
+  21 lambda08@540000                       :  -276.5   12.1   2275.0    6000    38
+  22 lambda08@510000                       :  -283.8   12.0   2235.5    6000    37
+  23 lambda08@520000                       :  -290.1    9.9   2201.0    6000    37
+  24 stockfish nodes 100 Skill Level 0     :  -444.0    7.7   4723.0   19000    25
+  25 stockfish nodes 1000 Skill Level 0    :  -470.2    7.8   4216.0   19000    22
+
+White advantage = 9.46 +/- 1.06
+Draw rate (equal opponents) = 18.59 % +/- 0.13
+
+
