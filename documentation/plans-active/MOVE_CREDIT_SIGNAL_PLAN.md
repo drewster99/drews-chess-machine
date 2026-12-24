@@ -6,7 +6,8 @@ to 3 are done. **Phase 3 result (2026-12-23):** against R-mxrv over 521,000 to 5
 by section 6 the owner decides. Details: `experiments/20261222-move-credit-signal/README.md`. **Follow-up arm (owner, 2026-12-23):** `lambda09`,
 λ = 0.9 with R-mxrv's own `policy_loss_weight` of 1 instead of the matched 1.317, 500,000 to 550,000, judged as the others
 were, with 10,000 games per checkpoint. It changes two things from `lambda08`, so a difference between the two cannot be
-assigned to either. Phase 5 (self-play) still needs its own go-ahead.
+assigned to either. The owner stopped it at 510,463 (2026-12-23 18:34) for `lambda095`: λ = 0.95, everything else as `lambda09`,
+500,000 to 550,000, so the two differ only in λ (common checkpoints: 501,000 to 510,000). Phase 5 (self-play) still needs its own go-ahead.
 
 ## 1. The idea
 
