@@ -1,7 +1,8 @@
 # 2026-12-22 — Which signal says a move was good or bad?
 
 **Status (2026-12-23):** the signal measurement and both training arms are done; the decision is the owner's (see "Both arms
-finished"). Follow-up arms: `lambda09`, stopped by the owner at 510,463, and `lambda095`, training. Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
+finished"). Follow-up arms: `lambda09`, stopped by the owner at 510,463, and `lambda095`, finished
+2026-12-24: ahead of R-mxrv on both measures, by little in games (last section). Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
 
 ## Question
 
@@ -71,7 +72,7 @@ Every run here is an exact resume of R-mxrv's step-500,000 save, on R-mxrv's own
 | `lambda08` | value change | 0.8 | 1.317 | 500,000 → 550,000 | **finished 2026-12-23 02:23:** +165 pElo on puzzles, −21 Elo in games against R-mxrv |
 | `uniform` | plain cross-entropy | – | 0.889 | 500,000 → 550,000 | **finished 2026-12-23 14:54:** −21 pElo on puzzles, +55 Elo in games against R-mxrv |
 | `lambda09` | value change | 0.9 | 1 (R-mxrv's own) | 500,000 → 550,000 | **stopped by the owner 2026-12-23 18:34 at 510,463** (clean save): +105 pElo on puzzles, −7 Elo (−9 to −6) in games against R-mxrv over its 10 checkpoints, 10,000 games each; `lambda08` over the same steps: +116, −34 |
-| `lambda095` | value change | 0.95 | 1 (R-mxrv's own) | 500,000 → 550,000 | training since 2026-12-23 18:34; 10,000 games at every checkpoint (`play_matches.py --games 10000 lambda095`). Differs from `lambda09` only in λ. Over its first 10 checkpoints (501,000–510,000, 100,000 games): +77 pElo on puzzles, −2 Elo (−4 to 0) in games against R-mxrv; against `lambda09` on the same openings, −28 pElo and about +6 Elo (+3 to +8) |
+| `lambda095` | value change | 0.95 | 1 (R-mxrv's own) | 500,000 → 550,000 | **finished 2026-12-24 05:34:** +105 pElo on puzzles, +5 Elo (+4 to +6) in games against R-mxrv, 10,000 games at every checkpoint. Differs from `lambda09` only in λ; over their 10 common checkpoints (501,000–510,000): −28 pElo and about +6 Elo (+3 to +8) against `lambda09` |
 
 ```bash
 X=experiments/20261222-move-credit-signal             # build: frozen-build.txt
@@ -301,5 +302,96 @@ R-mxrv's at every 100 steps through 550,000; no GPU fault, no alarm). Judged che
 $X/run_arms.sh uniform                                 # the arm, scored as it goes
 python3 match_table.py uniform 521000 550000           # the table above
 python3 play_arms.py                                   # uniform against lambda08, about 4 minutes
-./measure_late.sh <new folder>                         # held-out loss and Stockfish grades, about 3 minutes
+./measure_late.sh <new folder> lambda08 uniform        # held-out loss and Stockfish grades, about 3 minutes
+```
+
+### lambda095 finished: ahead of R-mxrv on both measures, by little in games (2026-12-24)
+
+λ = 0.95 with R-mxrv's own policy loss weight of 1. Same start and batches as the others (batch hashes equal at every common line
+through 550,000); no GPU fault, no alarm. Judged checkpoints, 521,000 to 550,000, all against R-mxrv:
+
+| | R-mxrv | lambda08 | lambda095 | uniform |
+|---|---|---|---|---|
+| large-set pElo, mean of 30 | 1628.9 | 1794.2 (+165.4) | 1733.9 (**+105.1**) | 1607.4 (−21.5) |
+| large-set first choice right | 51.5% | 59.3% | 56.4% | 50.5% |
+| large-set right move in the first five | 87.6% | 92.0% | 90.4% | 86.8% |
+| large-set policy loss (NLL, lower is better) | 1.698 | 1.410 | 1.527 | 1.645 |
+| games against R-mxrv, score | | 47.0% | 50.8% | 57.8% |
+| games against R-mxrv, Elo | | −21 (−25 to −17) | **+5** (+4 to +6) | +55 (+52 to +58) |
+| games per checkpoint | | 1,000 | 10,000 | 1,000 |
+| checkpoints above 50% | | 2 of 30 | 24 of 30 | 30 of 30 |
+
+- **By the plan's rule `lambda095` wins against R-mxrv:** it leads on puzzles by more than 10 pElo and its range in games lies above 0.
+  It is the only arm that does.
+- **The lead in games is small, and other checks do not show it:** Stockfish's grades are level (below), and so are the outside-engine
+  ratings (`../20261223-engine-ladder/`, mean of 530,000, 540,000 and 550,000: −256 against R-mxrv's −256; `uniform` −198).
+- **The range is about openings, not about training.** The same 5,000 openings are used at every checkpoint. Taking blocks of five
+  checkpoints as the unit instead gives +2 to +9. How much a second training run would differ is not measured.
+- **It grew during the run:** −2 Elo over 501,000–510,000, +1, then +6, +5 and +5 over each following 10,000 steps.
+- **`uniform` remains the strongest player:** +51 Elo head to head at 550,000 (below).
+- **Policy weight:** `lambda095` averaged 0.73 per move over the judged steps, `lambda08` 0.82 and `uniform` 0.89, so part of the
+  difference between the λ arms can come from the weight.
+
+**10,000 games at 550,000,** both sides at the same temperature (first choice: build 3240, `matches-step550000-10000games.jsonl`;
+the rest: build 3245, `matches-tau-step550000.jsonl`; Elo with its 95% range):
+
+| temperature | lambda095 against R-mxrv | uniform against lambda095 | lambda095 against lambda08 |
+|---|---|---|---|
+| first choice | +6 (0 to +11) | +51 (+45 to +56) | +12 (+6 to +18) |
+| 0.11 → 0.01, 0.02 per ply (Lichess bot) | +10 (+4 to +16) | +50 (+44 to +56) | +16 (+9 to +22) |
+| 0.2 → 0.02, 0.02 per ply (self-play, without its noise) | +7 (+1 to +13) | +50 (+44 to +56) | +11 (+5 to +18) |
+| flat 0.5 | +36 (+30 to +43) | +156 (+149 to +163) | −7 (−13 to −1) |
+
+**Ordinary positions, graded by Stockfish** (2,000 held-out positions, depth 14, mean of 525,000 … 550,000, 95% over positions):
+
+| | R-mxrv | lambda095, difference |
+|---|---|---|
+| mean loss against Stockfish's best, each capped at 2,000 cp | 69.7 cp | +1.2 (−1.7 to +4.1) |
+| chose Stockfish's best | 45.7% | −0.2 points (−0.9 to +0.5) |
+| loses 300 cp or more | 5.4% | +0.3 points (0.0 to +0.6) |
+
+**2,000 held-out elite games,** same six checkpoints: loss on the result 0.945 (R-mxrv 0.949), predicts the move played 44.8%
+(45.4%), policy loss 1.784 (1.783). R-mxrv's repeat gave the same rows as on 2026-12-23.
+
+| step | puzzles: R-mxrv | lambda095 | difference | games: won / drawn / lost | score | Elo | 95% range |
+|---|---|---|---|---|---|---|---|
+| 521,000 | 1641 | 1747 | +106 | 3905 / 2355 / 3740 | 50.8% | +6 | -0 to +12 |
+| 522,000 | 1700 | 1788 | +88 | 4058 / 2216 / 3726 | 51.7% | +12 | +6 to +18 |
+| 523,000 | 1662 | 1758 | +96 | 3963 / 2260 / 3777 | 50.9% | +6 | +1 to +12 |
+| 524,000 | 1589 | 1700 | +111 | 4053 / 2201 / 3746 | 51.5% | +11 | +5 to +17 |
+| 525,000 | 1624 | 1717 | +93 | 3765 / 2495 / 3740 | 50.1% | +1 | -5 to +7 |
+| 526,000 | 1600 | 1694 | +95 | 3866 / 1978 / 4156 | 48.5% | -10 | -16 to -4 |
+| 527,000 | 1633 | 1728 | +96 | 4231 / 1617 / 4152 | 50.4% | +3 | -3 to +9 |
+| 528,000 | 1619 | 1710 | +91 | 4005 / 2271 / 3724 | 51.4% | +10 | +4 to +16 |
+| 529,000 | 1621 | 1717 | +96 | 3963 / 2358 / 3679 | 51.4% | +10 | +4 to +16 |
+| 530,000 | 1646 | 1752 | +106 | 4039 / 2213 / 3748 | 51.5% | +10 | +4 to +16 |
+| 531,000 | 1664 | 1781 | +117 | 4086 / 2180 / 3734 | 51.8% | +12 | +6 to +18 |
+| 532,000 | 1669 | 1772 | +103 | 3956 / 2270 / 3774 | 50.9% | +6 | +0 to +12 |
+| 533,000 | 1647 | 1741 | +95 | 3925 / 2535 / 3540 | 51.9% | +13 | +8 to +19 |
+| 534,000 | 1627 | 1770 | +143 | 4132 / 2029 / 3839 | 51.5% | +10 | +4 to +16 |
+| 535,000 | 1592 | 1655 | +63 | 3894 / 2378 / 3728 | 50.8% | +6 | -0 to +12 |
+| 536,000 | 1606 | 1747 | +142 | 3595 / 2477 / 3928 | 48.3% | -12 | -18 to -6 |
+| 537,000 | 1582 | 1659 | +77 | 4184 / 1909 / 3907 | 51.4% | +10 | +4 to +16 |
+| 538,000 | 1627 | 1731 | +105 | 3844 / 2198 / 3958 | 49.4% | -4 | -10 to +2 |
+| 539,000 | 1631 | 1726 | +95 | 3974 / 2225 / 3801 | 50.9% | +6 | +0 to +12 |
+| 540,000 | 1627 | 1753 | +126 | 3961 / 2255 / 3784 | 50.9% | +6 | +0 to +12 |
+| 541,000 | 1662 | 1776 | +114 | 3977 / 2267 / 3756 | 51.1% | +8 | +2 to +14 |
+| 542,000 | 1674 | 1782 | +109 | 3913 / 2154 / 3933 | 49.9% | -1 | -7 to +5 |
+| 543,000 | 1649 | 1748 | +100 | 3857 / 2377 / 3766 | 50.5% | +3 | -3 to +9 |
+| 544,000 | 1600 | 1727 | +126 | 3852 / 2532 / 3616 | 51.2% | +8 | +2 to +14 |
+| 545,000 | 1524 | 1681 | +157 | 4034 / 2350 / 3616 | 52.1% | +15 | +9 to +20 |
+| 546,000 | 1589 | 1670 | +81 | 4019 / 1994 / 3987 | 50.2% | +1 | -5 to +7 |
+| 547,000 | 1616 | 1718 | +102 | 4106 / 2052 / 3842 | 51.3% | +9 | +3 to +15 |
+| 548,000 | 1624 | 1736 | +112 | 3853 / 2208 / 3939 | 49.6% | -3 | -9 to +3 |
+| 549,000 | 1652 | 1754 | +102 | 3905 / 2190 / 3905 | 50.0% | -0 | -6 to +6 |
+| 550,000 | 1673 | 1777 | +104 | 3895 / 2369 / 3736 | 50.8% | +6 | -0 to +11 |
+| all 30 | | | +105 | 118810 / 66913 / 114277 | 50.8% | +5 | +4 to +6 |
+
+```bash
+$X/run_arms.sh lambda095                               # the arm, scored as it goes
+python3 play_matches.py --games 10000 lambda095 --follow
+python3 match_table.py lambda095 521000 550000         # the table above
+./measure_late.sh <new folder> lambda095
+python3 play_tau_matches.py DCM-3245-87a823ab --pairs lambda095-vs-rmxrv,uniform-vs-lambda095,lambda095-vs-lambda08 \
+  --levels flat0.5,bot0.11,selfplay0.2
 ```

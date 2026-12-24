@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dcm-id" content="E-0034">
+<meta name="dcm-date" content="2026-12-23">
+<meta name="dcm-title" content="How far ahead should move credit look? λ 0.9 and λ 0.95 against the game result">
+<meta name="dcm-status" content="complete">
+<meta name="dcm-tags" content="loss, policy-head, stockfish, basic25">
+<meta name="dcm-takeaway" content="With credit that looks about 20 plies ahead (λ 0.95), the fork of R-mxrv solves puzzles 105 pElo better and plays 5 Elo stronger than with the game-result loss, the only fork ahead on both — but plain cross-entropy still beats it by 51 Elo in games.">
+<meta name="dcm-related" content="E-0033, E-0032">
+<meta name="dcm-superseded-by" content="">
+<title>E-0034 · How far ahead should move credit look? λ 0.9 and λ 0.95 against the game result</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav class="dcm-nav"></nav>
+<header class="exp">
+<div class="exp-id"><span>E-0034</span><span>2026-12-23</span><span class="status complete">complete</span></div>
+<h1>How far ahead should move credit look? λ 0.9 and λ 0.95 against the game result</h1>
+<div class="tags"><span class="tag">loss</span><span class="tag">policy-head</span><span class="tag">stockfish</span><span class="tag">basic25</span></div>
+</header>
+
+<section>
+<h2>Question</h2>
+<p>E-0033 judged each move by how the network's own value estimate changes over the following plies (λ-return credit). With λ 0.8, which looks about 5 plies ahead on average, puzzles improved by 165 pElo and games got 21 Elo worse. Does looking further ahead, 10 plies (λ 0.9) or 20 (λ 0.95), keep the puzzle gain without the loss in games? λ 1 is the game-result loss itself.</p>
+</section>
+
+<section>
+<h2>Setup</h2>
+<dl class="setup">
+<dt>Runs / models</dt><dd>Control: R-mxrv (E-0032), 5 blocks of 3×3 at 128 channels, 1,788,975 parameters. Both forks resume its trainer-step 500,000 save with <code>policy_move_credit</code> 1 and R-mxrv's own policy loss weight of 1 (λ 0.8 had used 1.317). <code>lambda09</code> was stopped by the owner at 510,463; <code>lambda095</code> (<code>20261224-1-fiRz</code>) ran to 550,000. The two differ only in λ.</dd>
+<dt>Build</dt><dd>Training: 3234 (<code>1fde4239</code>). Matches: 3240 (<code>f4e179df</code>).</dd>
+<dt>Data</dt><dd>Elite corpus <code>20260704-215145-op24Gp</code>, the same batches as R-mxrv (batch hashes equal at every common line). Puzzles: lichess-large (90,378). Openings and held-out positions: elite games of October 2026, never trained on.</dd>
+<dt>Method</dt><dd>Every 1,000-step checkpoint is scored on the puzzles and plays 10,000 games against R-mxrv's checkpoint at the same step: 5,000 openings, each twice with colors swapped, first-choice moves. Judged over 521,000 to 550,000, fixed in advance. The E-0033 forks played 1,000 games per checkpoint. Stockfish only measures; it never trains.</dd>
+</dl>
+</section>
+
+<section>
+<h2>Findings</h2>
+<div class="tablebox"><table>
+<caption>Against R-mxrv (95% ranges over openings)</caption>
+<thead><tr><th>fork</th><th>steps</th><th class="n">large-set pElo</th><th class="n">games, score</th><th class="n">games, Elo</th></tr></thead>
+<tbody>
+<tr><td>λ 0.8, policy weight 1.317 (E-0033)</td><td>521,000–550,000</td><td class="n">+165</td><td class="n">47.0%</td><td class="n">−21 (−25 to −17)</td></tr>
+<tr><td>λ 0.95, policy weight 1</td><td>521,000–550,000</td><td class="n">+105</td><td class="n">50.8%</td><td class="n">+5 (+4 to +6)</td></tr>
+<tr><td>plain cross-entropy (E-0033)</td><td>521,000–550,000</td><td class="n">−21</td><td class="n">57.8%</td><td class="n">+55 (+52 to +58)</td></tr>
+<tr><td>λ 0.8, policy weight 1.317 (E-0033)</td><td>501,000–510,000</td><td class="n">+116</td><td class="n">45.1%</td><td class="n">−34 (−40 to −29)</td></tr>
+<tr><td>λ 0.9, policy weight 1</td><td>501,000–510,000</td><td class="n">+105</td><td class="n">48.9%</td><td class="n">−7 (−9 to −6)</td></tr>
+<tr><td>λ 0.95, policy weight 1</td><td>501,000–510,000</td><td class="n">+77</td><td class="n">49.8%</td><td class="n">−2 (−4 to 0)</td></tr>
+<tr><td>plain cross-entropy (E-0033)</td><td>501,000–510,000</td><td class="n">−29</td><td class="n">54.5%</td><td class="n">+31 (+26 to +37)</td></tr>
+</tbody></table></div>
+<p>Head to head at 550,000 over 10,000 games, plain cross-entropy beats λ 0.95 by 51 Elo (+45 to +56), and λ 0.95 beats λ 0.8 by 12 (+6 to +18). Stockfish's grades of 2,000 ordinary positions show no difference between λ 0.95 and R-mxrv: 1.2 centipawns more lost per move (−1.7 to +4.1).</p>
+<figure class="chart">
+<script type="application/json">{"x": {"label": "trainer step"}, "y": {"label": "large-set pElo minus R-mxrv's"}, "series": [{"name": "\u03bb 0.8", "points": [[501000, 108.5], [502000, 118.5], [503000, 109.5], [504000, 163.2], [505000, 75.6], [506000, 54.2], [507000, 97.3], [508000, 139.4], [509000, 134.9], [510000, 158.2], [511000, 142.0], [512000, 152.8], [513000, 130.9], [514000, 145.5], [515000, 164.4], [516000, 173.6], [517000, 113.3], [518000, 158.7], [519000, 135.4], [520000, 168.6], [521000, 188.6], [522000, 134.9], [523000, 159.7], [524000, 169.8], [525000, 148.9], [526000, 119.6], [527000, 124.3], [528000, 145.4], [529000, 158.1], [530000, 170.2], [531000, 175.9], [532000, 169.9], [533000, 176.0], [534000, 211.7], [535000, 156.7], [536000, 161.5], [537000, 102.7], [538000, 202.0], [539000, 165.0], [540000, 191.8], [541000, 173.7], [542000, 172.3], [543000, 155.3], [544000, 208.7], [545000, 212.1], [546000, 136.3], [547000, 163.2], [548000, 200.3], [549000, 157.5], [550000, 148.9]]}, {"name": "\u03bb 0.9", "points": [[501000, 87.0], [502000, 89.7], [503000, 92.2], [504000, 144.2], [505000, 86.7], [506000, 51.4], [507000, 105.5], [508000, 133.7], [509000, 117.2], [510000, 139.4]]}, {"name": "\u03bb 0.95", "points": [[501000, 61.6], [502000, 62.5], [503000, 65.5], [504000, 102.6], [505000, 65.1], [506000, 27.5], [507000, 91.5], [508000, 109.0], [509000, 80.0], [510000, 104.8], [511000, 93.1], [512000, 89.4], [513000, 102.3], [514000, 87.8], [515000, 95.0], [516000, 126.2], [517000, 74.0], [518000, 111.9], [519000, 93.2], [520000, 105.1], [521000, 106.0], [522000, 88.3], [523000, 95.8], [524000, 111.0], [525000, 92.8], [526000, 94.6], [527000, 95.6], [528000, 90.7], [529000, 95.7], [530000, 105.7], [531000, 117.2], [532000, 103.4], [533000, 94.7], [534000, 143.3], [535000, 63.5], [536000, 141.6], [537000, 76.6], [538000, 104.9], [539000, 95.0], [540000, 126.1], [541000, 113.9], [542000, 108.7], [543000, 99.8], [544000, 126.4], [545000, 157.1], [546000, 81.3], [547000, 102.0], [548000, 112.3], [549000, 101.8], [550000, 103.9]]}, {"name": "plain cross-entropy", "points": [[501000, -44.7], [502000, -48.0], [503000, -45.4], [504000, 32.8], [505000, -74.6], [506000, -33.4], [507000, -42.8], [508000, 1.4], [509000, 0.0], [510000, -35.1], [511000, -22.4], [512000, -36.2], [513000, -44.8], [514000, 4.5], [515000, 36.1], [516000, -6.4], [517000, -42.0], [518000, 9.8], [519000, -42.1], [520000, -34.7], [521000, -42.0], [522000, -73.4], [523000, -20.5], [524000, 17.6], [525000, -27.2], [526000, -38.6], [527000, -37.0], [528000, -41.0], [529000, 7.7], [530000, -33.1], [531000, -43.9], [532000, -53.7], [533000, -25.0], [534000, 10.0], [535000, 10.1], [536000, -34.6], [537000, 72.4], [538000, -12.2], [539000, -31.4], [540000, 2.0], [541000, -25.1], [542000, -51.6], [543000, -38.3], [544000, 6.9], [545000, 8.2], [546000, -27.2], [547000, -39.7], [548000, 1.0], [549000, -38.9], [550000, -45.1]]}]}</script>
+<figcaption>Puzzles: difference from R-mxrv at the same step. The shorter the look-ahead, the larger the lead.</figcaption>
+</figure>
+<figure class="chart">
+<script type="application/json">{"x": {"label": "trainer step"}, "y": {"label": "Elo against R-mxrv"}, "series": [{"name": "\u03bb 0.8", "points": [[501000, -32.8], [502000, -18.1], [503000, -64.7], [504000, -27.5], [505000, -41.2], [506000, -50.0], [507000, -60.7], [508000, -4.5], [509000, -27.2], [510000, -18.4], [511000, -10.4], [512000, -13.6], [513000, -43.0], [514000, -15.6], [515000, -90.2], [516000, -46.5], [517000, 1.7], [518000, -4.5], [519000, -9.4], [520000, -23.3], [521000, -21.6], [522000, -11.1], [523000, -22.3], [524000, -17.0], [525000, -20.2], [526000, -26.8], [527000, -4.5], [528000, -13.6], [529000, -23.7], [530000, -7.6], [531000, 2.1], [532000, -27.2], [533000, 4.5], [534000, -16.3], [535000, -45.4], [536000, -19.5], [537000, -22.3], [538000, -37.7], [539000, -4.2], [540000, -11.8], [541000, -5.6], [542000, -14.6], [543000, -2.4], [544000, -24.0], [545000, -38.7], [546000, -44.7], [547000, -17.4], [548000, -74.8], [549000, -25.4], [550000, -38.7]]}, {"name": "\u03bb 0.9", "points": [[501000, -5.5], [502000, -9.2], [503000, -5.9], [504000, 4.2], [505000, -13.9], [506000, -5.9], [507000, -29.2], [508000, 4.0], [509000, -8.4], [510000, -5.1]]}, {"name": "\u03bb 0.95", "points": [[501000, 1.3], [502000, -9.5], [503000, 0.4], [504000, 5.8], [505000, -11.0], [506000, -2.9], [507000, -11.4], [508000, -0.7], [509000, 4.8], [510000, 6.2], [511000, 6.1], [512000, 2.4], [513000, -1.6], [514000, 1.4], [515000, -13.2], [516000, 10.1], [517000, -10.8], [518000, 11.0], [519000, 0.8], [520000, 3.7], [521000, 5.7], [522000, 11.5], [523000, 6.5], [524000, 10.7], [525000, 0.9], [526000, -10.1], [527000, 2.7], [528000, 9.8], [529000, 9.9], [530000, 10.1], [531000, 12.2], [532000, 6.3], [533000, 13.4], [534000, 10.2], [535000, 5.8], [536000, -11.6], [537000, 9.6], [538000, -4.0], [539000, 6.0], [540000, 6.2], [541000, 7.7], [542000, -0.7], [543000, 3.2], [544000, 8.2], [545000, 14.5], [546000, 1.1], [547000, 9.2], [548000, -3.0], [549000, 0], [550000, 5.5]]}, {"name": "plain cross-entropy", "points": [[501000, 6.3], [502000, 23.3], [503000, 20.5], [504000, 20.2], [505000, 30.7], [506000, 58.9], [507000, 32.8], [508000, 39.8], [509000, 30.0], [510000, 50.7], [511000, 39.8], [512000, 31.4], [513000, 43.7], [514000, 38.0], [515000, 63.6], [516000, 68.6], [517000, 61.8], [518000, 76.2], [519000, 45.4], [520000, 27.5], [521000, 36.6], [522000, 41.9], [523000, 53.6], [524000, 52.5], [525000, 62.5], [526000, 73.0], [527000, 77.7], [528000, 43.3], [529000, 49.0], [530000, 49.7], [531000, 31.0], [532000, 37.7], [533000, 47.5], [534000, 71.2], [535000, 54.6], [536000, 74.4], [537000, 68.6], [538000, 62.2], [539000, 50.7], [540000, 40.8], [541000, 61.4], [542000, 46.1], [543000, 39.4], [544000, 43.0], [545000, 66.1], [546000, 72.6], [547000, 55.4], [548000, 65.0], [549000, 57.9], [550000, 65.7]]}]}</script>
+<figcaption>Games: Elo against R-mxrv at the same step. One match has a 95% range of about ±6 Elo for λ 0.9 and λ 0.95 (10,000 games) and ±20 for the other two (1,000 games).</figcaption>
+</figure>
+</section>
+
+<section>
+<h2>Interpretation</h2>
+<p>By the rule fixed in advance, λ 0.95 wins against the game-result loss: it leads on puzzles by more than 10 pElo and its range in games lies above 0. The lead in games is small. Its range covers the choice of openings, not how much a second training run would differ, and neither Stockfish's grades nor the ratings against outside engines (<code>experiments/20261223-engine-ladder/</code>) show it. Looking further ahead moved both measures toward the game-result loss, as expected, except that games ended slightly above it. λ 0.8 also had a higher policy weight, so its difference from the other two is not due to λ alone. Limits: one seed, one architecture, a fork from a trained network, openings from elite games, nothing about self-play.</p>
+</section>
+
+<section>
+<h2>Takeaway</h2>
+<p class="takeaway">With credit that looks about 20 plies ahead (λ 0.95), the fork of R-mxrv solves puzzles 105 pElo better and plays 5 Elo stronger than with the game-result loss, the only fork ahead on both — but plain cross-entropy still beats it by 51 Elo in games.</p>
+</section>
+
+<section>
+<h2>Artifacts</h2>
+<ul class="artifacts">
+<li><a href="../20261222-move-credit-signal/README.md">experiments/20261222-move-credit-signal/</a> — the signal measurement, all arms, every match and puzzle score, scripts, commands to reproduce.</li>
+<li><a href="../../documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md">MOVE_CREDIT_SIGNAL_PLAN.md</a> — the idea, the design and the decision rule.</li>
+</ul>
+</section>
+
+<section>
+<h2>Related</h2>
+<div id="related"></div>
+</section>
+<nav class="dcm-nav"></nav>
+</main>
+<script src="experiments.js"></script>
+<script src="summaries.js"></script>
+</body>
+</html>

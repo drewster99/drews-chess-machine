@@ -87,9 +87,9 @@
       "on_target": "Never reached; do not restart without the owner."
     },
     "mxrv_lambda095": {
-      "state": "run",
+      "state": "stopped",
       "target_step": 550000,
-      "order": "Owner 2026-12-23: \"stop the run and restart from the 500k fork with 0.95\" (lambda09 stopped). R-mxrv fork from 500,000, policy_loss_weight 1, lambda 0.95. Started 2026-12-23 18:34 by run_arms.sh.",
+      "order": "Owner 2026-12-23: \"stop the run and restart from the 500k fork with 0.95\" (lambda09 stopped). R-mxrv fork from 500,000, policy_loss_weight 1, lambda 0.95. Started 2026-12-23 18:34 by run_arms.sh. Finished 2026-12-24 05:34 at the step limit, 550,000 (results-lambda095.json: step_limit_reached).",
       "launcher": "experiments/20261222-move-credit-signal/run_arms.sh",
       "on_target": "Stops by itself at its step limit; then puzzles and games over 521,000-550,000 against R-mxrv, lambda08 and uniform, and over 501,000-510,000 against lambda09, write-up, report."
     }

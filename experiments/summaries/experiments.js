@@ -627,5 +627,24 @@ window.DCM_EXPERIMENTS = [
    "E-0030"
   ],
   "supersededBy": null
+ },
+ {
+  "id": "E-0034",
+  "date": "2026-12-23",
+  "file": "E-0034_2026-12-23_move-credit-lambda.html",
+  "title": "How far ahead should move credit look? λ 0.9 and λ 0.95 against the game result",
+  "status": "complete",
+  "tags": [
+   "loss",
+   "policy-head",
+   "stockfish",
+   "basic25"
+  ],
+  "takeaway": "With credit that looks about 20 plies ahead (λ 0.95), the fork of R-mxrv solves puzzles 105 pElo better and plays 5 Elo stronger than with the game-result loss, the only fork ahead on both — but plain cross-entropy still beats it by 51 Elo in games.",
+  "related": [
+   "E-0033",
+   "E-0032"
+  ],
+  "supersededBy": null
  }
 ];

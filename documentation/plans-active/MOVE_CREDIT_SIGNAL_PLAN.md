@@ -7,7 +7,9 @@ by section 6 the owner decides. Details: `experiments/20261222-move-credit-signa
 λ = 0.9 with R-mxrv's own `policy_loss_weight` of 1 instead of the matched 1.317, 500,000 to 550,000, judged as the others
 were, with 10,000 games per checkpoint. It changes two things from `lambda08`, so a difference between the two cannot be
 assigned to either. The owner stopped it at 510,463 (2026-12-23 18:34) for `lambda095`: λ = 0.95, everything else as `lambda09`,
-500,000 to 550,000, so the two differ only in λ (common checkpoints: 501,000 to 510,000). Phase 5 (self-play) still needs its own go-ahead.
+500,000 to 550,000, so the two differ only in λ (common checkpoints: 501,000 to 510,000). **`lambda095` finished 2026-12-24:**
++105 pElo and +5 Elo (+4 to +6) against R-mxrv, the only arm ahead on both; plain cross-entropy still beats it by 51 Elo head to
+head at 550,000. The owner has not yet chosen the loss for corpus replay. Phase 5 (self-play) still needs its own go-ahead.
 
 ## 1. The idea
 
