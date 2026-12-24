@@ -121,12 +121,40 @@ final class TickTournamentDriver: @unchecked Sendable {
     /// tournament's own game numbering (which also fixes the colors), so a
     /// game's draws do not depend on concurrency, slot or task order.
     /// `arenaIndex` is the run's count of arenas started before this one.
+    /// Both players sample under `arenaSchedule`.
     func run(
         randomStreams: DCMRandomStreams,
         arenaIndex: Int,
         candidateNetwork: ChessMPSNetwork,
         championNetwork: ChessMPSNetwork,
         arenaSchedule: SamplingSchedule,
+        openings: [[ChessMove]]? = nil,
+        games totalGames: Int,
+        sprt sprtConfig: ArenaSPRT.SPRTConfig? = nil,
+        concurrency: Int = 1,
+        stopsOnNonFinitePolicy: Bool = false,
+        diversityTracker: GameDiversityTracker? = nil,
+        isCancelled: (@Sendable () -> Bool)? = nil,
+        onGameCompleted: (@Sendable (Int, Int, Int, Int) -> Void)? = nil,
+        onGameRecorded: (@Sendable (TournamentGameRecord) -> Void)? = nil
+    ) async throws -> TournamentStats {
+        try await run(
+            randomStreams: randomStreams, arenaIndex: arenaIndex, candidateNetwork: candidateNetwork,
+            championNetwork: championNetwork, candidateSchedule: arenaSchedule, championSchedule: arenaSchedule,
+            openings: openings, games: totalGames, sprt: sprtConfig, concurrency: concurrency,
+            stopsOnNonFinitePolicy: stopsOnNonFinitePolicy, diversityTracker: diversityTracker,
+            isCancelled: isCancelled, onGameCompleted: onGameCompleted, onGameRecorded: onGameRecorded)
+    }
+
+    /// As `run(…arenaSchedule:…)`, with each player's own sampling schedule
+    /// (for measuring what sampling costs one side against a fixed opponent).
+    func run(
+        randomStreams: DCMRandomStreams,
+        arenaIndex: Int,
+        candidateNetwork: ChessMPSNetwork,
+        championNetwork: ChessMPSNetwork,
+        candidateSchedule: SamplingSchedule,
+        championSchedule: SamplingSchedule,
         openings: [[ChessMove]]? = nil,
         games totalGames: Int,
         sprt sprtConfig: ArenaSPRT.SPRTConfig? = nil,
@@ -276,16 +304,20 @@ final class TickTournamentDriver: @unchecked Sendable {
             let (wNet, bNet) = candIsWhite
                 ? (candidateNetwork, championNetwork)
                 : (championNetwork, candidateNetwork)
+            let (wSchedule, bSchedule): (SamplingSchedule, SamplingSchedule) = candIsWhite
+                ? (candidateSchedule, championSchedule)
+                : (championSchedule, candidateSchedule)
             let gameRandom = randomStreams.generator(.arenaGame(arenaIndex: arenaIndex, gameIndex: i))
             let g = ActiveGame(
                 workerId: UInt16(truncatingIfNeeded: i),
                 whiteNetwork: wNet,
                 blackNetwork: bNet,
                 capPlies: arenaCapPlies,
-                schedule: arenaSchedule,
+                whiteSchedule: wSchedule,
+                blackSchedule: bSchedule,
                 random: gameRandom
             )
-            g.resetForNewGame(maxPliesCap: arenaCapPlies, schedule: arenaSchedule, random: gameRandom)
+            g.resetForNewGame(maxPliesCap: arenaCapPlies, whiteSchedule: wSchedule, blackSchedule: bSchedule, random: gameRandom)
             try playOpening(ofGame: i, in: g)
             games.append(g)
             gameIndices.append(i)
@@ -419,11 +451,15 @@ final class TickTournamentDriver: @unchecked Sendable {
                     let (wNet, bNet) = candIsWhiteNext
                         ? (candidateNetwork, championNetwork)
                         : (championNetwork, candidateNetwork)
+                    let (wSchedule, bSchedule): (SamplingSchedule, SamplingSchedule) = candIsWhiteNext
+                        ? (candidateSchedule, championSchedule)
+                        : (championSchedule, candidateSchedule)
                     let g = games[i]
                     g.replaceNetworkRefs(white: wNet, black: bNet)
                     g.resetForNewGame(
                         maxPliesCap: arenaCapPlies,
-                        schedule: arenaSchedule,
+                        whiteSchedule: wSchedule,
+                        blackSchedule: bSchedule,
                         random: randomStreams.generator(.arenaGame(arenaIndex: arenaIndex, gameIndex: nextIdx))
                     )
                     try playOpening(ofGame: nextIdx, in: g)
@@ -754,7 +790,7 @@ final class TickTournamentDriver: @unchecked Sendable {
                         }
                         let materialCount = UInt8(min(matCount, Int(UInt8.max)))
 
-                        let plyTau = g.schedule.tau(forPly: gameTotalPly)
+                        let plyTau = g.schedule(for: sideToMove).tau(forPly: gameTotalPly)
                         let encodedSrc = (isCand ? scratchCandCarrier.pointer : scratchChampCarrier.pointer)
                             + compact * boardFloats
                         g.recordPly(

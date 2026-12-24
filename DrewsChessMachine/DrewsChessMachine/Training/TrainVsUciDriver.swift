@@ -382,7 +382,7 @@ final class TrainVsUciDriver: @unchecked Sendable {
                 if let piece = sq, piece.type != .pawn { matCount += 1 }
             }
             let materialCount = UInt8(min(matCount, Int(UInt8.max)))
-            let plyTau = g.schedule.tau(forPly: currentHalfMove)
+            let plyTau = g.schedule(for: sideToMove).tau(forPly: currentHalfMove)
 
             // Record ONLY the trainer's ply (on-policy, outcome-only).
             g.recordPly(
@@ -431,7 +431,7 @@ final class TrainVsUciDriver: @unchecked Sendable {
             side: sideToMove,
             encodedBoardSrc: UnsafePointer(sc.opponentEncodeScratch),
             policyIndex: PolicyEncoding.policyIndex(move, currentPlayer: sideToMove),
-            samplingTau: g.schedule.tau(forPly: halfMove),
+            samplingTau: g.schedule(for: sideToMove).tau(forPly: halfMove),
             materialCount: UInt8(min(matCount, Int(UInt8.max)))
         )
         return true

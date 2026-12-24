@@ -660,7 +660,7 @@ final class BatchedSelfPlayDriver: @unchecked Sendable {
                         }
                         let materialCount = UInt8(min(matCount, Int(UInt8.max)))
 
-                        let plyTau = g.schedule.tau(forPly: gameTotalPly)
+                        let plyTau = g.schedule(for: sideToMove).tau(forPly: gameTotalPly)
                         g.recordPly(
                             side: sideToMove,
                             encodedBoardSrc: UnsafePointer(scratchCarrier.pointer + i * boardFloats),

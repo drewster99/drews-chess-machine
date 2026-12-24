@@ -93,7 +93,15 @@ final class ActiveGame: @unchecked Sendable {
     /// retroactively change tau values for plies already played
     /// (matches today's behavior — `MPSChessPlayer` reads `schedule`
     /// each ply but the driver only assigns `schedule` between games).
-    private(set) var schedule: SamplingSchedule
+    /// One per side, so a match can sample its two players at different
+    /// temperatures; every other driver gives both sides the same one.
+    private(set) var whiteSchedule: SamplingSchedule
+    private(set) var blackSchedule: SamplingSchedule
+
+    /// The schedule `side`'s moves are sampled under in the current game.
+    func schedule(for side: PieceColor) -> SamplingSchedule {
+        side == .white ? whiteSchedule : blackSchedule
+    }
 
     /// Maximum total plies (white + black combined) before the game
     /// is dropped without flush. Latched at `resetForNewGame` so
@@ -247,12 +255,27 @@ final class ActiveGame: @unchecked Sendable {
     /// the slot's first game with `resetForNewGame` passes that game's stream
     /// to both; a game whose moves come from a record (corpus replay) never
     /// draws and passes `DCMRandom.seededFromSystem()`.
-    init(
+    convenience init(
         workerId: UInt16,
         whiteNetwork: ChessMPSNetwork,
         blackNetwork: ChessMPSNetwork,
         capPlies: Int,
         schedule: SamplingSchedule,
+        random: DCMRandom
+    ) {
+        self.init(workerId: workerId, whiteNetwork: whiteNetwork, blackNetwork: blackNetwork, capPlies: capPlies,
+                  whiteSchedule: schedule, blackSchedule: schedule, random: random)
+    }
+
+    /// As `init(workerId:whiteNetwork:blackNetwork:capPlies:schedule:random:)`,
+    /// with each side's own sampling schedule.
+    init(
+        workerId: UInt16,
+        whiteNetwork: ChessMPSNetwork,
+        blackNetwork: ChessMPSNetwork,
+        capPlies: Int,
+        whiteSchedule: SamplingSchedule,
+        blackSchedule: SamplingSchedule,
         random: DCMRandom
     ) {
         precondition(capPlies >= 1, "ActiveGame.init: capPlies must be >= 1")
@@ -261,7 +284,8 @@ final class ActiveGame: @unchecked Sendable {
         self.whiteNetwork = whiteNetwork
         self.blackNetwork = blackNetwork
         self.engine = ChessGameEngine()
-        self.schedule = schedule
+        self.whiteSchedule = whiteSchedule
+        self.blackSchedule = blackSchedule
         self.maxPliesCap = capPlies
         self.gameStartedAt = CFAbsoluteTimeGetCurrent()
 
@@ -343,11 +367,21 @@ final class ActiveGame: @unchecked Sendable {
     ///
     /// `random` is the new game's own stream (see `random`).
     func resetForNewGame(maxPliesCap newCap: Int, schedule newSchedule: SamplingSchedule, random newRandom: DCMRandom) {
+        resetForNewGame(maxPliesCap: newCap, whiteSchedule: newSchedule, blackSchedule: newSchedule, random: newRandom)
+    }
+
+    /// As `resetForNewGame(maxPliesCap:schedule:random:)`, with each side's
+    /// own sampling schedule.
+    func resetForNewGame(
+        maxPliesCap newCap: Int, whiteSchedule newWhiteSchedule: SamplingSchedule,
+        blackSchedule newBlackSchedule: SamplingSchedule, random newRandom: DCMRandom
+    ) {
         precondition(newCap >= 1, "ActiveGame.resetForNewGame: newCap must be >= 1")
         intraWorkerGameIndex &+= 1
         random = newRandom
         engine = ChessGameEngine()
-        schedule = newSchedule
+        whiteSchedule = newWhiteSchedule
+        blackSchedule = newBlackSchedule
         maxPliesCap = newCap
         gameStartedAt = CFAbsoluteTimeGetCurrent()
         whitePliesRecorded = 0
@@ -363,7 +397,7 @@ final class ActiveGame: @unchecked Sendable {
     }
 
     /// Sample the move for the current position from this game's stream,
-    /// under the game's sampling schedule. See `MoveSampler.sampleMove`.
+    /// under the schedule of the side to move. See `MoveSampler.sampleMove`.
     func sampleMove(
         logits: UnsafeBufferPointer<Float>,
         legalMoves: [ChessMove],
@@ -377,7 +411,7 @@ final class ActiveGame: @unchecked Sendable {
             legalMoves: legalMoves,
             currentPlayer: currentPlayer,
             ply: ply,
-            schedule: schedule,
+            schedule: schedule(for: currentPlayer),
             probsScratch: probsScratch,
             etaScratch: etaScratch,
             rng: &random

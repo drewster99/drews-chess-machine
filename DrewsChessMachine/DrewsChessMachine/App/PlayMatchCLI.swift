@@ -3,7 +3,7 @@ import os
 
 /// `--play-match <model A> --match-against <model B> --match-openings-corpus <id or folder>
 /// --match-out <new file.json> [--match-games 1000] [--match-opening-plies 8] [--match-concurrency 200]
-/// [--match-tau <start>,<decay per ply>,<floor>]`:
+/// [--match-tau <start>,<decay per ply>,<floor> | --match-tau-a <schedule> --match-tau-b <schedule>]`:
 /// a match between two saved models, played by the arena's own driver
 /// (`TickTournamentDriver`), for measuring checkpoints outside a GUI session.
 ///
@@ -15,6 +15,9 @@ import os
 /// measure play as it is sampled (the ply the schedule sees counts from the
 /// first move after the opening). The seed is fixed, so a repeated match at
 /// the same temperature draws the same games and is not new evidence.
+/// `--match-tau-a` and `--match-tau-b` (given together, instead of
+/// `--match-tau`) sample model A and model B at their own schedules, to
+/// measure what sampling costs one network against a fixed opponent.
 ///
 /// The match reads model files and a corpus and writes one new file. A GPU
 /// fault while it was played voids it: a discarded command buffer can change
@@ -31,8 +34,11 @@ enum PlayMatchCLI {
     static let openingPliesFlag = "--match-opening-plies"
     static let concurrencyFlag = "--match-concurrency"
     static let temperatureFlag = "--match-tau"
+    static let temperatureAFlag = "--match-tau-a"
+    static let temperatureBFlag = "--match-tau-b"
 
-    static let schema = 1
+    /// 2: `temperature` holds each model's schedule (`a`, `b`).
+    static let schema = 2
     static let defaultGames = 1000
     static let defaultOpeningPlies = 8
     /// Each concurrent game holds its boards for the ply cap (about 13 MB at
@@ -47,7 +53,7 @@ enum PlayMatchCLI {
     static let firstChoiceTemperature = Temperature(start: 0.0001, decayPerPly: 0, floor: 0.0001)
     static let firstChoice = firstChoiceTemperature.schedule
 
-    /// One temperature schedule for both sides of a match: `start` on the first
+    /// One player's temperature schedule in a match: `start` on the first
     /// move after the opening, lowered by `decayPerPly` each ply, never below
     /// `floor`. No Dirichlet noise: a match measures play, not exploration.
     struct Temperature: Equatable {
@@ -89,7 +95,10 @@ enum PlayMatchCLI {
         let games: Int
         let openingPlies: Int
         let concurrency: Int
+        /// Model A's schedule (`--play-match`).
         let temperature: Temperature
+        /// Model B's schedule (`--match-against`).
+        let againstTemperature: Temperature
 
         var openings: Int { games / 2 }
 
@@ -97,19 +106,33 @@ enum PlayMatchCLI {
             let arguments = try InsightCLIArguments(
                 rawArgs, command: flag,
                 valueFlags: [flag, againstFlag, corpusFlag, outFlag, gamesFlag, openingPliesFlag, concurrencyFlag,
-                             temperatureFlag])
+                             temperatureFlag, temperatureAFlag, temperatureBFlag])
             let games = try arguments.positiveInt(gamesFlag, defaultValue: defaultGames)
             guard games >= 4, games.isMultiple(of: 2) else {
                 throw InsightCLIArguments.UsageError(
                     message: "\(gamesFlag) takes an even number, 4 or more (each opening is played twice), got \(games)")
+            }
+            let both = try arguments.values[temperatureFlag].map { try Temperature.parse($0, flag: temperatureFlag) }
+            let aOnly = try arguments.values[temperatureAFlag].map { try Temperature.parse($0, flag: temperatureAFlag) }
+            let bOnly = try arguments.values[temperatureBFlag].map { try Temperature.parse($0, flag: temperatureBFlag) }
+            let temperatures: (a: Temperature, b: Temperature)
+            switch (both, aOnly, bOnly) {
+            case (nil, nil, nil):
+                temperatures = (firstChoiceTemperature, firstChoiceTemperature)
+            case let (both?, nil, nil):
+                temperatures = (both, both)
+            case let (nil, a?, b?):
+                temperatures = (a, b)
+            default:
+                throw InsightCLIArguments.UsageError(
+                    message: "give \(temperatureFlag) for both models, or \(temperatureAFlag) and \(temperatureBFlag) together, not a mix")
             }
             return Options(
                 modelA: try arguments.url(flag), modelB: try arguments.url(againstFlag),
                 corpus: try arguments.required(corpusFlag), out: try arguments.url(outFlag), games: games,
                 openingPlies: try arguments.positiveInt(openingPliesFlag, defaultValue: defaultOpeningPlies),
                 concurrency: try arguments.positiveInt(concurrencyFlag, defaultValue: defaultConcurrency),
-                temperature: try arguments.values[temperatureFlag].map { try Temperature.parse($0, flag: temperatureFlag) }
-                    ?? firstChoiceTemperature)
+                temperature: temperatures.a, againstTemperature: temperatures.b)
         }
     }
 
@@ -208,18 +231,18 @@ enum PlayMatchCLI {
     private static func play(_ options: Options, a: Player, b: Player, openings: MatchOpenings, corpusID: String) async throws {
         say("A \(options.modelA.lastPathComponent) against B \(options.modelB.lastPathComponent): \(options.games) games, "
             + "\(options.openings) openings of \(options.openingPlies) plies from \(corpusID), sha256=\(openings.fingerprint.prefix(12)), "
-            + "tau \(options.temperature.start) - \(options.temperature.decayPerPly)/ply, floor \(options.temperature.floor)")
+            + "tau A \(describe(options.temperature)), B \(describe(options.againstTemperature))")
 
         let faults = GPUFaultWatch.startForRun()
         let networkA = try await network(for: a)
         let networkB = try await network(for: b)
         let records = OSAllocatedUnfairLock(initialState: [TournamentGameRecord]())
-        let schedule = options.temperature.schedule
+        let scheduleA = options.temperature.schedule, scheduleB = options.againstTemperature.schedule
         let started = Date()
         let stats = try await TickTournamentDriver().run(
             randomStreams: DCMRandomStreams(masterSeed: masterSeed), arenaIndex: 0,
             candidateNetwork: networkA, championNetwork: networkB,
-            arenaSchedule: schedule, openings: openings.lines,
+            candidateSchedule: scheduleA, championSchedule: scheduleB, openings: openings.lines,
             games: options.games, concurrency: options.concurrency, stopsOnNonFinitePolicy: true,
             onGameRecorded: { record in records.withLock { $0.append(record) } })
         let seconds = Date().timeIntervalSince(started)
@@ -238,7 +261,7 @@ enum PlayMatchCLI {
         object["b"] = b.jsonObject
         object["openings"] = ["corpus_id": corpusID, "plies": openings.plies, "count": openings.lines.count,
                               "fingerprint_sha256": openings.fingerprint]
-        object["temperature"] = ["start": schedule.startTau, "decay_per_ply": schedule.decayPerPly, "floor": schedule.floorTau]
+        object["temperature"] = ["a": jsonObject(scheduleA), "b": jsonObject(scheduleB)]
         object["seed"] = String(masterSeed)
         object["rng_stream_derivation"] = DCMRandomStreams.derivationVersion
         object["concurrency"] = options.concurrency
@@ -252,6 +275,14 @@ enum PlayMatchCLI {
         say(String(format: "A scored %.1f%% (+%d =%d -%d), Elo %@ [%@, %@] over opening pairs, %.0f s", 100 * result.score,
                    stats.playerAWins, stats.draws, stats.playerBWins, ArenaEloStats.formatEloSigned(result.elo),
                    ArenaEloStats.formatEloSigned(result.eloLow), ArenaEloStats.formatEloSigned(result.eloHigh), seconds))
+    }
+
+    private static func describe(_ temperature: Temperature) -> String {
+        "\(temperature.start) - \(temperature.decayPerPly)/ply, floor \(temperature.floor)"
+    }
+
+    private static func jsonObject(_ schedule: SamplingSchedule) -> [String: Any] {
+        ["start": schedule.startTau, "decay_per_ply": schedule.decayPerPly, "floor": schedule.floorTau]
     }
 
     private static func player(at url: URL) throws -> Player {
