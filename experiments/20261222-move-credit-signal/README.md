@@ -71,7 +71,7 @@ Every run here is an exact resume of R-mxrv's step-500,000 save, on R-mxrv's own
 | `lambda08` | value change | 0.8 | 1.317 | 500,000 → 550,000 | **finished 2026-12-23 02:23:** +165 pElo on puzzles, −21 Elo in games against R-mxrv |
 | `uniform` | plain cross-entropy | – | 0.889 | 500,000 → 550,000 | **finished 2026-12-23 14:54:** −21 pElo on puzzles, +55 Elo in games against R-mxrv |
 | `lambda09` | value change | 0.9 | 1 (R-mxrv's own) | 500,000 → 550,000 | **stopped by the owner 2026-12-23 18:34 at 510,463** (clean save): +105 pElo on puzzles, −7 Elo (−9 to −6) in games against R-mxrv over its 10 checkpoints, 10,000 games each; `lambda08` over the same steps: +116, −34 |
-| `lambda095` | value change | 0.95 | 1 (R-mxrv's own) | 500,000 → 550,000 | training since 2026-12-23 18:34; 10,000 games at every checkpoint (`play_matches.py --games 10000 lambda095`). Differs from `lambda09` only in λ |
+| `lambda095` | value change | 0.95 | 1 (R-mxrv's own) | 500,000 → 550,000 | training since 2026-12-23 18:34; 10,000 games at every checkpoint (`play_matches.py --games 10000 lambda095`). Differs from `lambda09` only in λ. Over its first 10 checkpoints (501,000–510,000, 100,000 games): +77 pElo on puzzles, −2 Elo (−4 to 0) in games against R-mxrv; against `lambda09` on the same openings, −28 pElo and about +6 Elo (+3 to +8) |
 
 ```bash
 X=experiments/20261222-move-credit-signal             # build: frozen-build.txt

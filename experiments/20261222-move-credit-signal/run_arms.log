@@ -227,3 +227,21 @@
 2026-12-23 18:34:13 lambda095: start
 [PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
 20261222-mxrv-lambda095-latest-step501000.safetensors: large-set pElo 1738.3, NLL 1.5159
+[PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
+20261222-mxrv-lambda095-latest-step502000.safetensors: large-set pElo 1721.6, NLL 1.5336
+[PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
+20261222-mxrv-lambda095-latest-step503000.safetensors: large-set pElo 1726.3, NLL 1.5262
+[PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
+20261222-mxrv-lambda095-latest-step504000.safetensors: large-set pElo 1697.9, NLL 1.5771
+[PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
+20261222-mxrv-lambda095-latest-step505000.safetensors: large-set pElo 1717.9, NLL 1.5485
+[PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
+20261222-mxrv-lambda095-latest-step506000.safetensors: large-set pElo 1642.8, NLL 1.6761
+[PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
+20261222-mxrv-lambda095-latest-step507000.safetensors: large-set pElo 1702.8, NLL 1.5682
+[PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
+20261222-mxrv-lambda095-latest-step508000.safetensors: large-set pElo 1711.8, NLL 1.5195
+[PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
+20261222-mxrv-lambda095-latest-step509000.safetensors: large-set pElo 1708.6, NLL 1.5669
+[PROBE-MODEL] 1 checkpoint(s), sets=lichess-large (90378 puzzles)
+20261222-mxrv-lambda095-latest-step510000.safetensors: large-set pElo 1766.7, NLL 1.4874
