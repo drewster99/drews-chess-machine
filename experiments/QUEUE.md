@@ -8,7 +8,7 @@ conversation.
 
 | started | experiment | ends (est.) |
 |---|---|---|
-| 2026-12-24 07:43 | Plain cross-entropy from R-mxrv's untrained start (`20261222-move-credit-signal/`, run `ce-from-init`): R-mxrv's start model, seed and batches, only `policy_move_credit` 2 differs; build 3234, trainer step 0 to 100,000; `run_ce_from_init.sh` | early 2026-12-25 |
+| 2026-12-24 07:43 | Plain cross-entropy from R-mxrv's untrained start (`20261222-move-credit-signal/`, run `ce-from-init`): R-mxrv's start model, seed and batches, only `policy_move_credit` 2 differs; build 3234, trainer step 0 to 100,000 finished 2026-12-25 00:13; owner 2026-12-25: "keep this training run going to 1 million", segment 1 (exact resume from 100,000) started 00:17; `run_ce_from_init_seg1.sh` | about 2026-12-31 |
 | 2026-12-10 09:40 | Early rays-tall segment 1: exact resume of the owner stop at 90,624 with `engram_table_lr_multiplier` 250 (was 1.0; owner 2026-12-10), build DCM-2898 (2896 + the multiplier range raised to 0…1000), to trainer step 1,000,000; `20261209-mxrv-early-rays-tall/launch-seg1.sh`, log `dcm_log_20261210-094009.txt` |
 | 2026-12-10 09:39 | Rays-file segment 1: exact resume of the owner stop at 59,663 with `engram_table_lr_multiplier` 250 (was 1.0; owner 2026-12-10), build DCM-2898, to trainer step 1,000,000; `20261209-mxrv-rays-file/launch-seg1.sh`, log `dcm_log_20261210-093920.txt` |
 | 2026-12-09 21:21 | R-mxrv-b1024: R-mxrv from step 0, every setting the same except `training_batch_size` 1024 (owner request); DCM-2701, seed 7039237889981393104, to trainer step 1,000,000; `20261209-mxrv-b1024/launch.sh`, log `dcm_log_20261209-212120.txt`; **stopped by the owner 2026-12-09 ~22:35 at 9,365** | stopped |

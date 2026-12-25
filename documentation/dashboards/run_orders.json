@@ -95,9 +95,9 @@
     },
     "mxrv_ce_from_init": {
       "state": "run",
-      "target_step": 100000,
-      "order": "Owner 2026-12-24: \"yes but start from mxrv's init\" (plain cross-entropy from step 0 to 100,000). Starts from R-mxrv's saved untrained model with R-mxrv's seed; policy_move_credit 2, policy_loss_weight 1, everything else R-mxrv's. Started 2026-12-24 07:43 by run_ce_from_init.sh.",
-      "launcher": "experiments/20261222-move-credit-signal/run_ce_from_init.sh",
+      "target_step": 1000000,
+      "order": "Owner 2026-12-24: \"yes but start from mxrv's init\" (plain cross-entropy from step 0 to 100,000). Starts from R-mxrv's saved untrained model with R-mxrv's seed; policy_move_credit 2, policy_loss_weight 1, everything else R-mxrv's. Started 2026-12-24 07:43 by run_ce_from_init.sh; reached 100,000 on 2026-12-25 00:13 (step_limit_reached). Owner 2026-12-25: \"keep this training run going to 1 million\": segment 1, exact resume from the 100,000 save, started 2026-12-25 00:17.",
+      "launcher": "experiments/20261222-move-credit-signal/run_ce_from_init_seg1.sh",
       "on_target": "Stops by itself at its step limit; then puzzles and games against R-mxrv at the same steps, write-up, report."
     }
   }
