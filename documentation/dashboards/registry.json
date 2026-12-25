@@ -3249,7 +3249,7 @@
       "color": "#762a83",
       "n_blocks": 5,
       "params": 1788975,
-      "arch_summary": "Move-credit control from step 0: R-mxrv's saved untrained model 20261201-3-MxRV with R-mxrv's seed and batches; policy_move_credit 2 (uniform: plain cross-entropy), policy_loss_weight 1; everything else R-mxrv's. Shares R-mxrv's step axis; R-mxrv is the control. Build 3234, to 100,000. Plan: documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md.",
+      "arch_summary": "Move-credit control from step 0: R-mxrv's saved untrained model 20261201-3-MxRV with R-mxrv's seed and batches; policy_move_credit 2 (uniform: plain cross-entropy), policy_loss_weight 1; everything else R-mxrv's. Shares R-mxrv's step axis; R-mxrv is the control. Build 3234, to 1,000,000 (first target 100,000, extended by the owner 2026-12-25). Plan: documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md.",
       "arch_stem": "basic25 → stem 5×5→128",
       "arch_blocks": "5× @128, 3×3+3×3, no SE, SiLU/pre, no ReZero, clean_add, LN-out",
       "arch_heads": "policy intermediate_conv (128) · value WDL(24→FC128) · SiLU heads · fp32 policy tail",
@@ -3268,6 +3268,19 @@
           "games_base": 0,
           "elapsed_base_sec": 0.0,
           "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261225-001754.txt",
+          "label": "exact resume at 100,000 (extended to 1,000,000)",
+          "lineage_run_id": "72090FA2-0812-45E5-B56C-3D8529B214FD",
+          "segment_id": "9CA5FA03-61CD-4A8C-B39F-D9E739FD3FE0",
+          "model_id": "20261225-1-fDas",
+          "date": "20261225",
+          "cumstep_base": 100000,
+          "games_base": 9916126,
+          "elapsed_base_sec": 53509.965995430946,
+          "wall_base_sec": 59393.161225914955,
           "device": "M5 Max"
         }
       ]
