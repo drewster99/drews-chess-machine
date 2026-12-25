@@ -2,8 +2,8 @@
 
 **Status (2026-12-23):** the signal measurement and both training arms are done; the decision is the owner's (see "Both arms
 finished"). Follow-up arms: `lambda09`, stopped by the owner at 510,463, and `lambda095`, finished
-2026-12-24: ahead of R-mxrv on both measures, by little in games (section "lambda095 finished"). **Running since 2026-12-24 07:43:** `ce-from-init`, plain
-cross-entropy from trainer step 0 to 100,000 (last section). Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
+2026-12-24: ahead of R-mxrv on both measures, by little in games (section "lambda095 finished"). `ce-from-init`, plain cross-entropy from trainer step 0: at 100,000 steps
++96 pElo and +170 Elo against R-mxrv; **running on to 1,000,000 since 2026-12-25 00:17** (last section). Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
 
 ## Question
 
@@ -74,7 +74,7 @@ Every run here is an exact resume of R-mxrv's step-500,000 save, on R-mxrv's own
 | `uniform` | plain cross-entropy | – | 0.889 | 500,000 → 550,000 | **finished 2026-12-23 14:54:** −21 pElo on puzzles, +55 Elo in games against R-mxrv |
 | `lambda09` | value change | 0.9 | 1 (R-mxrv's own) | 500,000 → 550,000 | **stopped by the owner 2026-12-23 18:34 at 510,463** (clean save): +105 pElo on puzzles, −7 Elo (−9 to −6) in games against R-mxrv over its 10 checkpoints, 10,000 games each; `lambda08` over the same steps: +116, −34 |
 | `lambda095` | value change | 0.95 | 1 (R-mxrv's own) | 500,000 → 550,000 | **finished 2026-12-24 05:34:** +105 pElo on puzzles, +5 Elo (+4 to +6) in games against R-mxrv, 10,000 games at every checkpoint. Differs from `lambda09` only in λ; over their 10 common checkpoints (501,000–510,000): −28 pElo and about +6 Elo (+3 to +8) against `lambda09` |
-| `ce-from-init` | plain cross-entropy | – | 1 (R-mxrv's own) | 0 → 100,000 | **running since 2026-12-24 07:43**, from R-mxrv's saved untrained model (last section) |
+| `ce-from-init` | plain cross-entropy | – | 1 (R-mxrv's own) | 0 → 1,000,000 | from R-mxrv's saved untrained model. **100,000 reached 2026-12-25 00:13:** +96 pElo on puzzles, +170 Elo in games against R-mxrv over its 100 checkpoints; **running on to 1,000,000** (last section) |
 
 ```bash
 X=experiments/20261222-move-credit-signal             # build: frozen-build.txt
@@ -398,12 +398,12 @@ python3 play_tau_matches.py DCM-3245-87a823ab --pairs lambda095-vs-rmxrv,uniform
   --levels flat0.5,bot0.11,selfplay0.2
 ```
 
-### Plain cross-entropy from R-mxrv's untrained start (running since 2026-12-24)
+### Plain cross-entropy from R-mxrv's untrained start (100,000 reached 2026-12-25, running on to 1,000,000)
 
 - **Question:** does plain cross-entropy also beat R-mxrv's loss when it trains from step 0? The arms above all started from a trained network. The plan (section 7) asks for this before a loss becomes the default for corpus replay.
 - **Owner, 2026-12-24:** "yes but start from mxrv's init".
 - **Start:** the saved untrained model R-mxrv started from, `20261201-041023-20261201-3-MxRV-manual.safetensors` (weights hash `b9aa0b9816a2`, the one in R-mxrv's own log).
-- **Same as R-mxrv:** run seed (7039237889981393104), corpus, learning-rate cycle and every parameter except `policy_move_credit` = 2. The batches are checked against R-mxrv's `[BATCH-HASH]` lines.
+- **Same as R-mxrv:** run seed (7039237889981393104), corpus, learning-rate cycle and every parameter except `policy_move_credit` = 2. The `[BATCH-HASH]` lines equal R-mxrv's at all 1,000 logged steps through 100,000.
 - **Policy loss weight 1, not the 0.889 of `uniform`:** 0.889 matched R-mxrv's mean weight at step 501,000 and says nothing about step 0, and the owner asked for no such factor on 2026-12-23. The policy loss may therefore weigh somewhat more than in R-mxrv; R-mxrv's early mean weight was not logged.
 - **Control:** R-mxrv's own checkpoints at 1,000 to 100,000, all scored on the large puzzle set (1,404.9 pElo at 100,000).
 - **Judged:** puzzles at every checkpoint, and games against R-mxrv at the same step.
@@ -411,5 +411,137 @@ python3 play_tau_matches.py DCM-3245-87a823ab --pairs lambda095-vs-rmxrv,uniform
 
 ```bash
 python3 make_parameters.py ce-from-init 2 0.8 1.0
-nohup ./run_ce_from_init.sh </dev/null > run_ce_from_init.log 2>&1 &
+nohup ./run_ce_from_init.sh </dev/null > run_ce_from_init.log 2>&1 &          # 0 to 100,000
+python3 play_matches.py ce-from-init                                          # 1,000 games per checkpoint
+python3 match_table.py ce-from-init 1000 100000                               # the table below
+nohup ./run_ce_from_init_seg1.sh </dev/null > run_ce_from_init_seg1.log 2>&1 &  # 100,000 to 1,000,000
 ```
+
+**Result at 100,000 steps** (finished 2026-12-25 00:13, `step_limit_reached`, no GPU faults, no health alarms). Plain cross-entropy is ahead
+of R-mxrv on puzzles and in games at every one of the 100 checkpoints:
+
+| steps | pElo: R-mxrv | ce-from-init | difference | NLL: R-mxrv | ce-from-init | difference | games: won / drawn / lost | score | Elo | 95% range |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1,000–20,000 | 1,028.1 | 1,105.7 | +77.6 | 2.932 | 2.747 | -0.186 | 8833 / 9852 / 1315 | 68.8% | +137 | +134 to +141 |
+| 21,000–40,000 | 1,202.6 | 1,290.3 | +87.8 | 2.416 | 2.270 | -0.147 | 11729 / 6589 / 1682 | 75.1% | +192 | +188 to +196 |
+| 41,000–60,000 | 1,285.1 | 1,387.9 | +102.8 | 2.250 | 2.062 | -0.188 | 11875 / 5982 / 2143 | 74.3% | +185 | +181 to +189 |
+| 61,000–80,000 | 1,326.3 | 1,434.4 | +108.2 | 2.167 | 1.978 | -0.188 | 11695 / 5911 / 2394 | 73.3% | +175 | +171 to +179 |
+| 81,000–100,000 | 1,369.6 | 1,475.0 | +105.4 | 2.093 | 1.898 | -0.195 | 11403 / 5958 / 2639 | 71.9% | +163 | +159 to +168 |
+| 1,000–100,000 | 1,242.3 | 1,338.7 | +96.4 | 2.372 | 2.191 | -0.181 | 55535 / 34292 / 10173 | 72.7% | +170 | +168 to +172 |
+
+- **Both measures agree here.** In the fork from 500,000 (`uniform`), plain cross-entropy was 21 pElo behind on puzzles and 55 Elo ahead in games.
+- **The lead in games was largest at 21,000–40,000 and has shrunk since,** from +192 to +163 Elo. Whether it goes on shrinking is what the rest of
+  the run shows. The puzzle lead has not shrunk.
+- **10,000 games at 75,000** (5,000 openings, same build) agree with the 1,000-game match there: 74.2% (6,060 / 2,713 / 1,227), +183 Elo
+  (+177 to +189), against 73.6% and +178.
+- **Against R-mxrv's last checkpoint, 1,000,000:** the 99,000 checkpoint scored 37.7% over 1,000 games (214 / 325 / 461), −88 Elo (−106 to −70).
+- **No judged window was fixed in advance,** so all 100 checkpoints are reported. The 95% range is over the 500 openings, not over training runs:
+  one seed, one architecture.
+- **Not only the loss may differ:** the policy loss can weigh somewhat more than in R-mxrv (above), and the build is newer.
+
+**Continued (owner, 2026-12-25: "keep this training run going to 1 million"):** segment 1 is an exact resume of the 100,000 save, started
+2026-12-25 00:17. R-mxrv's own record to 1,000,000 is the control.
+
+| step | puzzles: R-mxrv | ce-from-init | difference | games: won / drawn / lost | score | Elo | 95% range |
+|---|---|---|---|---|---|---|---|
+| 1,000 | 663 | 762 | +99 | 154 / 841 / 5 | 57.5% | +52 | +44 to +60 |
+| 2,000 | 768 | 881 | +113 | 312 / 667 / 21 | 64.5% | +104 | +92 to +116 |
+| 3,000 | 846 | 931 | +86 | 368 / 615 / 17 | 67.5% | +127 | +115 to +140 |
+| 4,000 | 910 | 972 | +62 | 344 / 609 / 47 | 64.8% | +106 | +93 to +120 |
+| 5,000 | 935 | 1000 | +65 | 414 / 525 / 61 | 67.7% | +128 | +114 to +143 |
+| 6,000 | 1002 | 1073 | +71 | 309 / 624 / 67 | 62.1% | +86 | +73 to +99 |
+| 7,000 | 1008 | 1105 | +97 | 436 / 509 / 55 | 69.0% | +139 | +125 to +154 |
+| 8,000 | 1072 | 1140 | +67 | 414 / 505 / 81 | 66.6% | +120 | +105 to +136 |
+| 9,000 | 1079 | 1147 | +68 | 429 / 488 / 83 | 67.3% | +125 | +111 to +141 |
+| 10,000 | 1084 | 1173 | +89 | 492 / 420 / 88 | 70.2% | +149 | +133 to +165 |
+| 11,000 | 1095 | 1173 | +78 | 453 / 466 / 81 | 68.6% | +136 | +120 to +152 |
+| 12,000 | 1094 | 1172 | +78 | 450 / 458 / 92 | 67.9% | +130 | +114 to +147 |
+| 13,000 | 1108 | 1169 | +61 | 472 / 474 / 54 | 70.9% | +155 | +140 to +170 |
+| 14,000 | 1074 | 1133 | +59 | 464 / 463 / 73 | 69.5% | +143 | +128 to +160 |
+| 15,000 | 1055 | 1172 | +117 | 505 / 417 / 78 | 71.4% | +159 | +142 to +176 |
+| 16,000 | 1146 | 1176 | +30 | 576 / 364 / 60 | 75.8% | +198 | +181 to +217 |
+| 17,000 | 1130 | 1203 | +74 | 567 / 349 / 84 | 74.2% | +183 | +165 to +202 |
+| 18,000 | 1169 | 1250 | +81 | 551 / 350 / 99 | 72.6% | +169 | +152 to +188 |
+| 19,000 | 1163 | 1239 | +76 | 570 / 353 / 77 | 74.7% | +188 | +170 to +206 |
+| 20,000 | 1161 | 1243 | +82 | 553 / 355 / 92 | 73.0% | +173 | +156 to +192 |
+| 21,000 | 1185 | 1252 | +67 | 548 / 367 / 85 | 73.2% | +174 | +157 to +192 |
+| 22,000 | 1198 | 1270 | +71 | 550 / 363 / 87 | 73.2% | +174 | +157 to +192 |
+| 23,000 | 1181 | 1256 | +76 | 528 / 378 / 94 | 71.7% | +161 | +145 to +179 |
+| 24,000 | 1145 | 1239 | +94 | 611 / 326 / 63 | 77.4% | +214 | +196 to +233 |
+| 25,000 | 1214 | 1238 | +24 | 616 / 312 / 72 | 77.2% | +212 | +193 to +231 |
+| 26,000 | 1178 | 1179 | +1 | 567 / 346 / 87 | 74.0% | +182 | +164 to +200 |
+| 27,000 | 1135 | 1243 | +108 | 574 / 350 / 76 | 74.9% | +190 | +172 to +209 |
+| 28,000 | 1193 | 1295 | +102 | 577 / 341 / 82 | 74.8% | +189 | +170 to +208 |
+| 29,000 | 1177 | 1303 | +126 | 597 / 322 / 81 | 75.8% | +198 | +180 to +218 |
+| 30,000 | 1198 | 1316 | +118 | 561 / 363 / 76 | 74.2% | +184 | +167 to +202 |
+| 31,000 | 1227 | 1314 | +87 | 557 / 338 / 105 | 72.6% | +169 | +150 to +189 |
+| 32,000 | 1218 | 1320 | +102 | 616 / 298 / 86 | 76.5% | +205 | +186 to +225 |
+| 33,000 | 1240 | 1340 | +100 | 599 / 334 / 67 | 76.6% | +206 | +188 to +225 |
+| 34,000 | 1215 | 1288 | +73 | 585 / 337 / 78 | 75.3% | +194 | +176 to +214 |
+| 35,000 | 1213 | 1315 | +102 | 600 / 320 / 80 | 76.0% | +200 | +182 to +219 |
+| 36,000 | 1158 | 1284 | +126 | 628 / 303 / 69 | 78.0% | +219 | +200 to +240 |
+| 37,000 | 1215 | 1324 | +110 | 600 / 319 / 81 | 75.9% | +200 | +182 to +218 |
+| 38,000 | 1225 | 1333 | +108 | 601 / 297 / 102 | 75.0% | +190 | +171 to +211 |
+| 39,000 | 1262 | 1354 | +92 | 616 / 278 / 106 | 75.5% | +196 | +176 to +216 |
+| 40,000 | 1275 | 1344 | +70 | 598 / 297 / 105 | 74.7% | +188 | +169 to +207 |
+| 41,000 | 1279 | 1368 | +89 | 590 / 336 / 74 | 75.8% | +198 | +180 to +218 |
+| 42,000 | 1270 | 1360 | +90 | 589 / 314 / 97 | 74.6% | +187 | +168 to +207 |
+| 43,000 | 1276 | 1381 | +105 | 567 / 335 / 98 | 73.5% | +177 | +159 to +195 |
+| 44,000 | 1226 | 1312 | +86 | 622 / 290 / 88 | 76.7% | +207 | +188 to +227 |
+| 45,000 | 1246 | 1391 | +144 | 601 / 286 / 113 | 74.4% | +185 | +166 to +205 |
+| 46,000 | 1182 | 1328 | +146 | 581 / 323 / 96 | 74.2% | +184 | +165 to +204 |
+| 47,000 | 1266 | 1324 | +58 | 572 / 319 / 109 | 73.2% | +174 | +156 to +193 |
+| 48,000 | 1291 | 1413 | +122 | 609 / 279 / 112 | 74.9% | +189 | +171 to +209 |
+| 49,000 | 1293 | 1398 | +105 | 603 / 287 / 110 | 74.7% | +188 | +169 to +207 |
+| 50,000 | 1265 | 1384 | +119 | 602 / 279 / 119 | 74.2% | +183 | +165 to +203 |
+| 51,000 | 1303 | 1404 | +102 | 601 / 308 / 91 | 75.5% | +196 | +177 to +215 |
+| 52,000 | 1302 | 1394 | +92 | 590 / 296 / 114 | 73.8% | +180 | +161 to +200 |
+| 53,000 | 1322 | 1401 | +79 | 599 / 298 / 103 | 74.8% | +189 | +170 to +209 |
+| 54,000 | 1320 | 1404 | +84 | 595 / 287 / 118 | 73.9% | +180 | +162 to +199 |
+| 55,000 | 1265 | 1396 | +131 | 567 / 321 / 112 | 72.8% | +171 | +152 to +190 |
+| 56,000 | 1318 | 1426 | +107 | 588 / 315 / 97 | 74.6% | +187 | +169 to +206 |
+| 57,000 | 1293 | 1361 | +67 | 623 / 275 / 102 | 76.0% | +201 | +181 to +222 |
+| 58,000 | 1331 | 1468 | +137 | 611 / 266 / 123 | 74.4% | +185 | +166 to +206 |
+| 59,000 | 1316 | 1422 | +106 | 567 / 286 / 147 | 71.0% | +156 | +137 to +175 |
+| 60,000 | 1338 | 1423 | +85 | 598 / 282 / 120 | 73.9% | +181 | +162 to +200 |
+| 61,000 | 1312 | 1442 | +130 | 585 / 289 / 126 | 73.0% | +172 | +154 to +192 |
+| 62,000 | 1339 | 1432 | +94 | 587 / 302 / 111 | 73.8% | +180 | +162 to +199 |
+| 63,000 | 1350 | 1471 | +121 | 562 / 318 / 120 | 72.1% | +165 | +147 to +183 |
+| 64,000 | 1327 | 1409 | +82 | 585 / 291 / 124 | 73.0% | +173 | +154 to +193 |
+| 65,000 | 1262 | 1405 | +143 | 603 / 295 / 102 | 75.0% | +191 | +173 to +211 |
+| 66,000 | 1253 | 1354 | +102 | 630 / 277 / 93 | 76.8% | +208 | +190 to +228 |
+| 67,000 | 1349 | 1358 | +8 | 630 / 252 / 118 | 75.6% | +196 | +176 to +218 |
+| 68,000 | 1314 | 1443 | +129 | 580 / 331 / 89 | 74.6% | +187 | +169 to +205 |
+| 69,000 | 1329 | 1443 | +114 | 563 / 297 / 140 | 71.2% | +157 | +138 to +176 |
+| 70,000 | 1359 | 1442 | +83 | 591 / 285 / 124 | 73.4% | +176 | +158 to +195 |
+| 71,000 | 1333 | 1450 | +117 | 559 / 301 / 140 | 71.0% | +155 | +137 to +174 |
+| 72,000 | 1340 | 1456 | +115 | 585 / 291 / 124 | 73.0% | +173 | +155 to +192 |
+| 73,000 | 1352 | 1486 | +134 | 583 / 299 / 118 | 73.2% | +175 | +156 to +195 |
+| 74,000 | 1301 | 1444 | +144 | 565 / 327 / 108 | 72.9% | +171 | +153 to +190 |
+| 75,000 | 1293 | 1429 | +135 | 597 / 277 / 126 | 73.6% | +178 | +159 to +198 |
+| 76,000 | 1317 | 1431 | +114 | 576 / 308 / 116 | 73.0% | +173 | +154 to +192 |
+| 77,000 | 1309 | 1390 | +81 | 602 / 285 / 113 | 74.5% | +186 | +168 to +205 |
+| 78,000 | 1355 | 1464 | +110 | 547 / 317 / 136 | 70.5% | +152 | +133 to +171 |
+| 79,000 | 1366 | 1463 | +97 | 585 / 290 / 125 | 73.0% | +173 | +154 to +192 |
+| 80,000 | 1366 | 1477 | +111 | 580 / 279 / 141 | 72.0% | +164 | +145 to +184 |
+| 81,000 | 1372 | 1459 | +87 | 525 / 318 / 157 | 68.4% | +134 | +116 to +153 |
+| 82,000 | 1369 | 1474 | +105 | 561 / 298 / 141 | 71.0% | +156 | +137 to +175 |
+| 83,000 | 1367 | 1477 | +110 | 593 / 284 / 123 | 73.5% | +177 | +158 to +197 |
+| 84,000 | 1393 | 1452 | +59 | 587 / 313 / 100 | 74.4% | +185 | +167 to +204 |
+| 85,000 | 1309 | 1414 | +106 | 623 / 250 / 127 | 74.8% | +189 | +170 to +210 |
+| 86,000 | 1345 | 1466 | +121 | 551 / 354 / 95 | 72.8% | +171 | +154 to +189 |
+| 87,000 | 1305 | 1428 | +123 | 569 / 273 / 158 | 70.5% | +152 | +132 to +173 |
+| 88,000 | 1317 | 1448 | +132 | 564 / 296 / 140 | 71.2% | +157 | +138 to +177 |
+| 89,000 | 1381 | 1488 | +107 | 582 / 301 / 117 | 73.2% | +175 | +155 to +196 |
+| 90,000 | 1407 | 1466 | +60 | 566 / 291 / 143 | 71.2% | +157 | +139 to +176 |
+| 91,000 | 1396 | 1473 | +77 | 562 / 287 / 151 | 70.5% | +152 | +133 to +172 |
+| 92,000 | 1410 | 1498 | +88 | 563 / 313 / 124 | 72.0% | +164 | +146 to +183 |
+| 93,000 | 1411 | 1505 | +94 | 575 / 275 / 150 | 71.2% | +158 | +139 to +178 |
+| 94,000 | 1367 | 1514 | +147 | 562 / 309 / 129 | 71.7% | +161 | +142 to +181 |
+| 95,000 | 1383 | 1491 | +108 | 560 / 288 / 152 | 70.4% | +151 | +132 to +170 |
+| 96,000 | 1385 | 1470 | +84 | 613 / 272 / 115 | 74.9% | +190 | +170 to +211 |
+| 97,000 | 1254 | 1473 | +220 | 591 / 301 / 108 | 74.2% | +183 | +165 to +202 |
+| 98,000 | 1429 | 1506 | +77 | 574 / 292 / 134 | 72.0% | +164 | +144 to +185 |
+| 99,000 | 1389 | 1477 | +88 | 539 / 325 / 136 | 70.2% | +148 | +131 to +167 |
+| 100,000 | 1405 | 1521 | +116 | 543 / 318 / 139 | 70.2% | +149 | +131 to +167 |
+| all 100 | | | +96 | 55535 / 34292 / 10173 | 72.7% | +170 | +168 to +172 |

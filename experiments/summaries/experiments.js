@@ -646,5 +646,24 @@ window.DCM_EXPERIMENTS = [
    "E-0032"
   ],
   "supersededBy": null
+ },
+ {
+  "id": "E-0035",
+  "date": "2026-12-24",
+  "file": "E-0035_2026-12-24_plain-cross-entropy-from-step-0.html",
+  "title": "Plain cross-entropy from step 0 against R-mxrv's loss",
+  "status": "running",
+  "tags": [
+   "loss",
+   "policy-head",
+   "basic25"
+  ],
+  "takeaway": "Trained from the same untrained network on the same batches, plain cross-entropy is ahead of R-mxrv's game-result loss at every checkpoint of the first 100,000 steps, on average by 96 pElo on puzzles and 170 Elo in games; whether the lead lasts is open, and the run goes on to 1,000,000.",
+  "related": [
+   "E-0033",
+   "E-0034",
+   "E-0032"
+  ],
+  "supersededBy": null
  }
 ];
