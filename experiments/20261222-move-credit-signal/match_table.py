@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Each checkpoint's match against R-mxrv beside its puzzle score.
 
-    match_table.py <run> [<first step> <last step>]
+    match_table.py <run> [<first step> <last step>] [--games <n>]
+
+--games <n> reads the ledger play_matches.py --apart keeps for matches of n games.
 
 Per checkpoint: the large-set pElo of both networks, then the match (matches-<run>.jsonl). The last row takes all listed
 checkpoints together. Its 95% range is over the openings, each opening's score averaged over the matches first: every
@@ -10,8 +12,14 @@ match uses the same openings and neighboring checkpoints are alike, so the games
 import json, math, pathlib, statistics, sys
 
 here = pathlib.Path(__file__).resolve().parent
-run = sys.argv[1]
-first, last = (int(a) for a in sys.argv[2:4]) if len(sys.argv) > 2 else (0, 10**9)
+arguments = sys.argv[1:]
+suffix = ""
+if "--games" in arguments:
+    at = arguments.index("--games")
+    suffix = f"-{int(arguments[at + 1])}games"
+    del arguments[at:at + 2]
+run = arguments[0]
+first, last = (int(a) for a in arguments[1:3]) if len(arguments) > 1 else (0, 10**9)
 
 
 def puzzles(path):
@@ -29,7 +37,7 @@ def spread(scores):
 
 
 arm, control = puzzles(here / f"large_probe-{run}.jsonl"), puzzles(here / "../20261201-mxrv-5x3x3-elite/large_probe.jsonl")
-matches = [json.loads(line) for line in (here / f"matches-{run}.jsonl").read_text().splitlines()]
+matches = [json.loads(line) for line in (here / f"matches-{run}{suffix}.jsonl").read_text().splitlines()]
 matches = sorted((m for m in matches if first <= m["a"]["trainer_step"] <= last), key=lambda m: m["a"]["trainer_step"])
 if len({(m["openings"]["fingerprint_sha256"], m["games"], json.dumps(m["temperature"], sort_keys=True), m["git"]) for m in matches}) != 1:
     raise SystemExit("the matches differ in openings, games, temperature or build")
