@@ -2,7 +2,7 @@
 # run_ce_from_init_seg2.sh : segment 2 of ce-from-init, trainer step 704,000 to 1,000,000 (owner 2026-12-25: "keep this
 # training run going to 1 million"). Segment 1 was frozen on battery at step 704,520 on 2026-12-29 07:33 EST and ended with
 # the macOS update's restart on 2026-12-30 01:32 EST; its last save is step 704,000. Same frozen build, parameters and epoch
-# budget. Waits for wall power before starting (owner: no training on battery). No --accept-inexact: a resume that is not
+# budget. Trains on battery too (owner 2026-12-30: "continue it, get it done"). No --accept-inexact: a resume that is not
 # exact is refused, a changed macOS that computes differently included.
 # Checkpoints are scored on the large set as they appear (score_large.py --follow).
 set -u
@@ -15,8 +15,6 @@ STEPS=$(( TARGET_STEP - START_STEP ))
 BIN="$HOME/Library/Application Support/DrewsChessMachine/FrozenBuilds/$(<$X/frozen-build.txt).app/Contents/MacOS/DrewsChessMachine"
 M="$HOME/Library/Application Support/DrewsChessMachine/Models"
 [[ ! -e $X/results-$OUT.json && ! -e $X/train-$OUT.stdout ]] || { print "$(date '+%F %T') $OUT: outputs exist, not started"; exit 1; }
-print "$(date '+%F %T') $OUT: waiting for wall power"
-until [[ "$(pmset -g batt | head -1)" == *"AC Power"* ]]; do sleep 20; done
 print "$(date '+%F %T') $OUT: start"
 caffeinate -i "$BIN" --replay-corpus 20260704-215145-op24Gp \
   --start-model "$M/20261222-mxrv-$RUN-latest-step${START_STEP}.safetensors" \

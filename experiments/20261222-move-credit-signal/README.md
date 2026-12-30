@@ -805,5 +805,5 @@ and its lead is shrinking on both measures:
 - **Games:** cross-entropy wins at every checkpoint. The lead fell fastest between 100,000 and 200,000 and has changed little since 350,000.
 - **Puzzles:** the pElo lead is gone since about 550,000; the lead on NLL is still there.
 - **Interruption:** the Mac went to battery on 2026-12-29 07:33 EST; the trainer was frozen at step 704,520 and ended with the macOS update's
-  restart on 2026-12-30 01:32 EST. The last save is step 704,000, so 520 steps are trained again. Segment 2 (`run_ce_from_init_seg2.sh`) is an exact
-  resume of that save and waits for wall power.
+  restart on 2026-12-30 01:32 EST. The last save is step 704,000, so 520 steps are trained again. Segment 2 (`run_ce_from_init_seg2.sh`), an exact
+  resume of that save, started 2026-12-30 11:47 EST on macOS 27.3.1; its first batch hash (704,100) equals R-mxrv's.
