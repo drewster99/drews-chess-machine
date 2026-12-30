@@ -3282,6 +3282,19 @@
           "elapsed_base_sec": 53509.965995430946,
           "wall_base_sec": 59393.161225914955,
           "device": "M5 Max"
+        },
+        {
+          "log": "dcm_log_20261230-114743.txt",
+          "label": "exact resume at 704,000 (battery pause 2026-12-29, then macOS update restart)",
+          "lineage_run_id": "72090FA2-0812-45E5-B56C-3D8529B214FD",
+          "segment_id": "72DE7E59-6FB6-4100-8612-A44D0FC9B167",
+          "model_id": "20261230-1-9Gk1",
+          "date": "20261230",
+          "cumstep_base": 704000,
+          "games_base": 69160605,
+          "elapsed_base_sec": 385589.1223049164,
+          "wall_base_sec": 427239.62761187553,
+          "device": "M5 Max"
         }
       ]
     }
