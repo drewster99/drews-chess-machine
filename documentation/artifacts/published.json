@@ -1,12 +1,12 @@
 {
   "dcm-master-dashboard.html": {
-    "published_at": "2026-12-31T11:31:59",
-    "sha256": "5f04dde71ab4394118e35c26a0f3d5860a203910e3bdb146265a39353e42aba6",
+    "published_at": "2026-12-31T13:45:54",
+    "sha256": "b2375d6b93fd59b308b358a0528c8a519ba01dc819162b499ed879bc7af6e1cc",
     "url": "https://claude.ai/artifact/LfMS23HF3QEVo1r2N4GYaU"
   },
   "dcm-training-step-tables.html": {
-    "published_at": "2026-12-31T11:32:00",
-    "sha256": "b81bd44d0b6f4b27351828072949c2368f83cf264b4c3e853af241aa48786508",
+    "published_at": "2026-12-31T13:45:54",
+    "sha256": "c46b94b76bfaec5c6568c605b47e0f867cb497349a864b1cb95368242b1e0a2a",
     "url": "https://claude.ai/artifact/JBDkj3xWshHd6RARZ1HwLe"
   },
   "engram-series-report.html": {
