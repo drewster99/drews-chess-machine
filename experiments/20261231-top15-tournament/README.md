@@ -29,6 +29,24 @@ Elo comes only from the round robin (105 pairs, 400 games each, 5,600 games per 
 - `mxrv_lambda08` was second on pElo and is tenth in games, below `rmxrv`.
 - These are single checkpoints. The ranges cover the games and openings, not how much another checkpoint of the same run would differ. The runs also differ in corpus, length, size and loss, so the table does not isolate any one of them.
 
+## Same-step and before/after matches (`equal_footing.py`, 2,000 games each)
+
+The round robin's checkpoints sit at different training steps. These matches change one thing at a time:
+
+| match | score | Elo | 95% range |
+|---|---|---|---|
+| memory-vs-baseline-508k | 50.0% | +0 | -13 to +13 |
+| rmxrv-954k-vs-508k | 59.7% | +68 | +55 to +82 |
+| relitecyc-760k-vs-410k | 54.3% | +30 | +17 to +43 |
+| selfplay-Ejp0-vs-seed | 50.4% | +3 | -10 to +15 |
+| selfplay-Ejp0r1-vs-seed | 42.5% | -53 | -66 to -39 |
+| selfplay-final-champion-vs-seed | 37.1% | -91 | -105 to -78 |
+
+- The Engram network is level with R-mxrv at the same step; its place in the ranking is training time.
+- The final champion of self-play run 2 (66 promotions) loses to the network the run started from.
+
+The full report with charts, surprises and lessons: `documentation/model-strength-rankings.md` (written by `strength_report.py`).
+
 ## Choice of runs and checkpoints
 
 `choose_competitors.py`: a run's score is its best mean wide pElo over 10 recorded checkpoints in a row; its checkpoint is the saved one from that stretch closest to the stretch's mean, not the luckiest. Runs with fewer than 10 recorded checkpoints were left out. Next in line were `relitefresh`, `ejp0hf`, `relite` and `mxrv_uniform`. The Ejp0 and Ejp0r1 entries are promoted champions kept from the self-play runs, scored by the nearest recorded trainer row.
@@ -84,5 +102,7 @@ Programs and versions as in `../20261231-stockfish-ladder/README.md`.
     python3 ../20261231-stockfish-ladder/play_ladder.py --competitors competitors.json --ledger stockfish.jsonl --games 200 --concurrency 8 --levels elo1600 elo1320 elo1900
     python3 ../20261231-stockfish-ladder/play_ladder.py --competitors competitors.json --ledger stockfish.jsonl --games 1000 --concurrency 4 --levels nodes1 nodes100
     python3 report.py > report.txt
+    python3 equal_footing.py
+    python3 strength_report.py
 
 The games are in `~/Library/Application Support/DrewsChessMachine/Matches/` (`top15-*`, `stockfish-*`).
