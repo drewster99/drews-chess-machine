@@ -14,7 +14,7 @@ shape everything below:
 
 ## Install cutechess-cli
 
-Not currently installed on this machine. Either:
+Built on this Mac at `~/checkouts/cutechess/build/cutechess-cli` (1.5.1, 2026-12-31). To build it again, either:
 
 - Build from source (reliable on Apple Silicon):
   ```

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dcm-id" content="E-0036">
+<meta name="dcm-date" content="2026-12-31">
+<meta name="dcm-title" content="The 15 best puzzle runs, played against each other and Stockfish">
+<meta name="dcm-status" content="complete">
+<meta name="dcm-tags" content="matches, stockfish, loss">
+<meta name="dcm-takeaway" content="Among the 15 runs with the best puzzle scores, the 8.27M-parameter relitecyc family plays strongest, but the 1.79M plain cross-entropy network is fifth and level with parts of it despite being 12th on puzzles; rank networks by games, not by puzzle pElo.">
+<meta name="dcm-related" content="E-0032, E-0033, E-0034, E-0035">
+<meta name="dcm-superseded-by" content="">
+<title>E-0036 · The 15 best puzzle runs, played against each other and Stockfish</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav class="dcm-nav"></nav>
+<header class="exp">
+<div class="exp-id"><span>E-0036</span><span>2026-12-31</span><span class="status complete">complete</span></div>
+<h1>The 15 best puzzle runs, played against each other and Stockfish</h1>
+<div class="tags"><span class="tag">matches</span><span class="tag">stockfish</span><span class="tag">loss</span></div>
+</header>
+
+<section>
+<h2>Question</h2>
+<p>The dashboard ranks networks by how well they solve chess puzzles (pElo). Do the networks that lead there also win games, against each other and against an outside engine?</p>
+</section>
+
+<section>
+<h2>Setup</h2>
+<dl class="setup">
+<dt>Runs / models</dt><dd>The 15 runs with the best mean wide-puzzle pElo over 10 checkpoints in a row, each played by the saved checkpoint closest to that mean. Files and steps are in the experiment README.</dd>
+<dt>Build</dt><dd>3240 (<code>f4e179df</code>); Stockfish dev-20260529-b1053e60; cutechess-cli 1.5.1.</dd>
+<dt>Data</dt><dd>Openings: the first 8 plies of held-out elite games (corpus <code>20261108-100629-lahw9i</code>), each played with both colors.</dd>
+<dt>Method</dt><dd>All 105 pairs, 400 games each, rated together. Stockfish at its Elo settings 1320, 1600 and 1900 (0.1 s per move, 200 games) and at 1 and 100 nodes per move (1,000 games). Stockfish only measures; it never trains.</dd>
+</dl>
+</section>
+
+<section>
+<h2>Findings</h2>
+<div class="tablebox"><table>
+<caption>Ranking by games. Elo is relative to the average of the 15; SF columns are scores against Stockfish</caption>
+<thead><tr><th>#</th><th>run</th><th class="n">Elo</th><th class="n">95% range</th><th class="n">score</th><th class="n">parameters</th><th class="n">wide pElo</th><th class="n">pElo rank</th><th class="n">NLL</th><th class="n">SF 1320</th><th class="n">SF 1600</th><th class="n">SF 1900</th><th class="n">SF 1 node</th><th class="n">SF 100 nodes</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>relitecyc</td><td class="n">+138</td><td class="n">+131 to +146</td><td class="n">68.6%</td><td class="n">8,271,279</td><td class="n">1,811.8</td><td class="n">3</td><td class="n">1.831</td><td class="n">79.5%</td><td class="n">54.5%</td><td class="n">35.2%</td><td class="n">32.2%</td><td class="n">23.4%</td></tr>
+<tr><td>2</td><td>relitecyc_unlik</td><td class="n">+130</td><td class="n">+121 to +138</td><td class="n">67.6%</td><td class="n">8,271,279</td><td class="n">1,833.0</td><td class="n">1</td><td class="n">1.520</td><td class="n">83.8%</td><td class="n">54.5%</td><td class="n">37.8%</td><td class="n">31.7%</td><td class="n">23.2%</td></tr>
+<tr><td>3</td><td>relitecyc_fp32fix</td><td class="n">+125</td><td class="n">+117 to +132</td><td class="n">67.0%</td><td class="n">8,271,279</td><td class="n">1,799.4</td><td class="n">4</td><td class="n">1.843</td><td class="n">80.5%</td><td class="n">53.2%</td><td class="n">43.5%</td><td class="n">29.8%</td><td class="n">24.0%</td></tr>
+<tr><td>4</td><td>relitecyc_anneal</td><td class="n">+109</td><td class="n">+101 to +117</td><td class="n">65.0%</td><td class="n">8,271,279</td><td class="n">1,789.6</td><td class="n">5</td><td class="n">1.864</td><td class="n">82.8%</td><td class="n">55.0%</td><td class="n">36.0%</td><td class="n">30.1%</td><td class="n">20.6%</td></tr>
+<tr><td>5</td><td>mxrv_ce_from_init</td><td class="n">+106</td><td class="n">+99 to +115</td><td class="n">64.5%</td><td class="n">1,788,975</td><td class="n">1,706.5</td><td class="n">12</td><td class="n">1.601</td><td class="n">81.8%</td><td class="n">49.5%</td><td class="n">34.0%</td><td class="n">27.3%</td><td class="n">19.5%</td></tr>
+<tr><td>6</td><td>relitecyc_hilr</td><td class="n">+91</td><td class="n">+83 to +99</td><td class="n">62.5%</td><td class="n">8,271,279</td><td class="n">1,783.4</td><td class="n">6</td><td class="n">1.871</td><td class="n">85.8%</td><td class="n">51.0%</td><td class="n">39.8%</td><td class="n">28.1%</td><td class="n">20.7%</td></tr>
+<tr><td>7</td><td>rmxrv</td><td class="n">+13</td><td class="n">+6 to +21</td><td class="n">51.8%</td><td class="n">1,788,975</td><td class="n">1,714.3</td><td class="n">11</td><td class="n">1.618</td><td class="n">75.2%</td><td class="n">42.0%</td><td class="n">27.0%</td><td class="n">22.0%</td><td class="n">13.9%</td></tr>
+<tr><td>8</td><td>mxrv_lambda095</td><td class="n">−3</td><td class="n">−11 to +6</td><td class="n">49.5%</td><td class="n">1,788,975</td><td class="n">1,756.0</td><td class="n">8</td><td class="n">1.551</td><td class="n">69.8%</td><td class="n">32.8%</td><td class="n">23.2%</td><td class="n">20.4%</td><td class="n">11.2%</td></tr>
+<tr><td>9</td><td>file_every_block</td><td class="n">−44</td><td class="n">−51 to −35</td><td class="n">43.7%</td><td class="n">2,311,215</td><td class="n">1,671.0</td><td class="n">15</td><td class="n">1.696</td><td class="n">70.0%</td><td class="n">29.2%</td><td class="n">18.8%</td><td class="n">15.1%</td><td class="n">9.2%</td></tr>
+<tr><td>10</td><td>mxrv_lambda08</td><td class="n">−55</td><td class="n">−63 to −48</td><td class="n">42.2%</td><td class="n">1,788,975</td><td class="n">1,797.8</td><td class="n">2</td><td class="n">1.488</td><td class="n">69.2%</td><td class="n">32.2%</td><td class="n">13.0%</td><td class="n">16.4%</td><td class="n">9.2%</td></tr>
+<tr><td>11</td><td>mxrv_lambda09</td><td class="n">−61</td><td class="n">−69 to −53</td><td class="n">41.4%</td><td class="n">1,788,975</td><td class="n">1,765.8</td><td class="n">7</td><td class="n">1.509</td><td class="n">64.0%</td><td class="n">29.8%</td><td class="n">19.2%</td><td class="n">14.8%</td><td class="n">10.5%</td></tr>
+<tr><td>12</td><td>v5</td><td class="n">−76</td><td class="n">−83 to −68</td><td class="n">39.3%</td><td class="n">8,447,028</td><td class="n">1,741.0</td><td class="n">10</td><td class="n">1.913</td><td class="n">65.5%</td><td class="n">31.2%</td><td class="n">16.2%</td><td class="n">14.1%</td><td class="n">8.8%</td></tr>
+<tr><td>13</td><td>Ejp0</td><td class="n">−120</td><td class="n">−127 to −111</td><td class="n">33.5%</td><td class="n">3,929,393</td><td class="n">1,748.0</td><td class="n">9</td><td class="n">1.868</td><td class="n">60.8%</td><td class="n">21.8%</td><td class="n">16.2%</td><td class="n">11.0%</td><td class="n">7.3%</td></tr>
+<tr><td>14</td><td>qeu8</td><td class="n">−164</td><td class="n">−174 to −156</td><td class="n">28.1%</td><td class="n">3,929,393</td><td class="n">1,678.7</td><td class="n">14</td><td class="n">2.029</td><td class="n">51.2%</td><td class="n">20.2%</td><td class="n">7.0%</td><td class="n">9.4%</td><td class="n">5.1%</td></tr>
+<tr><td>15</td><td>Ejp0r1</td><td class="n">−189</td><td class="n">−198 to −181</td><td class="n">25.2%</td><td class="n">3,929,393</td><td class="n">1,705.0</td><td class="n">13</td><td class="n">1.944</td><td class="n">59.5%</td><td class="n">13.8%</td><td class="n">6.8%</td><td class="n">9.7%</td><td class="n">4.2%</td></tr>
+</tbody></table></div>
+<p>Stockfish puts the 15 in almost the same order as the round robin (rank correlation 0.95). Puzzle pElo agrees less well (0.68) and NLL less again (0.38).</p>
+</section>
+
+<section>
+<h2>Interpretation</h2>
+<p>Plain cross-entropy (<code>mxrv_ce_from_init</code>) plays level with parts of a family more than four times its size, while the λ 0.8 network, second on puzzles, is tenth in games. This extends E-0033: puzzle pElo can mislead between networks trained with different losses. Limits: one checkpoint per run, and the runs differ in corpus, length, size and loss at once, so the table does not show what any single choice is worth. The Stockfish settings are fixed opponents, not calibrated ratings at this speed.</p>
+</section>
+
+<section>
+<h2>Takeaway</h2>
+<p class="takeaway">Among the 15 runs with the best puzzle scores, the 8.27M-parameter relitecyc family plays strongest, but the 1.79M plain cross-entropy network is fifth and level with parts of it despite being 12th on puzzles; rank networks by games, not by puzzle pElo.</p>
+</section>
+
+<section>
+<h2>Artifacts</h2>
+<ul class="artifacts">
+<li><a href="../20261231-top15-tournament/README.md">experiments/20261231-top15-tournament/</a> — choice of checkpoints, every pair, scripts, commands to reproduce.</li>
+<li><a href="../20261231-stockfish-ladder/README.md">experiments/20261231-stockfish-ladder/</a> — plain cross-entropy and R-mxrv at 838,000 against 11 Stockfish levels.</li>
+</ul>
+</section>
+
+<section>
+<h2>Related</h2>
+<div id="related"></div>
+</section>
+<nav class="dcm-nav"></nav>
+</main>
+<script src="experiments.js"></script>
+<script src="summaries.js"></script>
+</body>
+</html>

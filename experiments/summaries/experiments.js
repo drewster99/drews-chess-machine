@@ -665,5 +665,25 @@ window.DCM_EXPERIMENTS = [
    "E-0032"
   ],
   "supersededBy": null
+ },
+ {
+  "id": "E-0036",
+  "date": "2026-12-31",
+  "file": "E-0036_2026-12-31_top-15-tournament.html",
+  "title": "The 15 best puzzle runs, played against each other and Stockfish",
+  "status": "complete",
+  "tags": [
+   "matches",
+   "stockfish",
+   "loss"
+  ],
+  "takeaway": "Among the 15 runs with the best puzzle scores, the 8.27M-parameter relitecyc family plays strongest, but the 1.79M plain cross-entropy network is fifth and level with parts of it despite being 12th on puzzles; rank networks by games, not by puzzle pElo.",
+  "related": [
+   "E-0032",
+   "E-0033",
+   "E-0034",
+   "E-0035"
+  ],
+  "supersededBy": null
  }
 ];

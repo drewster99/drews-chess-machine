@@ -1,0 +1,197 @@
+[
+ {
+  "run": "relitecyc_unlik",
+  "best_mean_pelo": 1831.989,
+  "stretch": [
+   798000,
+   807000
+  ],
+  "stretch_mean_pelo": 1831.989,
+  "step": 803000,
+  "pelo": 1833.02,
+  "nll": 1.5205,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261123-zlra-elitecyc-unlik-latest-step803000.safetensors"
+ },
+ {
+  "run": "mxrv_lambda08",
+  "best_mean_pelo": 1819.077,
+  "stretch": [
+   527000,
+   536000
+  ],
+  "stretch_mean_pelo": 1819.077,
+  "step": 528000,
+  "pelo": 1797.84,
+  "nll": 1.4885,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261222-mxrv-lambda08-latest-step528000.safetensors"
+ },
+ {
+  "run": "relitecyc",
+  "best_mean_pelo": 1813.3600000000001,
+  "stretch": [
+   753000,
+   762000
+  ],
+  "stretch_mean_pelo": 1813.3600000000001,
+  "step": 760000,
+  "pelo": 1811.8,
+  "nll": 1.8312,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261011-zlra-elitecyc-latest-step760000.safetensors"
+ },
+ {
+  "run": "relitecyc_fp32fix",
+  "best_mean_pelo": 1800.53,
+  "stretch": [
+   447000,
+   456000
+  ],
+  "stretch_mean_pelo": 1800.53,
+  "step": 451000,
+  "pelo": 1799.39,
+  "nll": 1.8427,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261114-zlra-elitecyc-fp32fix-latest-step451000.safetensors"
+ },
+ {
+  "run": "relitecyc_anneal",
+  "best_mean_pelo": 1789.363,
+  "stretch": [
+   20000,
+   29000
+  ],
+  "stretch_mean_pelo": 1789.363,
+  "step": 29000,
+  "pelo": 1789.57,
+  "nll": 1.8644,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261025-zlra-elitecyc-anneal-latest-step29000.safetensors"
+ },
+ {
+  "run": "relitecyc_hilr",
+  "best_mean_pelo": 1783.221,
+  "stretch": [
+   476000,
+   485000
+  ],
+  "stretch_mean_pelo": 1783.221,
+  "step": 479000,
+  "pelo": 1783.37,
+  "nll": 1.8707,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261109-zlra-elitecyc-hilr-latest-step479000.safetensors"
+ },
+ {
+  "run": "mxrv_lambda09",
+  "best_mean_pelo": 1765.796,
+  "stretch": [
+   501000,
+   510000
+  ],
+  "stretch_mean_pelo": 1765.796,
+  "step": 508000,
+  "pelo": 1765.82,
+  "nll": 1.5091,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261222-mxrv-lambda09-latest-step508000.safetensors"
+ },
+ {
+  "run": "mxrv_lambda095",
+  "best_mean_pelo": 1759.9,
+  "stretch": [
+   525000,
+   534000
+  ],
+  "stretch_mean_pelo": 1759.9,
+  "step": 533000,
+  "pelo": 1756.01,
+  "nll": 1.5511,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261222-mxrv-lambda095-latest-step533000.safetensors"
+ },
+ {
+  "run": "Ejp0",
+  "best_mean_pelo": 1753.9,
+  "stretch": [
+   16001,
+   24954
+  ],
+  "stretch_mean_pelo": 1753.9,
+  "step": 19974,
+  "pelo": 1748.0,
+  "nll": 1.868,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/KeptSelfPlayModels/Ejp0/20260727-1-Ejp0-1-step20241-promote-20260809-021726.safetensors"
+ },
+ {
+  "run": "v5",
+  "best_mean_pelo": 1743.275,
+  "stretch": [
+   645826,
+   654826
+  ],
+  "stretch_mean_pelo": 1743.275,
+  "step": 645826,
+  "pelo": 1741.05,
+  "nll": 1.9133,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20260713-v5cont-resume-replay-step277000.safetensors"
+ },
+ {
+  "run": "rmxrv",
+  "best_mean_pelo": 1716.701,
+  "stretch": [
+   954000,
+   963000
+  ],
+  "stretch_mean_pelo": 1716.701,
+  "step": 954000,
+  "pelo": 1714.26,
+  "nll": 1.6183,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261201-mxrv-elite-unlik-latest-step954000.safetensors"
+ },
+ {
+  "run": "mxrv_ce_from_init",
+  "best_mean_pelo": 1708.857,
+  "stretch": [
+   765000,
+   774000
+  ],
+  "stretch_mean_pelo": 1708.857,
+  "step": 769000,
+  "pelo": 1706.53,
+  "nll": 1.6006,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261222-mxrv-ce-from-init-latest-step769000.safetensors"
+ },
+ {
+  "run": "Ejp0r1",
+  "best_mean_pelo": 1705.8,
+  "stretch": [
+   105033,
+   113994
+  ],
+  "stretch_mean_pelo": 1705.8,
+  "step": 105033,
+  "pelo": 1705.0,
+  "nll": 1.944,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/KeptSelfPlayModels/Ejp0r1/20260727-1-Ejp0-4-step104903-promote-20260808-051503.safetensors"
+ },
+ {
+  "run": "qeu8",
+  "best_mean_pelo": 1676.441,
+  "stretch": [
+   721915,
+   730915
+  ],
+  "stretch_mean_pelo": 1676.441,
+  "step": 725915,
+  "pelo": 1678.74,
+  "nll": 2.029,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20260702-Qeu8-resume3-replay-step550000.safetensors"
+ },
+ {
+  "run": "file_every_block",
+  "best_mean_pelo": 1675.716,
+  "stretch": [
+   499000,
+   508000
+  ],
+  "stretch_mean_pelo": 1675.716,
+  "step": 508000,
+  "pelo": 1671.03,
+  "nll": 1.696,
+  "path": "/Users/andrew/Library/Application Support/DrewsChessMachine/Models/20261211-mxrv-file-every-block-step0-latest-step508000.safetensors"
+ }
+]
