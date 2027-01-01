@@ -214,6 +214,9 @@ Plain cross-entropy is not an option there: it would teach the network to copy i
 
 1. **Measure first, about ten minutes of computing.** Record self-play games (`recordSelfPlayGames`) and repeat the
    section 2 measurement on them. Stop if the signal is no better than the final result.
+   **Done 2026-12-31** (`experiments/20261231-selfplay-signal/`, E-0037; games from `--play-match` with sampling, so no app
+   recording was needed): better for human-trained networks (correlation 0.08 to 0.24 for CE, 0.19 to 0.49 for relitecyc), no
+   better for a network trained by self-play from scratch. Steps 2 to 4 still need the owner's go-ahead.
 2. **Store at play time** the value the champion already computes for each move and now discards, plus the probability of
    the move it chose.
 3. **Two forks of one saved session:** today's loss and λ-return, with the same seed and settings. The games diverge once

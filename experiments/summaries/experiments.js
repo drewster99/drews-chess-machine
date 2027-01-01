@@ -685,5 +685,23 @@ window.DCM_EXPERIMENTS = [
    "E-0035"
   ],
   "supersededBy": null
+ },
+ {
+  "id": "E-0037",
+  "date": "2026-12-31",
+  "file": "E-0037_2026-12-31_self-play-move-signal.html",
+  "title": "Which signal finds bad moves in self-play games?",
+  "status": "complete",
+  "tags": [
+   "self-play",
+   "loss",
+   "stockfish"
+  ],
+  "takeaway": "Judging a self-play move by the change in the network's own value estimate matches move quality 2.6 to 2.9 times as well as the final result does, but only for networks already trained on human games; for a network trained by self-play from scratch, neither signal tells good moves from bad.",
+  "related": [
+   "E-0033",
+   "E-0034"
+  ],
+  "supersededBy": null
  }
 ];

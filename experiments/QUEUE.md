@@ -41,6 +41,7 @@ R-replay stopped at trainer step 86,398 (2026-10-11, SIGINT save; branched to R-
 
 ## Finished
 
+- 2026-12-31 — **Which signal finds bad moves in self-play games?** (`20261231-selfplay-signal/`, E-0037): value change beats the final result for human-trained networks (CE 0.084 → 0.244, relitecyc 0.190 → 0.487); neither works for the network trained by self-play from scratch.
 - 2026-12-31 — **The 15 best recorded runs against each other and Stockfish** (`20261231-top15-tournament/`, `20261231-stockfish-ladder/`, E-0036): owner request; relitecyc family first, plain cross-entropy fifth with 1.79M parameters, λ 0.8 tenth despite second place on puzzles.
 - 2026-12-23 → 2026-12-24 — **Move-credit follow-up arms** (`20261222-move-credit-signal/`, E-0034): λ 0.9 (stopped by the owner at 510,463) and λ 0.95 (500,000 to 550,000), both at R-mxrv's own policy weight. λ 0.95 against R-mxrv over 521,000–550,000: +105 pElo on puzzles, +5 Elo (+4 to +6) in 300,000 games, the only arm ahead on both; plain cross-entropy beats it by 51 Elo head to head.
 - 2026-12-22 → 2026-12-23 — **Move-credit arms on R-mxrv** (`20261222-move-credit-signal/`, E-0033): two forks of R-mxrv from 500,000 to 550,000 on its own batches, builds 3234 (training) and 3240 (matches). Against R-mxrv over 521,000–550,000: λ-return credit +165 pElo on puzzles, −21 Elo in games; plain cross-entropy −21 pElo, +55 Elo, and +83 Elo against the λ arm. Open for the owner: which loss corpus replay uses from here.
