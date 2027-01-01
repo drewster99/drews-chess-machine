@@ -49,6 +49,21 @@ Today each self-play move is judged by the final result minus the network's valu
 2. **For the network trained by self-play from scratch neither signal works** (0.007 and 0.025; the difference's range includes 0). Half of its moves are mistakes and 78% of its games end by repetition. Its value estimate does not track move quality, so credit built from that estimate cannot either.
 3. So value-change credit is a candidate for self-play that starts from a human-trained network, not a cure for self-play from an untrained one.
 
+## Follow-up: can each network finish a won game? (`conversion.py`)
+
+A game counts once, when one side has led by 5 or more pawns of material for 4 plies in a row.
+
+| network and temperature | games | all games drawn | games with a 5-pawn lead | leader won | drawn | leader lost |
+|---|---:|---:|---:|---:|---:|---:|
+| R-fixedlr, 1.0 to 0.3 | 2,000 | 80% | 85% | 10% | 87% | 4% |
+| R-fixedlr, 0.2 to 0.02 | 2,000 | 81% | 80% | 7% | 89% | 4% |
+| R-fixedlr, first choice | 2,000 | 83% | 81% | 7% | 91% | 2% |
+| CE 876,000, 1.0 to 0.3 | 2,000 | 30% | 68% | 76% | 20% | 4% |
+| CE 876,000, 0.2 to 0.02 | 2,000 | 42% | 56% | 70% | 26% | 4% |
+| relitecyc 760,000, 1.0 to 0.3 | 2,000 | 8% | 91% | 85% | 8% | 8% |
+
+The network trained by self-play from scratch wins 7% to 10% of such games at every temperature, so random play is not the cause: it never learned to win. Winning positions are therefore labeled as draws, and the result says little about who stood better. Plan: `documentation/plans-active/FULL_SELF_PLAY_PLAN.md`.
+
 ## Limits
 
 - It measures the signal, not whether training on it makes a stronger network. In corpus replay the same signal at lambda 0.8 gave +165 pElo on puzzles and lost 21 Elo in games (E-0033); lambda 0.95 gave +105 and +5 (E-0034).
