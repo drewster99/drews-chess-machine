@@ -47,6 +47,17 @@ The round robin's checkpoints sit at different training steps. These matches cha
 
 The full report with charts, surprises and lessons: `documentation/model-strength-rankings.md` (written by `strength_report.py`).
 
+## One part at a time, and network shapes (`component_matches.py`, 99,000 games)
+
+24 matches of 2,000 games between checkpoints at the same step whose recipes differ in one named part, and two round robins of older network shapes (20,000 and about 120,000 steps, 1,000 games a pair). All results, with parameters and puzzle changes, are in `documentation/model-strength-rankings.md`; network shapes are read from the files (`architectures.py`). Main findings:
+
+- Depth: three blocks beat one wide block at equal parameters (+109 Elo); two 64-wide blocks (3.93M) beat one 128-wide block (7.75M) by 83 at 120,000 steps.
+- Learning rate: the 0.001 to 1 cycle beat a fixed 0.01 by 75.
+- Squeeze-and-excitation and ReZero gained nothing; ReZero starting at 0 lost 49.
+- Strong players' games gave a new network no advantage: +8 at 40,000 steps, -40 at 80,000 (one pair of runs).
+- Unlikelihood and complement penalties are level in games (-9, range -21 to +4) although unlikelihood is 21 pElo higher on puzzles.
+- The same recipe from two random starts differed by 11 Elo, so single results under about 25 are unproven.
+
 ## Choice of runs and checkpoints
 
 `choose_competitors.py`: a run's score is its best mean wide pElo over 10 recorded checkpoints in a row; its checkpoint is the saved one from that stretch closest to the stretch's mean, not the luckiest. Runs with fewer than 10 recorded checkpoints were left out. Next in line were `relitefresh`, `ejp0hf`, `relite` and `mxrv_uniform`. The Ejp0 and Ejp0r1 entries are promoted champions kept from the self-play runs, scored by the nearest recorded trainer row.
@@ -103,6 +114,8 @@ Programs and versions as in `../20261231-stockfish-ladder/README.md`.
     python3 ../20261231-stockfish-ladder/play_ladder.py --competitors competitors.json --ledger stockfish.jsonl --games 1000 --concurrency 4 --levels nodes1 nodes100
     python3 report.py > report.txt
     python3 equal_footing.py
+    python3 component_matches.py
+    python3 architectures.py
     python3 strength_report.py
 
 The games are in `~/Library/Application Support/DrewsChessMachine/Matches/` (`top15-*`, `stockfish-*`).
