@@ -21,25 +21,25 @@ The same report as a page: `documentation/artifacts/model-strength-rankings.html
 
 Every network has the same plan: a **stem** layer reads the board, a **tower** of blocks does most of the work, and two small **heads** give the move and the expected result. Depth is the number of blocks, width is the number of channels in each block, and the kernel is how many squares across each layer looks.
 
-| Model | Parameters | Elo | Blocks | Width | Kernel | Stem | SE | ReZero | Activation | Planes | Error function | Games |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| relitecyc | 8.27M | +138 | 3 | 128 | 9×9 | 5×5 | no | no | SiLU | 24 | result, complement | ordinary → strong |
-| relitecyc_unlik | 8.27M | +130 | 3 | 128 | 9×9 | 5×5 | no | no | SiLU | 24 | result, unlikelihood | ordinary → strong |
-| relitecyc_fp32fix | 8.27M | +125 | 3 | 128 | 9×9 | 5×5 | no | no | SiLU | 24 | result, complement | ordinary → strong |
-| relitecyc_anneal | 8.27M | +109 | 3 | 128 | 9×9 | 5×5 | no | no | SiLU | 24 | result, complement | ordinary → strong |
-| CE | 1.79M | +106 | 5 | 128 | 3×3 | 5×5 | no | no | SiLU | 25 | copy every move | strong |
-| relitecyc_hilr | 8.27M | +91 | 3 | 128 | 9×9 | 5×5 | no | no | SiLU | 24 | result, complement | ordinary → strong |
-| R-mxrv | 1.79M | +13 | 5 | 128 | 3×3 | 5×5 | no | no | SiLU | 25 | result, unlikelihood | strong |
-| lambda 0.95 | 1.79M | −3 | 5 | 128 | 3×3 | 5×5 | no | no | SiLU | 25 | lambda 0.95 | strong |
-| file_every_block | 2.31M | −44 | 5 | 128 | 3×3 | 5×5 | no | no | SiLU | 25 | result, unlikelihood | strong |
-| lambda 0.8 | 1.79M | −55 | 5 | 128 | 3×3 | 5×5 | no | no | SiLU | 25 | lambda 0.8 | strong |
-| lambda 0.9 | 1.79M | −61 | 5 | 128 | 3×3 | 5×5 | no | no | SiLU | 25 | lambda 0.9 | strong |
-| v5 | 8.45M | −76 | 5 | 128 | 7×7 | 7×7 | yes | yes | ReLU | 30 | result, complement | ordinary |
-| Ejp0 | 3.93M | −120 | 2 | 64 | 15×15 | 7×7 | yes | yes | ReLU | 30 | result | ordinary → self-play |
-| qeu8 | 3.93M | −164 | 2 | 64 | 15×15 | 7×7 | yes | yes | ReLU | 30 | result, complement | ordinary |
-| Ejp0r1 | 3.93M | −189 | 2 | 64 | 15×15 | 7×7 | yes | yes | ReLU | 30 | result | ordinary → self-play |
+| Model | Parameters | Elo | Blocks | Width | Kernel | Stem | SE | ReZero | Activation | Planes | Error function |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| relitecyc<br>Replay: ordinary → elite | 8.27M | +138 | 3 | 128 | 9×9 | 5×5 | no | no | SiLU | 24 | result, complement |
+| relitecyc_unlik<br>Replay: ordinary → elite | 8.27M | +130 | 3 | 128 | 9×9 | 5×5 | no | no | SiLU | 24 | result, unlikelihood |
+| relitecyc_fp32fix<br>Replay: ordinary → elite | 8.27M | +125 | 3 | 128 | 9×9 | 5×5 | no | no | SiLU | 24 | result, complement |
+| relitecyc_anneal<br>Replay: ordinary → elite | 8.27M | +109 | 3 | 128 | 9×9 | 5×5 | no | no | SiLU | 24 | result, complement |
+| CE<br>Replay: elite | 1.79M | +106 | 5 | 128 | 3×3 | 5×5 | no | no | SiLU | 25 | copy every move |
+| relitecyc_hilr<br>Replay: ordinary → elite | 8.27M | +91 | 3 | 128 | 9×9 | 5×5 | no | no | SiLU | 24 | result, complement |
+| R-mxrv<br>Replay: elite | 1.79M | +13 | 5 | 128 | 3×3 | 5×5 | no | no | SiLU | 25 | result, unlikelihood |
+| lambda 0.95<br>Replay: elite | 1.79M | −3 | 5 | 128 | 3×3 | 5×5 | no | no | SiLU | 25 | lambda 0.95 |
+| file_every_block<br>Replay: elite | 2.31M | −44 | 5 | 128 | 3×3 | 5×5 | no | no | SiLU | 25 | result, unlikelihood |
+| lambda 0.8<br>Replay: elite | 1.79M | −55 | 5 | 128 | 3×3 | 5×5 | no | no | SiLU | 25 | lambda 0.8 |
+| lambda 0.9<br>Replay: elite | 1.79M | −61 | 5 | 128 | 3×3 | 5×5 | no | no | SiLU | 25 | lambda 0.9 |
+| v5<br>Replay: ordinary | 8.45M | −76 | 5 | 128 | 7×7 | 7×7 | yes | yes | ReLU | 30 | result, complement |
+| Ejp0<br>Replay: ordinary → self-play | 3.93M | −120 | 2 | 64 | 15×15 | 7×7 | yes | yes | ReLU | 30 | result |
+| qeu8<br>Replay: ordinary | 3.93M | −164 | 2 | 64 | 15×15 | 7×7 | yes | yes | ReLU | 30 | result, complement |
+| Ejp0r1<br>Replay: ordinary → self-play | 3.93M | −189 | 2 | 64 | 15×15 | 7×7 | yes | yes | ReLU | 30 | result |
 
-**SE** (squeeze-and-excitation) lets a block turn channels up or down for the whole board. **ReZero** scales each block's output by a learned number. **Activation** is the bend between layers. **Lambda** losses judge a move by how the position's value changes afterwards. **Result** losses weight a move by the game's outcome; the complement and unlikelihood forms differ in how they push down moves from lost games. For the two self-play runs we did not check which form was used. **Games** are what it trained on: "strong" is the Lichess elite set; "ordinary" is a month of all Lichess games. **Planes** are the layers of board information the network reads.
+**SE** (squeeze-and-excitation) lets a block turn channels up or down for the whole board. **ReZero** scales each block's output by a learned number. **Activation** is the bend between layers. **Lambda** losses judge a move by how the position's value changes afterwards. **Result** losses weight a move by the game's outcome; the complement and unlikelihood forms differ in how they push down moves from lost games. For the two self-play runs we did not check which form was used. Under each name is its training. **Replay** learns from recorded human games: "elite" is 14.6 million games between strong Lichess players, 2021 to 2025 (corpus op24Gp), and "ordinary" is 20.9 million Lichess games from May 2026 (corpus w3aA5b). **Self-play** learns from games the network plays against itself. An arrow means it switched from one to the other. **Planes** are the layers of board information the network reads.
 
 ## The 15 models grouped by part
 
@@ -216,21 +216,21 @@ Stockfish played at three of its Elo settings with 0.1 seconds per move (200 gam
 
 | Model | Parameters | 1320 Elo | 1600 Elo | 1900 Elo | 1 position | 100 positions |
 |---|---:|---:|---:|---:|---:|---:|
-| relitecyc | 8.27M | 79.5% | 54.5% | 35.2% | 32.2% | 23.4% |
-| relitecyc_unlik | 8.27M | 83.8% | 54.5% | 37.8% | 31.7% | 23.2% |
-| relitecyc_fp32fix | 8.27M | 80.5% | 53.2% | 43.5% | 29.8% | 24.0% |
-| relitecyc_anneal | 8.27M | 82.8% | 55.0% | 36.0% | 30.1% | 20.6% |
-| CE | 1.79M | 81.8% | 49.5% | 34.0% | 27.3% | 19.5% |
-| relitecyc_hilr | 8.27M | 85.8% | 51.0% | 39.8% | 28.1% | 20.7% |
-| R-mxrv | 1.79M | 75.2% | 42.0% | 27.0% | 22.0% | 13.9% |
-| lambda 0.95 | 1.79M | 69.8% | 32.8% | 23.2% | 20.4% | 11.2% |
-| file_every_block | 2.31M | 70.0% | 29.2% | 18.8% | 15.1% | 9.2% |
-| lambda 0.8 | 1.79M | 69.2% | 32.2% | 13.0% | 16.4% | 9.2% |
-| lambda 0.9 | 1.79M | 64.0% | 29.8% | 19.2% | 14.8% | 10.5% |
-| v5 | 8.45M | 65.5% | 31.2% | 16.2% | 14.1% | 8.8% |
-| Ejp0 | 3.93M | 60.8% | 21.8% | 16.2% | 11.0% | 7.3% |
-| qeu8 | 3.93M | 51.2% | 20.2% | 7.0% | 9.4% | 5.1% |
-| Ejp0r1 | 3.93M | 59.5% | 13.8% | 6.8% | 9.7% | 4.2% |
+| relitecyc<br>Replay: ordinary → elite | 8.27M | 79.5% | 54.5% | 35.2% | 32.2% | 23.4% |
+| relitecyc_unlik<br>Replay: ordinary → elite | 8.27M | 83.8% | 54.5% | 37.8% | 31.7% | 23.2% |
+| relitecyc_fp32fix<br>Replay: ordinary → elite | 8.27M | 80.5% | 53.2% | 43.5% | 29.8% | 24.0% |
+| relitecyc_anneal<br>Replay: ordinary → elite | 8.27M | 82.8% | 55.0% | 36.0% | 30.1% | 20.6% |
+| CE<br>Replay: elite | 1.79M | 81.8% | 49.5% | 34.0% | 27.3% | 19.5% |
+| relitecyc_hilr<br>Replay: ordinary → elite | 8.27M | 85.8% | 51.0% | 39.8% | 28.1% | 20.7% |
+| R-mxrv<br>Replay: elite | 1.79M | 75.2% | 42.0% | 27.0% | 22.0% | 13.9% |
+| lambda 0.95<br>Replay: elite | 1.79M | 69.8% | 32.8% | 23.2% | 20.4% | 11.2% |
+| file_every_block<br>Replay: elite | 2.31M | 70.0% | 29.2% | 18.8% | 15.1% | 9.2% |
+| lambda 0.8<br>Replay: elite | 1.79M | 69.2% | 32.2% | 13.0% | 16.4% | 9.2% |
+| lambda 0.9<br>Replay: elite | 1.79M | 64.0% | 29.8% | 19.2% | 14.8% | 10.5% |
+| v5<br>Replay: ordinary | 8.45M | 65.5% | 31.2% | 16.2% | 14.1% | 8.8% |
+| Ejp0<br>Replay: ordinary → self-play | 3.93M | 60.8% | 21.8% | 16.2% | 11.0% | 7.3% |
+| qeu8<br>Replay: ordinary | 3.93M | 51.2% | 20.2% | 7.0% | 9.4% | 5.1% |
+| Ejp0r1<br>Replay: ordinary → self-play | 3.93M | 59.5% | 13.8% | 6.8% | 9.7% | 4.2% |
 
 Treat these levels as fixed opponents, not true ratings. CE's results against the Elo settings imply anything from about 1,570 to 2,150.
 
@@ -312,21 +312,21 @@ None of these has been started. The training runs need the owner's go-ahead.
 
 | # | Model | Elo | 95% range | Score | Parameters | Puzzle rank | Best puzzle pElo | Checkpoint pElo | Checkpoint NLL |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | relitecyc | +138 | +131 to +146 | 68.6% | 8.27M | 3 | 1,813 | 1,812 | 1.831 |
-| 2 | relitecyc_unlik | +130 | +121 to +138 | 67.6% | 8.27M | 1 | 1,832 | 1,833 | 1.520 |
-| 3 | relitecyc_fp32fix | +125 | +117 to +132 | 67.0% | 8.27M | 4 | 1,801 | 1,799 | 1.843 |
-| 4 | relitecyc_anneal | +109 | +101 to +117 | 65.0% | 8.27M | 5 | 1,789 | 1,790 | 1.864 |
-| 5 | CE | +106 | +99 to +115 | 64.5% | 1.79M | 12 | 1,709 | 1,707 | 1.601 |
-| 6 | relitecyc_hilr | +91 | +83 to +99 | 62.5% | 8.27M | 6 | 1,783 | 1,783 | 1.871 |
-| 7 | R-mxrv | +13 | +6 to +21 | 51.8% | 1.79M | 11 | 1,717 | 1,714 | 1.618 |
-| 8 | lambda 0.95 | −3 | −11 to +6 | 49.5% | 1.79M | 8 | 1,760 | 1,756 | 1.551 |
-| 9 | file_every_block | −44 | −51 to −35 | 43.7% | 2.31M | 15 | 1,676 | 1,671 | 1.696 |
-| 10 | lambda 0.8 | −55 | −63 to −48 | 42.2% | 1.79M | 2 | 1,819 | 1,798 | 1.488 |
-| 11 | lambda 0.9 | −61 | −69 to −53 | 41.4% | 1.79M | 7 | 1,766 | 1,766 | 1.509 |
-| 12 | v5 | −76 | −83 to −68 | 39.3% | 8.45M | 10 | 1,743 | 1,741 | 1.913 |
-| 13 | Ejp0 | −120 | −127 to −111 | 33.5% | 3.93M | 9 | 1,754 | 1,748 | 1.868 |
-| 14 | qeu8 | −164 | −174 to −156 | 28.1% | 3.93M | 14 | 1,676 | 1,679 | 2.029 |
-| 15 | Ejp0r1 | −189 | −198 to −181 | 25.2% | 3.93M | 13 | 1,706 | 1,705 | 1.944 |
+| 1 | relitecyc<br>Replay: ordinary → elite | +138 | +131 to +146 | 68.6% | 8.27M | 3 | 1,813 | 1,812 | 1.831 |
+| 2 | relitecyc_unlik<br>Replay: ordinary → elite | +130 | +121 to +138 | 67.6% | 8.27M | 1 | 1,832 | 1,833 | 1.520 |
+| 3 | relitecyc_fp32fix<br>Replay: ordinary → elite | +125 | +117 to +132 | 67.0% | 8.27M | 4 | 1,801 | 1,799 | 1.843 |
+| 4 | relitecyc_anneal<br>Replay: ordinary → elite | +109 | +101 to +117 | 65.0% | 8.27M | 5 | 1,789 | 1,790 | 1.864 |
+| 5 | CE<br>Replay: elite | +106 | +99 to +115 | 64.5% | 1.79M | 12 | 1,709 | 1,707 | 1.601 |
+| 6 | relitecyc_hilr<br>Replay: ordinary → elite | +91 | +83 to +99 | 62.5% | 8.27M | 6 | 1,783 | 1,783 | 1.871 |
+| 7 | R-mxrv<br>Replay: elite | +13 | +6 to +21 | 51.8% | 1.79M | 11 | 1,717 | 1,714 | 1.618 |
+| 8 | lambda 0.95<br>Replay: elite | −3 | −11 to +6 | 49.5% | 1.79M | 8 | 1,760 | 1,756 | 1.551 |
+| 9 | file_every_block<br>Replay: elite | −44 | −51 to −35 | 43.7% | 2.31M | 15 | 1,676 | 1,671 | 1.696 |
+| 10 | lambda 0.8<br>Replay: elite | −55 | −63 to −48 | 42.2% | 1.79M | 2 | 1,819 | 1,798 | 1.488 |
+| 11 | lambda 0.9<br>Replay: elite | −61 | −69 to −53 | 41.4% | 1.79M | 7 | 1,766 | 1,766 | 1.509 |
+| 12 | v5<br>Replay: ordinary | −76 | −83 to −68 | 39.3% | 8.45M | 10 | 1,743 | 1,741 | 1.913 |
+| 13 | Ejp0<br>Replay: ordinary → self-play | −120 | −127 to −111 | 33.5% | 3.93M | 9 | 1,754 | 1,748 | 1.868 |
+| 14 | qeu8<br>Replay: ordinary | −164 | −174 to −156 | 28.1% | 3.93M | 14 | 1,676 | 1,679 | 2.029 |
+| 15 | Ejp0r1<br>Replay: ordinary → self-play | −189 | −198 to −181 | 25.2% | 3.93M | 13 | 1,706 | 1,705 | 1.944 |
 
 ## Reading the numbers
 
@@ -352,21 +352,21 @@ We ranked every recorded run by its best mean puzzle score over 10 checkpoints i
 
 | Model | Parameters | What it is | Checkpoint step | File |
 |---|---|---|---|---|
-| relitecyc | 8.27M | Main large network; learning rate cycled, then decayed | 760,000 | `20261011-zlra-elitecyc-latest-step760000.safetensors` |
-| relitecyc_unlik | 8.27M | relitecyc from step 384,964 with a different penalty for moves in lost games (unlikelihood) | 803,000 | `20261123-zlra-elitecyc-unlik-latest-step803000.safetensors` |
-| relitecyc_fp32fix | 8.27M | relitecyc from step 384,964 in 32-bit precision | 451,000 | `20261114-zlra-elitecyc-fp32fix-latest-step451000.safetensors` |
-| relitecyc_anneal | 8.27M | relitecyc from step 384,964 with a quick learning-rate drop; steps count from the branch | 29,000 | `20261025-zlra-elitecyc-anneal-latest-step29000.safetensors` |
-| CE | 1.79M | R-mxrv's network and data from step 0, trained with plain cross-entropy: copy every move alike | 769,000 | `20261222-mxrv-ce-from-init-latest-step769000.safetensors` |
-| relitecyc_hilr | 8.27M | relitecyc from step 384,964 keeping the high learning-rate cycle | 479,000 | `20261109-zlra-elitecyc-hilr-latest-step479000.safetensors` |
-| R-mxrv | 1.79M | Small baseline network; moves weighted by the game's result | 954,000 | `20261201-mxrv-elite-unlik-latest-step954000.safetensors` |
-| lambda 0.95 | 1.79M | R-mxrv from step 500,000; a move is judged by how the position's value changes, about 20 plies ahead | 533,000 | `20261222-mxrv-lambda095-latest-step533000.safetensors` |
-| file_every_block | 2.31M | R-mxrv's network and data plus Engram memory tables after every block | 508,000 | `20261211-mxrv-file-every-block-step0-latest-step508000.safetensors` |
-| lambda 0.8 | 1.79M | As lambda 0.95, but judged over about 5 plies | 528,000 | `20261222-mxrv-lambda08-latest-step528000.safetensors` |
-| lambda 0.9 | 1.79M | As lambda 0.95, but judged over about 10 plies; stopped at 510,463 | 508,000 | `20261222-mxrv-lambda09-latest-step508000.safetensors` |
-| v5 | 8.45M | Older large network, trained on ordinary Lichess games | 645,826 | `20260713-v5cont-resume-replay-step277000.safetensors` |
-| Ejp0 | 3.93M | Self-play run 2, started from a later qeu8 checkpoint; an early champion | 19,974 | `20260727-1-Ejp0-1-step20241-promote-20260809-021726.safetensors` |
-| qeu8 | 3.93M | Older mid-size network, trained on ordinary Lichess games | 725,915 | `20260702-Qeu8-resume3-replay-step550000.safetensors` |
-| Ejp0r1 | 3.93M | Self-play run 1, same start as Ejp0 | 105,033 | `20260727-1-Ejp0-4-step104903-promote-20260808-051503.safetensors` |
+| relitecyc<br>Replay: ordinary → elite | 8.27M | Main large network; learning rate cycled, then decayed | 760,000 | `20261011-zlra-elitecyc-latest-step760000.safetensors` |
+| relitecyc_unlik<br>Replay: ordinary → elite | 8.27M | relitecyc from step 384,964 with a different penalty for moves in lost games (unlikelihood) | 803,000 | `20261123-zlra-elitecyc-unlik-latest-step803000.safetensors` |
+| relitecyc_fp32fix<br>Replay: ordinary → elite | 8.27M | relitecyc from step 384,964 in 32-bit precision | 451,000 | `20261114-zlra-elitecyc-fp32fix-latest-step451000.safetensors` |
+| relitecyc_anneal<br>Replay: ordinary → elite | 8.27M | relitecyc from step 384,964 with a quick learning-rate drop; steps count from the branch | 29,000 | `20261025-zlra-elitecyc-anneal-latest-step29000.safetensors` |
+| CE<br>Replay: elite | 1.79M | R-mxrv's network and data from step 0, trained with plain cross-entropy: copy every move alike | 769,000 | `20261222-mxrv-ce-from-init-latest-step769000.safetensors` |
+| relitecyc_hilr<br>Replay: ordinary → elite | 8.27M | relitecyc from step 384,964 keeping the high learning-rate cycle | 479,000 | `20261109-zlra-elitecyc-hilr-latest-step479000.safetensors` |
+| R-mxrv<br>Replay: elite | 1.79M | Small baseline network; moves weighted by the game's result | 954,000 | `20261201-mxrv-elite-unlik-latest-step954000.safetensors` |
+| lambda 0.95<br>Replay: elite | 1.79M | R-mxrv from step 500,000; a move is judged by how the position's value changes, about 20 plies ahead | 533,000 | `20261222-mxrv-lambda095-latest-step533000.safetensors` |
+| file_every_block<br>Replay: elite | 2.31M | R-mxrv's network and data plus Engram memory tables after every block | 508,000 | `20261211-mxrv-file-every-block-step0-latest-step508000.safetensors` |
+| lambda 0.8<br>Replay: elite | 1.79M | As lambda 0.95, but judged over about 5 plies | 528,000 | `20261222-mxrv-lambda08-latest-step528000.safetensors` |
+| lambda 0.9<br>Replay: elite | 1.79M | As lambda 0.95, but judged over about 10 plies; stopped at 510,463 | 508,000 | `20261222-mxrv-lambda09-latest-step508000.safetensors` |
+| v5<br>Replay: ordinary | 8.45M | Older large network, trained on ordinary Lichess games | 645,826 | `20260713-v5cont-resume-replay-step277000.safetensors` |
+| Ejp0<br>Replay: ordinary → self-play | 3.93M | Self-play run 2, started from a later qeu8 checkpoint; an early champion | 19,974 | `20260727-1-Ejp0-1-step20241-promote-20260809-021726.safetensors` |
+| qeu8<br>Replay: ordinary | 3.93M | Older mid-size network, trained on ordinary Lichess games | 725,915 | `20260702-Qeu8-resume3-replay-step550000.safetensors` |
+| Ejp0r1<br>Replay: ordinary → self-play | 3.93M | Self-play run 1, same start as Ejp0 | 105,033 | `20260727-1-Ejp0-4-step104903-promote-20260808-051503.safetensors` |
 
 ## Limits
 

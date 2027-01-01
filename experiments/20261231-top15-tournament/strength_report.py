@@ -71,8 +71,9 @@ form = lambda run: f"{shape[run]['blocks']}×{shape[run]['width']}, {size_kernel
 LOSS = {"relitecyc_unlik": "result, unlikelihood", "rmxrv": "result, unlikelihood", "file_every_block": "result, unlikelihood", "mxrv_ce_from_init": "copy every move",
         "mxrv_lambda08": "lambda 0.8", "mxrv_lambda09": "lambda 0.9", "mxrv_lambda095": "lambda 0.95", "Ejp0": "result", "Ejp0r1": "result"}  # the rest: result, complement
 loss = lambda run: LOSS.get(run, "result, complement")
-DATA = {"v5": "ordinary", "qeu8": "ordinary", "Ejp0": "ordinary → self-play", "Ejp0r1": "ordinary → self-play"}
-data = lambda run: DATA.get(run, "ordinary → strong" if run.startswith("relitecyc") else "strong")
+DATA = {"v5": "Replay: ordinary", "qeu8": "Replay: ordinary", "Ejp0": "Replay: ordinary → self-play", "Ejp0r1": "Replay: ordinary → self-play"}
+data = lambda run: DATA.get(run, "Replay: ordinary → elite" if run.startswith("relitecyc") else "Replay: elite")
+label = lambda r: f"{r['name']}\n{data(r['run'])}"  # a model's name with how it was trained under it
 
 
 def at_step(run, step):
@@ -291,7 +292,7 @@ GROUPS = [  # how the 15 split by each part: title, rows of (label, test on the 
     ("Parameters", [("1.79–2.31M", lambda r: shape[r]["parameters"] < 3e6), ("3.93M", lambda r: 3e6 < shape[r]["parameters"] < 5e6), ("8.27–8.45M", lambda r: shape[r]["parameters"] > 5e6)]),
     ("Block design", [("SiLU, no SE, no ReZero", lambda r: shape[r]["activation"] == "silu"), ("ReLU, SE and ReZero", lambda r: shape[r]["activation"] == "relu")]),
     ("Error function", [("Copy every move (CE)", lambda r: "copy" in loss(r)), ("Game result", lambda r: loss(r).startswith("result")), ("Value change (lambda)", lambda r: "lambda" in loss(r))]),
-    ("Training games", [("Ends on strong players", lambda r: "strong" in data(r)), ("Ordinary Lichess only", lambda r: data(r) == "ordinary"), ("Ends on self-play", lambda r: "self-play" in data(r))]),
+    ("Training games", [("Ends on elite games", lambda r: "elite" in data(r)), ("Ordinary Lichess only", lambda r: data(r) == "Replay: ordinary"), ("Ends on self-play", lambda r: "self-play" in data(r))]),
 ]
 for title, rows in GROUPS:
     assert all(sum(f(r["run"]) for _, f in rows) == 1 for r in runs), title
@@ -334,11 +335,11 @@ def shape_chart(at):
 # ---- tables and text -----------------------------------------------------------------------------------------------
 def table(head, rows, text_columns=1): return ("table", head, rows, text_columns)
 main = table(["#", "Model", "Elo", "95% range", "Score", "Parameters", "Puzzle rank", "Best puzzle pElo", "Checkpoint pElo", "Checkpoint NLL"],
-             [[r["rank"], r["name"], num(r["elo"]), f"{num(r['low'])} to {num(r['high'])}", f"{r['score']}%", f"{r['size']:.2f}M", r["puzzle"], f"{r['best']:,.0f}", f"{r['pelo']:,.0f}", f"{r['nll']:.3f}"] for r in runs], 2)
-what = table(["Model", "Parameters", "What it is", "Checkpoint step", "File"], [[r["name"], f"{r['size']:.2f}M", r["what"], f"{r['step']:,}", f"`{r['file']}`"] for r in runs], 5)
+             [[r["rank"], label(r), num(r["elo"]), f"{num(r['low'])} to {num(r['high'])}", f"{r['score']}%", f"{r['size']:.2f}M", r["puzzle"], f"{r['best']:,.0f}", f"{r['pelo']:,.0f}", f"{r['nll']:.3f}"] for r in runs], 2)
+what = table(["Model", "Parameters", "What it is", "Checkpoint step", "File"], [[label(r), f"{r['size']:.2f}M", r["what"], f"{r['step']:,}", f"`{r['file']}`"] for r in runs], 5)
 yes = {"none": "none", "scale_and_bias": "scale and bias", "attenuate_only": "scale only", True: "yes", False: "no", "silu": "SiLU", "relu": "ReLU", "leaky_relu": "leaky ReLU"}
-made = table(["Model", "Parameters", "Elo", "Blocks", "Width", "Kernel", "Stem", "SE", "ReZero", "Activation", "Planes", "Error function", "Games"],
-             [[r["name"], f"{r['size']:.2f}M", num(r["elo"]), a["blocks"], a["width"], size_kernel(r["run"]), f"{a['stem']}×{a['stem']}", yes[a["se"] != "none"], yes[a["rezero"]], yes[a["activation"]], a["planes"][5:], loss(r["run"]), data(r["run"])] for r in runs for a in [shape[r["run"]]]])
+made = table(["Model", "Parameters", "Elo", "Blocks", "Width", "Kernel", "Stem", "SE", "ReZero", "Activation", "Planes", "Error function"],
+             [[label(r), f"{r['size']:.2f}M", num(r["elo"]), a["blocks"], a["width"], size_kernel(r["run"]), f"{a['stem']}×{a['stem']}", yes[a["se"] != "none"], yes[a["rezero"]], yes[a["activation"]], a["planes"][5:], loss(r["run"])] for r in runs for a in [shape[r["run"]]]])
 unique = {}
 for run, a in shape.items():
     if run in by or any(run in names for names in rated.values()): unique.setdefault((form(run), a["stem"], a["parameters"]), (run, []))[1].append(by[run]["name"] if run in by else run)
@@ -350,7 +351,7 @@ effects = table(["Part", "With", "Against", "Parameters", "Steps", "Score", "Elo
 def shape_table(at): return table(["Shape", "Run", "Blocks", "Width", "Kernel", "Stem", "Parameters", "Step", "Elo", "95% range", "Puzzle pElo"],
     [[form(run), run, a["blocks"], a["width"], size_kernel(run), f"{a['stem']}×{a['stem']}", million(run), f"{step_of[at, run]:,}", num(e), f"±{d:.0f}", f"{at_step(run, step_of[at, run]):,.0f}"] for run, (e, d) in sorted(rated[at].items(), key=lambda kv: -kv[1][0]) for a in [shape[run]]], 2)
 changed = table(["Change", "Match", "Parameters", "Games", "Score", "Elo", "95% range", "Puzzle pElo change"], [[n, s, sizes(n), f"{m['games']:,}", pct(m["score"]), num(m["elo"]), f"{num(m['elo_low'])} to {num(m['elo_high'])}", num(p)] for n, s, m, p, _ in CHANGES], 3)
-fish = table(["Model", "Parameters"] + [t for _, t in STOCKFISH], [[r["name"], f"{r['size']:.2f}M"] + [pct(sf[r["run"], l]["score"]) for l, _ in STOCKFISH] for r in runs])
+fish = table(["Model", "Parameters"] + [t for _, t in STOCKFISH], [[label(r), f"{r['size']:.2f}M"] + [pct(sf[r["run"], l]["score"]) for l, _ in STOCKFISH] for r in runs])
 eleven = table(["Stockfish level", "Games each", "CE", "R-mxrv", "CE's lead in Elo"], [[t, f"{ladder['ce', l]['games']:,}", pct(ladder["ce", l]["score"]), pct(ladder["mxrv", l]["score"]), num(ladder["ce", l]["elo"] - ladder["mxrv", l]["elo"])] for l, t in LADDER])
 cross = ("cross", ["Row's score, %"] + [str(r["rank"]) for r in runs], [[f"{r['rank']} {r['tag']}"] + ["–" if r is o else f"{100 * versus[r['run'], o['run']]:.0f}" for o in runs] for r in runs], 1)
 elo_table = table(["Elo lead", "Expected score"], [[num(e), f"{100 / (1 + 10 ** (-e / 400)):.0f}%"] for e in (0, 25, 50, 100, 200, 400)])
@@ -382,7 +383,7 @@ body = [
     H("What each model is made of"),
     P("Every network has the same plan: a **stem** layer reads the board, a **tower** of blocks does most of the work, and two small **heads** give the move and the expected result. Depth is the number of blocks, width is the number of channels in each block, and the kernel is how many squares across each layer looks."),
     made,
-    P("**SE** (squeeze-and-excitation) lets a block turn channels up or down for the whole board. **ReZero** scales each block's output by a learned number. **Activation** is the bend between layers. **Lambda** losses judge a move by how the position's value changes afterwards. **Result** losses weight a move by the game's outcome; the complement and unlikelihood forms differ in how they push down moves from lost games. For the two self-play runs we did not check which form was used. **Games** are what it trained on: \"strong\" is the Lichess elite set; \"ordinary\" is a month of all Lichess games. **Planes** are the layers of board information the network reads."),
+    P("**SE** (squeeze-and-excitation) lets a block turn channels up or down for the whole board. **ReZero** scales each block's output by a learned number. **Activation** is the bend between layers. **Lambda** losses judge a move by how the position's value changes afterwards. **Result** losses weight a move by the game's outcome; the complement and unlikelihood forms differ in how they push down moves from lost games. For the two self-play runs we did not check which form was used. Under each name is its training. **Replay** learns from recorded human games: \"elite\" is 14.6 million games between strong Lichess players, 2021 to 2025 (corpus op24Gp), and \"ordinary\" is 20.9 million Lichess games from May 2026 (corpus w3aA5b). **Self-play** learns from games the network plays against itself. An arrow means it switched from one to the other. **Planes** are the layers of board information the network reads."),
     H("The 15 models grouped by part"),
     C("components", components(), "Each dot is one model; the upright bar is the group's average, also given at the right. The number in brackets is how many models are in the group."),
     P("**Read this as a description, not a cause.** The parts came in packages: all five three-block networks are also the 9×9 ones, have 8.27M parameters and share one training history, and every ReLU network also has SE, ReZero and older training. The matches in the next two sections separate the parts."),
@@ -496,7 +497,9 @@ def flat_css(c): return re.sub(r"var\(--(\w+)\)", lambda m: c[m[1]], chart_css)
 folder = root / "documentation/model-strength-rankings"
 folder.mkdir(exist_ok=True)
 md = [f"# Model strength rankings (2026-12-31)\n\n**{TITLE}.** {LEAD}\n\nThe same report as a page: `documentation/artifacts/model-strength-rankings.html`. Both are written by `experiments/20261231-top15-tournament/strength_report.py`; edit that, not this file.\n"]
-def md_table(head, rows, n): return "| " + " | ".join(head) + " |\n|" + "".join("---|" if i < n else "---:|" for i in range(len(head))) + "\n" + "\n".join("| " + " | ".join(map(str, r)) + " |" for r in rows) + "\n"
+def md_table(head, rows, n):
+    rows = [[str(v).replace("\n", "<br>") for v in r] for r in rows]
+    return "| " + " | ".join(head) + " |\n|" + "".join("---|" if i < n else "---:|" for i in range(len(head))) + "\n" + "\n".join("| " + " | ".join(map(str, r)) + " |" for r in rows) + "\n"
 for b in body:
     k = b[0]
     if k == "h": md.append(f"## {b[1]}\n")
@@ -514,7 +517,7 @@ for b in body:
 (root / "documentation/model-strength-rankings.md").write_text("\n".join(md))
 
 # ---- page ----------------------------------------------------------------------------------------------------------
-def rich(s): return re.sub(r"`(.+?)`", r"<code>\1</code>", re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", esc(str(s), quote=False)))
+def rich(s): return re.sub(r"\n(.+)", r"<small>\1</small>", re.sub(r"`(.+?)`", r"<code>\1</code>", re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", esc(str(s), quote=False))))
 def html_table(kind, head, rows, n):
     def cell(i, v, first):
         cls = ("name" if i == (1 if head[0] == "#" else 0) else "") if i < n else "n"
@@ -561,7 +564,7 @@ figure{{margin:22px 0 28px}}figcaption{{color:var(--soft);font-size:17px;max-wid
 .scroll{{overflow-x:auto}}.scroll svg{{display:block;width:100%;min-width:600px;height:auto}}
 table{{border-collapse:collapse;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin:18px 0;min-width:min(100%,420px)}}
 th,td{{padding:8px 12px 8px 0;text-align:left;border-bottom:1px solid var(--grid);vertical-align:top}}th{{color:var(--soft);font-weight:600;vertical-align:bottom}}.n{{text-align:right;padding:8px 0 8px 14px;white-space:nowrap}}
-.name{{font-weight:600}}.cross td.n,.cross th.n{{text-align:center;padding:7px 4px;min-width:36px}}.cross .name{{white-space:nowrap}}
+.name{{font-weight:600}}td small{{display:block;white-space:nowrap;font-size:12px;font-weight:400;color:var(--soft)}}.cross td.n,.cross th.n{{text-align:center;padding:7px 4px;min-width:36px}}.cross .name{{white-space:nowrap}}
 td code{{font-size:12px}}code,pre{{font-family:ui-monospace,Menlo,monospace;font-size:14px;overflow-wrap:anywhere}}pre{{overflow-x:auto;border:1px solid var(--grid);padding:14px;overflow-wrap:normal}}
 a:focus-visible,.scroll:focus-visible{{outline:2px solid var(--base);outline-offset:3px}}.hit:hover .dot{{stroke:var(--ink)}}.hit:hover .bar{{opacity:.8}}
 @media(max-width:600px){{table{{font-size:13px}}figcaption::before{{content:"Swipe the chart sideways to see all of it. "}}.scroll .name{{position:sticky;left:0;background:var(--bg);max-width:38vw}}}}
