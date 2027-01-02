@@ -3315,6 +3315,8 @@
           "log": "dcm_log_20270101-230708.txt",
           "label": "fresh start, 2×64 settings",
           "lineage_run_id": "082FAF9A-8712-42C3-BC14-7139CAF2E19B",
+          "segment_id": "6D62A87E-C8A4-4F15-8838-7E0374B0B1B8",
+          "model_id": "20270102-1-79WL",
           "date": "20270101",
           "cumstep_base": 0,
           "games_base": 0,

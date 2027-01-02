@@ -1,0 +1,2 @@
+cum_step,meta_step,segment,elapsed_train_sec,wallclock_iso,ms_per_step,pElo,nll,loss,pLoss,vLoss,legalMass,pIllM,bn1Mean,gNorm,sae2,eff_alpha,pLogit_mean,pLogit_peak,frozen_file,note,wall_sec,games_fed,probe_build,train_step_sec
+1000,1000,0,2597.3,2027-01-01T23:50:44,2485.3,945.9,2.9832,3.9566,3.0799,0.804,0.9273,0.0727,,2.099,,,,,,log-backfill (fast-net); writer test sets (log),2597.3,136698,,
