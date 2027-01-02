@@ -6,6 +6,7 @@ generator lives when there is one. Republishing an artifact means updating its c
 
 | artifact | link | file | source / generator |
 |---|---|---|---|
+| Cross-entropy against R-mxrv (every one of the 1,000 checkpoints to 1,000,000 steps: 10,000-game match, large and wide puzzle sets; the 25,000-game final match; charts) | https://claude.ai/artifact/6vXKf7MSAxswKVEiLG6PDB | `cross-entropy-vs-mxrv.html` | `python3 experiments/20261222-move-credit-signal/results_page.py` |
 | Model strength rankings (15 best runs against each other and Stockfish; breakdowns by depth, width, kernel, loss and other parts; surprises, lessons) | https://claude.ai/artifact/LtGZW46CASvXEM3t8fcisL | `model-strength-rankings.html` | `python3 experiments/20261231-top15-tournament/strength_report.py` (also writes `documentation/model-strength-rankings.md`) |
 | R-mxrv 782k Ablation Map 4 (every site, large set: 90,378 puzzles, zero and mean, 6,217 passes) | https://claude.ai/artifact/QxAcfeXf8a5yyVFFpu7w9c | `ablation-map4-782k-large/index.html` + `data.json` | `scripts/dcm_ablation_report.py ~/Library/Application\ Support/DrewsChessMachine/Ablation/map4-782k-large --out <folder>` |
 | File-every-block 80k Ablation Map (every unit incl. 5 Engram branches, heads and gates; wide set, zero and mean) | https://claude.ai/artifact/HSPR4Kj7SBzzZMSqyAwKcD | `ablation-map3-feb-80k-wide/index.html` + `data.json` | `scripts/dcm_ablation_report.py ~/Library/Application\ Support/DrewsChessMachine/Ablation/map3-feb-80k-wide --out <folder>` |

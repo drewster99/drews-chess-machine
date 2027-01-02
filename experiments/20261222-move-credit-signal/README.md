@@ -840,3 +840,6 @@ The 95% ranges are over the 5,000 openings, each opening's score averaged over t
 - **Time:** the last 6,000 steps shared the GPU with `20270101-1blk128-matched`, so their step times are not comparable.
 - **25,000 games at 1,000,000** (owner, 2027-01-02; 12,500 openings, each twice with colors swapped; `matches-step1000000-25000games.jsonl`):
   11,692 won, 7,547 drawn, 5,761 lost, 61.9%, +84 Elo (+80 to +88).
+- **Every checkpoint on one page:** `documentation/artifacts/cross-entropy-vs-mxrv.html` (written by `python3 results_page.py`; artifact https://claude.ai/artifact/6vXKf7MSAxswKVEiLG6PDB).
+- **Raw records:** the three complete session logs are in `logs/` (Git LFS), the trainer's own rows in `results-ce-from-init*.json` and `train-ce-from-init*.stdout`; every
+  game's moves are in the match files in `~/Library/Application Support/DrewsChessMachine/Matches/` (this Mac only). Segment 1 has no results file: the restart ended it.
