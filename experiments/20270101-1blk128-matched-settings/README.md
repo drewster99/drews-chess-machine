@@ -1,7 +1,7 @@
 # 2027-01-01: one block of 128 channels again, with the two-block run's settings
 
-**Status:** running since 2027-01-01 23:07 EST, to step 120,000. It started beside `ce-from-init` on the same GPU, so its step times
-from that stretch are not comparable with a run alone.
+**Status:** stopped by the owner on 2027-01-02 01:03 EST, just after its save at step 3,000. It never reached a step where the comparison means
+anything, so the question below is still open. It had started 2027-01-01 23:07 EST beside `ce-from-init` on the same GPU.
 
 ## Question
 

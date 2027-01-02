@@ -101,9 +101,9 @@
       "on_target": "Stops by itself at its step limit; then puzzles and games against R-mxrv at the same steps, write-up, report."
     },
     "qeu8b1128_matched": {
-      "state": "run",
+      "state": "stopped",
       "target_step": 120000,
-      "order": "Owner 2027-01-01: \"pick one of them and rerun it with identical hyper params\"; then \"Start it now. don't wait\": started 2027-01-01 23:07 EST beside mxrv_ce_from_init. Pauses on battery (only ce-from-init is exempt).",
+      "order": "Owner 2027-01-01: \"pick one of them and rerun it with identical hyper params\"; then \"Start it now. don't wait\": started 2027-01-01 23:07 EST beside mxrv_ce_from_init. Pauses on battery (only ce-from-init is exempt). Owner 2027-01-02: \"stop the 1x128 rerun and any 2x64 rerun\": stopped 2027-01-02 01:03 EST, last save 3,000. Do not restart without the owner, and start no 2x64 rerun.",
       "launcher": "experiments/20270101-1blk128-matched-settings/launch.sh",
       "on_target": "Stops by itself at 120,000. Compare with qeu8 (2 x 64) at 41,000 and 120,000 by head-to-head games and puzzles, and with the old qeu8b1128; write-up, report."
     }

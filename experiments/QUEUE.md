@@ -8,7 +8,6 @@ conversation.
 
 | started | experiment | ends (est.) |
 |---|---|---|
-| running since 2027-01-01 23:07 | 1 x 128 network with the 2 x 64 run's settings (`20270101-1blk128-matched-settings/`; owner: "pick one of them and rerun it with identical hyper params"): momentum 0.93, weight decay 0.00025, build 3256, to step 120,000; started beside `ce-from-init` (owner: "Start it now. don't wait") | about 1 day |
 | 2026-12-10 09:40 | Early rays-tall segment 1: exact resume of the owner stop at 90,624 with `engram_table_lr_multiplier` 250 (was 1.0; owner 2026-12-10), build DCM-2898 (2896 + the multiplier range raised to 0…1000), to trainer step 1,000,000; `20261209-mxrv-early-rays-tall/launch-seg1.sh`, log `dcm_log_20261210-094009.txt` |
 | 2026-12-10 09:39 | Rays-file segment 1: exact resume of the owner stop at 59,663 with `engram_table_lr_multiplier` 250 (was 1.0; owner 2026-12-10), build DCM-2898, to trainer step 1,000,000; `20261209-mxrv-rays-file/launch-seg1.sh`, log `dcm_log_20261210-093920.txt` |
 | 2026-12-09 21:21 | R-mxrv-b1024: R-mxrv from step 0, every setting the same except `training_batch_size` 1024 (owner request); DCM-2701, seed 7039237889981393104, to trainer step 1,000,000; `20261209-mxrv-b1024/launch.sh`, log `dcm_log_20261209-212120.txt`; **stopped by the owner 2026-12-09 ~22:35 at 9,365** | stopped |
@@ -41,6 +40,7 @@ R-replay stopped at trainer step 86,398 (2026-10-11, SIGINT save; branched to R-
 
 ## Finished
 
+- 2027-01-01 → 2027-01-02 — **1 x 128 network with the 2 x 64 run's settings** (`20270101-1blk128-matched-settings/`): stopped by the owner at step 3,000 of 120,000; no result.
 - 2026-12-24 → 2027-01-02 — **Plain cross-entropy from R-mxrv's untrained start, to 1,000,000** (`20261222-move-credit-signal/`, run `ce-from-init`, E-0035): R-mxrv's start model, seed and batches, only the policy loss differs; 10,000 games at each of 1,000 checkpoints, all won. +171 Elo over the first 100,000 steps, +93 over the last; puzzle rating level since about 600,000, NLL better throughout. Open for the owner: which loss corpus replay uses.
 - 2026-12-31 — **Which signal finds bad moves in self-play games?** (`20261231-selfplay-signal/`, E-0037): value change beats the final result for human-trained networks (CE 0.084 → 0.244, relitecyc 0.190 → 0.487); neither works for the network trained by self-play from scratch.
 - 2026-12-31 — **The 15 best recorded runs against each other and Stockfish** (`20261231-top15-tournament/`, `20261231-stockfish-ladder/`, E-0036): owner request; relitecyc family first, plain cross-entropy fifth with 1.79M parameters, λ 0.8 tenth despite second place on puzzles.
