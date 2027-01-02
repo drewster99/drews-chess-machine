@@ -13,7 +13,8 @@ head at 550,000. **From step 0 (owner, 2026-12-24: "yes but start from mxrv's in
 cross-entropy from R-mxrv's saved untrained model to 100,000, started 2026-12-24 07:43; R-mxrv's own first 100,000 steps are the
 control. **At 100,000 (2026-12-25):** ahead of R-mxrv at every checkpoint, on average +96 pElo and +170 Elo (+168 to +172), so the
 run from step 0 that section 7 asks for agrees with the fork in games. The owner extended it to 1,000,000 (exact resume, started
-2026-12-25 00:17). The owner has not yet chosen the loss for corpus replay. Phase 5 (self-play) still needs its own go-ahead.
+2026-12-25 00:17). **At 1,000,000 (2027-01-02):** it won the 10,000-game match at all 1,000 checkpoints, +93 Elo over the last
+100,000 steps, with puzzle ratings level since about 600,000. The owner has not yet chosen the loss for corpus replay. Phase 5 (self-play) still needs its own go-ahead.
 
 ## 1. The idea
 

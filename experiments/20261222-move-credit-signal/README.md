@@ -3,7 +3,7 @@
 **Status (2026-12-23):** the signal measurement and both training arms are done; the decision is the owner's (see "Both arms
 finished"). Follow-up arms: `lambda09`, stopped by the owner at 510,463, and `lambda095`, finished
 2026-12-24: ahead of R-mxrv on both measures, by little in games (section "lambda095 finished"). `ce-from-init`, plain cross-entropy from trainer step 0: at 100,000 steps
-+96 pElo and +170 Elo against R-mxrv; **running on to 1,000,000 since 2026-12-25 00:17** (last section). Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
++96 pElo and +170 Elo against R-mxrv; **finished at 1,000,000 on 2027-01-02 00:46 EST**: +93 Elo over the last 100,000 steps, level on puzzle rating, better on NLL (last section). Plan: `documentation/plans-active/MOVE_CREDIT_SIGNAL_PLAN.md`.
 
 ## Question
 
@@ -398,7 +398,7 @@ python3 play_tau_matches.py DCM-3245-87a823ab --pairs lambda095-vs-rmxrv,uniform
   --levels flat0.5,bot0.11,selfplay0.2
 ```
 
-### Plain cross-entropy from R-mxrv's untrained start (100,000 reached 2026-12-25, running on to 1,000,000)
+### Plain cross-entropy from R-mxrv's untrained start (100,000 reached 2026-12-25, 1,000,000 on 2027-01-02)
 
 - **Question:** does plain cross-entropy also beat R-mxrv's loss when it trains from step 0? The arms above all started from a trained network. The plan (section 7) asks for this before a loss becomes the default for corpus replay.
 - **Owner, 2026-12-24:** "yes but start from mxrv's init".
@@ -807,3 +807,34 @@ and its lead is shrinking on both measures:
 - **Interruption:** the Mac went to battery on 2026-12-29 07:33 EST; the trainer was frozen at step 704,520 and ended with the macOS update's
   restart on 2026-12-30 01:32 EST. The last save is step 704,000, so 520 steps are trained again. Segment 2 (`run_ce_from_init_seg2.sh`), an exact
   resume of that save, started 2026-12-30 11:47 EST on macOS 27.3.1; its first batch hash (704,100) equals R-mxrv's.
+
+#### Finished at 1,000,000 (2027-01-02 00:46 EST)
+
+The run ended at its step limit with no health alarm, no GPU fault and no failed save. Its batches equal R-mxrv's at all 10,000 logged
+steps (`scripts/compare_batch_hashes.py`). All 1,000 checkpoints were scored on the large puzzle set and played 10,000 games against
+R-mxrv at the same step (ten million games).
+
+| steps | pElo: R-mxrv | ce-from-init | difference | checkpoints where CE is ahead on pElo | NLL: R-mxrv | ce-from-init | difference | games: won / drawn / lost | score | Elo | 95% range |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1,000–100,000 | 1,242.3 | 1,338.7 | +96.4 | 100 of 100 | 2.372 | 2.191 | -0.181 | 556975 / 341403 / 101622 | 72.8% | +171 | +170 to +171 |
+| 101,000–200,000 | 1,468.2 | 1,531.6 | +63.4 | 97 of 100 | 1.934 | 1.790 | -0.143 | 556261 / 285155 / 158584 | 69.9% | +146 | +146 to +147 |
+| 201,000–300,000 | 1,544.8 | 1,580.9 | +36.1 | 90 of 100 | 1.815 | 1.698 | -0.116 | 531089 / 287586 / 181325 | 67.5% | +127 | +126 to +128 |
+| 301,000–400,000 | 1,598.8 | 1,615.4 | +16.6 | 76 of 100 | 1.732 | 1.636 | -0.096 | 513526 / 287721 / 198753 | 65.7% | +113 | +112 to +114 |
+| 401,000–500,000 | 1,624.8 | 1,636.3 | +11.6 | 60 of 100 | 1.697 | 1.602 | -0.095 | 504585 / 291769 / 203646 | 65.0% | +108 | +107 to +109 |
+| 501,000–600,000 | 1,641.1 | 1,650.3 | +9.1 | 50 of 100 | 1.678 | 1.578 | -0.099 | 498135 / 293156 / 208709 | 64.5% | +104 | +103 to +104 |
+| 601,000–700,000 | 1,663.3 | 1,660.8 | -2.5 | 42 of 100 | 1.643 | 1.557 | -0.086 | 488854 / 295904 / 215242 | 63.7% | +98 | +97 to +98 |
+| 701,000–800,000 | 1,668.7 | 1,666.4 | -2.3 | 37 of 100 | 1.636 | 1.548 | -0.088 | 485513 / 296991 / 217496 | 63.4% | +95 | +95 to +96 |
+| 801,000–900,000 | 1,680.4 | 1,672.8 | -7.6 | 28 of 100 | 1.624 | 1.540 | -0.084 | 484383 / 299659 / 215958 | 63.4% | +96 | +95 to +96 |
+| 901,000–1,000,000 | 1,688.3 | 1,684.6 | -3.7 | 34 of 100 | 1.613 | 1.518 | -0.096 | 480963 / 298885 / 220152 | 63.0% | +93 | +92 to +93 |
+| 1,000–1,000,000 | 1,582.1 | 1,603.8 | +21.7 | 614 of 1,000 | 1.774 | 1.666 | -0.108 | 5100284 / 2978229 / 1921487 | 65.9% | +114 | +114 to +115 |
+
+The 95% ranges are over the 5,000 openings, each opening's score averaged over the block's matches first.
+
+- **Games:** plain cross-entropy wins all 1,000 matches. The lead shrinks from +171 Elo in the first 100,000 steps to +98 in the
+  seventh, and is +95, +96 and +93 in the last three. At 1,000,000: 62.3%, +87 Elo (+82 to +93).
+- **Puzzle rating:** level from about 600,000 on; R-mxrv is ahead by 2 to 8 pElo per block. At 1,000,000: 1,693.5 against 1,703.0.
+- **NLL:** better than R-mxrv's in every block, and at 973 of the 1,000 checkpoints. At 1,000,000: 1.498 against 1.605.
+- **What it means:** with this network and corpus, copying every move makes the stronger player, and the puzzle rating does not show it.
+- **Limits:** one seed, one architecture, one corpus of strong human games. The ranges do not cover how much a second training run would
+  differ. It says nothing about self-play, where plain cross-entropy would teach the network to copy itself.
+- **Time:** the last 6,000 steps shared the GPU with `20270101-1blk128-matched`, so their step times are not comparable.

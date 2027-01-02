@@ -94,9 +94,9 @@
       "on_target": "Stops by itself at its step limit; then puzzles and games over 521,000-550,000 against R-mxrv, lambda08 and uniform, and over 501,000-510,000 against lambda09, write-up, report."
     },
     "mxrv_ce_from_init": {
-      "state": "run",
+      "state": "stopped",
       "target_step": 1000000,
-      "order": "Owner 2026-12-24: \"yes but start from mxrv's init\" (plain cross-entropy from step 0 to 100,000). Starts from R-mxrv's saved untrained model with R-mxrv's seed; policy_move_credit 2, policy_loss_weight 1, everything else R-mxrv's. Started 2026-12-24 07:43 by run_ce_from_init.sh; reached 100,000 on 2026-12-25 00:13 (step_limit_reached). Owner 2026-12-25: \"keep this training run going to 1 million\": segment 1, exact resume from the 100,000 save, started 2026-12-25 00:17. Segment 1 was frozen on battery at 704,520 (2026-12-29 07:33 EST) and ended with the macOS update restart of 2026-12-30 01:32 EST; segment 2, exact resume from the 704,000 save. Owner 2026-12-30, on battery: \"continue it, get it done\": this run may train on battery (pause_training_on_battery.py --allow); other runs still pause.",
+      "order": "Owner 2026-12-24: \"yes but start from mxrv's init\" (plain cross-entropy from step 0 to 100,000). Starts from R-mxrv's saved untrained model with R-mxrv's seed; policy_move_credit 2, policy_loss_weight 1, everything else R-mxrv's. Started 2026-12-24 07:43 by run_ce_from_init.sh; reached 100,000 on 2026-12-25 00:13 (step_limit_reached). Owner 2026-12-25: \"keep this training run going to 1 million\": segment 1, exact resume from the 100,000 save, started 2026-12-25 00:17. Segment 1 was frozen on battery at 704,520 (2026-12-29 07:33 EST) and ended with the macOS update restart of 2026-12-30 01:32 EST; segment 2, exact resume from the 704,000 save. Owner 2026-12-30, on battery: \"continue it, get it done\": this run may train on battery (pause_training_on_battery.py --allow); other runs still pause. Reached 1,000,000 on 2027-01-02 00:46 EST (step_limit_reached); finished, nothing to restart.",
       "launcher": "experiments/20261222-move-credit-signal/run_ce_from_init_seg2.sh",
       "on_target": "Stops by itself at its step limit; then puzzles and games against R-mxrv at the same steps, write-up, report."
     },
