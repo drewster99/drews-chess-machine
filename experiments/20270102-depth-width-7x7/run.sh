@@ -1,5 +1,5 @@
 #!/bin/zsh
-# run.sh <4x64|1x128> : mint one arm's untrained model, then train it from step 0 to trainer step 120,000.
+# run.sh <4x64|1x128> : mint one arm's untrained model, then train it from step 0 to trainer step 300,000.
 # Both arms use the same parameters, corpus and run seed, so their [BATCH-HASH] lines must be equal. Only the shape differs.
 # Run one arm at a time: step times are part of the result. Plan and expected numbers: README.md.
 set -eu
@@ -29,4 +29,4 @@ fi
 grep -q "($params params)" $X/new-model-$arm.log || { print -u2 "parameter count is not $params; see new-model-$arm.log"; exit 1; }
 exec caffeinate -i "$bin" --replay-corpus 20260704-215145-op24Gp --start-model "$init" --seed $seed \
   --parameters $X/parameters.json --out-model "$latest" --enumerate-checkpoints \
-  --epochs 7 --training-step-limit 120000 --output $X/results-$arm.json > $X/train-$arm.stdout 2>&1
+  --epochs 7 --training-step-limit 300000 --output $X/results-$arm.json > $X/train-$arm.stdout 2>&1

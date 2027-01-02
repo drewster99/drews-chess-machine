@@ -1,6 +1,6 @@
 # Depth vs width with 7×7 convs: 4 blocks @64 vs 1 block @128
 
-**Status:** planned, not started.
+**Status:** ordered by the owner (unlikelihood loss, elite corpus, 300,000 steps each unless told otherwise, 10,000 games at every 1,000 steps); not started.
 
 ## Question
 
@@ -24,28 +24,28 @@ Shared: basic25 input, pre-activation SiLU, no SE, no ReZero, plain-add skip, La
 
 ## Training, the same for both
 
-- `parameters.json` is a copy of `../20261222-move-credit-signal/parameters-ce-from-init.json`: batch 4096, LR cycling 0.002–0.02 every 10,000 steps, momentum 0.9, weight decay 0.0003, policy loss plain cross-entropy (`policy_move_credit` 2).
-- Plain cross-entropy does not use the value head to weight moves, so a value-head problem cannot distort the policy targets. It beat R-mxrv's loss by 170 Elo at 100,000 steps (E-0035).
-- Elite corpus `20260704-215145-op24Gp`, run seed 7039237889981393104, build 3234, to trainer step 120,000. These match `mxrv_ce_from_init` (5×128, 3×3, 1.79M), which serves as a reference.
+- `parameters.json` is R-mxrv's (`../20261201-mxrv-5x3x3-elite/parameters.json`) with `policy_move_credit` 0 stated, so a saved setting cannot change it: batch 4096, LR cycling 0.002–0.02 every 10,000 steps, momentum 0.9, weight decay 0.0003, `negative_advantage_policy_loss` 2 (unlikelihood).
+- This loss weights each move by game result minus predicted value, so the value head affects policy training. Watch both value heads.
+- Elite corpus `20260704-215145-op24Gp`, run seed 7039237889981393104, build 3234, to trainer step 300,000. Settings, seed and corpus match R-mxrv (`rmxrv`, 5×128, 3×3, 1.79M; build 2701), which serves as a reference.
 
 ## Steps
 
-1. Wait for `mxrv_ce_from_init` to reach 1,000,000; `run.sh` refuses to start beside another replay.
-2. `./run.sh 4x64`, then `./run.sh 1x128`. Each stops if the minted model's parameter count is not the one above.
+1. `./run_all.sh` waits for any running corpus replay to end, trains 4×64, then 1×128, and plays each match as soon as both files for a step exist. Each arm stops if its minted parameter count is not the one above.
+2. Once it starts, add both runs to `registry.json` and `run_orders.json`.
 3. Check that the runs trained on the same batches: `scripts/compare_batch_hashes.py` on the two session logs.
-4. `./match.sh`: 2,000 games at 20,000, 60,000 and 120,000 steps. Also compare puzzle results, value-head health and step time.
+4. Results: `matches.jsonl`, one line per step (10,000 games: 5,000 held-out openings, both colors, first choice). Also compare puzzle results and value-head health.
 
-## Reading the result (4×64 against 1×128 at 120,000)
+## Reading the result (4×64 against 1×128 at 300,000)
 
 | Result | Meaning |
 |---|---|
-| One side ahead by 25 Elo or more, with the range clear of 0 | That shape wins at this size. Repeat with a second seed before building on it. |
+| One side ahead by 25 Elo or more over the last LR cycle (290,000–300,000) | That shape wins at this size. Repeat with a second seed before building on it. |
 | Anything else | Unproven: train both again with a second seed. |
 
-The only measurement of noise between training runs is 11 Elo, from one pair, hence the 25.
+The only measurement of noise between training runs is 11 Elo, from one pair, hence the 25. More games or checkpoints do not reduce that noise.
 
 ## Limits
 
 - One seed each.
 - Reach is close, not equal: 1×128 only just spans the board, 4×64 does so several times over.
-- Equal steps are not equal time. Report Elo at equal training hours as well if the step times differ.
+- Equal steps are not equal time. The matches share the GPU with 1×128 only, so measure step time separately with `--train-variant-benchmark`, not from the run logs.
