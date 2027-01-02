@@ -143,6 +143,9 @@ if which=="mxrv_lambda09": replay(*registry_run("mxrv_lambda09"), compare=("R-mx
 if which=="mxrv_lambda095": replay(*registry_run("mxrv_lambda095"), compare=("R-mxrv",*registry_run("rmxrv"),"mxrv"))
 if which=="mxrv_ce_from_init": replay(*registry_run("mxrv_ce_from_init"), compare=("R-mxrv",*registry_run("rmxrv"),"mxrv"))
 if which=="k15": replay(*registry_run("k15"), compare=("R-mxrv",*registry_run("rmxrv"),"mxrv"))
+# The 2x64 run is compared over its first segment only (to 41,407): after that it was restarted from game 0 twice, and its
+# checkpoint names count each segment's own steps.
+if which=="qeu8b1128_matched": replay(*registry_run("qeu8b1128_matched"), compare=("2x64",["dcm_log_20260702-095124.txt"],"Models/20260702-Qeu8-step*.safetensors","qeu8"))
 if which=="unlik": replay(["dcm_log_20261122-235822.txt","dcm_log_20261124-181200.txt","dcm_log_20261126-155001.txt","dcm_log_20261127-192648.txt", "dcm_log_20261130-140213.txt"],"Models/20261123-zlra-elitecyc-unlik-latest-step*.safetensors")
 if which=="anneal": replay("dcm_log_20261025-142424.txt","Models/20261025-zlra-elitecyc-anneal-latest-step*.safetensors")
 if which=="elitefresh": replay(["dcm_log_20261012-153151.txt","dcm_log_20261014-201112-2.txt","dcm_log_20261017-145133.txt","dcm_log_20261017-201253-2.txt","dcm_log_20261017-235728-2.txt","dcm_log_20261018-142539.txt","dcm_log_20261018-190000.txt","dcm_log_20261019-230141.txt","dcm_log_20261023-072631.txt","dcm_log_20261024-224808-3.txt","dcm_log_20261028-213703.txt","dcm_log_20261029-230847.txt","dcm_log_20261101-193002.txt"],"Models/20261012-zlra-elitefresh-latest-step*.safetensors")
