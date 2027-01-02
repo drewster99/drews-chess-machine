@@ -838,3 +838,5 @@ The 95% ranges are over the 5,000 openings, each opening's score averaged over t
 - **Limits:** one seed, one architecture, one corpus of strong human games. The ranges do not cover how much a second training run would
   differ. It says nothing about self-play, where plain cross-entropy would teach the network to copy itself.
 - **Time:** the last 6,000 steps shared the GPU with `20270101-1blk128-matched`, so their step times are not comparable.
+- **25,000 games at 1,000,000** (owner, 2027-01-02; 12,500 openings, each twice with colors swapped; `matches-step1000000-25000games.jsonl`):
+  11,692 won, 7,547 drawn, 5,761 lost, 61.9%, +84 Elo (+80 to +88).
