@@ -3325,6 +3325,62 @@
           "device": "M5 Max"
         }
       ]
+    },
+    "dw7_4x64": {
+      "label": "depth-width 4 blocks 7×7 @64 — unlikelihood — 1.71M",
+      "color": "#d95f02",
+      "n_blocks": 4,
+      "params": 1708495,
+      "arch_summary": "Depth vs width at equal size: 4 block(s) of 7×7 at 64 channels, one of two arms (4×64, 1×128) trained together on the same batches with R-mxrv's settings (LR cycling 0.002–0.02, unlikelihood loss). Build 3234, seed 7039237889981393104, to 300,000. The arms share the GPU with each other and the matches, so the time axis is not a solo speed. experiments/20270102-depth-width-7x7/README.md.",
+      "arch_stem": "basic25 → stem 3×3→64",
+      "arch_blocks": "4× @64, 7×7+7×7, no SE, SiLU/pre, no ReZero, clean_add, LN-out",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(16→FC64) · SiLU heads · fp32 policy tail",
+      "out_model": "20270102-depth-width-7x7-4x64-latest.safetensors",
+      "frozen_glob": "20270102-depth-width-7x7-4x64-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20270102-012805.txt",
+          "label": "fresh start",
+          "lineage_run_id": "D9F3102C-C0A3-4AFE-B382-05E9FDD8E7E2",
+          "segment_id": "032B546B-DF8B-4428-BD63-58030D1B809E",
+          "model_id": "20270102-4-guRV",
+          "date": "20270102",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
+    },
+    "dw7_1x128": {
+      "label": "depth-width 1 block 7×7 @128 — unlikelihood — 1.73M",
+      "color": "#7570b3",
+      "n_blocks": 1,
+      "params": 1731343,
+      "arch_summary": "Depth vs width at equal size: 1 block(s) of 7×7 at 128 channels, one of two arms (4×64, 1×128) trained together on the same batches with R-mxrv's settings (LR cycling 0.002–0.02, unlikelihood loss). Build 3234, seed 7039237889981393104, to 300,000. The arms share the GPU with each other and the matches, so the time axis is not a solo speed. experiments/20270102-depth-width-7x7/README.md.",
+      "arch_stem": "basic25 → stem 3×3→128",
+      "arch_blocks": "1× @128, 7×7+7×7, no SE, SiLU/pre, no ReZero, clean_add, LN-out",
+      "arch_heads": "policy intermediate_conv (128) · value WDL(16→FC64) · SiLU heads · fp32 policy tail",
+      "out_model": "20270102-depth-width-7x7-1x128-latest.safetensors",
+      "frozen_glob": "20270102-depth-width-7x7-1x128-latest-step*-frozen.safetensors",
+      "trainset": "elite-2021_2025",
+      "segments": [
+        {
+          "log": "dcm_log_20270102-012803.txt",
+          "label": "fresh start",
+          "lineage_run_id": "19029776-2887-45DC-96D5-BB203DEF77BF",
+          "segment_id": "351B9C9A-03B7-466B-905C-73CF2B51DE44",
+          "model_id": "20270102-4-8xde",
+          "date": "20270102",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
     }
   },
   "excluded_lineage_runs": {
