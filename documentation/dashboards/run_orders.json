@@ -99,6 +99,13 @@
       "order": "Owner 2026-12-24: \"yes but start from mxrv's init\" (plain cross-entropy from step 0 to 100,000). Starts from R-mxrv's saved untrained model with R-mxrv's seed; policy_move_credit 2, policy_loss_weight 1, everything else R-mxrv's. Started 2026-12-24 07:43 by run_ce_from_init.sh; reached 100,000 on 2026-12-25 00:13 (step_limit_reached). Owner 2026-12-25: \"keep this training run going to 1 million\": segment 1, exact resume from the 100,000 save, started 2026-12-25 00:17. Segment 1 was frozen on battery at 704,520 (2026-12-29 07:33 EST) and ended with the macOS update restart of 2026-12-30 01:32 EST; segment 2, exact resume from the 704,000 save. Owner 2026-12-30, on battery: \"continue it, get it done\": this run may train on battery (pause_training_on_battery.py --allow); other runs still pause.",
       "launcher": "experiments/20261222-move-credit-signal/run_ce_from_init_seg2.sh",
       "on_target": "Stops by itself at its step limit; then puzzles and games against R-mxrv at the same steps, write-up, report."
+    },
+    "qeu8b1128_matched": {
+      "state": "run",
+      "target_step": 120000,
+      "order": "Owner 2027-01-01: \"pick one of them and rerun it with identical hyper params\"; then \"Start it now. don't wait\": started 2027-01-01 23:07 EST beside mxrv_ce_from_init. Pauses on battery (only ce-from-init is exempt).",
+      "launcher": "experiments/20270101-1blk128-matched-settings/launch.sh",
+      "on_target": "Stops by itself at 120,000. Compare with qeu8 (2 x 64) at 41,000 and 120,000 by head-to-head games and puzzles, and with the old qeu8b1128; write-up, report."
     }
   }
 }

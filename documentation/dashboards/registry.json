@@ -3297,6 +3297,32 @@
           "device": "M5 Max"
         }
       ]
+    },
+    "qeu8b1128_matched": {
+      "label": "qeu8-1blk matched — 1 block 15×15 @128 with the 2×64 run's settings — 7.75M",
+      "color": "#1b9e77",
+      "n_blocks": 1,
+      "params": 7750320,
+      "arch_summary": "The qeu8b1128 network from the same untrained file (20260711-16-VRR4), trained with qeu8's settings: momentum 0.93, weight decay 0.00025, fixed LR 0.01, gradient clip 30, complement cross-entropy. Build 3256 (value-head drift fixed), seed 20270101, to 120,000. Compare with qeu8 at step 41,000. Shared the GPU with mxrv_ce_from_init at the start, so its time axis is not comparable. experiments/20270101-1blk128-matched-settings/README.md.",
+      "arch_stem": "basic30 → stem 7×7→128",
+      "arch_blocks": "1× @128, 15×15+15×15, SE scale+bias/4, ReLU/pre, ReZero cap 0.5, LN-out",
+      "arch_heads": "policy intermediate_conv (pre-conv 512) · value WDL(16→FC64)",
+      "out_model": "20270101-1blk128-matched-latest.safetensors",
+      "frozen_glob": "20270101-1blk128-matched-latest-step*-frozen.safetensors",
+      "trainset": "std-2026-05",
+      "segments": [
+        {
+          "log": "dcm_log_20270101-230708.txt",
+          "label": "fresh start, 2×64 settings",
+          "lineage_run_id": "082FAF9A-8712-42C3-BC14-7139CAF2E19B",
+          "date": "20270101",
+          "cumstep_base": 0,
+          "games_base": 0,
+          "elapsed_base_sec": 0.0,
+          "wall_base_sec": 0.0,
+          "device": "M5 Max"
+        }
+      ]
     }
   },
   "excluded_lineage_runs": {

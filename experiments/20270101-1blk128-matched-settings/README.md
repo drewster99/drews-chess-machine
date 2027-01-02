@@ -1,6 +1,7 @@
 # 2027-01-01: one block of 128 channels again, with the two-block run's settings
 
-**Status:** queued; starts by itself when `ce-from-init` reaches step 1,000,000.
+**Status:** running since 2027-01-01 23:07 EST, to step 120,000. It started beside `ce-from-init` on the same GPU, so its step times
+from that stretch are not comparable with a run alone.
 
 ## Question
 
