@@ -106,6 +106,20 @@
       "order": "Owner 2027-01-01: \"pick one of them and rerun it with identical hyper params\"; then \"Start it now. don't wait\": started 2027-01-01 23:07 EST beside mxrv_ce_from_init. Pauses on battery (only ce-from-init is exempt). Owner 2027-01-02: \"stop the 1x128 rerun and any 2x64 rerun\": stopped 2027-01-02 01:03 EST, last save 3,000. Do not restart without the owner, and start no 2x64 rerun.",
       "launcher": "experiments/20270101-1blk128-matched-settings/launch.sh",
       "on_target": "Stops by itself at 120,000. Compare with qeu8 (2 x 64) at 41,000 and 120,000 by head-to-head games and puzzles, and with the old qeu8b1128; write-up, report."
+    },
+    "dw7_4x64": {
+      "state": "run",
+      "target_step": 300000,
+      "order": "Owner 2027-01-02, relayed by the cloud session that wrote the plan: 4x64 against 1x128 with 7x7 convs, unlikelihood loss (not CE), elite corpus, 300,000 steps each unless told otherwise, 10,000-game matches at every 1,000 steps. Owner here, same day: \"no, run them together\"; \"you don't need 60 GB free\". Both started 2027-01-02 01:28 EST. Pauses on battery. disk_guard.py freezes both below 8 GB free and continues at 12 GB; a frozen trainer is not dead.",
+      "launcher": "experiments/20270102-depth-width-7x7/run.sh 4x64 starts from step 0 only (started by run_all.sh, which also runs matches.py and disk_guard.py); after an interruption continue with --resume-exact from the newest step file, next segment, and restart matches.py --follow <pids> and disk_guard.py.",
+      "on_target": "Stops by itself at 300,000. compare_batch_hashes.py on the two logs; games over 290,000-300,000 decide at 25 Elo (README); puzzles, value-head health, write-up, report."
+    },
+    "dw7_1x128": {
+      "state": "run",
+      "target_step": 300000,
+      "order": "Owner 2027-01-02, relayed by the cloud session that wrote the plan: 4x64 against 1x128 with 7x7 convs, unlikelihood loss (not CE), elite corpus, 300,000 steps each unless told otherwise, 10,000-game matches at every 1,000 steps. Owner here, same day: \"no, run them together\"; \"you don't need 60 GB free\". Both started 2027-01-02 01:28 EST. Pauses on battery. disk_guard.py freezes both below 8 GB free and continues at 12 GB; a frozen trainer is not dead.",
+      "launcher": "experiments/20270102-depth-width-7x7/run.sh 1x128 starts from step 0 only (started by run_all.sh, which also runs matches.py and disk_guard.py); after an interruption continue with --resume-exact from the newest step file, next segment, and restart matches.py --follow <pids> and disk_guard.py.",
+      "on_target": "Stops by itself at 300,000. compare_batch_hashes.py on the two logs; games over 290,000-300,000 decide at 25 Elo (README); puzzles, value-head health, write-up, report."
     }
   }
 }
